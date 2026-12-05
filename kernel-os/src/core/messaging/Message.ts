@@ -15,11 +15,19 @@ export interface IMessage extends Document {
   direction: 'inbound' | 'outbound';
   isInternalNote: boolean; // Yellow message bubbles visible only to staff
 
-  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'template' | 'interactive' | 'button' | 'reaction';
+  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction';
   status: 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | 'received';
 
   content: string;
   transcription?: string; // Auto-populated by Groq Whisper for voice notes
+
+  // Location Pin Payload
+  location?: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+  };
 
   // Persistent Media (Cloudflare R2 Storage Vault)
   mediaUrl?: string;      // Persistent Cloudflare CDN URL
@@ -70,6 +78,7 @@ export interface IMessage extends Document {
     confidence?: number;
     priority?: string;
   };
+  customData?: Record<string, any>;
 
   isDeleted: boolean;
   deletedAt?: Date;
@@ -99,7 +108,7 @@ const MessageSchema = new Schema<IMessage>({
 
   messageType: {
     type: String,
-    enum: ['text', 'image', 'document', 'audio', 'video', 'template', 'interactive', 'button', 'reaction'],
+    enum: ['text', 'image', 'document', 'audio', 'video', 'location', 'template', 'interactive', 'button', 'reaction'],
     default: 'text'
   },
   status: {
@@ -111,6 +120,13 @@ const MessageSchema = new Schema<IMessage>({
 
   content: { type: String, required: true },
   transcription: { type: String },
+
+  location: {
+    latitude: { type: Number },
+    longitude: { type: Number },
+    name: { type: String },
+    address: { type: String },
+  },
 
   mediaUrl: { type: String },
   mediaId: { type: String },
@@ -143,6 +159,7 @@ const MessageSchema = new Schema<IMessage>({
   agentReaction: { type: String },
   interactiveData: { type: Schema.Types.Mixed },
   intentData: { type: Schema.Types.Mixed },
+  customData: { type: Schema.Types.Mixed },
   isDeleted: { type: Boolean, default: false, index: true },
   deletedAt: { type: Date }
 }, { timestamps: true });

@@ -25,6 +25,7 @@ import {
 } from '../resilience/circuitBreaker';
 import { leakyBucketPacer } from '../resilience/rateLimiter';
 import { systemLogService } from '../logging';
+import { evaluateCxSurveillance } from '../ai/aiCopilotService';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 const FREE_SERVICE_MONTHLY_LIMIT = 1000;
@@ -117,7 +118,7 @@ export interface IInteractiveSection {
 }
 
 export interface IInteractivePayload {
-  type: 'button' | 'list' | 'flow';
+  type: 'button' | 'list' | 'flow' | 'order_details';
   headerText?: string;
   bodyText: string;
   footerText?: string;
@@ -129,7 +130,25 @@ export interface IInteractivePayload {
     flowCta?: string;
     flowToken?: string;
     flowActionPayload?: any;
+    name?: string;
+    parameters?: Record<string, any>;
   };
+}
+
+export interface ITemplateHeaderParam {
+  type: 'text' | 'image' | 'video' | 'document';
+  text?: string;
+  mediaUrl?: string;
+  link?: string;
+  mediaId?: string;
+  filename?: string;
+}
+
+export interface ITemplateButtonParam {
+  subType?: 'url' | 'quick_reply' | 'copy_code';
+  index?: number | string;
+  text?: string;
+  payload?: string;
 }
 
 export interface ISendMessageOptions {
@@ -139,6 +158,9 @@ export interface ISendMessageOptions {
   templateName?: string;
   templateLanguage?: string;
   templateParams?: string[];
+  headerParams?: ITemplateHeaderParam[];
+  buttonParams?: ITemplateButtonParam[];
+  customData?: Record<string, any>;
   customText?: string;
   mediaUrl?: string;
   mediaId?: string;
@@ -146,6 +168,12 @@ export interface ISendMessageOptions {
   fileName?: string;
   mediaBuffer?: Buffer;
   mediaType?: 'image' | 'video' | 'document' | 'audio';
+  location?: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+  };
   interactive?: IInteractivePayload;
   replyToMessageId?: string;
   replyTo?: {
@@ -380,6 +408,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     templateName,
     templateLanguage = 'en',
     templateParams = [],
+    headerParams = [],
+    buttonParams = [],
+    customData,
     customText,
     mediaUrl,
     mediaId,
@@ -387,6 +418,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     fileName,
     mediaBuffer,
     mediaType = 'image',
+    location,
     interactive,
     replyToMessageId
   } = options;
@@ -472,10 +504,19 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
 
   let templateDoc: any = null;
   if (templateName) {
-    templateDoc = await MetaTemplate.findOne({
-      tenantId: tenant._id,
-      name: templateName,
-    });
+    if (options.templateLanguage) {
+      templateDoc = await MetaTemplate.findOne({
+        tenantId: tenant._id,
+        name: templateName,
+        language: options.templateLanguage,
+      });
+    }
+    if (!templateDoc) {
+      templateDoc = await MetaTemplate.findOne({
+        tenantId: tenant._id,
+        name: templateName,
+      });
+    }
   }
 
   // Extract interactive quick-reply options (from caller menuContext, native button interactive, or MetaTemplate)
@@ -615,6 +656,12 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
           }
         };
         finalContent = `[Flow] ${interactive.bodyText}`;
+      } else if (interactive.type === 'order_details') {
+        interPayload.action = {
+          name: interactive.action.name || 'review_and_pay',
+          parameters: interactive.action.parameters || {},
+        };
+        finalContent = `[WhatsApp Pay] ${interactive.bodyText}`;
       }
 
       payload.interactive = interPayload;
@@ -623,9 +670,14 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   }
 
   let resolvedMediaId = mediaId;
+  const hasValidLocation = Boolean(
+    location &&
+      Number.isFinite(Number(location.latitude)) &&
+      Number.isFinite(Number(location.longitude))
+  );
 
-  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl || resolvedMediaId || mediaBuffer)) {
-    // ── SENDING AS FREE-FORM PLAIN TEXT OR MEDIA IN OPEN 24H WINDOW (₹0 META COST) ───
+  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl || resolvedMediaId || mediaBuffer || hasValidLocation)) {
+    // ── SENDING AS FREE-FORM PLAIN TEXT, LOCATION OR MEDIA IN OPEN 24H WINDOW (₹0 META COST) ───
     const textWithMenu =
       menuOptions.length > 0 && resolvedText
         ? formatNumberedPlainTextMenu(resolvedText, menuOptions)
@@ -637,7 +689,26 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       mediaUrl && /^https:\/\/(?!(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$))/i.test(mediaUrl)
     );
 
-    if (mediaType === 'audio' && (mediaUrl || resolvedMediaId || mediaBuffer)) {
+    if (hasValidLocation) {
+      const lat = Number(location!.latitude);
+      const lng = Number(location!.longitude);
+      const locPayload: { latitude: number; longitude: number; name?: string; address?: string } = {
+        latitude: lat,
+        longitude: lng,
+      };
+      if (location!.name && String(location!.name).trim()) {
+        locPayload.name = String(location!.name).trim();
+      }
+      if (location!.address && String(location!.address).trim()) {
+        locPayload.address = String(location!.address).trim();
+      }
+      payload.type = 'location';
+      payload.location = locPayload;
+      const locLabel = [locPayload.name, locPayload.address].filter(Boolean).join(' — ');
+      finalContent = locLabel
+        ? `[Location] ${locLabel} (${lat}, ${lng})`
+        : `[Location] ${lat}, ${lng}`;
+    } else if (mediaType === 'audio' && (mediaUrl || resolvedMediaId || mediaBuffer)) {
       // Meta Graph API requires audio payload with { id } or { link } and strictly forbids `caption`
       if (!isSimulatedChannel && !resolvedMediaId && mediaBuffer) {
         const baseMime = (mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase();
@@ -679,6 +750,14 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       payload[mediaType] = {
         link: mediaUrl,
         caption: textWithMenu || undefined
+      };
+      finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
+    } else if (resolvedMediaId) {
+      payload.type = mediaType;
+      payload[mediaType] = {
+        id: resolvedMediaId,
+        ...(textWithMenu ? { caption: textWithMenu } : {}),
+        ...(mediaType === 'document' && fileName ? { filename: fileName } : {}),
       };
       finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
     } else {
@@ -723,10 +802,53 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       components: []
     };
 
+    if (Array.isArray(headerParams) && headerParams.length > 0) {
+      const mappedHeaderParams = headerParams
+        .map((hp) => {
+          if (hp.type === 'text') {
+            return { type: 'text', text: String(hp.text ?? '').slice(0, 60) };
+          }
+          if (hp.type === 'image' || hp.type === 'video' || hp.type === 'document') {
+            const mediaObj: Record<string, any> = hp.mediaId
+              ? { id: hp.mediaId }
+              : { link: hp.mediaUrl || hp.link || '' };
+            if (hp.type === 'document' && hp.filename) {
+              mediaObj.filename = hp.filename;
+            }
+            return { type: hp.type, [hp.type]: mediaObj };
+          }
+          return null;
+        })
+        .filter(Boolean);
+      if (mappedHeaderParams.length > 0) {
+        payload.template.components.push({
+          type: 'header',
+          parameters: mappedHeaderParams,
+        });
+      }
+    }
+
     if (templateParams.length > 0) {
       payload.template.components.push({
         type: 'body',
         parameters: templateParams.map(val => ({ type: 'text', text: (val || '').toString().slice(0, 1024) }))
+      });
+    }
+
+    if (Array.isArray(buttonParams) && buttonParams.length > 0) {
+      buttonParams.forEach((bp, idx) => {
+        const subType = bp.subType || 'url';
+        const val = String(bp.text ?? bp.payload ?? '');
+        payload.template.components.push({
+          type: 'button',
+          sub_type: subType,
+          index: String(bp.index ?? idx),
+          parameters: [
+            subType === 'quick_reply'
+              ? { type: 'payload', payload: val }
+              : { type: 'text', text: val },
+          ],
+        });
       });
     }
 
@@ -829,7 +951,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     messageType: interactive && !convertButtonToPlainMenu
       ? 'interactive'
       : sendAsFreeForm
-      ? (mediaUrl || resolvedMediaId) && payload.type !== 'text'
+      ? payload.type === 'location'
+        ? 'location'
+        : (mediaUrl || resolvedMediaId) && payload.type !== 'text'
         ? mediaType
         : 'text'
       : 'template',
@@ -840,13 +964,15 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       : undefined,
     status: 'sent',
     content: finalContent,
+    ...(payload.type === 'location' && payload.location ? { location: payload.location } : {}),
     mediaUrl,
     mediaId: resolvedMediaId,
     mimeType,
     fileName,
     whatsappMessageId: wamid,
     contextMessageId: options.replyToMessageId || options.replyTo?.messageId,
-    replyTo: options.replyTo
+    replyTo: options.replyTo,
+    ...(customData ? { customData } : {})
   });
 
   // Track per-WABA monthly free-service counter when dispatching inside open 24h window
@@ -874,14 +1000,37 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   customer.lastInteraction = new Date();
   customer.lastChannelPhoneNumberId = channel.phoneNumberId;
   customer.channelLabel = channel.label;
+  customer.needsReply = false;
   if (options.senderRole !== 'ai') {
     customer.slaBreached = false;
+    customer.slaReassignedAt = undefined;
     if (tenant.aiConfig?.humanProxyEnabled !== false) {
       const muteMins = Math.max(5, Number(tenant.settings?.humanTakeoverMuteMinutes ?? 45));
       customer.botMutedUntil = new Date(Date.now() + muteMins * 60 * 1000);
     }
   }
+  const outboundCxEval = evaluateCxSurveillance({
+    text: options.customText || '',
+    direction: 'outbound',
+  });
+  if (outboundCxEval.flagged) {
+    customer.cxRisk = {
+      flagged: true,
+      reason: outboundCxEval.reason,
+      severity: outboundCxEval.severity || 'critical',
+      flaggedAt: new Date(),
+    };
+  }
   await customer.save();
+
+  if (outboundCxEval.flagged) {
+    await broadcastRealtimeEvent(tenant._id.toString(), 'cx:risk_flagged', {
+      customerId: customer._id.toString(),
+      name: customer.name,
+      phone: customer.phone,
+      cxRisk: customer.cxRisk,
+    });
+  }
 
   // 7. Broadcast real-time update
   await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
@@ -894,8 +1043,12 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
       assignedTo: customer.assignedTo,
       collaborators: customer.collaborators,
+      needsReply: customer.needsReply,
+      cxRisk: customer.cxRisk,
+      sourceChannel: customer.sourceChannel || 'whatsapp',
     },
-    message: savedMsg
+    message: savedMsg,
+    ...(customData ? { customData } : {})
   });
 
   const estimatedCostInr = sendAsFreeForm
@@ -912,5 +1065,205 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     billingTier: sendAsFreeForm ? serviceBilling.billingTier : 'template',
     estimatedCostInr,
     freeServiceRemaining: serviceBilling.freeServiceRemaining,
+    ...(customData ? { customData } : {}),
+  };
+}
+
+/**
+ * Send WhatsApp Cloud API Read Receipt + Typing Indicator ("typing...")
+ * Calls Meta POST /{phoneNumberId}/messages with status: 'read' & typing_indicator: { type: 'text' }.
+ */
+export async function sendTypingIndicator(params: {
+  tenantId: string;
+  customerId?: string;
+  toPhone?: string;
+  messageId?: string;
+  channelPhoneNumberId?: string;
+}) {
+  const tenant = await Tenant.findById(params.tenantId);
+  if (!tenant) throw new Error(`Tenant not found: ${params.tenantId}`);
+
+  let customer: ICustomer | null = null;
+  if (params.customerId && mongoose.Types.ObjectId.isValid(params.customerId)) {
+    customer = await Customer.findOne({
+      _id: params.customerId,
+      tenantId: tenant._id,
+      isDeleted: { $ne: true },
+    });
+  } else if (params.toPhone) {
+    const digits = String(params.toPhone).replace(/[^0-9]/g, '');
+    const normalizedDigits = digits.length === 10 ? `91${digits}` : digits;
+    const candidates = Array.from(
+      new Set([params.toPhone.trim(), normalizedDigits ? `+${normalizedDigits}` : '', normalizedDigits].filter(Boolean))
+    );
+    if (candidates.length > 0) {
+      customer = await Customer.findOne({
+        tenantId: tenant._id,
+        phone: { $in: candidates },
+        isDeleted: { $ne: true },
+      });
+    }
+  }
+
+  let channel: IWhatsAppChannel | undefined;
+  if (params.channelPhoneNumberId) {
+    channel = tenant.channels.find(
+      (c) => c.phoneNumberId === params.channelPhoneNumberId || c.channelId === params.channelPhoneNumberId
+    );
+  } else if (customer?.lastChannelPhoneNumberId) {
+    channel = tenant.channels.find((c) => c.phoneNumberId === customer!.lastChannelPhoneNumberId);
+  }
+  if (!channel) {
+    channel = tenant.channels.find((c) => c.isDefault) || tenant.channels[0];
+  }
+  if (!channel) {
+    throw new Error(`No active WhatsApp channel configured for tenant ${tenant.name}`);
+  }
+
+  let targetWamid: string | undefined;
+  if (params.messageId) {
+    if (params.messageId.startsWith('wamid.')) {
+      targetWamid = params.messageId;
+    } else if (mongoose.Types.ObjectId.isValid(params.messageId)) {
+      const msgDoc = await Message.findOne({ _id: params.messageId, tenantId: tenant._id })
+        .select('whatsappMessageId')
+        .lean();
+      targetWamid = msgDoc?.whatsappMessageId || undefined;
+    } else {
+      targetWamid = params.messageId;
+    }
+  }
+
+  if (!targetWamid && customer) {
+    const latestInbound = await Message.findOne({
+      tenantId: tenant._id,
+      customerId: customer._id,
+      direction: 'inbound',
+      whatsappMessageId: { $exists: true, $nin: [null, ''] },
+      isDeleted: { $ne: true },
+    })
+      .sort({ createdAt: -1 })
+      .select('whatsappMessageId')
+      .lean();
+    targetWamid = latestInbound?.whatsappMessageId || undefined;
+  }
+
+  if (!targetWamid) {
+    return {
+      success: false,
+      skipped: true,
+      phoneNumberId: channel.phoneNumberId,
+      reason: 'No inbound WhatsApp messageId available for typing indicator.',
+    };
+  }
+
+  const isSimulatedChannel =
+    !channel.accessToken ||
+    channel.accessToken.includes('Demo') ||
+    channel.accessToken.startsWith('mock_') ||
+    targetWamid.startsWith('wamid.sim_');
+
+  if (isSimulatedChannel) {
+    return {
+      success: true,
+      simulated: true,
+      phoneNumberId: channel.phoneNumberId,
+      messageId: targetWamid,
+    };
+  }
+
+  await axios.post(
+    `${GRAPH_URL}/${channel.phoneNumberId}/messages`,
+    {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: targetWamid,
+      typing_indicator: { type: 'text' },
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${channel.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      timeout: 8000,
+    }
+  );
+
+  return {
+    success: true,
+    simulated: false,
+    phoneNumberId: channel.phoneNumberId,
+    messageId: targetWamid,
+  };
+}
+
+/**
+ * Upload raw media buffer directly to Meta WhatsApp Cloud API Media endpoint
+ * POST https://graph.facebook.com/v22.0/{phoneNumberId}/media
+ */
+export async function uploadMediaToMeta(params: {
+  tenantId: string;
+  buffer: Buffer;
+  mimeType: string;
+  filename?: string;
+  channelPhoneNumberId?: string;
+}): Promise<{ mediaId: string; phoneNumberId: string }> {
+  if (!params.buffer || !Buffer.isBuffer(params.buffer) || params.buffer.length === 0) {
+    throw new Error('Media buffer is required.');
+  }
+
+  const tenant = await Tenant.findById(params.tenantId);
+  if (!tenant) throw new Error(`Tenant not found: ${params.tenantId}`);
+
+  let channel: IWhatsAppChannel | undefined;
+  if (params.channelPhoneNumberId) {
+    channel = tenant.channels.find(
+      (c) => c.phoneNumberId === params.channelPhoneNumberId || c.channelId === params.channelPhoneNumberId
+    );
+  }
+  if (!channel) {
+    channel = tenant.channels.find((c) => c.isDefault) || tenant.channels[0];
+  }
+  if (!channel) {
+    throw new Error(`No active WhatsApp channel configured for tenant ${tenant.name}`);
+  }
+
+  const baseMime = String(params.mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  const isSimulatedChannel =
+    !channel.accessToken || channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_');
+
+  if (isSimulatedChannel) {
+    return {
+      mediaId: `media_sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      phoneNumberId: channel.phoneNumberId,
+    };
+  }
+
+  const formData = new FormData();
+  formData.append('messaging_product', 'whatsapp');
+  formData.append('type', baseMime);
+  formData.append('file', params.buffer, {
+    filename: params.filename || `media_${Date.now()}`,
+    contentType: baseMime,
+  });
+
+  const uploadRes = await executeWithMetaBackoff(() =>
+    axios.post(`${GRAPH_URL}/${channel!.phoneNumberId}/media`, formData, {
+      headers: {
+        Authorization: `Bearer ${channel!.accessToken}`,
+        ...formData.getHeaders(),
+      },
+      timeout: 20000,
+    })
+  );
+
+  const mediaId = uploadRes.data?.id;
+  if (!mediaId) {
+    throw new Error('Meta Media API did not return a media ID.');
+  }
+
+  return {
+    mediaId: String(mediaId),
+    phoneNumberId: channel.phoneNumberId,
   };
 }

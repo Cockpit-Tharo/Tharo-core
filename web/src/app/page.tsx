@@ -100,6 +100,8 @@ function HomeContent() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | null>(null);
+  const [settingsInitialAnchorId, setSettingsInitialAnchorId] = useState<string | null>(null);
+  const [settingsSearchFocus, setSettingsSearchFocus] = useState(false);
   const [isSystemLogsOpen, setIsSystemLogsOpen] = useState(false);
   const [isEditWidgetsOpen, setIsEditWidgetsOpen] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>(null);
@@ -373,12 +375,30 @@ function HomeContent() {
     const onOpenSettingsSection = (e: Event) => {
       const sec = (e as CustomEvent<SettingsSectionId>).detail;
       setSettingsInitialSection(sec || null);
+      setSettingsInitialAnchorId(null);
+      setSettingsSearchFocus(false);
       setIsSettingsOpen(true);
     };
+    const onGlobalSettingsShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+        e.preventDefault();
+        setActiveUtilityPanel(null);
+        setIsProfileOpen(false);
+        setSettingsInitialSection(null);
+        setSettingsInitialAnchorId(null);
+        setSettingsSearchFocus(true);
+        setIsSettingsOpen(true);
+      }
+    };
     window.addEventListener('tharo-open-settings-section', onOpenSettingsSection);
+    window.addEventListener('keydown', onGlobalSettingsShortcut);
     return () => {
       window.removeEventListener('tharo:realtime', onRealtimeAlert);
       window.removeEventListener('tharo-open-settings-section', onOpenSettingsSection);
+      window.removeEventListener('keydown', onGlobalSettingsShortcut);
     };
   }, [pushNotification]);
 
@@ -815,7 +835,12 @@ function HomeContent() {
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
         onOpenEditWidgets={() => setIsEditWidgetsOpen(true)}
         onOpenProfile={() => setIsProfileOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={(opts) => {
+          setSettingsInitialSection(null);
+          setSettingsInitialAnchorId(null);
+          setSettingsSearchFocus(Boolean(opts?.focusSearch));
+          setIsSettingsOpen(true);
+        }}
       />
 
       {/* ── Column 3+4 Wrapper: Slim Fixed Top Bar + Workspace / Pipo Split View ── */}
@@ -836,12 +861,16 @@ function HomeContent() {
           onOpenNotifications={() => setIsNotificationOpen((prev) => !prev)}
           unreadNotificationCount={notificationManager.unreadCount}
           onOpenProfile={() => setIsProfileOpen(true)}
-          onOpenSettings={(section) => {
+          onOpenSettings={(section, opts) => {
             setSettingsInitialSection(section || null);
+            setSettingsInitialAnchorId(opts?.anchorId || null);
+            setSettingsSearchFocus(Boolean(opts?.focusSearch));
             setIsSettingsOpen(true);
           }}
           onOpenBilling={() => {
             setSettingsInitialSection('billing');
+            setSettingsInitialAnchorId('billing-plan-wallet');
+            setSettingsSearchFocus(false);
             setIsSettingsOpen(true);
           }}
           isPipoOpen={isPipoOpen}
@@ -1304,10 +1333,14 @@ function HomeContent() {
         onClose={() => {
           setIsSettingsOpen(false);
           setSettingsInitialSection(null);
+          setSettingsInitialAnchorId(null);
+          setSettingsSearchFocus(false);
         }}
         tenant={tenant}
         isDarkMode={isDarkMode}
         initialSection={settingsInitialSection}
+        initialAnchorId={settingsInitialAnchorId}
+        initialSearchFocus={settingsSearchFocus}
       />
 
       <SystemLogsModal
@@ -1356,6 +1389,14 @@ function HomeContent() {
         onOpenProfile={() => setIsProfileOpen(true)}
         onOpenSettings={(sec) => {
           setSettingsInitialSection(sec || null);
+          setSettingsInitialAnchorId(null);
+          setSettingsSearchFocus(false);
+          setIsSettingsOpen(true);
+        }}
+        onOpenSettingsSearch={() => {
+          setSettingsInitialSection(null);
+          setSettingsInitialAnchorId(null);
+          setSettingsSearchFocus(true);
           setIsSettingsOpen(true);
         }}
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}

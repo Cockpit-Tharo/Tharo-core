@@ -18,6 +18,8 @@ export interface ICustomer extends Document {
   // Assignment & Team
   assignedTo?: mongoose.Types.ObjectId;
   collaborators: mongoose.Types.ObjectId[];
+  pinnedBy?: mongoose.Types.ObjectId[];
+  manualUnreadBy?: mongoose.Types.ObjectId[];
   tags: string[];
 
   // Dynamic Custom Fields (Supplied by IVerticalAdapter)
@@ -33,12 +35,21 @@ export interface ICustomer extends Document {
 
   // Operational Timestamps & Edge Cases
   botMutedUntil?: Date;              // CoEx Human Takeover Lock (45-min snooze)
+  aiReplyCount?: number;
+  aiAutoReplyDisabled?: boolean;
   lastMessageReceivedAt?: Date;      // Critical for Smart 24-Hour Cost Window
   lastMessageSentAt?: Date;
   ctwaFreeEntryPointExpiresAt?: Date; // Active 7-day Click-to-WhatsApp Ad free window
   lastInteraction: Date;
   slaBreached: boolean;
+  needsReply?: boolean;
+  slaReassignedAt?: Date;
+  sourceChannel?: 'whatsapp' | 'instagram' | 'web' | '99acres' | 'magicbricks' | 'housing' | 'google_ads' | 'meta_ads' | 'manual';
+  instagramScopedId?: string;
+  cxRisk?: { flagged: boolean; reason?: string; severity?: 'medium' | 'high' | 'critical'; flaggedAt?: Date };
   optOut: boolean;                   // Triggered if customer says 'STOP'
+  callPermissionGranted?: boolean;
+  callPermissionUpdatedAt?: Date;
   isDeleted: boolean;
   deletedAt?: Date;
 
@@ -77,6 +88,8 @@ const CustomerSchema = new Schema<ICustomer>({
 
   assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
   collaborators: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+  pinnedBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+  manualUnreadBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
   tags: [{ type: String, index: true }],
 
   customFields: { type: Map, of: Schema.Types.Mixed, default: {} },
@@ -91,12 +104,31 @@ const CustomerSchema = new Schema<ICustomer>({
   chatQueue: { type: String, default: 'General' },
 
   botMutedUntil: { type: Date },
+  aiReplyCount: { type: Number, default: 0 },
+  aiAutoReplyDisabled: { type: Boolean, default: false },
   lastMessageReceivedAt: { type: Date },
   lastMessageSentAt: { type: Date },
   ctwaFreeEntryPointExpiresAt: { type: Date },
   lastInteraction: { type: Date, default: Date.now },
   slaBreached: { type: Boolean, default: false, index: true },
+  needsReply: { type: Boolean, default: false, index: true },
+  slaReassignedAt: { type: Date },
+  sourceChannel: {
+    type: String,
+    enum: ['whatsapp', 'instagram', 'web', '99acres', 'magicbricks', 'housing', 'google_ads', 'meta_ads', 'manual'],
+    default: 'whatsapp',
+    index: true
+  },
+  instagramScopedId: { type: String, trim: true, index: true },
+  cxRisk: {
+    flagged: { type: Boolean, default: false },
+    reason: { type: String },
+    severity: { type: String, enum: ['medium', 'high', 'critical'] },
+    flaggedAt: { type: Date }
+  },
   optOut: { type: Boolean, default: false },
+  callPermissionGranted: { type: Boolean, default: false },
+  callPermissionUpdatedAt: { type: Date },
   isDeleted: { type: Boolean, default: false, index: true },
   deletedAt: { type: Date },
 

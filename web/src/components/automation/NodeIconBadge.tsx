@@ -30,7 +30,8 @@ import {
   CalendarX,
   ClipboardCheck,
   PackageX,
-  FileWarning
+  FileWarning,
+  UserPlus
 } from 'lucide-react';
 import { getPaletteDef } from './AutomationTypes';
 
@@ -47,6 +48,15 @@ export function renderNodeLucideIcon(type: string, className = 'w-4 h-4 text-whi
       return <Hash className={className} />;
     case 'trigger_message':
       return <MessageSquare className={className} />;
+    case 'trigger_interactive_reply':
+    case 'interactive_reply':
+      return <MousePointerClick className={className} />;
+    case 'trigger_new_contact':
+    case 'new_contact_created':
+      return <UserPlus className={className} />;
+    case 'trigger_conversation_assigned':
+    case 'conversation_assigned':
+      return <UserCheck className={className} />;
     case 'trigger_tag_added':
       return <Tag className={className} />;
     case 'trigger_payment':

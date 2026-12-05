@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { MotionConfig, AnimatePresence } from 'framer-motion';
+import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { TabType, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
@@ -22,6 +22,7 @@ import {
   WORKFLOW_CLIPBOARD_STORAGE_KEY,
   WORKFLOW_OPEN_TABS_KEY,
   WorkflowClipboardPayload,
+  CustomEventDefinition,
   getPaletteDef,
   getErrorMessage,
   normalizeWorkflowNodes,
@@ -29,10 +30,12 @@ import {
 } from './AutomationTypes';
 import { NodeIconBadge } from './NodeIconBadge';
 import { WorkflowCanvas } from './WorkflowCanvas';
+import { MobileVerticalFlowCanvas } from './MobileVerticalFlowCanvas';
 import {
   NodeInspectorPanel,
   ApprovedTemplateOption,
-  WorkspaceAgentOption
+  WorkspaceAgentOption,
+  BroadcastGroupOption
 } from './NodeInspectorPanel';
 import { WorkflowsLibraryDrawer } from './WorkflowsLibraryDrawer';
 import { WorkflowRunLogsDrawer } from './WorkflowRunLogsDrawer';
@@ -40,6 +43,8 @@ import { WorkflowSimulatorModal, SimulatorTraceState } from './WorkflowSimulator
 import { validateWorkflowClient } from './AutomationValidator';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { SalonToolbarOverflowMenu } from '@/components/salon/shared/SalonToolbarPrimitives';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   FolderOpen,
@@ -58,7 +63,12 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   AlertCircle,
-  AlertTriangle
+  AlertTriangle,
+  Zap,
+  Pencil,
+  Trash2,
+  RefreshCw,
+  Send
 } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
 
@@ -81,14 +91,23 @@ function createId(prefix: string): string {
 function inferTriggerType(nodes: WorkflowNodeData[]): string {
   const firstTrigger = nodes.find((n) => n.category === 'trigger');
   if (!firstTrigger) return 'keyword_match';
+  if (firstTrigger.type === 'trigger_message') {
+    return firstTrigger.config?.onlyFirstMessage === false ? 'inbound_message' : 'first_message';
+  }
   const map: Record<string, string> = {
     trigger_ctwa: 'ctwa_lead',
     trigger_keyword: 'keyword_match',
-    trigger_message: 'first_message',
+    trigger_interactive_reply: 'interactive_reply',
+    trigger_new_contact: 'new_contact_created',
+    trigger_conversation_assigned: 'conversation_assigned',
     trigger_tag_added: 'tag_added',
     trigger_payment: 'payment_received',
     trigger_manual: 'manual',
     trigger_inactive: 'trigger_inactive',
+    trigger_repeat_weekly: 'repeat_weekly',
+    repeat_weekly: 'repeat_weekly',
+    trigger_custom_event: 'custom_event',
+    custom_event: 'custom_event',
     appointment_booked: 'appointment_booked',
     appointment_noshow: 'appointment_noshow',
     appointment_completed: 'appointment_completed',
@@ -96,6 +115,30 @@ function inferTriggerType(nodes: WorkflowNodeData[]): string {
     claim_overdue: 'claim_overdue'
   };
   return map[firstTrigger.type] || 'keyword_match';
+}
+
+function inferTriggerConfig(nodes: WorkflowNodeData[]): Record<string, unknown> | undefined {
+  const firstTrigger = nodes.find((n) => n.category === 'trigger');
+  if (!firstTrigger) return undefined;
+  const cfg = firstTrigger.config || {};
+  if (firstTrigger.type === 'trigger_repeat_weekly' || firstTrigger.type === 'repeat_weekly') {
+    const weekdays = Array.isArray(cfg.weekdays)
+      ? cfg.weekdays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      : [];
+    return {
+      weekdays,
+      timeHHMM: String(cfg.timeHHMM || '10:00'),
+      timezone: String(cfg.timezone || 'Asia/Kolkata'),
+      ...(cfg.broadcastGroupId ? { broadcastGroupId: String(cfg.broadcastGroupId).trim() } : {}),
+      ...(cfg.tagFilter ? { tagFilter: String(cfg.tagFilter).trim() } : {})
+    };
+  }
+  if (firstTrigger.type === 'trigger_custom_event' || firstTrigger.type === 'custom_event') {
+    return {
+      customEventKey: String(cfg.customEventKey || '').trim().toLowerCase()
+    };
+  }
+  return Object.keys(cfg).length > 0 ? cfg : undefined;
 }
 
 function computeAutoLayout(
@@ -217,8 +260,31 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   );
   const [paletteSearch, setPaletteSearch] = useState<string>('');
   const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
-  const [rightOverlay, setRightOverlay] = useState<'none' | 'simulator' | 'runs'>('none');
+  const [rightOverlay, setRightOverlay] = useState<'none' | 'simulator' | 'runs' | 'events'>('none');
   const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(false);
+
+  // Custom Events Registry & Fire Test Drawer state
+  const [customEventsTab, setCustomEventsTab] = useState<'registry' | 'fire'>('registry');
+  const [eventsLoading, setEventsLoading] = useState<boolean>(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [eventNameInput, setEventNameInput] = useState<string>('');
+  const [eventKeyInput, setEventKeyInput] = useState<string>('');
+  const [eventKeyTouched, setEventKeyTouched] = useState<boolean>(false);
+  const [eventDescInput, setEventDescInput] = useState<string>('');
+  const [eventSchemaInput, setEventSchemaInput] = useState<string>('');
+  const [savingEvent, setSavingEvent] = useState<boolean>(false);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<{
+    id: string;
+    name: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [fireEventKey, setFireEventKey] = useState<string>('');
+  const [firePhone, setFirePhone] = useState<string>('');
+  const [fireCustomerName, setFireCustomerName] = useState<string>('');
+  const [firePropsJson, setFirePropsJson] = useState<string>('{}');
+  const [firingEvent, setFiringEvent] = useState<boolean>(false);
+  const [fireResultMsg, setFireResultMsg] = useState<string | null>(null);
   const [simTraceState, setSimTraceState] = useState<SimulatorTraceState>({
     executedIds: [],
     failedId: null
@@ -248,6 +314,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   const [inspectorTemplates, setInspectorTemplates] = useState<ApprovedTemplateOption[]>([]);
   const [inspectorTags, setInspectorTags] = useState<string[]>([]);
   const [inspectorAgents, setInspectorAgents] = useState<WorkspaceAgentOption[]>([]);
+  const [inspectorBroadcastGroups, setInspectorBroadcastGroups] = useState<BroadcastGroupOption[]>([]);
+  const [inspectorCustomEvents, setInspectorCustomEvents] = useState<CustomEventDefinition[]>([]);
   const [metadataNonce, setMetadataNonce] = useState(0);
 
   const { isToolbarCompact, workspaceWidth } = useAdaptiveWorkspaceLayout('automation-workspace', {
@@ -315,6 +383,36 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       })
       .catch(() => {
         if (active) setInspectorAgents([]);
+      });
+
+    apiClient('/api/broadcast-groups')
+      .then((res) => {
+        if (!active) return;
+        const raw: Array<{ _id?: string; name?: string; type?: string; memberCount?: number }> =
+          Array.isArray(res.groups) ? res.groups : [];
+        setInspectorBroadcastGroups(
+          raw
+            .filter((g) => g._id && g.name)
+            .map((g) => ({
+              _id: String(g._id),
+              name: String(g.name),
+              type: g.type,
+              memberCount: g.memberCount
+            }))
+        );
+      })
+      .catch(() => {
+        if (active) setInspectorBroadcastGroups([]);
+      });
+
+    apiClient('/api/custom-events')
+      .then((res) => {
+        if (!active) return;
+        setInspectorCustomEvents(Array.isArray(res.events) ? res.events : []);
+        setEventsError(null);
+      })
+      .catch(() => {
+        if (active) setInspectorCustomEvents([]);
       });
 
     return () => {
@@ -631,10 +729,12 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     if (!activeWorkflowId || !activeDraft) return;
     setIsSaving(true);
     try {
+      const triggerConfig = inferTriggerConfig(activeDraft.nodes);
       const payload = {
         name: activeDraft.name.trim() || 'Untitled Workflow',
         description: activeDraft.description,
         triggerType: inferTriggerType(activeDraft.nodes),
+        ...(triggerConfig ? { triggerConfig } : {}),
         enabled: activeDraft.enabled,
         nodes: serializeNodesForApi(activeDraft.nodes),
         edges: activeDraft.edges
@@ -677,6 +777,12 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
         enabled: savedDoc.enabled,
       });
     } catch (err: unknown) {
+      if (
+        activeDraft.enabled &&
+        validateWorkflowClient(activeDraft.nodes, activeDraft.edges).errors.length > 0
+      ) {
+        setDiagnosticsOpen(true);
+      }
       showToast(getErrorMessage(err, 'Save failed'));
     } finally {
       setIsSaving(false);
@@ -688,24 +794,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     const starterNodes: WorkflowNodeData[] = [
       {
         id: createId('n'),
-        type: 'trigger_keyword',
+        type: 'trigger_message',
         category: 'trigger',
-        label: 'Keyword Intent Match',
-        position: { x: 100, y: 180 },
-        config: { keywords: 'hello, hi, pricing', matchMode: 'contains' }
-      },
-      {
-        id: createId('n'),
-        type: 'send_text',
-        category: 'messaging',
-        label: 'Send WhatsApp Text',
-        position: { x: 420, y: 180 },
-        config: { message: 'Hi {{first_name}}, thanks for reaching out. How can we assist you today?' }
+        label: 'Inbound Message',
+        position: { x: 140, y: 180 },
+        config: { onlyFirstMessage: false }
       }
     ];
-    const starterEdges: WorkflowEdgeData[] = [
-      { id: createId('e'), source: starterNodes[0].id, target: starterNodes[1].id, sourceHandle: 'default' }
-    ];
+    const starterEdges: WorkflowEdgeData[] = [];
 
     try {
       const res = await apiClient('/api/workflows', {
@@ -713,7 +809,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
         body: JSON.stringify({
           name: tempName,
           description: 'Custom automated WhatsApp workflow',
-          triggerType: 'keyword_match',
+          triggerType: 'inbound_message',
           enabled: false,
           nodes: serializeNodesForApi(starterNodes),
           edges: starterEdges
@@ -820,12 +916,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
     try {
       const normalized = normalizeWorkflowNodes(rawNodes);
+      const triggerConfig = inferTriggerConfig(normalized);
       const res = await apiClient('/api/workflows', {
         method: 'POST',
         body: JSON.stringify({
           name: parsed.name || `Imported Workflow ${workflows.length + 1}`,
           description: parsed.description || 'Imported workflow graph',
           triggerType: parsed.triggerType || inferTriggerType(normalized),
+          ...(triggerConfig ? { triggerConfig } : {}),
           enabled: false,
           nodes: serializeNodesForApi(normalized),
           edges: rawEdges
@@ -858,9 +956,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     try {
       const updateBody: Record<string, unknown> = { enabled: nextEnabled };
       if (!targetWf && activeDraft?.dirty) {
+        const triggerConfig = inferTriggerConfig(activeDraft.nodes);
         updateBody.name = activeDraft.name.trim() || 'Untitled Workflow';
         updateBody.description = activeDraft.description;
         updateBody.triggerType = inferTriggerType(activeDraft.nodes);
+        if (triggerConfig) updateBody.triggerConfig = triggerConfig;
         updateBody.nodes = serializeNodesForApi(activeDraft.nodes);
         updateBody.edges = activeDraft.edges;
       }
@@ -1167,6 +1267,60 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     setRightOverlay('none');
   };
 
+  const handleInsertMobileStepAfter = (
+    paletteType: string,
+    afterNodeId: string | null,
+    sourceHandle = 'default',
+    existingTargetId: string | null = null
+  ) => {
+    if (!activeDraft) return;
+    const def = getPaletteDef(paletteType);
+    const newNode: WorkflowNodeData = {
+      id: createId('n'),
+      type: def.type,
+      category: def.category,
+      label: def.label,
+      position: { x: 80 + activeDraft.nodes.length * 320, y: 180 },
+      config: JSON.parse(JSON.stringify(def.defaultConfig))
+    };
+
+    let nextEdges = [...activeDraft.edges];
+    if (afterNodeId) {
+      if (existingTargetId) {
+        // Splice between afterNodeId and existingTargetId on the chosen branch
+        nextEdges = nextEdges.filter(
+          (e) =>
+            !(
+              e.source === afterNodeId &&
+              e.target === existingTargetId &&
+              (e.sourceHandle || 'default') === (sourceHandle || 'default')
+            )
+        );
+        nextEdges.push(
+          { id: createId('e'), source: afterNodeId, target: newNode.id, sourceHandle: sourceHandle || 'default' },
+          { id: createId('e'), source: newNode.id, target: existingTargetId, sourceHandle: 'default' }
+        );
+      } else {
+        nextEdges.push({
+          id: createId('e'),
+          source: afterNodeId,
+          target: newNode.id,
+          sourceHandle: sourceHandle || 'default'
+        });
+      }
+    }
+
+    const nextNodesRaw = [...activeDraft.nodes, newNode];
+    const positions = computeAutoLayout(nextNodesRaw, nextEdges);
+    const arranged = nextNodesRaw.map((n) => (positions[n.id] ? { ...n, position: positions[n.id] } : n));
+
+    commitGraphEdit(arranged, nextEdges, `Add ${def.label}`);
+    setSelectedNodeIds([newNode.id]);
+    setSelectedEdgeId(null);
+    setInspectedNodeId(newNode.id);
+    setRightOverlay('none');
+  };
+
   const handleAutoLayout = () => {
     if (!activeDraft || activeDraft.nodes.length === 0) return;
     const positions = computeAutoLayout(activeDraft.nodes, activeDraft.edges);
@@ -1176,6 +1330,149 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     commitGraphEdit(arranged, activeDraft.edges, 'Auto-layout workflow');
     setFitViewNonce((n) => n + 1);
     showToast('Arranged workflow layout');
+  };
+
+  const loadCustomEventsList = useCallback(async () => {
+    setEventsLoading(true);
+    setEventsError(null);
+    try {
+      const res = await apiClient<{ events?: CustomEventDefinition[] }>('/api/custom-events');
+      setInspectorCustomEvents(Array.isArray(res.events) ? res.events : []);
+    } catch (err: unknown) {
+      setEventsError(getErrorMessage(err, 'Could not load custom events'));
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
+
+  const resetEventForm = () => {
+    setEditingEventId(null);
+    setEventNameInput('');
+    setEventKeyInput('');
+    setEventKeyTouched(false);
+    setEventDescInput('');
+    setEventSchemaInput('');
+  };
+
+  const handleSaveCustomEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = eventNameInput.trim();
+    const trimmedKey = eventKeyInput.trim();
+    if (!trimmedName) {
+      setEventsError('Event name is required');
+      return;
+    }
+    let parsedSchema: Record<string, unknown> = {};
+    if (eventSchemaInput.trim()) {
+      try {
+        const parsed = JSON.parse(eventSchemaInput);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          parsedSchema = parsed;
+        } else {
+          setEventsError('Properties schema must be a JSON object');
+          return;
+        }
+      } catch {
+        setEventsError('Invalid properties schema JSON');
+        return;
+      }
+    }
+
+    setSavingEvent(true);
+    setEventsError(null);
+    try {
+      const body = {
+        name: trimmedName,
+        key: trimmedKey || trimmedName.toLowerCase().replace(/[^a-z0-9_.-]/g, '_'),
+        description: eventDescInput.trim(),
+        propertiesSchema: parsedSchema
+      };
+      if (editingEventId) {
+        await apiClient(`/api/custom-events/${editingEventId}`, {
+          method: 'PUT',
+          body: JSON.stringify(body)
+        });
+        showToast('Custom event updated');
+      } else {
+        await apiClient('/api/custom-events', {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+        showToast('Custom event registered');
+      }
+      resetEventForm();
+      await loadCustomEventsList();
+      window.dispatchEvent(new Event('tharo:metadata_updated'));
+    } catch (err: unknown) {
+      setEventsError(getErrorMessage(err, 'Failed to save custom event'));
+    } finally {
+      setSavingEvent(false);
+    }
+  };
+
+  const handleDeleteCustomEvent = async (eventId: string) => {
+    setEventsError(null);
+    try {
+      await apiClient(`/api/custom-events/${eventId}`, { method: 'DELETE' });
+      if (editingEventId === eventId) resetEventForm();
+      showToast('Custom event deleted');
+      await loadCustomEventsList();
+      window.dispatchEvent(new Event('tharo:metadata_updated'));
+    } catch (err: unknown) {
+      setEventsError(getErrorMessage(err, 'Failed to delete custom event'));
+    }
+  };
+
+  const handleFireCustomEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const key = fireEventKey.trim();
+    if (!key) {
+      setEventsError('Enter or select an event key to fire');
+      return;
+    }
+    let parsedProps: Record<string, unknown> = {};
+    if (firePropsJson.trim()) {
+      try {
+        const parsed = JSON.parse(firePropsJson);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          parsedProps = parsed;
+        } else {
+          setEventsError('Properties payload must be a JSON object');
+          return;
+        }
+      } catch {
+        setEventsError('Invalid properties JSON payload');
+        return;
+      }
+    }
+
+    setFiringEvent(true);
+    setEventsError(null);
+    setFireResultMsg(null);
+    try {
+      const res = await apiClient<{ eventKey?: string; workflowsTriggered?: number }>(
+        '/api/custom-events/fire',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            eventKey: key,
+            ...(firePhone.trim() ? { phone: firePhone.trim() } : {}),
+            ...(fireCustomerName.trim() ? { customerName: fireCustomerName.trim() } : {}),
+            properties: parsedProps
+          })
+        }
+      );
+      const count = Number(res.workflowsTriggered || 0);
+      setFireResultMsg(
+        `Fired "${res.eventKey || key}" — triggered ${count} ${count === 1 ? 'workflow' : 'workflows'}`
+      );
+      await loadCustomEventsList();
+      void refreshStudioHealth();
+    } catch (err: unknown) {
+      setEventsError(getErrorMessage(err, 'Failed to fire custom event'));
+    } finally {
+      setFiringEvent(false);
+    }
   };
 
   const filteredPalette = useMemo(() => {
@@ -1250,6 +1547,27 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLibraryOpen(false);
+                  setDiagnosticsOpen(false);
+                  setSelectedNodeIds([]);
+                  setInspectedNodeId(null);
+                  setRightOverlay((v) => (v === 'events' ? 'none' : 'events'));
+                }}
+                aria-label="Custom Events Registry"
+                data-tahoe-tooltip="Custom Events Registry & Fire Test"
+                className={`flex items-center gap-1 h-8 px-2.5 rounded-xl text-[12px] font-semibold cursor-pointer transition ${
+                  rightOverlay === 'events'
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                    : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>Events</span>
               </button>
 
               {/* Open Workflow Tabs (shown when switching multiple workflows) */}
@@ -1487,11 +1805,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             </div>
           </div>
 
-          {/* Quiet Contextual Next-Step Strip Linked to Suggestions Engine */}
+          {/* Quiet Contextual Next-Step Strip Linked to Suggestions Engine (Desktop & Tablet) */}
           {activeWorkflowGuidance && (
             <div
               data-testid="studio-next-step-strip"
-              className="px-2.5 pt-1.5 flex items-center justify-between gap-3 text-[12px]"
+              className="hidden md:flex px-2.5 pt-1.5 items-center justify-between gap-3 text-[12px]"
             >
               <span
                 className={`whitespace-normal break-words font-medium ${activeWorkflowGuidance.tone === 'error'
@@ -1599,13 +1917,13 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
         {/* Main Canvas & Floating Drawers Workspace */}
         <div className="relative flex-1 flex overflow-hidden">
-          {/* Palette Toggle Pill when collapsed */}
+          {/* Palette Toggle Pill when collapsed (Desktop & Tablet only — phones use '+' on cards) */}
           {!paletteOpen && (
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               title="Open building blocks palette"
-              className={`absolute top-3 left-3 z-20 flex items-center gap-1.5 h-9 px-3 rounded-2xl text-[12px] font-medium text-slate-800 dark:text-white cursor-pointer ${styles.glassPanel}`}
+              className={`hidden md:flex absolute top-3 left-3 z-20 items-center gap-1.5 h-9 px-3 rounded-2xl text-[12px] font-medium text-slate-800 dark:text-white cursor-pointer ${styles.glassPanel}`}
             >
               <PanelLeftOpen className="w-4 h-4" />
               <span>Blocks</span>
@@ -1735,81 +2053,119 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 </div>
               </div>
             ) : (
-              <WorkflowCanvas
-                nodes={activeNodes}
-                edges={activeEdges}
-                selectedNodeIds={selectedNodeIds}
-                selectedEdgeId={selectedEdgeId}
-                highlightedNodeId={highlightedNodeId}
-                diagnosticsByNode={diagnostics.byNodeId}
-                simTraceState={simTraceState}
-                fitViewNonce={fitViewNonce}
-                isDarkMode={isDarkMode}
-                rightDrawerOffsetPx={
-                  rightOverlay === 'simulator'
-                    ? 400
-                    : rightOverlay === 'runs'
-                    ? 380
-                    : inspectedNode
-                    ? 340
-                    : 0
-                }
-                onSelectNodes={(ids) => {
-                  setSelectedNodeIds(ids);
-                  if (ids.length === 0 || ids.length > 1) setInspectedNodeId(null);
-                  if (ids.length > 0) setRightOverlay('none');
-                }}
-                onInspectNode={(nodeId) => {
-                  setInspectedNodeId(nodeId);
-                  if (nodeId) {
-                    setSelectedNodeIds([nodeId]);
-                    setRightOverlay('none');
-                  }
-                }}
-                onSelectEdge={(eid) => setSelectedEdgeId(eid)}
-                onMoveNodes={(positions, label) => {
-                  const next = activeNodes.map((n) =>
-                    positions[n.id] ? { ...n, position: positions[n.id] } : n
-                  );
-                  commitGraphEdit(next, activeEdges, label || 'Move node');
-                }}
-                onDropPaletteNode={(type, pos) => handleAddNodeAtPosition(type, pos)}
-                onConnectEdge={(sourceId, sourceHandle, targetId, label) => {
-                  if (sourceId === targetId) return;
-                  const alreadyExists = activeEdges.some(
-                    (e) =>
-                      e.source === sourceId &&
-                      e.target === targetId &&
-                      (e.sourceHandle || 'default') === (sourceHandle || 'default')
-                  );
-                  if (alreadyExists) return;
-                  const newEdge: WorkflowEdgeData = {
-                    id: createId('e'),
-                    source: sourceId,
-                    target: targetId,
-                    sourceHandle: sourceHandle || 'default',
-                    label: label || undefined
-                  };
-                  commitGraphEdit(activeNodes, [...activeEdges, newEdge], 'Connect step');
-                }}
-                onDeleteNode={(nodeId) => handleDeleteNodes([nodeId])}
-                onDeleteEdge={(edgeId) => {
-                  commitGraphEdit(
-                    activeNodes,
-                    activeEdges.filter((e) => e.id !== edgeId),
-                    'Remove wire'
-                  );
-                  setSelectedEdgeId(null);
-                }}
-                onUpdateEdgeLabel={(edgeId, label) => {
-                  commitGraphEdit(
-                    activeNodes,
-                    activeEdges.map((e) => (e.id === edgeId ? { ...e, label } : e)),
-                    'Rename branch',
-                    false
-                  );
-                }}
-              />
+              <>
+                {/* Phone-only Fixed Vertical Linear Flow Builder (< 768px) */}
+                <div className="block md:hidden h-full">
+                  <MobileVerticalFlowCanvas
+                    nodes={activeNodes}
+                    edges={activeEdges}
+                    selectedNodeIds={selectedNodeIds}
+                    diagnosticsByNode={diagnostics.byNodeId}
+                    isDarkMode={Boolean(isDarkMode)}
+                    onSelectNode={(nodeId) => {
+                      setSelectedNodeIds(nodeId ? [nodeId] : []);
+                      if (!nodeId) setInspectedNodeId(null);
+                    }}
+                    onInspectNode={(nodeId) => {
+                      setInspectedNodeId(nodeId);
+                      setSelectedNodeIds([nodeId]);
+                      setRightOverlay('none');
+                    }}
+                    onChangeNode={(updated) => {
+                      commitGraphEdit(
+                        activeNodes.map((n) => (n.id === updated.id ? updated : n)),
+                        activeEdges,
+                        `Configure ${updated.label}`,
+                        false
+                      );
+                    }}
+                    onInsertStepAfter={handleInsertMobileStepAfter}
+                    onDeleteNode={(nodeId) => {
+                      if (inspectedNodeId === nodeId) setInspectedNodeId(null);
+                      handleDeleteNodes([nodeId]);
+                    }}
+                  />
+                </div>
+
+                {/* Desktop & Tablet 2D Interactive Canvas (>= 768px) */}
+                <div className="hidden md:block h-full">
+                  <WorkflowCanvas
+                    nodes={activeNodes}
+                    edges={activeEdges}
+                    selectedNodeIds={selectedNodeIds}
+                    selectedEdgeId={selectedEdgeId}
+                    highlightedNodeId={highlightedNodeId}
+                    diagnosticsByNode={diagnostics.byNodeId}
+                    simTraceState={simTraceState}
+                    fitViewNonce={fitViewNonce}
+                    isDarkMode={isDarkMode}
+                    rightDrawerOffsetPx={
+                      rightOverlay === 'simulator' || rightOverlay === 'events'
+                        ? 400
+                        : rightOverlay === 'runs'
+                        ? 380
+                        : inspectedNode
+                        ? 340
+                        : 0
+                    }
+                    onSelectNodes={(ids) => {
+                      setSelectedNodeIds(ids);
+                      if (ids.length === 0 || ids.length > 1) setInspectedNodeId(null);
+                      if (ids.length > 0) setRightOverlay('none');
+                    }}
+                    onInspectNode={(nodeId) => {
+                      setInspectedNodeId(nodeId);
+                      if (nodeId) {
+                        setSelectedNodeIds([nodeId]);
+                        setRightOverlay('none');
+                      }
+                    }}
+                    onSelectEdge={(eid) => setSelectedEdgeId(eid)}
+                    onMoveNodes={(positions, label) => {
+                      const next = activeNodes.map((n) =>
+                        positions[n.id] ? { ...n, position: positions[n.id] } : n
+                      );
+                      commitGraphEdit(next, activeEdges, label || 'Move node');
+                    }}
+                    onDropPaletteNode={(type, pos) => handleAddNodeAtPosition(type, pos)}
+                    onConnectEdge={(sourceId, sourceHandle, targetId, label) => {
+                      if (sourceId === targetId) return;
+                      const alreadyExists = activeEdges.some(
+                        (e) =>
+                          e.source === sourceId &&
+                          e.target === targetId &&
+                          (e.sourceHandle || 'default') === (sourceHandle || 'default')
+                      );
+                      if (alreadyExists) return;
+                      const newEdge: WorkflowEdgeData = {
+                        id: createId('e'),
+                        source: sourceId,
+                        target: targetId,
+                        sourceHandle: sourceHandle || 'default',
+                        label: label || undefined
+                      };
+                      commitGraphEdit(activeNodes, [...activeEdges, newEdge], 'Connect step');
+                    }}
+                    onDeleteNode={(nodeId) => handleDeleteNodes([nodeId])}
+                    onDeleteEdge={(edgeId) => {
+                      commitGraphEdit(
+                        activeNodes,
+                        activeEdges.filter((e) => e.id !== edgeId),
+                        'Remove wire'
+                      );
+                      setSelectedEdgeId(null);
+                    }}
+                    onUpdateEdgeLabel={(edgeId, label) => {
+                      commitGraphEdit(
+                        activeNodes,
+                        activeEdges.map((e) => (e.id === edgeId ? { ...e, label } : e)),
+                        'Rename branch',
+                        false
+                      );
+                    }}
+                  />
+                </div>
+              </>
             )}
 
             {/* Overlays (strictly unobscured canvas behind floating glass drawers) */}
@@ -1842,9 +2198,12 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 <NodeInspectorPanel
                   node={inspectedNode}
                   tenant={tenant}
+                  nodeDiagnostic={diagnostics.byNodeId[inspectedNode.id]}
                   templates={inspectorTemplates}
                   tenantTags={inspectorTags}
                   tenantAgents={inspectorAgents}
+                  broadcastGroups={inspectorBroadcastGroups}
+                  customEvents={inspectorCustomEvents}
                   onChangeNode={(updated) => {
                     commitGraphEdit(
                       activeNodes.map((n) => (n.id === updated.id ? updated : n)),
@@ -1927,7 +2286,388 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   }}
                 />
               )}
+
+              {rightOverlay === 'events' && (
+                <motion.aside
+                  initial={{ x: 400, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  exit={{ x: 400, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 440, damping: 38, mass: 0.85 }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[400px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-xl"
+                >
+                  <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white leading-snug">
+                        Custom Events
+                      </h3>
+                      <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+                        Register event keys and fire test triggers
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void loadCustomEventsList()}
+                        data-tahoe-tooltip="Refresh custom events"
+                        aria-label="Refresh custom events"
+                        className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${eventsLoading ? 'animate-spin' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRightOverlay('none')}
+                        data-tahoe-tooltip="Close custom events"
+                        aria-label="Close custom events"
+                        className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="px-4 pb-3">
+                    <SalonSegmentedControl
+                      layoutId="automation-custom-events-tab"
+                      ariaLabel="Custom events mode"
+                      compact={false}
+                      equalWidth
+                      className="w-full"
+                      value={customEventsTab}
+                      onChange={setCustomEventsTab}
+                      options={[
+                        { value: 'registry', label: 'Registry' },
+                        { value: 'fire', label: 'Fire Test' }
+                      ]}
+                    />
+                  </div>
+
+                  <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-3 ${styles.customScroll}`}>
+                    {eventsError && (
+                      <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11.5px]">
+                        {eventsError}
+                      </div>
+                    )}
+
+                    {customEventsTab === 'registry' ? (
+                      <>
+                        <form
+                          onSubmit={handleSaveCustomEvent}
+                          className="p-3.5 rounded-2xl bg-white/90 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-semibold text-slate-900 dark:text-white">
+                              {editingEventId ? 'Edit Custom Event' : 'Register New Event'}
+                            </span>
+                            {editingEventId && (
+                              <button
+                                type="button"
+                                onClick={resetEventForm}
+                                className="text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                              >
+                                Cancel Edit
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                                Display Name
+                              </label>
+                              <input
+                                type="text"
+                                value={eventNameInput}
+                                onChange={(e) => {
+                                  const nextName = e.target.value;
+                                  setEventNameInput(nextName);
+                                  if (!eventKeyTouched && !editingEventId) {
+                                    setEventKeyInput(
+                                      nextName.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_')
+                                    );
+                                  }
+                                }}
+                                placeholder="Consultation Done"
+                                className="w-full px-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                                Event Key
+                              </label>
+                              <input
+                                type="text"
+                                value={eventKeyInput}
+                                onChange={(e) => {
+                                  setEventKeyTouched(true);
+                                  setEventKeyInput(e.target.value);
+                                }}
+                                placeholder="consultation_done"
+                                className="w-full px-2.5 py-1.5 text-[12px] font-mono rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                              Description (optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={eventDescInput}
+                              onChange={(e) => setEventDescInput(e.target.value)}
+                              placeholder="Fired after specialist marks visit complete"
+                              className="w-full px-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                              Properties Schema JSON (optional)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={eventSchemaInput}
+                              onChange={(e) => setEventSchemaInput(e.target.value)}
+                              placeholder='{"plan": "string", "amount": "number"}'
+                              className="w-full px-2.5 py-1.5 text-[12px] font-mono rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                            />
+                          </div>
+                          <div className="flex justify-end">
+                            <button
+                              type="submit"
+                              disabled={savingEvent}
+                              className="h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {savingEvent
+                                ? 'Saving'
+                                : editingEventId
+                                ? 'Update Event'
+                                : 'Register Event'}
+                            </button>
+                          </div>
+                        </form>
+
+                        <div className="space-y-2">
+                          {eventsLoading ? (
+                            <div className="py-8 text-center text-[12px] text-slate-500 dark:text-zinc-400">
+                              Loading custom events
+                            </div>
+                          ) : inspectorCustomEvents.length === 0 ? (
+                            <div className="py-8 text-center text-[12px] text-slate-500 dark:text-zinc-400 px-3">
+                              No custom events registered yet. Add one above to trigger workflows via API or automation steps
+                            </div>
+                          ) : (
+                            inspectorCustomEvents.map((ev) => (
+                              <div
+                                key={ev._id}
+                                className="p-3 rounded-2xl bg-white/90 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] space-y-1.5"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                      {ev.name}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-[#008069] dark:text-emerald-400 break-all">
+                                      {ev.key}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setFireEventKey(ev.key);
+                                        setFireResultMsg(null);
+                                        setEventsError(null);
+                                        setCustomEventsTab('fire');
+                                      }}
+                                      data-tahoe-tooltip="Fire test event"
+                                      aria-label={`Fire test for ${ev.name}`}
+                                      className="h-7 px-2 rounded-lg bg-[#008069]/10 hover:bg-[#008069]/20 text-[#008069] dark:text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Send className="w-3 h-3" />
+                                      <span>Fire</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingEventId(ev._id);
+                                        setEventNameInput(ev.name);
+                                        setEventKeyInput(ev.key);
+                                        setEventKeyTouched(true);
+                                        setEventDescInput(ev.description || '');
+                                        setEventSchemaInput(
+                                          ev.propertiesSchema &&
+                                            Object.keys(ev.propertiesSchema).length > 0
+                                            ? JSON.stringify(ev.propertiesSchema, null, 2)
+                                            : ''
+                                        );
+                                      }}
+                                      data-tahoe-tooltip="Edit custom event"
+                                      aria-label={`Edit ${ev.name}`}
+                                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) =>
+                                        setConfirmDeleteEvent({
+                                          id: ev._id,
+                                          name: ev.name,
+                                          anchorEl: e.currentTarget
+                                        })
+                                      }
+                                      data-tahoe-tooltip="Delete custom event"
+                                      aria-label={`Delete ${ev.name}`}
+                                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                                {ev.description && (
+                                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 whitespace-normal break-words">
+                                    {ev.description}
+                                  </p>
+                                )}
+                                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 flex items-center justify-between tabular-nums pt-0.5">
+                                  <span>Triggered: {ev.triggerCount ?? 0}</span>
+                                  <span>
+                                    {ev.lastFiredAt
+                                      ? `Last: ${new Date(ev.lastFiredAt).toLocaleString()}`
+                                      : 'Never fired'}
+                                  </span>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <form
+                        onSubmit={handleFireCustomEvent}
+                        className="p-3.5 rounded-2xl bg-white/90 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] space-y-3"
+                      >
+                        {inspectorCustomEvents.length > 0 && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                              Registered Event
+                            </label>
+                            <SalonSelect
+                              hoverHighlightTone="default"
+                              value={
+                                inspectorCustomEvents.some((ev) => ev.key === fireEventKey)
+                                  ? fireEventKey
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                if (e.target.value) setFireEventKey(e.target.value);
+                              }}
+                              className="w-full px-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100"
+                            >
+                              <option value="">Choose registered event</option>
+                              {inspectorCustomEvents.map((ev) => (
+                                <option key={ev._id} value={ev.key}>
+                                  {ev.name} ({ev.key})
+                                </option>
+                              ))}
+                            </SalonSelect>
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                            Event Key
+                          </label>
+                          <input
+                            type="text"
+                            value={fireEventKey}
+                            onChange={(e) => setFireEventKey(e.target.value)}
+                            placeholder="e.g. consultation_completed"
+                            className="w-full px-2.5 py-1.5 text-[12px] font-mono rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                              Contact Phone (optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={firePhone}
+                              onChange={(e) => setFirePhone(e.target.value)}
+                              placeholder="+91 98765 43210"
+                              className="w-full px-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                              Contact Name (optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={fireCustomerName}
+                              onChange={(e) => setFireCustomerName(e.target.value)}
+                              placeholder="Ananya Sharma"
+                              className="w-full px-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                            Event Properties JSON
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={firePropsJson}
+                            onChange={(e) => setFirePropsJson(e.target.value)}
+                            placeholder='{"plan": "Gold", "amount": 2500}'
+                            className="w-full px-2.5 py-1.5 text-[12px] font-mono rounded-xl bg-white/85 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none"
+                          />
+                        </div>
+
+                        {fireResultMsg && (
+                          <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-800 dark:text-emerald-300 text-[11.5px] font-medium tabular-nums">
+                            {fireResultMsg}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={firingEvent}
+                          className="w-full h-9 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{firingEvent ? 'Firing Event' : 'Fire Custom Event'}</span>
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </motion.aside>
+              )}
             </AnimatePresence>
+
+            <TahoeConfirmPopover
+              open={Boolean(confirmDeleteEvent)}
+              title="Delete Custom Event?"
+              description={
+                confirmDeleteEvent
+                  ? `Remove "${confirmDeleteEvent.name}" from the event registry? Existing workflows will keep their trigger key.`
+                  : ''
+              }
+              confirmLabel="Delete Event"
+              tone="danger"
+              accentTheme="teal"
+              anchorEl={confirmDeleteEvent?.anchorEl ?? null}
+              onCancel={() => setConfirmDeleteEvent(null)}
+              onConfirm={async () => {
+                if (!confirmDeleteEvent) return;
+                const targetId = confirmDeleteEvent.id;
+                setConfirmDeleteEvent(null);
+                await handleDeleteCustomEvent(targetId);
+              }}
+            />
 
             <TahoeConfirmPopover
               open={Boolean(pendingCloseTab)}

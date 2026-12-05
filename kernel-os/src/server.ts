@@ -12,9 +12,12 @@ import multer from 'multer';
 
 // Core Engine Webhook, Queue & Messaging
 import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './core/webhook/webhookRouter';
-import { handleCronDispatch } from './core/queue/dispatchEngine';
+import omnichannelRouter, { dispatchInstagramReply } from './core/webhook/omnichannelRouter';
+import whatsappCallingRouter from './core/messaging/whatsappCallingRouter';
+import { handleCronDispatch, runWeeklyWorkflowScheduler } from './core/queue/dispatchEngine';
 import { sendWhatsAppSmartMessage } from './core/messaging/smartInterceptor';
-import { canUserViewCustomer } from './core/messaging/leadRoutingService';
+import { uploadWhatsAppMedia, validateLocationPayload } from './core/messaging/mediaAndTypingHelper';
+import { canUserViewCustomer, resolvePodUserIds } from './core/messaging/leadRoutingService';
 import { uploadDirectBufferToR2 } from './core/media/r2StorageService';
 import { handleReviewRedirectProxy } from './connectors/reputation/reviewConnector';
 import {
@@ -25,6 +28,7 @@ import {
   syncTenantTemplates,
   seedDefaultTemplatesIfEmpty,
   submitTemplateToMeta,
+  editTemplateOnMeta,
   fetchMetaTemplateLibrary,
   installLibraryTemplates,
   ensureAndSubmitSalonFixedTemplates,
@@ -44,7 +48,7 @@ import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimite
 // Feature Routers
 import adminRouter from './core/admin/adminRouter';
 import rolesRouter from './core/auth/rolesRouter';
-import campaignRouter from './core/campaign/campaignRouter';
+import campaignRouter, { broadcastGroupsRouter } from './core/campaign/campaignRouter';
 import customerRouter from './core/messaging/customerRouter';
 import groupRouter from './core/messaging/groupRouter';
 import flowRouter from './core/messaging/flowRouter';
@@ -55,8 +59,10 @@ import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
 import { developerPortalRouter, publicV1Router } from './core/dev/developerApiRouter';
 import { testPipoAiBrain } from './core/ai/aiReplyEngine';
+import aiAgentsRouter, { applyAiConfigUpdates, sanitizeAiConfigResponse } from './core/ai/aiAgentsRouter';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
-import workflowRouter from './core/automation/workflowRouter';
+import workflowRouter, { customEventsRouter } from './core/automation/workflowRouter';
+import { triggerWorkflowsForEvent } from './core/automation/workflowEngine';
 import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
@@ -64,11 +70,13 @@ import { getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInpu
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
 import realtimeEventRouter from './core/events/realtimeEventHub';
+import { broadcastRealtimeEvent } from './core/events/pusherService';
 
 // Tenant, Adapters & Wallet
 import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
 import Snippet from './core/messaging/Snippet';
 import Customer from './core/messaging/Customer';
+import Message from './core/messaging/Message';
 import { adaptersRegistry, getAdapterForVertical } from './adapters';
 import WalletTransaction from './core/wallet/WalletTransaction';
 import { getAvailableSlots, holdSlot, confirmReservation } from './connectors/calendar/slotReservationEngine';
@@ -182,6 +190,7 @@ app.use('/api/roles', rolesRouter);
 
 // ── 10. BROADCAST CAMPAIGN & SEGMENTATION ROUTES ──────────────────────────────
 app.use('/api/campaigns', tenantApiLimiter, campaignRouter);
+app.use('/api/broadcast-groups', tenantApiLimiter, broadcastGroupsRouter);
 
 // ── 11. CUSTOMER CRM & CONVERSATION ROUTES ────────────────────────────────────
 app.use('/api/customers', tenantApiLimiter, customerRouter);
@@ -206,8 +215,10 @@ app.use('/api/payments', tenantApiLimiter, paymentsRouter);
 
 // ── 17. VISUAL WORKFLOW AUTOMATION (Bot Studio) ──────────────────────────────
 app.use('/api/workflows', tenantApiLimiter, workflowRouter);
+app.use('/api/custom-events', tenantApiLimiter, customEventsRouter);
 
-// ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT ──────────────────────────────
+// ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT & AI AGENTS BYOK ─────────────
+app.use('/api/ai', tenantApiLimiter, aiAgentsRouter);
 app.use('/api/pipo/site-visit', tenantApiLimiter, siteVisitRouter);
 app.use('/api/pipo', tenantApiLimiter, pipoRouter);
 
@@ -226,6 +237,11 @@ app.use('/api/events', realtimeEventRouter);
 // ── 17G. DEVELOPER PORTAL (API KEYS, WEBHOOKS, SLA) & PUBLIC API V1 ──────────
 app.use('/api/developer', tenantApiLimiter, developerPortalRouter);
 app.use('/api/v1', publicV1Router);
+
+// ── 17H. OMNICHANNEL (IG DM + PORTAL LEADS) & WHATSAPP CALLING (BACKEND-ONLY) ──
+app.use('/api/webhook', omnichannelRouter);
+app.use('/api/omnichannel', omnichannelRouter);
+app.use('/api/whatsapp-calling', tenantApiLimiter, whatsappCallingRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
@@ -296,11 +312,12 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
       Tenant.findById(req.body.tenantId).select('channels settings').lean(),
       req.user.userId
         ? User.findById(req.user.userId)
-            .select('_id role assignedChannelId chatVisibilityOverride assignedQueues')
+            .select('_id role assignedChannelId chatVisibilityOverride assignedQueues managerId')
             .lean()
         : Promise.resolve(null),
     ]);
-    if (scopedCust && !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: scopedCust })) {
+    const podUserIds = await resolvePodUserIds(scopeUser as any, req.body.tenantId);
+    if (scopedCust && !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: scopedCust, podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
   }
@@ -324,8 +341,36 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
         (senderUser as any)?.name ||
         (req.user.email ? req.user.email.split('@')[0] : undefined);
     }
+
+    // Route Instagram DM threads directly to Graph IG Messaging
+    if (req.body.customerId && mongoose.Types.ObjectId.isValid(String(req.body.customerId))) {
+      const targetCustomer = await Customer.findOne({
+        _id: req.body.customerId,
+        tenantId: req.body.tenantId,
+        isDeleted: { $ne: true },
+      }).lean();
+      if (targetCustomer && (targetCustomer as any).sourceChannel === 'instagram') {
+        const targetTenant = await Tenant.findById(req.body.tenantId).lean();
+        if (!targetTenant) return res.status(404).json({ error: 'Tenant not found.' });
+        const igResult = await dispatchInstagramReply({
+          tenant: targetTenant,
+          customer: targetCustomer,
+          text: String(req.body.customText || '').trim(),
+          senderName: resolvedSenderName,
+          senderId: req.user?.userId,
+        });
+        return res.status(200).json(igResult);
+      }
+    }
+
+    let validatedLocation: ReturnType<typeof validateLocationPayload> | undefined;
+    if (req.body.location !== undefined) {
+      validatedLocation = validateLocationPayload(req.body.location);
+    }
+
     const result = await sendWhatsAppSmartMessage({
       ...req.body,
+      ...(validatedLocation ? { location: validatedLocation } : {}),
       userRole: req.user?.role,
       senderId: req.user?.userId,
       senderName: resolvedSenderName,
@@ -336,6 +381,135 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
     return res.status(status).json({ error: err.message });
   } finally {
     await releaseLock(conversationLockKey, lockToken);
+  }
+});
+
+const generalMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 16 * 1024 * 1024 },
+});
+
+app.post(
+  '/api/media/upload',
+  tenantApiLimiter,
+  requireAuth,
+  requireActiveBilling,
+  generalMediaUpload.any(),
+  async (req, res) => {
+    if (req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Access denied: Read-only accounts cannot upload media.' });
+    }
+
+    const targetTenantId =
+      req.user!.role === 'SUPER_ADMIN'
+        ? String(req.body?.tenantId || req.query?.tenantId || req.user!.tenantId || '')
+        : String(req.user!.tenantId || '');
+
+    if (!targetTenantId) {
+      return res.status(400).json({ error: 'tenantId is required.' });
+    }
+    if (
+      req.user!.role !== 'SUPER_ADMIN' &&
+      req.body?.tenantId &&
+      String(req.body.tenantId) !== req.user!.tenantId
+    ) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED',
+      });
+    }
+
+    try {
+      const files = Array.isArray((req as any).files) ? ((req as any).files as Express.Multer.File[]) : [];
+      const uploadedFile = req.file || files[0];
+      if (!uploadedFile || !uploadedFile.buffer || uploadedFile.buffer.length === 0) {
+        return res.status(400).json({ error: 'Multipart file ("file" or "media") is required.' });
+      }
+      const channelId =
+        typeof req.body?.channelId === 'string'
+          ? req.body.channelId
+          : typeof req.query?.channelId === 'string'
+          ? req.query.channelId
+          : undefined;
+
+      const result = await uploadWhatsAppMedia({
+        tenantId: targetTenantId,
+        channelId,
+        buffer: uploadedFile.buffer,
+        mimeType: uploadedFile.mimetype || 'application/octet-stream',
+        fileName: uploadedFile.originalname,
+      });
+
+      return res.status(200).json({
+        success: true,
+        ...result,
+        mimeType: uploadedFile.mimetype,
+        fileName: uploadedFile.originalname,
+        sizeBytes: uploadedFile.size,
+      });
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message || 'Failed to upload media.' });
+    }
+  }
+);
+
+app.get('/api/messages/:messageId/status', tenantApiLimiter, requireAuth, async (req, res) => {
+  try {
+    const rawId = String(req.params.messageId || '').trim();
+    const tenantId =
+      req.user!.role === 'SUPER_ADMIN'
+        ? ((req.query?.tenantId as string) || req.user!.tenantId)
+        : req.user!.tenantId;
+
+    const filter: Record<string, any> = {
+      isDeleted: { $ne: true },
+      $or: [
+        ...(mongoose.Types.ObjectId.isValid(rawId) ? [{ _id: new mongoose.Types.ObjectId(rawId) }] : []),
+        { whatsappMessageId: rawId },
+      ],
+    };
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      filter.tenantId = new mongoose.Types.ObjectId(tenantId);
+    }
+
+    const msg = await Message.findOne(filter)
+      .select('tenantId customerId status direction messageType whatsappMessageId errorCode errorDetails createdAt updatedAt')
+      .lean();
+    if (!msg) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+
+    if (req.user?.role === 'AGENT' && msg.customerId) {
+      const [scopedCust, scopeTenant, scopeUser] = await Promise.all([
+        Customer.findOne({ _id: msg.customerId, tenantId: msg.tenantId, isDeleted: { $ne: true } })
+          .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+          .lean(),
+        Tenant.findById(msg.tenantId).select('channels settings').lean(),
+        req.user.userId
+          ? User.findById(req.user.userId)
+              .select('_id role assignedChannelId chatVisibilityOverride assignedQueues managerId')
+              .lean()
+          : Promise.resolve(null),
+      ]);
+      const podUserIds = await resolvePodUserIds(scopeUser as any, String(msg.tenantId));
+      if (scopedCust && !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: scopedCust, podUserIds })) {
+        return res.status(403).json({ error: 'Access denied: message is outside your visibility scope.' });
+      }
+    }
+
+    return res.status(200).json({
+      messageId: msg._id,
+      whatsappMessageId: msg.whatsappMessageId || null,
+      status: msg.status,
+      direction: msg.direction,
+      messageType: msg.messageType,
+      errorCode: msg.errorCode ?? null,
+      errorDetails: msg.errorDetails ?? null,
+      createdAt: msg.createdAt,
+      updatedAt: msg.updatedAt,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch message status.' });
   }
 });
 
@@ -447,11 +621,12 @@ app.post(
         Tenant.findById(bodyTenantId).select('channels settings').lean(),
         req.user.userId
           ? User.findById(req.user.userId)
-              .select('_id role assignedChannelId chatVisibilityOverride assignedQueues')
+              .select('_id role assignedChannelId chatVisibilityOverride assignedQueues managerId')
               .lean()
           : Promise.resolve(null),
       ]);
-      if (!canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer })) {
+      const podUserIds = await resolvePodUserIds(scopeUser as any, bodyTenantId);
+      if (!canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer, podUserIds })) {
         return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
       }
     }
@@ -589,6 +764,12 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
           chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
           autoAssignPolicy: tenant.settings?.autoAssignPolicy || 'round_robin',
           roundRobinOnlineOnly: Boolean(tenant.settings?.roundRobinOnlineOnly),
+          slaAutoReassignEnabled: Boolean(tenant.settings?.slaAutoReassignEnabled),
+          slaReassignMinutes: tenant.settings?.slaReassignMinutes ?? 5,
+          missedCallWhatsappFallbackEnabled: tenant.settings?.missedCallWhatsappFallbackEnabled !== false,
+          quickReplyPresets: Array.isArray(tenant.settings?.quickReplyPresets)
+            ? tenant.settings.quickReplyPresets
+            : [],
         },
       },
       customFields: adapter.getCustomFieldDefinitions(),
@@ -1021,6 +1202,118 @@ app.post('/api/tenants/:slug/templates/auto-submit-salon', requireAuth, requireR
   }
 });
 
+app.patch('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({
+        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+        code: 'TENANT_ACCESS_DENIED'
+      });
+    }
+
+    const existing = await MetaTemplate.findOne({
+      $or: [
+        ...(mongoose.isValidObjectId(req.params.id) ? [{ _id: req.params.id }] : []),
+        { name: req.params.id }
+      ],
+      tenantId: tenant._id
+    }).lean();
+    if (!existing) return res.status(404).json({ error: 'Template not found.' });
+
+    let nextCategory: TemplateCategory | undefined;
+    if (req.body?.category !== undefined) {
+      const upperCat = String(req.body.category).trim().toUpperCase() as TemplateCategory;
+      if (!['MARKETING', 'UTILITY', 'AUTHENTICATION'].includes(upperCat)) {
+        return res.status(400).json({
+          error: 'Invalid category. Allowed values: MARKETING, UTILITY, AUTHENTICATION.'
+        });
+      }
+      nextCategory = upperCat;
+    }
+
+    let components: any[] | undefined = Array.isArray(req.body?.components) ? req.body.components : undefined;
+    if (
+      !components &&
+      (req.body?.bodyText !== undefined ||
+        req.body?.headerText !== undefined ||
+        req.body?.headerType !== undefined ||
+        req.body?.footerText !== undefined ||
+        req.body?.buttons !== undefined)
+    ) {
+      const built: any[] = [];
+      const existingHeader = (existing.components || []).find((c: any) => c.type === 'HEADER');
+      const existingBody = (existing.components || []).find((c: any) => c.type === 'BODY');
+      const existingFooter = (existing.components || []).find((c: any) => c.type === 'FOOTER');
+      const existingButtons = (existing.components || []).find((c: any) => c.type === 'BUTTONS');
+
+      const nextHeaderType = req.body?.headerType
+        ? String(req.body.headerType).trim().toUpperCase()
+        : existingHeader?.format || 'NONE';
+      const nextHeaderText =
+        req.body?.headerText !== undefined ? String(req.body.headerText).trim() : existingHeader?.text || '';
+
+      if (nextHeaderType && nextHeaderType !== 'NONE') {
+        if (nextHeaderType === 'TEXT' && nextHeaderText) {
+          built.push({ type: 'HEADER', format: 'TEXT', text: nextHeaderText.slice(0, 60) });
+        } else if (['IMAGE', 'VIDEO', 'DOCUMENT', 'LOCATION'].includes(nextHeaderType)) {
+          built.push({
+            type: 'HEADER',
+            format: nextHeaderType,
+            ...(existingHeader?.example ? { example: existingHeader.example } : {}),
+          });
+        }
+      }
+
+      const nextBodyText =
+        req.body?.bodyText !== undefined ? String(req.body.bodyText).trim() : existingBody?.text || '';
+      if (!nextBodyText) {
+        return res.status(400).json({ error: 'Template bodyText cannot be empty.' });
+      }
+      if (nextBodyText.length > 1024) {
+        return res.status(400).json({ error: 'Template body text cannot exceed 1024 characters.' });
+      }
+      built.push({ type: 'BODY', text: nextBodyText });
+
+      const nextFooter =
+        req.body?.footerText !== undefined ? String(req.body.footerText).trim() : existingFooter?.text || '';
+      if (nextFooter) {
+        built.push({ type: 'FOOTER', text: nextFooter.slice(0, 60) });
+      }
+
+      if (Array.isArray(req.body?.buttons)) {
+        if (req.body.buttons.length > 0) {
+          built.push({ type: 'BUTTONS', buttons: req.body.buttons });
+        }
+      } else if (existingButtons?.buttons?.length) {
+        built.push(existingButtons);
+      }
+
+      components = built;
+    }
+
+    const result = await editTemplateOnMeta({
+      tenantId: tenant._id.toString(),
+      templateId: req.params.id,
+      components,
+      category: nextCategory,
+      displayName: req.body?.displayName,
+    });
+
+    return res.status(200).json({
+      message: result.liveMetaUpdated
+        ? 'Template edit submitted to Meta Graph API and persisted locally.'
+        : 'Template updated in local library.',
+      template: result.template,
+      liveMetaUpdated: result.liveMetaUpdated,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
 app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
@@ -1333,13 +1626,7 @@ app.get('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
     }
 
     return res.status(200).json({
-      aiConfig: tenant.aiConfig || {
-        enabled: true,
-        provider: 'gemini',
-        model: 'gemini-3.1-flash-lite',
-        temperature: 0.2,
-        maxTokens: 220
-      }
+      aiConfig: sanitizeAiConfigResponse(tenant.aiConfig)
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -1355,46 +1642,17 @@ app.put('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const {
-      enabled,
-      provider,
-      model,
-      customEndpoint,
-      customApiKey,
-      systemPromptOverride,
-      knowledgeBaseText,
-      temperature,
-      maxTokens
-    } = req.body;
-
-    if (!tenant.aiConfig) {
-      tenant.aiConfig = {
-        enabled: true,
-        provider: 'gemini',
-        model: 'gemini-3.1-flash-lite',
-        temperature: 0.2,
-        maxTokens: 220
-      };
-    }
-
-    if (enabled !== undefined) tenant.aiConfig.enabled = enabled;
-    if (provider !== undefined) tenant.aiConfig.provider = provider;
-    if (model !== undefined) tenant.aiConfig.model = model;
-    if (customEndpoint !== undefined) tenant.aiConfig.customEndpoint = customEndpoint;
-    if (customApiKey !== undefined) tenant.aiConfig.customApiKey = customApiKey;
-    if (systemPromptOverride !== undefined) tenant.aiConfig.systemPromptOverride = systemPromptOverride;
-    if (knowledgeBaseText !== undefined) tenant.aiConfig.knowledgeBaseText = knowledgeBaseText;
-    if (temperature !== undefined) tenant.aiConfig.temperature = temperature;
-    if (maxTokens !== undefined) tenant.aiConfig.maxTokens = maxTokens;
-
+    applyAiConfigUpdates(tenant, req.body || {});
     await tenant.save();
+    await invalidateTenantCache(tenant);
 
     return res.status(200).json({
       message: 'AI Model & Knowledge Base configuration updated.',
-      aiConfig: tenant.aiConfig
+      aiConfig: sanitizeAiConfigResponse(tenant.aiConfig)
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    const status = Number(err?.status) || (String(err?.message || '').includes('Custom AI endpoint') ? 400 : 500);
+    return res.status(status).json({ error: err.message });
   }
 });
 
@@ -1504,11 +1762,19 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
         leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
         chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
+        slaAutoReassignEnabled: Boolean(tenant.settings?.slaAutoReassignEnabled),
+        slaReassignMinutes: tenant.settings?.slaReassignMinutes ?? 5,
+        missedCallWhatsappFallbackEnabled: tenant.settings?.missedCallWhatsappFallbackEnabled !== false,
+        missedCallFallbackDelaySec: tenant.settings?.missedCallFallbackDelaySec ?? 10,
+        quickReplyPresets: Array.isArray(tenant.settings?.quickReplyPresets)
+          ? tenant.settings.quickReplyPresets
+          : [],
         humanTakeoverMuteMinutes: tenant.settings?.humanTakeoverMuteMinutes ?? 45,
         afterHoursAutoReplyEnabled: Boolean(tenant.settings?.afterHoursAutoReplyEnabled),
         afterHoursMessage: tenant.settings?.afterHoursMessage || '',
         twoFactorEnabled: tenant.settings?.twoFactorEnabled ?? true,
         supportAccessAllowed: Boolean(tenant.settings?.supportAccessAllowed),
+        campaignRequireApproval: Boolean(tenant.settings?.campaignRequireApproval),
         weeklyOffDays: effectiveWeeklyOffDays,
         holidays: effectiveHolidays,
         defaultSlotDurationMinutes:
@@ -1522,28 +1788,13 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           3,
         businessHours: effectiveBusinessHours
       },
-      aiConfig: {
-        enabled: tenant.aiConfig?.enabled ?? true,
-        provider: tenant.aiConfig?.provider ?? 'gemini',
-        model: tenant.aiConfig?.model ?? 'gemini-3.1-flash-lite',
-        customEndpoint: tenant.aiConfig?.customEndpoint || '',
-        hasCustomApiKey: Boolean(tenant.aiConfig?.customApiKey),
-        systemPromptOverride: tenant.aiConfig?.systemPromptOverride || '',
-        knowledgeBaseText: tenant.aiConfig?.knowledgeBaseText || '',
-        temperature: tenant.aiConfig?.temperature ?? 0.2,
-        maxTokens: tenant.aiConfig?.maxTokens ?? 220,
-        contextMessageCount: tenant.aiConfig?.contextMessageCount ?? 6,
-        replyDelaySeconds: tenant.aiConfig?.replyDelaySeconds ?? 3,
-        humanProxyEnabled: tenant.aiConfig?.humanProxyEnabled ?? true,
-        humanProxyDraftOnly: tenant.aiConfig?.humanProxyDraftOnly ?? false,
-        tonePreset: tenant.aiConfig?.tonePreset ?? 'warm_concierge',
-        responseLength: tenant.aiConfig?.responseLength ?? 'short',
-        habits: Array.isArray(tenant.aiConfig?.habits)
-          ? tenant.aiConfig.habits
-          : ['match_language', 'booking_nudge', 'no_unlisted_discounts'],
-        customHabitsText: tenant.aiConfig?.customHabitsText || '',
-        extraKnowledge: Array.isArray(tenant.aiConfig?.extraKnowledge) ? tenant.aiConfig.extraKnowledge : []
+      widgetConfig: {
+        enabled: Boolean(tenant.widgetConfig?.enabled),
+        accentColor: tenant.widgetConfig?.accentColor || '#25D366',
+        welcomeText: tenant.widgetConfig?.welcomeText || 'Hi! Chat with us on WhatsApp.',
+        position: tenant.widgetConfig?.position || 'bottom-right',
       },
+      aiConfig: sanitizeAiConfigResponse(tenant.aiConfig),
       paymentGateways: {
         upiDirect: {
           enabled: tenant.paymentGateways?.upiDirect?.enabled ?? true,
@@ -1587,7 +1838,18 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { settings, aiConfig, paymentGateways, invoicing, branchId } = req.body || {};
+    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId } = req.body || {};
+    if (
+      settings &&
+      typeof settings === 'object' &&
+      settings.quickReplyPresets !== undefined &&
+      req.user?.role === 'VIEWER'
+    ) {
+      return res.status(403).json({
+        error: 'Access denied: Read-only accounts cannot overwrite quick reply presets.',
+        code: 'VIEWER_FORBIDDEN',
+      });
+    }
     const normalizedReqBranch =
       typeof branchId === 'string' && branchId.trim() && branchId !== 'all'
         ? normalizeSalonBranchId(branchId.trim())
@@ -1630,6 +1892,48 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       ) {
         tenant.settings.chatVisibilityMode = settings.chatVisibilityMode;
       }
+      if (settings.slaAutoReassignEnabled !== undefined) {
+        tenant.settings.slaAutoReassignEnabled = Boolean(settings.slaAutoReassignEnabled);
+      }
+      if (settings.slaReassignMinutes !== undefined) {
+        tenant.settings.slaReassignMinutes = Math.max(1, Math.min(240, Math.round(Number(settings.slaReassignMinutes) || 5)));
+      }
+      if (Array.isArray(settings.quickReplyPresets) && req.user?.role !== 'VIEWER') {
+        tenant.settings.quickReplyPresets = settings.quickReplyPresets
+          .filter((q: any) => q && typeof q.title === 'string' && typeof q.text === 'string' && q.title.trim() && q.text.trim())
+          .slice(0, 30)
+          .map((q: any, idx: number) => ({
+            id: String(q.id || `qr_${Date.now()}_${idx}`).slice(0, 48),
+            title: String(q.title).trim().slice(0, 40),
+            tone: String(q.tone || 'Custom').trim().slice(0, 28) || 'Custom',
+            text: String(q.text).trim().slice(0, 1024),
+          }));
+      }
+      if (settings.missedCallWhatsappFallbackEnabled !== undefined) {
+        tenant.settings.missedCallWhatsappFallbackEnabled = Boolean(settings.missedCallWhatsappFallbackEnabled);
+      }
+      if (settings.missedCallFallbackDelaySec !== undefined) {
+        tenant.settings.missedCallFallbackDelaySec = Math.max(0, Math.min(600, Math.round(Number(settings.missedCallFallbackDelaySec) || 10)));
+      }
+      // Backend-only WhatsApp Calling eligibility: only platform SUPER_ADMIN may flip this flag
+      if (settings.whatsappCallingEligible !== undefined && req.user?.role === 'SUPER_ADMIN') {
+        tenant.settings.whatsappCallingEligible = Boolean(settings.whatsappCallingEligible);
+      }
+      if (Array.isArray(settings.routingRules)) {
+        const cleanRules: Array<{ language?: string; project?: string; agentId: mongoose.Types.ObjectId }> = [];
+        for (const rule of settings.routingRules.slice(0, 50)) {
+          if (!rule || !mongoose.Types.ObjectId.isValid(String(rule.agentId))) continue;
+          const language = String(rule.language || '').trim().slice(0, 40);
+          const project = String(rule.project || '').trim().slice(0, 80);
+          if (!language && !project) continue;
+          cleanRules.push({
+            ...(language ? { language } : {}),
+            ...(project ? { project } : {}),
+            agentId: new mongoose.Types.ObjectId(String(rule.agentId)),
+          });
+        }
+        tenant.settings.routingRules = cleanRules as any;
+      }
       if (settings.humanTakeoverMuteMinutes !== undefined) {
         tenant.settings.humanTakeoverMuteMinutes = Math.max(5, Math.min(480, Number(settings.humanTakeoverMuteMinutes) || 45));
       }
@@ -1644,6 +1948,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       }
       if (settings.supportAccessAllowed !== undefined) {
         tenant.settings.supportAccessAllowed = Boolean(settings.supportAccessAllowed);
+      }
+      if (settings.campaignRequireApproval !== undefined) {
+        tenant.settings.campaignRequireApproval = Boolean(settings.campaignRequireApproval);
       }
       if (updateGlobalBranchDefaults) {
         if (normalizedWeeklyOffs !== undefined) {
@@ -1669,70 +1976,7 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     }
 
     if (aiConfig && typeof aiConfig === 'object') {
-      if (!tenant.aiConfig) {
-        tenant.aiConfig = {
-          enabled: true,
-          provider: 'groq',
-          model: 'llama-3.3-70b-versatile',
-          temperature: 0.6,
-          maxTokens: 250
-        };
-      }
-      if (aiConfig.enabled !== undefined) tenant.aiConfig.enabled = Boolean(aiConfig.enabled);
-      if (aiConfig.provider !== undefined) tenant.aiConfig.provider = aiConfig.provider;
-      if (aiConfig.model !== undefined) tenant.aiConfig.model = String(aiConfig.model);
-      if (aiConfig.customEndpoint !== undefined) tenant.aiConfig.customEndpoint = String(aiConfig.customEndpoint).trim();
-      if (aiConfig.customApiKey && !String(aiConfig.customApiKey).startsWith('••')) {
-        tenant.aiConfig.customApiKey = String(aiConfig.customApiKey).trim();
-      }
-      if (aiConfig.systemPromptOverride !== undefined) {
-        tenant.aiConfig.systemPromptOverride = String(aiConfig.systemPromptOverride);
-      }
-      if (aiConfig.knowledgeBaseText !== undefined) {
-        tenant.aiConfig.knowledgeBaseText = String(aiConfig.knowledgeBaseText).slice(0, 50000);
-      }
-      if (aiConfig.temperature !== undefined) {
-        tenant.aiConfig.temperature = Math.max(0, Math.min(1, Number(aiConfig.temperature) || 0.2));
-      }
-      if (aiConfig.maxTokens !== undefined) {
-        tenant.aiConfig.maxTokens = Math.max(80, Math.min(800, Number(aiConfig.maxTokens) || 220));
-      }
-      if (aiConfig.contextMessageCount !== undefined) {
-        tenant.aiConfig.contextMessageCount = Math.max(1, Math.min(30, Math.round(Number(aiConfig.contextMessageCount) || 6)));
-      }
-      if (aiConfig.replyDelaySeconds !== undefined) {
-        tenant.aiConfig.replyDelaySeconds = Math.max(0, Math.min(120, Math.round(Number(aiConfig.replyDelaySeconds) || 0)));
-      }
-      if (aiConfig.humanProxyEnabled !== undefined) {
-        tenant.aiConfig.humanProxyEnabled = Boolean(aiConfig.humanProxyEnabled);
-      }
-      if (aiConfig.humanProxyDraftOnly !== undefined) {
-        tenant.aiConfig.humanProxyDraftOnly = Boolean(aiConfig.humanProxyDraftOnly);
-      }
-      if (aiConfig.tonePreset !== undefined && ['warm_concierge', 'clinical_professional', 'consultative_sales', 'crisp_direct'].includes(String(aiConfig.tonePreset))) {
-        tenant.aiConfig.tonePreset = aiConfig.tonePreset;
-      }
-      if (aiConfig.responseLength !== undefined && ['short', 'balanced', 'detailed'].includes(String(aiConfig.responseLength))) {
-        tenant.aiConfig.responseLength = aiConfig.responseLength;
-      }
-      if (Array.isArray(aiConfig.habits)) {
-        tenant.aiConfig.habits = aiConfig.habits.map((h: any) => String(h).trim()).filter(Boolean).slice(0, 20);
-      }
-      if (aiConfig.customHabitsText !== undefined) {
-        tenant.aiConfig.customHabitsText = String(aiConfig.customHabitsText).slice(0, 4000);
-      }
-      if (Array.isArray(aiConfig.extraKnowledge)) {
-        tenant.aiConfig.extraKnowledge = aiConfig.extraKnowledge
-          .filter((item: any) => item && String(item.title || '').trim() && String(item.content || '').trim())
-          .slice(0, 25)
-          .map((item: any, idx: number) => ({
-            id: String(item.id || `kb_${Date.now()}_${idx}`).trim(),
-            title: String(item.title).trim().slice(0, 120),
-            category: String(item.category || 'General').trim().slice(0, 50),
-            content: String(item.content).trim().slice(0, 8000),
-            enabled: item.enabled !== false
-          }));
-      }
+      applyAiConfigUpdates(tenant, aiConfig);
     }
 
     if (paymentGateways && typeof paymentGateways === 'object') {
@@ -1778,6 +2022,29 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         invoicePrefix: invoicing.invoicePrefix !== undefined ? String(invoicing.invoicePrefix).trim().toUpperCase() : tenant.invoicing?.invoicePrefix,
         defaultTaxRate: invoicing.defaultTaxRate !== undefined ? Number(invoicing.defaultTaxRate) : tenant.invoicing?.defaultTaxRate,
         receiptFooterText: invoicing.receiptFooterText !== undefined ? String(invoicing.receiptFooterText).trim() : tenant.invoicing?.receiptFooterText
+      };
+    }
+
+    if (widgetConfig && typeof widgetConfig === 'object') {
+      const prevWidget = tenant.widgetConfig || { enabled: false };
+      const pos =
+        widgetConfig.position === 'bottom-left' || widgetConfig.position === 'bottom-right'
+          ? widgetConfig.position
+          : prevWidget.position || 'bottom-right';
+      tenant.widgetConfig = {
+        enabled:
+          widgetConfig.enabled !== undefined
+            ? Boolean(widgetConfig.enabled)
+            : Boolean(prevWidget.enabled),
+        accentColor:
+          widgetConfig.accentColor !== undefined
+            ? String(widgetConfig.accentColor).trim().slice(0, 32) || '#25D366'
+            : prevWidget.accentColor || '#25D366',
+        welcomeText:
+          widgetConfig.welcomeText !== undefined
+            ? String(widgetConfig.welcomeText).trim().slice(0, 300)
+            : prevWidget.welcomeText || 'Hi! Chat with us on WhatsApp.',
+        position: pos,
       };
     }
 
@@ -1867,11 +2134,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       success: true,
       message: 'Workspace settings saved.',
       settings: tenant.settings,
-      aiConfig: tenant.aiConfig,
-      invoicing: tenant.invoicing
+      aiConfig: sanitizeAiConfigResponse(tenant.aiConfig),
+      invoicing: tenant.invoicing,
+      widgetConfig: tenant.widgetConfig
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    const status = Number(err?.status) || (String(err?.message || '').includes('Custom AI endpoint') ? 400 : 500);
+    return res.status(status).json({ error: err.message });
   }
 });
 
@@ -1930,24 +2199,63 @@ app.get('/api/tenants/:slug/tags', requireAuth, async (req, res) => {
 });
 
 // ── 20. TENANT CANNED RESPONSE SNIPPETS ───────────────────────────────────────
+const VALID_SNIPPET_SCOPES = ['everyone', 'me', 'agent'] as const;
+const VALID_SNIPPET_MEDIA_TYPES = ['image', 'video', 'document', 'audio'] as const;
+
+function buildSnippetVisibilityFilter(user: { userId?: string } | undefined): Record<string, any> {
+  const callerId =
+    user?.userId && mongoose.Types.ObjectId.isValid(user.userId)
+      ? new mongoose.Types.ObjectId(user.userId)
+      : null;
+  const clauses: any[] = [
+    { scope: 'everyone' },
+    { scope: { $exists: false } },
+    { scope: null },
+  ];
+  if (callerId) {
+    clauses.push({ scope: 'me', createdBy: callerId });
+    clauses.push({ scope: 'agent', targetAgentId: callerId });
+  }
+  return { $or: clauses };
+}
+
+function canCallerViewSnippet(snippet: any, user: { userId?: string } | undefined): boolean {
+  const scope = snippet?.scope || 'everyone';
+  if (scope === 'everyone') return true;
+  const callerId = String(user?.userId || '');
+  if (!callerId) return false;
+  if (scope === 'me') return String(snippet.createdBy || '') === callerId;
+  if (scope === 'agent') return String(snippet.targetAgentId || '') === callerId;
+  return false;
+}
+
+async function resolveSnippetTenant(rawSlugParam: string) {
+  const rawSlug = String(rawSlugParam || '').toLowerCase();
+  return (
+    (mongoose.Types.ObjectId.isValid(rawSlug) ? await Tenant.findById(rawSlug) : null) ||
+    (await Tenant.findOne({ slug: rawSlug }))
+  );
+}
+
 app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
   try {
-    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    const tenant = await resolveSnippetTenant(req.params.slug);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    let snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
+    const totalCount = await Snippet.countDocuments({ tenantId: tenant._id });
 
-    if (snippets.length === 0) {
+    if (totalCount === 0) {
       await Snippet.insertMany([
         {
           tenantId: tenant._id,
           code: 'hours',
           title: 'Business Hours',
           category: 'General',
+          scope: 'everyone',
           content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
         },
         {
@@ -1955,6 +2263,7 @@ app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
           code: 'pricing',
           title: 'Pricing & Packages',
           category: 'Billing',
+          scope: 'everyone',
           content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
         },
         {
@@ -1962,6 +2271,7 @@ app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
           code: 'location',
           title: 'Clinic Address',
           category: 'General',
+          scope: 'everyone',
           content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
         },
         {
@@ -1969,11 +2279,18 @@ app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
           code: 'bank',
           title: 'UPI Payment Details',
           category: 'Billing',
+          scope: 'everyone',
           content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
         }
       ]);
-      snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
     }
+
+    const snippets = await Snippet.find({
+      tenantId: tenant._id,
+      ...buildSnippetVisibilityFilter(req.user),
+    })
+      .sort({ code: 1 })
+      .lean();
 
     return res.status(200).json({ snippets });
   } catch (err: any) {
@@ -1981,30 +2298,124 @@ app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
-  const { code, title, content, category } = req.body;
-  if (!code || !title || !content) {
-    return res.status(400).json({ error: 'code, title, and content are required.' });
-  }
-
+app.get('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
   try {
-    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    const tenant = await resolveSnippetTenant(req.params.slug);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const cleanCode = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid snippet ID.' });
+    }
+
+    const snippet = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id }).lean();
+    if (!snippet) return res.status(404).json({ error: 'Snippet not found.' });
+
+    if (!canCallerViewSnippet(snippet, req.user)) {
+      return res.status(403).json({ error: 'Access denied: Snippet is outside your visibility scope.' });
+    }
+
+    return res.status(200).json({ snippet });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({
+      error: 'Access denied: Read-only accounts cannot create snippets.',
+      code: 'VIEWER_FORBIDDEN',
+    });
+  }
+
+  const { code, title, content, category, scope, targetAgentId, mediaUrl, mediaType } = req.body || {};
+  if (!code || !title || !content) {
+    return res.status(400).json({ error: 'code, title, and content are required.' });
+  }
+
+  const resolvedScope = String(scope || 'everyone').trim().toLowerCase();
+  if (!VALID_SNIPPET_SCOPES.includes(resolvedScope as any)) {
+    return res.status(400).json({ error: 'scope must be one of: everyone, me, agent.' });
+  }
+
+  if (resolvedScope === 'agent' && (!targetAgentId || !mongoose.Types.ObjectId.isValid(String(targetAgentId)))) {
+    return res.status(400).json({ error: 'Valid targetAgentId is required when scope is "agent".' });
+  }
+
+  let resolvedMediaType: string | undefined;
+  if (mediaType !== undefined && mediaType !== null && String(mediaType).trim() !== '') {
+    const mt = String(mediaType).trim().toLowerCase();
+    if (!VALID_SNIPPET_MEDIA_TYPES.includes(mt as any)) {
+      return res.status(400).json({ error: 'mediaType must be one of: image, video, document, audio.' });
+    }
+    resolvedMediaType = mt;
+  }
+
+  try {
+    const tenant = await resolveSnippetTenant(req.params.slug);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const cleanCode = String(code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!cleanCode) {
+      return res.status(400).json({ error: 'code must contain alphanumeric characters.' });
+    }
+
+    const callerObjId =
+      req.user!.userId && mongoose.Types.ObjectId.isValid(req.user!.userId)
+        ? new mongoose.Types.ObjectId(req.user!.userId)
+        : undefined;
+
+    const cleanMediaUrl = typeof mediaUrl === 'string' && mediaUrl.trim() ? mediaUrl.trim() : undefined;
+
+    const setFields: Record<string, any> = {
+      title: String(title).trim(),
+      content: String(content).trim(),
+      category: String(category || 'General').trim() || 'General',
+      scope: resolvedScope,
+      ...(callerObjId ? { createdBy: callerObjId } : {}),
+    };
+    const unsetFields: Record<string, 1> = {};
+
+    if (resolvedScope === 'agent') {
+      setFields.targetAgentId = new mongoose.Types.ObjectId(String(targetAgentId));
+    } else {
+      unsetFields.targetAgentId = 1;
+    }
+
+    if (cleanMediaUrl) {
+      setFields.mediaUrl = cleanMediaUrl;
+    } else if (mediaUrl !== undefined) {
+      unsetFields.mediaUrl = 1;
+    }
+
+    if (resolvedMediaType) {
+      setFields.mediaType = resolvedMediaType;
+    } else if (mediaType !== undefined) {
+      unsetFields.mediaType = 1;
+    }
+
+    const upsertFilter: Record<string, any> = {
+      tenantId: tenant._id,
+      code: cleanCode,
+      scope: resolvedScope,
+    };
+    if (resolvedScope !== 'everyone' && callerObjId) {
+      upsertFilter.createdBy = callerObjId;
+    }
 
     const snippet = await Snippet.findOneAndUpdate(
-      { tenantId: tenant._id, code: cleanCode },
+      upsertFilter,
       {
-        $set: {
-          title: title.trim(),
-          content: content.trim(),
-          category: (category || 'General').trim()
-        }
+        $set: setFields,
+        ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
       },
       { upsert: true, new: true }
     );
@@ -2015,19 +2426,381 @@ app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
   }
 });
 
-app.delete('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
+app.put('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({
+      error: 'Access denied: Read-only accounts cannot update snippets.',
+      code: 'VIEWER_FORBIDDEN',
+    });
+  }
+
   try {
-    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    const tenant = await resolveSnippetTenant(req.params.slug);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    await Snippet.findOneAndDelete({ _id: req.params.id, tenantId: tenant._id });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid snippet ID.' });
+    }
+
+    const existing = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id });
+    if (!existing) return res.status(404).json({ error: 'Snippet not found.' });
+
+    if (
+      existing.scope === 'me' &&
+      req.user!.role !== 'SUPER_ADMIN' &&
+      String(existing.createdBy || '') !== String(req.user!.userId)
+    ) {
+      return res.status(403).json({ error: 'Access denied: You cannot edit another user\'s personal snippet.' });
+    }
+
+    const { code, title, content, category, scope, targetAgentId, mediaUrl, mediaType } = req.body || {};
+    const setFields: Record<string, any> = {};
+    const unsetFields: Record<string, 1> = {};
+
+    if (code !== undefined) {
+      const cleanCode = String(code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      if (!cleanCode) {
+        return res.status(400).json({ error: 'code must contain alphanumeric characters.' });
+      }
+      setFields.code = cleanCode;
+    }
+    if (title !== undefined) {
+      if (!String(title).trim()) return res.status(400).json({ error: 'title cannot be empty.' });
+      setFields.title = String(title).trim();
+    }
+    if (content !== undefined) {
+      if (!String(content).trim()) return res.status(400).json({ error: 'content cannot be empty.' });
+      setFields.content = String(content).trim();
+    }
+    if (category !== undefined) {
+      setFields.category = String(category || 'General').trim() || 'General';
+    }
+
+    const nextScope = scope !== undefined ? String(scope).trim().toLowerCase() : (existing.scope || 'everyone');
+    if (scope !== undefined) {
+      if (!VALID_SNIPPET_SCOPES.includes(nextScope as any)) {
+        return res.status(400).json({ error: 'scope must be one of: everyone, me, agent.' });
+      }
+      setFields.scope = nextScope;
+    }
+
+    if (nextScope === 'agent') {
+      const resolvedTargetId = targetAgentId !== undefined ? String(targetAgentId || '') : String(existing.targetAgentId || '');
+      if (!resolvedTargetId || !mongoose.Types.ObjectId.isValid(resolvedTargetId)) {
+        return res.status(400).json({ error: 'Valid targetAgentId is required when scope is "agent".' });
+      }
+      setFields.targetAgentId = new mongoose.Types.ObjectId(resolvedTargetId);
+    } else if (scope !== undefined || targetAgentId === null || targetAgentId === '') {
+      unsetFields.targetAgentId = 1;
+    }
+
+    if (mediaUrl !== undefined) {
+      const trimmedUrl = typeof mediaUrl === 'string' ? mediaUrl.trim() : '';
+      if (trimmedUrl) {
+        setFields.mediaUrl = trimmedUrl;
+      } else {
+        unsetFields.mediaUrl = 1;
+      }
+    }
+
+    if (mediaType !== undefined) {
+      const mt = typeof mediaType === 'string' ? mediaType.trim().toLowerCase() : '';
+      if (mt) {
+        if (!VALID_SNIPPET_MEDIA_TYPES.includes(mt as any)) {
+          return res.status(400).json({ error: 'mediaType must be one of: image, video, document, audio.' });
+        }
+        setFields.mediaType = mt;
+      } else {
+        unsetFields.mediaType = 1;
+      }
+    }
+
+    const snippet = await Snippet.findOneAndUpdate(
+      { _id: existing._id, tenantId: tenant._id },
+      {
+        ...(Object.keys(setFields).length > 0 ? { $set: setFields } : {}),
+        ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
+      },
+      { new: true }
+    );
+
+    return res.status(200).json({ message: 'Snippet updated.', snippet });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({
+      error: 'Access denied: Read-only accounts cannot delete snippets.',
+      code: 'VIEWER_FORBIDDEN',
+    });
+  }
+
+  try {
+    const tenant = await resolveSnippetTenant(req.params.slug);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid snippet ID.' });
+    }
+
+    const existing = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id });
+    if (!existing) return res.status(404).json({ error: 'Snippet not found.' });
+
+    if (
+      existing.scope === 'me' &&
+      req.user!.role !== 'SUPER_ADMIN' &&
+      String(existing.createdBy || '') !== String(req.user!.userId)
+    ) {
+      return res.status(403).json({ error: 'Access denied: You cannot delete another user\'s personal snippet.' });
+    }
+
+    await Snippet.findOneAndDelete({ _id: existing._id, tenantId: tenant._id });
     return res.status(200).json({ message: 'Snippet deleted.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 20B. PUBLIC WEBSITE CHAT WIDGET ROUTES ────────────────────────────────────
+const widgetLeadLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many widget requests. Please try again in a minute.' },
+});
+
+function buildSafeWidgetConfigPayload(tenant: any) {
+  const primaryChannel =
+    tenant.channels?.find((c: any) => c.isDefault) || tenant.channels?.[0];
+  const whatsappNumber = String(primaryChannel?.displayPhoneNumber || '').trim();
+  const whatsappDigits = whatsappNumber.replace(/\D/g, '');
+  return {
+    tenantName: tenant.name,
+    slug: tenant.slug,
+    whatsappNumber,
+    whatsappDigits,
+    widgetConfig: {
+      enabled: Boolean(tenant.widgetConfig?.enabled),
+      accentColor: tenant.widgetConfig?.accentColor || '#25D366',
+      welcomeText: tenant.widgetConfig?.welcomeText || 'Hi! Chat with us on WhatsApp.',
+      position: tenant.widgetConfig?.position === 'bottom-left' ? 'bottom-left' : 'bottom-right',
+    },
+  };
+}
+
+app.get('/api/widget/:slug/config', async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({
+      slug: String(req.params.slug || '').toLowerCase(),
+      active: { $ne: false },
+    })
+      .select('name slug channels.isDefault channels.displayPhoneNumber widgetConfig')
+      .lean();
+
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+    return res.status(200).json(buildSafeWidgetConfigPayload(tenant));
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to load widget config.' });
+  }
+});
+
+app.get('/api/widget/:slug/embed.js', async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({
+      slug: String(req.params.slug || '').toLowerCase(),
+      active: { $ne: false },
+    })
+      .select('name slug channels.isDefault channels.displayPhoneNumber widgetConfig')
+      .lean();
+
+    if (!tenant) {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      return res.status(404).send('/* Tharo widget: workspace not found */');
+    }
+
+    const payload = buildSafeWidgetConfigPayload(tenant);
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const script = `(function(){
+  var cfg = ${JSON.stringify(payload)};
+  var baseUrl = ${JSON.stringify(origin)};
+  if (!cfg.widgetConfig || !cfg.widgetConfig.enabled) return;
+  if (document.getElementById('tharo-wa-widget-root')) return;
+  var pos = cfg.widgetConfig.position === 'bottom-left' ? 'left:20px;' : 'right:20px;';
+  var accent = cfg.widgetConfig.accentColor || '#25D366';
+  var root = document.createElement('div');
+  root.id = 'tharo-wa-widget-root';
+  root.style.cssText = 'position:fixed;bottom:20px;' + pos + 'z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;';
+  var card = document.createElement('div');
+  card.style.cssText = 'display:none;width:310px;background:#fff;border-radius:16px;box-shadow:0 16px 40px rgba(0,0,0,0.18);border:1px solid rgba(0,0,0,0.08);overflow:hidden;margin-bottom:12px;';
+  card.innerHTML = '<div style="padding:14px 16px;background:' + accent + ';color:#fff;font-weight:600;font-size:14px;display:flex;justify-content:space-between;align-items:center;"><span></span><button type="button" aria-label="Close" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;line-height:1;">&times;</button></div>'
+    + '<form style="padding:14px;display:flex;flex-direction:column;gap:8px;">'
+    + '<div class="tharo-welcome" style="font-size:12.5px;color:#334155;margin-bottom:2px;"></div>'
+    + '<input name="name" type="text" placeholder="Your name" required style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />'
+    + '<input name="phone" type="tel" placeholder="WhatsApp number (+91...)" required style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />'
+    + '<textarea name="message" rows="2" placeholder="How can we help?" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;resize:none;"></textarea>'
+    + '<button type="submit" style="padding:9px 12px;border:none;border-radius:8px;background:' + accent + ';color:#fff;font-weight:600;font-size:13px;cursor:pointer;">Start WhatsApp Chat</button>'
+    + '</form>';
+  card.querySelector('span').textContent = cfg.tenantName || 'WhatsApp Chat';
+  card.querySelector('.tharo-welcome').textContent = cfg.widgetConfig.welcomeText || 'Hi! Chat with us on WhatsApp.';
+  var closeBtn = card.querySelector('button[aria-label="Close"]');
+  closeBtn.onclick = function(){ card.style.display = 'none'; };
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'Chat on WhatsApp';
+  btn.style.cssText = 'padding:11px 18px;border:none;border-radius:999px;background:' + accent + ';color:#fff;font-weight:600;font-size:13.5px;box-shadow:0 8px 24px rgba(0,0,0,0.2);cursor:pointer;';
+  btn.onclick = function(){ card.style.display = card.style.display === 'none' ? 'block' : 'none'; };
+  var form = card.querySelector('form');
+  form.onsubmit = function(e){
+    e.preventDefault();
+    var fd = new FormData(form);
+    fetch(baseUrl + '/api/widget/' + encodeURIComponent(cfg.slug) + '/lead', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: fd.get('name'), phone: fd.get('phone'), message: fd.get('message') })
+    }).then(function(r){ return r.json(); }).then(function(data){
+      if (data && data.waUrl) { window.open(data.waUrl, '_blank', 'noopener'); }
+      card.style.display = 'none';
+    }).catch(function(){
+      if (cfg.whatsappDigits) { window.open('https://wa.me/' + cfg.whatsappDigits, '_blank', 'noopener'); }
+    });
+  };
+  root.appendChild(card);
+  root.appendChild(btn);
+  document.body.appendChild(root);
+})();`;
+
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    return res.status(200).send(script);
+  } catch (err: any) {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    return res.status(500).send('/* Tharo widget error */');
+  }
+});
+
+app.post('/api/widget/:slug/lead', widgetLeadLimiter, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({
+      slug: String(req.params.slug || '').toLowerCase(),
+      active: { $ne: false },
+    });
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+
+    const rawPhone = String(req.body?.phone || '').trim();
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length < 8 || digits.length > 15) {
+      return res.status(400).json({ error: 'Valid phone number is required.' });
+    }
+    const normalizedDigits = digits.length === 10 ? `91${digits}` : digits;
+    const phone = `+${normalizedDigits}`;
+    const name = String(req.body?.name || 'Website Visitor').trim().slice(0, 120) || 'Website Visitor';
+    const message = String(req.body?.message || '').trim().slice(0, 1000);
+    const now = new Date();
+
+    const sourceEnum: string[] = (Customer.schema.path('sourceChannel') as any)?.enumValues || [];
+    const safeSourceChannel = sourceEnum.includes('web') ? 'web' : 'manual';
+
+    const candidates = Array.from(new Set([phone, normalizedDigits, rawPhone]));
+    let customer = await Customer.findOne({
+      tenantId: tenant._id,
+      phone: { $in: candidates },
+      isDeleted: { $ne: true },
+    });
+
+    const isNew = !customer;
+    if (!customer) {
+      customer = await Customer.create({
+        tenantId: tenant._id,
+        name,
+        phone,
+        sourceChannel: safeSourceChannel as any,
+        channelLabel: 'Website Widget',
+        lastMessageReceivedAt: now,
+        lastInteraction: now,
+        needsReply: true,
+        chatStatus: 'open',
+        leadStage: 'new_lead',
+        tags: ['website_widget'],
+        customFields: new Map<string, any>([['source', 'web']]),
+      });
+    } else {
+      customer.lastInteraction = now;
+      customer.needsReply = true;
+      if (name && (!customer.name || customer.name === customer.phone)) {
+        customer.name = name;
+      }
+      if (!customer.customFields) customer.customFields = new Map();
+      customer.customFields.set('source', 'web');
+      if (!customer.tags.includes('website_widget')) {
+        customer.tags.push('website_widget');
+      }
+      await customer.save();
+    }
+
+    const noteMsg = await Message.create({
+      tenantId: tenant._id,
+      customerId: customer._id,
+      channelLabel: 'Website Widget',
+      senderType: 'customer',
+      senderName: customer.name,
+      direction: 'inbound',
+      isInternalNote: true,
+      messageType: 'text',
+      status: 'received',
+      content: message
+        ? `[Website Widget] ${message}`
+        : `[Website Widget] Visitor initiated chat from website widget.`,
+    });
+
+    await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        phone: customer.phone,
+        sourceChannel: safeSourceChannel,
+        needsReply: true,
+      },
+      message: noteMsg,
+    });
+
+    if (isNew) {
+      await broadcastRealtimeEvent(tenant._id.toString(), 'customer:created', { customer });
+      await triggerWorkflowsForEvent(tenant._id.toString(), 'first_message', customer, {
+        incomingText: message || 'Website widget inquiry',
+        sourceChannel: 'web',
+      }).catch(() => {});
+    }
+
+    const primaryChannel = tenant.channels?.find((c) => c.isDefault) || tenant.channels?.[0];
+    const waDigits = String(primaryChannel?.displayPhoneNumber || '').replace(/\D/g, '');
+    const prefill = encodeURIComponent(
+      message
+        ? `Hi ${tenant.name}, I'm ${customer.name}. ${message}`
+        : `Hi ${tenant.name}, I'm ${customer.name} reaching out from your website.`
+    );
+    const waUrl = waDigits ? `https://wa.me/${waDigits}?text=${prefill}` : null;
+
+    return res.status(isNew ? 201 : 200).json({
+      success: true,
+      isNew,
+      customerId: customer._id,
+      waUrl,
+      whatsappUrl: waUrl,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to submit widget lead.' });
   }
 });
 
@@ -2147,6 +2920,13 @@ async function bootstrap() {
     };
     setTimeout(runTemplateSyncDaily, 10000);
     setInterval(runTemplateSyncDaily, 24 * 60 * 60 * 1000);
+
+    // Periodic weekly repeat workflow scheduler (every 60 seconds; guarded by atomic lastWeeklyRunSlot)
+    setInterval(() => {
+      runWeeklyWorkflowScheduler().catch((err) =>
+        console.warn('[Weekly Scheduler Error]', err?.message || err)
+      );
+    }, 60 * 1000);
 
     app.listen(PORT, () => {
       console.log(` [Kernel OS] Running on http://localhost:${PORT}`);

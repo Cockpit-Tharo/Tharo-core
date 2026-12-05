@@ -9,7 +9,20 @@ import Message from './Message';
 import WhatsAppGroup from './WhatsAppGroup';
 import { sendWhatsAppSmartMessage } from './smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
-import { runGeminiJson } from '../ai/geminiService';
+import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
+import { resolveTenantAiExecutionConfig, runGeminiJson } from '../ai/geminiService';
+import { leakyBucketPacer } from '../resilience/rateLimiter';
+import {
+  checkChannelCircuitBreaker,
+  executeWithMetaBackoff,
+  resetCircuitBreaker,
+  tripCircuitBreaker,
+} from '../resilience/circuitBreaker';
+import {
+  PIPO_CREDIT_COSTS,
+  debitPipoCredits,
+  ensureTenantCreditWalletsInitialized,
+} from '../wallet/walletService';
 
 const router = Router();
 const GRAPH_URL = 'https://graph.facebook.com/v23.0';
@@ -53,8 +66,14 @@ router.get('/', async (req: Request, res: Response) => {
 
     const query: any = { tenantId: tId, isDeleted: { $ne: true } };
     if (req.query.search) {
-      const rx = new RegExp(String(req.query.search).trim(), 'i');
-      query.$or = [{ subject: rx }, { description: rx }, { segmentTag: rx }];
+      const escapedSearch = String(req.query.search)
+        .trim()
+        .slice(0, 80)
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (escapedSearch) {
+        const rx = new RegExp(escapedSearch, 'i');
+        query.$or = [{ subject: rx }, { description: rx }, { segmentTag: rx }];
+      }
     }
 
     const groups = await WhatsAppGroup.find(query)
@@ -82,6 +101,13 @@ router.post('/', async (req: Request, res: Response) => {
     const subject = String(req.body?.subject || '').trim().slice(0, 128);
     const description = String(req.body?.description || '').trim().slice(0, 512);
     const segmentTag = String(req.body?.segmentTag || '').trim();
+    const rawJoinMode = req.body?.joinApprovalMode ?? req.body?.join_approval_mode;
+    const joinApprovalMode: 'auto_approve' | 'approval_required' =
+      rawJoinMode === 'approval_required' ? 'approval_required' : 'auto_approve';
+    const clientCustomGroupId =
+      typeof (req.body?.clientCustomGroupId ?? req.body?.client_custom_group_id) === 'string'
+        ? String(req.body?.clientCustomGroupId ?? req.body?.client_custom_group_id).trim() || undefined
+        : undefined;
     const sendInvitesNow = req.body?.sendInvitesNow !== false;
     const requestedCustomerIds: string[] = Array.isArray(req.body?.customerIds)
       ? req.body.customerIds.filter((id: any) => mongoose.Types.ObjectId.isValid(String(id)))
@@ -125,13 +151,15 @@ router.post('/', async (req: Request, res: Response) => {
 
     if (!isSimulatedChannel(channel)) {
       try {
+        const metaGroupPayload: Record<string, any> = {
+          messaging_product: 'whatsapp',
+          subject,
+          ...(description ? { description } : {}),
+          ...(rawJoinMode !== undefined ? { join_approval_mode: joinApprovalMode } : {}),
+        };
         const metaRes = await axios.post(
           `${GRAPH_URL}/${channel.phoneNumberId}/groups`,
-          {
-            messaging_product: 'whatsapp',
-            subject,
-            ...(description ? { description } : {}),
-          },
+          metaGroupPayload,
           {
             headers: {
               Authorization: `Bearer ${channel.accessToken}`,
@@ -170,6 +198,9 @@ router.post('/', async (req: Request, res: Response) => {
       description: description || undefined,
       inviteLink,
       segmentTag: segmentTag || undefined,
+      joinApprovalMode,
+      clientCustomGroupId,
+      creationStatus: 'SUCCESS',
       status: 'active',
       maxParticipants: MAX_CLOUD_GROUP_PARTICIPANTS,
       participants,
@@ -220,6 +251,18 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     await broadcastRealtimeEvent(tenantId, 'group:created', { group });
+    void dispatchOutboundWebhook(tenantId, 'GROUP_CREATED', {
+      groupId: group._id.toString(),
+      metaGroupId: group.metaGroupId,
+      subject: group.subject,
+      description: group.description,
+      inviteLink: group.inviteLink,
+      channelId: group.channelId,
+      phoneNumberId: group.phoneNumberId,
+      participants: group.participants,
+      invitedCount,
+      group,
+    }).catch(() => {});
 
     return res.status(201).json({
       group,
@@ -281,37 +324,83 @@ router.post('/:id/messages', async (req: Request, res: Response) => {
     if (!group) return res.status(404).json({ error: 'Group not found.' });
 
     const text = String(req.body?.text || '').trim();
-    if (!text) return res.status(400).json({ error: 'Message text is required.' });
+    const mediaUrl = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim() : '';
+    const rawMediaType = String(req.body?.mediaType || '').toLowerCase();
+    const mediaType: 'image' | 'video' | 'document' | 'audio' | undefined = (
+      ['image', 'video', 'document', 'audio'] as const
+    ).includes(rawMediaType as any)
+      ? (rawMediaType as 'image' | 'video' | 'document' | 'audio')
+      : mediaUrl
+      ? 'document'
+      : undefined;
+    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : undefined;
+    const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : undefined;
+
+    if (!text && !mediaUrl) {
+      return res.status(400).json({ error: 'Message text or media attachment is required.' });
+    }
 
     const tenant = await Tenant.findById(tId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
     const channel = resolveChannel(tenant, group.channelId);
     if (!channel) return res.status(400).json({ error: 'No active WhatsApp channel configured.' });
 
+    const breaker = checkChannelCircuitBreaker(channel);
+    if (!breaker.canProceed) {
+      return res.status(400).json({
+        error: `Outbound messaging halted on channel ${channel.displayPhoneNumber}: ${breaker.reason}`,
+      });
+    }
+
+    const graphPayload: Record<string, any> = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'group',
+      to: group.metaGroupId,
+    };
+    const resolvedMessageType: 'text' | 'image' | 'video' | 'document' | 'audio' =
+      mediaUrl && mediaType ? mediaType : 'text';
+
+    if (mediaUrl && mediaType) {
+      graphPayload.type = mediaType;
+      graphPayload[mediaType] = {
+        link: mediaUrl,
+        ...(mediaType !== 'audio' && text ? { caption: text } : {}),
+        ...(mediaType === 'document' && fileName ? { filename: fileName } : {}),
+      };
+    } else {
+      graphPayload.type = 'text';
+      graphPayload.text = { body: text };
+    }
+
     let wamid = `wamid.grp_sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     if (!isSimulatedChannel(channel)) {
       try {
-        const resGraph = await axios.post(
-          `${GRAPH_URL}/${channel.phoneNumberId}/messages`,
-          {
-            messaging_product: 'whatsapp',
-            recipient_type: 'group',
-            to: group.metaGroupId,
-            type: 'text',
-            text: { body: text },
-          },
-          {
+        await leakyBucketPacer.acquireToken(channel.phoneNumberId, channel.messagingLimitTier || 'TIER_10K');
+        const resGraph = await executeWithMetaBackoff(() =>
+          axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/messages`, graphPayload, {
             headers: {
               Authorization: `Bearer ${channel.accessToken}`,
               'Content-Type': 'application/json',
             },
             timeout: 12000,
-          }
+          })
         );
         wamid = resGraph.data?.messages?.[0]?.id || wamid;
+        if (breaker.isHalfOpenProbe) {
+          await resetCircuitBreaker(tenant._id.toString(), channel.phoneNumberId);
+        }
       } catch (metaErr: any) {
+        const errData = metaErr?.response?.data?.error;
+        if (errData?.code === 131042 || errData?.code === 131031) {
+          await tripCircuitBreaker(
+            tenant._id.toString(),
+            channel.phoneNumberId,
+            errData?.message || 'Meta account restriction or payment block',
+            'PAYMENT_ISSUE'
+          ).catch(() => {});
+        }
         const msg =
-          metaErr?.response?.data?.error?.message ||
+          errData?.message ||
           metaErr.message ||
           'Failed to dispatch message to WhatsApp group.';
         return res.status(400).json({ error: msg });
@@ -320,6 +409,7 @@ router.post('/:id/messages', async (req: Request, res: Response) => {
 
     const now = new Date();
     const senderName = req.user?.email ? req.user.email.split('@')[0] : 'Agent';
+    const displayContent = text || `[${resolvedMessageType.toUpperCase()}]`;
 
     const savedMsg = await Message.create({
       tenantId: tId,
@@ -331,15 +421,18 @@ router.post('/:id/messages', async (req: Request, res: Response) => {
       senderType: 'agent',
       direction: 'outbound',
       isInternalNote: false,
-      messageType: 'text',
+      messageType: resolvedMessageType,
       status: 'sent',
-      content: text,
+      content: displayContent,
+      mediaUrl: mediaUrl || undefined,
+      mimeType,
+      fileName,
       whatsappMessageId: wamid,
     });
 
     group.lastInteraction = now;
     group.lastMessagePreview = {
-      content: text,
+      content: displayContent,
       senderName,
       direction: 'outbound',
       createdAt: now,
@@ -426,6 +519,20 @@ router.post('/:id/invite', async (req: Request, res: Response) => {
 
     await group.save();
     await broadcastRealtimeEvent(tenantId, 'group:updated', { group });
+    for (const cust of newCustomers) {
+      void dispatchOutboundWebhook(tenantId, 'GROUP_PARTICIPANT_JOINED', {
+        groupId: group._id.toString(),
+        metaGroupId: group.metaGroupId,
+        subject: group.subject,
+        source: 'invite',
+        participant: {
+          customerId: String(cust._id),
+          phone: cust.phone,
+          name: cust.name || cust.phone,
+          status: 'invited',
+        },
+      }).catch(() => {});
+    }
 
     return res.status(200).json({ group, invitedCount });
   } catch (err: any) {
@@ -447,12 +554,30 @@ router.delete('/:id', async (req: Request, res: Response) => {
     }
     const gId = new mongoose.Types.ObjectId(req.params.id);
 
-    const group = await WhatsAppGroup.findOneAndUpdate(
-      { _id: gId, tenantId: tId, isDeleted: { $ne: true } },
-      { $set: { isDeleted: true, status: 'closed' } },
-      { new: true }
-    );
+    const group = await WhatsAppGroup.findOne({ _id: gId, tenantId: tId, isDeleted: { $ne: true } });
     if (!group) return res.status(404).json({ error: 'Group not found.' });
+
+    if (group.metaGroupId && !String(group.metaGroupId).startsWith('grp.sim_')) {
+      const tenant = await Tenant.findById(tId).select('channels').lean();
+      const channel = resolveChannel(tenant, group.channelId);
+      if (channel && !isSimulatedChannel(channel)) {
+        try {
+          await axios.delete(`${GRAPH_URL}/${encodeURIComponent(group.metaGroupId)}`, {
+            headers: { Authorization: `Bearer ${channel.accessToken}` },
+            timeout: 10000,
+          });
+        } catch (metaErr: any) {
+          console.warn(
+            `[Groups] Meta group delete skipped for ${group.metaGroupId}:`,
+            metaErr?.response?.data?.error?.message || metaErr.message
+          );
+        }
+      }
+    }
+
+    group.isDeleted = true;
+    group.status = 'closed';
+    await group.save();
 
     await broadcastRealtimeEvent(tenantId, 'group:deleted', { groupId: gId.toString() });
     return res.status(200).json({ success: true });
@@ -472,7 +597,7 @@ export async function generateGroupAiSummary(
   }
   const tId = new mongoose.Types.ObjectId(tenantId);
   const gId = new mongoose.Types.ObjectId(groupId);
-  const days = Math.max(1, Math.min(30, Number(daysRaw) || 7));
+  const days = Math.max(1, Math.min(7, Number(daysRaw) || 7));
 
   const group = await WhatsAppGroup.findOne({ _id: gId, tenantId: tId, isDeleted: { $ne: true } }).lean();
   if (!group) throw new Error('Group not found.');
@@ -553,18 +678,67 @@ export async function generateGroupAiSummary(
     };
   };
 
-  const aiRes = await runGeminiJson<{
-    overview: string;
-    topics: Array<{ title: string; summary: string }>;
-    actionItems: string[];
-  }>({
-    systemInstruction:
-      'You summarize WhatsApp business group threads concisely. Return strictly JSON with keys: overview (1-2 crisp sentences), topics (array of up to 4 {title, summary}), actionItems (array of up to 4 clear follow-ups). Never invent facts not in the transcript.',
-    userPrompt: `Group: "${(group as any).subject}"\nTimeframe: Last ${days} day(s)\nMessages (${messages.length}):\n${transcript}`,
-    temperature: 0.1,
-    maxOutputTokens: 700,
-    fallbackFn: deterministicFallback,
-  });
+  const tenantDoc = await Tenant.findById(tId).select('aiConfig').lean();
+  const execCfg = resolveTenantAiExecutionConfig(tenantDoc?.aiConfig);
+  const isByok = execCfg.keySource === 'byok';
+
+  let w1Avail = 0;
+  if (!isByok) {
+    const freshTenant = await ensureTenantCreditWalletsInitialized(tId).catch(() => null);
+    w1Avail = freshTenant
+      ? Math.max(0, Number(freshTenant.pipoCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(freshTenant.pipoCredits?.topUpBalance || 0))
+      : 0;
+  }
+
+  let aiRes: {
+    data: { overview: string; topics: Array<{ title: string; summary: string }>; actionItems: string[] };
+    provider: string;
+  };
+  if (!isByok && w1Avail < PIPO_CREDIT_COSTS.STRICT_DB_QA_OR_ADVICE) {
+    aiRes = { data: deterministicFallback(), provider: 'deterministic' };
+  } else {
+    const expectedCredits = isByok ? 0 : PIPO_CREDIT_COSTS.STRICT_DB_QA_OR_ADVICE;
+    aiRes = await runGeminiJson<{
+      overview: string;
+      topics: Array<{ title: string; summary: string }>;
+      actionItems: string[];
+    }>({
+      systemInstruction:
+        'You summarize WhatsApp business group threads concisely. Return strictly JSON with keys: overview (1-2 crisp sentences), topics (array of up to 3 {title, summary}), actionItems (array of up to 4 clear follow-ups). Never invent facts not in the transcript.',
+      userPrompt: `Group: "${(group as any).subject}"\nTimeframe: Last ${days} day(s)\nMessages (${messages.length}):\n${transcript}`,
+      temperature: 0.1,
+      maxOutputTokens: 700,
+      fallbackFn: deterministicFallback,
+      aiOverride: {
+        keySource: execCfg.keySource,
+        provider: execCfg.provider,
+        model: execCfg.model,
+        customApiKey: execCfg.apiKey,
+        customEndpoint: execCfg.customEndpoint,
+      },
+      usageTracking: {
+        tenantId,
+        mode: 'group_summary',
+        creditsCharged: expectedCredits,
+      },
+    });
+  }
+
+  let creditsCharged = 0;
+  if (!isByok && aiRes.provider !== 'fallback' && aiRes.provider !== 'deterministic') {
+    try {
+      await debitPipoCredits({
+        tenantId: tId,
+        credits: PIPO_CREDIT_COSTS.STRICT_DB_QA_OR_ADVICE,
+        category: 'pipo_qa',
+        description: `WhatsApp group AI summary for "${(group as any).subject}" (${days}d)`,
+      });
+      creditsCharged = PIPO_CREDIT_COSTS.STRICT_DB_QA_OR_ADVICE;
+    } catch {
+      // Non-fatal if concurrent credit conflict
+    }
+  }
 
   return {
     groupId,
@@ -572,10 +746,11 @@ export async function generateGroupAiSummary(
     timeframeDays: days,
     messageCount: messages.length,
     overview: aiRes.data?.overview || deterministicFallback().overview,
-    topics: Array.isArray(aiRes.data?.topics) ? aiRes.data.topics.slice(0, 4) : [],
+    topics: Array.isArray(aiRes.data?.topics) ? aiRes.data.topics.slice(0, 3) : [],
     actionItems: Array.isArray(aiRes.data?.actionItems) ? aiRes.data.actionItems.slice(0, 5) : [],
     activeParticipants,
     provider: aiRes.provider,
+    creditsCharged,
     generatedAt: new Date().toISOString(),
   };
 }

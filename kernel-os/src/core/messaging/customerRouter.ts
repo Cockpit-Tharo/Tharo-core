@@ -13,8 +13,9 @@ import { enforceTenantScope, extractTenantCandidates } from '../auth/enforceTena
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import Tenant from '../tenant/Tenant';
 import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
-import { sendWhatsAppSmartMessage } from './smartInterceptor';
-import Snippet from './Snippet';
+import { sendWhatsAppSmartMessage, sendTypingIndicator } from './smartInterceptor';
+import SavedInboxView from './SavedInboxView';
+import UnmaskAuditLog from '../logging/UnmaskAuditLog';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -27,7 +28,172 @@ import {
   buildVisibilityFilterForUser,
   canUserViewCustomer,
   createSystemTimelineEvent,
+  resolvePodUserIds,
+  applyCustomerPrivacyMask,
+  isAdminRole,
+  redactSensitiveText,
 } from './leadRoutingService';
+import ScheduledMessage from '../queue/ScheduledMessage';
+import {
+  generateMagicReplies,
+  generateChatAiSummary,
+  polishAgentDraft,
+  PolishTone,
+} from '../ai/aiCopilotService';
+import { CreditExhaustedError } from '../wallet/walletService';
+import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
+
+function getZonedDateParts(date: Date, timeZone: string): { year: number; month: number; day: number; hour: number; minute: number } {
+  const safeTz = timeZone || 'Asia/Kolkata';
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
+    return {
+      year: Number(parts.year),
+      month: Number(parts.month),
+      day: Number(parts.day),
+      hour: Number(parts.hour) % 24,
+      minute: Number(parts.minute),
+    };
+  } catch {
+    return getZonedDateParts(date, 'Asia/Kolkata');
+  }
+}
+
+function zonedDateTimeToUtc(
+  year: number,
+  month1Based: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string
+): Date {
+  const safeTz = timeZone || 'Asia/Kolkata';
+  const targetWallUtc = Date.UTC(year, month1Based - 1, day, hour, minute, 0, 0);
+  let guessMs = targetWallUtc;
+  for (let i = 0; i < 2; i++) {
+    const p = getZonedDateParts(new Date(guessMs), safeTz);
+    const actualWallUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
+    const diff = targetWallUtc - actualWallUtc;
+    if (diff === 0) break;
+    guessMs += diff;
+  }
+  return new Date(guessMs);
+}
+
+function parseTimePhrase(clause: string): { hour: number; minute: number; matchedFragment?: string } | null {
+  const merMatch = clause.match(/(?:\bat\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (merMatch) {
+    let hour = Number(merMatch[1]);
+    const minute = merMatch[2] ? Number(merMatch[2]) : 0;
+    const mer = merMatch[3].toLowerCase();
+    if (mer === 'pm' && hour < 12) hour += 12;
+    if (mer === 'am' && hour === 12) hour = 0;
+    return {
+      hour: Math.min(23, Math.max(0, hour)),
+      minute: Math.min(59, Math.max(0, minute)),
+      matchedFragment: merMatch[0],
+    };
+  }
+
+  const hhmmMatch = clause.match(/(?:\bat\s+)?(\d{1,2}):(\d{2})\b/);
+  if (hhmmMatch) {
+    return {
+      hour: Math.min(23, Math.max(0, Number(hhmmMatch[1]))),
+      minute: Math.min(59, Math.max(0, Number(hhmmMatch[2]))),
+      matchedFragment: hhmmMatch[0],
+    };
+  }
+
+  return null;
+}
+
+function parseReminderDirective(
+  raw: string,
+  timeZone: string = 'Asia/Kolkata'
+): { scheduledAt: Date; reminderText: string } | null {
+  const relMatch = raw.match(
+    /@remind\s+(?:in\s+)?(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\b(.*)$/i
+  );
+  if (relMatch) {
+    const qty = Math.max(1, Math.min(365, Number(relMatch[1]) || 1));
+    const unit = relMatch[2].toLowerCase();
+    const msPerUnit = unit.startsWith('m')
+      ? 60 * 1000
+      : unit.startsWith('h')
+      ? 60 * 60 * 1000
+      : 24 * 60 * 60 * 1000;
+    return {
+      scheduledAt: new Date(Date.now() + qty * msPerUnit),
+      reminderText: String(relMatch[3] || '').trim() || 'Follow up on thread',
+    };
+  }
+
+  const remindClauseMatch = raw.match(/@remind\s+(.+)$/i);
+  if (!remindClauseMatch) return null;
+  const clause = remindClauseMatch[1].trim();
+  const safeTz = timeZone || 'Asia/Kolkata';
+
+  // ISO date anywhere inside @remind clause (e.g. @remind 2026-12-20 14:30 ... or @remind Call on 2026-12-20 at 6 pm)
+  const isoDateMatch = clause.match(/\b(\d{4})-(\d{2})-(\d{2})\b(?:[T\s]+(\d{1,2}):(\d{2}))?/);
+  if (isoDateMatch) {
+    const year = Number(isoDateMatch[1]);
+    const month = Number(isoDateMatch[2]);
+    const day = Number(isoDateMatch[3]);
+    let hour = 10;
+    let minute = 0;
+    let cleaned = clause.replace(isoDateMatch[0], ' ');
+    if (isoDateMatch[4] !== undefined) {
+      hour = Math.min(23, Math.max(0, Number(isoDateMatch[4])));
+      minute = Math.min(59, Math.max(0, Number(isoDateMatch[5] ?? 0)));
+    } else {
+      const timeHit = parseTimePhrase(cleaned);
+      if (timeHit) {
+        hour = timeHit.hour;
+        minute = timeHit.minute;
+        if (timeHit.matchedFragment) {
+          cleaned = cleaned.replace(timeHit.matchedFragment, ' ');
+        }
+      }
+    }
+    const scheduledAt = zonedDateTimeToUtc(year, month, day, hour, minute, safeTz);
+    if (!Number.isNaN(scheduledAt.getTime())) {
+      const reminderText = cleaned.replace(/\s+/g, ' ').replace(/^[\s,:-]+|[\s,:-]+$/g, '').trim() || 'Scheduled reminder';
+      return { scheduledAt, reminderText };
+    }
+  }
+
+  // `tomorrow` anywhere inside @remind clause (e.g. "@remind Call Yash at 6 pm tomorrow")
+  const tomorrowWordMatch = clause.match(/\btomorrow\b/i);
+  if (tomorrowWordMatch) {
+    const nowParts = getZonedDateParts(new Date(), safeTz);
+    const tomorrowCal = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day + 1));
+    const tYear = tomorrowCal.getUTCFullYear();
+    const tMonth = tomorrowCal.getUTCMonth() + 1;
+    const tDay = tomorrowCal.getUTCDate();
+
+    let cleaned = clause.replace(/\btomorrow\b/i, ' ');
+    const timeHit = parseTimePhrase(cleaned);
+    const hour = timeHit ? timeHit.hour : 10;
+    const minute = timeHit ? timeHit.minute : 0;
+    if (timeHit?.matchedFragment) {
+      cleaned = cleaned.replace(timeHit.matchedFragment, ' ');
+    }
+    const scheduledAt = zonedDateTimeToUtc(tYear, tMonth, tDay, hour, minute, safeTz);
+    const reminderText = cleaned.replace(/\s+/g, ' ').replace(/^[\s,:-]+|[\s,:-]+$/g, '').trim() || 'Follow up tomorrow';
+    return { scheduledAt, reminderText };
+  }
+
+  return null;
+}
 
 const router = Router();
 
@@ -190,11 +356,12 @@ async function resolveVisibilityContext(req: Request, tenantId: string) {
     Tenant.findById(tenantId).select('channels settings').lean(),
     req.user?.userId
       ? User.findById(req.user.userId)
-          .select('_id name role assignedChannelId chatVisibilityOverride assignedQueues')
+          .select('_id name role assignedChannelId chatVisibilityOverride assignedQueues managerId maskPhoneNumbers maskPiiFields canExportCsv')
           .lean()
       : Promise.resolve(null),
   ]);
-  return { tenant, user: dbUser };
+  const podUserIds = await resolvePodUserIds(dbUser as any, tenantId);
+  return { tenant, user: dbUser, podUserIds };
 }
 
 async function applyAgentQueueScope(req: Request, query: Record<string, any>, rawQueue?: unknown) {
@@ -210,7 +377,12 @@ async function applyAgentQueueScope(req: Request, query: Record<string, any>, ra
     if (rawQueue && rawQueue !== 'all') {
       const requested = Array.isArray(rawQueue) ? rawQueue.map(String) : [String(rawQueue)];
       const matched = requested.filter(q => allowedQueues.includes(q));
-      if (matched.length === 1) {
+      if (matched.length === 1 && matched[0] === 'urgent') {
+        query.$and = [
+          ...(Array.isArray(query.$and) ? query.$and : []),
+          { $or: [{ chatQueue: 'urgent' }, { 'cxRisk.flagged': true }] },
+        ];
+      } else if (matched.length === 1) {
         query.chatQueue = matched[0];
       } else {
         query.chatQueue = { $in: matched };
@@ -219,7 +391,14 @@ async function applyAgentQueueScope(req: Request, query: Record<string, any>, ra
       query.chatQueue = { $in: allowedQueues };
     }
   } else if (rawQueue && rawQueue !== 'all') {
-    query.chatQueue = Array.isArray(rawQueue) ? { $in: rawQueue.map(String) } : rawQueue;
+    if (rawQueue === 'urgent') {
+      query.$and = [
+        ...(Array.isArray(query.$and) ? query.$and : []),
+        { $or: [{ chatQueue: 'urgent' }, { 'cxRisk.flagged': true }] },
+      ];
+    } else {
+      query.chatQueue = Array.isArray(rawQueue) ? { $in: rawQueue.map(String) } : rawQueue;
+    }
   }
 }
 
@@ -304,6 +483,23 @@ router.get('/', async (req: Request, res: Response) => {
     if (req.query.slaBreached === 'true') {
       query.slaBreached = true;
     }
+    if (req.query.needsReply === 'true') {
+      query.needsReply = true;
+      query.optOut = { $ne: true };
+      if (!query.chatStatus) {
+        query.chatStatus = { $nin: ['resolved', 'closed'] };
+      }
+    }
+    if (req.query.cxFlagged === 'true') {
+      query['cxRisk.flagged'] = true;
+    }
+    if (
+      typeof req.query.sourceChannel === 'string' &&
+      req.query.sourceChannel.trim() &&
+      req.query.sourceChannel !== 'all'
+    ) {
+      query.sourceChannel = req.query.sourceChannel.trim();
+    }
     if (req.query.tag && req.query.tag !== 'all') {
       query.tags = req.query.tag;
     }
@@ -311,16 +507,42 @@ router.get('/', async (req: Request, res: Response) => {
     await applyVerticalCustomerFilter(req, query);
     await applyAgentQueueScope(req, query, req.query.chatQueue);
     const visCtx = await resolveVisibilityContext(req, tenantId);
-    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
     if (Object.keys(visFilter).length > 0) {
       query.$and = [...(Array.isArray(query.$and) ? query.$and : []), visFilter];
     }
 
+    const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
+      const searchOr: any[] = [{ name: searchRegex }, { phone: searchRegex }];
+      if (req.query.searchMessages === 'true') {
+        const msgCustomerAgg = await Message.aggregate([
+          {
+            $match: {
+              tenantId: tenantObjId,
+              isDeleted: { $ne: true },
+              content: searchRegex,
+            },
+          },
+          { $sort: { createdAt: -1 } },
+          { $limit: 500 },
+          { $group: { _id: '$customerId' } },
+          { $limit: 200 },
+        ]);
+        const msgCustomerIds = msgCustomerAgg.map((m: any) => m._id).filter(Boolean);
+        if (msgCustomerIds.length > 0) {
+          searchOr.push({ _id: { $in: msgCustomerIds } });
+        }
+      }
       query.$and = [
         ...(Array.isArray(query.$and) ? query.$and : []),
-        { $or: [{ name: searchRegex }, { phone: searchRegex }] }
+        { $or: searchOr },
       ];
     }
 
@@ -335,10 +557,9 @@ router.get('/', async (req: Request, res: Response) => {
       Customer.countDocuments(query)
     ]);
 
-    // Attach last message preview and trailing inbound unreadCount for each customer
+    // Attach last message preview and bounded trailing inbound unreadCount for each customer
     const customerIds = customers.map((c: any) => c._id);
-    const tenantObjId = new mongoose.Types.ObjectId(tenantId);
-    const [lastMessages, recentDirs] = customerIds.length
+    const [lastMessages, lastOutboundRows] = customerIds.length
       ? await Promise.all([
           Message.aggregate([
             {
@@ -360,40 +581,102 @@ router.get('/', async (req: Request, res: Response) => {
               },
             },
           ]),
-          Message.find({
-            customerId: { $in: customerIds },
-            tenantId: tenantObjId,
-            isDeleted: { $ne: true },
-            isInternalNote: { $ne: true },
-          })
-            .select('customerId direction createdAt')
-            .sort({ createdAt: -1 })
-            .lean(),
+          Message.aggregate([
+            {
+              $match: {
+                customerId: { $in: customerIds },
+                tenantId: tenantObjId,
+                direction: 'outbound',
+                isDeleted: { $ne: true },
+                isInternalNote: { $ne: true },
+              },
+            },
+            {
+              $group: {
+                _id: '$customerId',
+                lastOutboundAt: { $max: '$createdAt' },
+              },
+            },
+          ]),
         ])
       : [[], []];
 
-    const lastMsgMap: Record<string, { content: string; direction: string; createdAt: string }> = {};
+    const shouldMaskTextPii = Boolean(
+      visCtx.user && !isAdminRole(visCtx.user.role) && visCtx.user.maskPiiFields
+    );
+    const lastMsgMap: Record<string, { content: string; direction: string; createdAt: string; piiRedacted?: boolean }> = {};
     for (const lm of lastMessages) {
-      lastMsgMap[lm._id.toString()] = { content: lm.content, direction: lm.direction, createdAt: lm.createdAt };
+      const rawContent = lm.content;
+      const redacted =
+        shouldMaskTextPii && typeof rawContent === 'string'
+          ? redactSensitiveText(rawContent)
+          : null;
+      lastMsgMap[lm._id.toString()] = {
+        content: redacted ? redacted.redacted : rawContent,
+        direction: lm.direction,
+        createdAt: lm.createdAt,
+        ...(redacted && redacted.maskedCount > 0 ? { piiRedacted: true } : {}),
+      };
     }
 
-    const unreadCountMap: Record<string, number> = {};
-    const closedCountSet = new Set<string>();
-    for (const msg of recentDirs as any[]) {
-      const cid = String(msg.customerId);
-      if (closedCountSet.has(cid)) continue;
-      if (msg.direction === 'inbound') {
-        unreadCountMap[cid] = (unreadCountMap[cid] || 0) + 1;
-      } else {
-        closedCountSet.add(cid);
+    const lastOutboundMap = new Map<string, Date>();
+    for (const row of lastOutboundRows as any[]) {
+      if (row._id && row.lastOutboundAt) {
+        lastOutboundMap.set(String(row._id), new Date(row.lastOutboundAt));
       }
     }
 
-    const enriched = customers.map((c: any) => ({
-      ...c,
-      unreadCount: unreadCountMap[c._id.toString()] || 0,
-      lastMessagePreview: lastMsgMap[c._id.toString()] || null,
-    }));
+    const unreadCountMap: Record<string, number> = {};
+    if (customerIds.length > 0) {
+      const unreadMatchConditions = customerIds.map((cid: any) => {
+        const lastOut = lastOutboundMap.get(String(cid));
+        return lastOut
+          ? { customerId: cid, createdAt: { $gt: lastOut } }
+          : { customerId: cid };
+      });
+      const unreadAgg = await Message.aggregate([
+        {
+          $match: {
+            tenantId: tenantObjId,
+            direction: 'inbound',
+            isDeleted: { $ne: true },
+            isInternalNote: { $ne: true },
+            $or: unreadMatchConditions,
+          },
+        },
+        {
+          $group: {
+            _id: '$customerId',
+            unreadCount: { $sum: 1 },
+          },
+        },
+      ]);
+      for (const row of unreadAgg) {
+        unreadCountMap[String(row._id)] = Number(row.unreadCount || 0);
+      }
+    }
+
+    const currentUserIdStr = req.user?.userId ? String(req.user.userId) : '';
+    const enriched = customers.map((c: any) =>
+      applyCustomerPrivacyMask(
+        {
+          ...c,
+          unreadCount: unreadCountMap[c._id.toString()] || 0,
+          isPinned: Boolean(
+            currentUserIdStr &&
+              Array.isArray(c.pinnedBy) &&
+              c.pinnedBy.some((uid: any) => String(uid) === currentUserIdStr)
+          ),
+          isManualUnread: Boolean(
+            currentUserIdStr &&
+              Array.isArray(c.manualUnreadBy) &&
+              c.manualUnreadBy.some((uid: any) => String(uid) === currentUserIdStr)
+          ),
+          lastMessagePreview: lastMsgMap[c._id.toString()] || null,
+        },
+        visCtx.user
+      )
+    );
 
     return res.status(200).json({ customers: enriched, total, page, limit });
   } catch (err: any) {
@@ -504,6 +787,9 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
+    triggerWorkflowsForEvent(tenantId, 'new_contact_created', customer, {
+      sourceChannel: 'manual',
+    }).catch((err) => console.error('[Workflow Engine new_contact_created Error]:', err.message));
     return res.status(201).json({ message: 'Contact created.', customer });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -544,7 +830,11 @@ router.get('/summary', async (req: Request, res: Response) => {
     await applyVerticalCustomerFilter(req, baseQuery);
     await applyAgentQueueScope(req, baseQuery);
     const visCtx = await resolveVisibilityContext(req, tenantId);
-    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
     if (Object.keys(visFilter).length > 0) {
       baseQuery.$and = [...(Array.isArray(baseQuery.$and) ? baseQuery.$and : []), visFilter];
     }
@@ -638,6 +928,21 @@ router.post('/bulk-tags', async (req: Request, res: Response) => {
       isDeleted: { $ne: true }
     };
     await applyAgentQueueScope(req, query);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
+    if (Object.keys(visFilter).length > 0) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), visFilter];
+    }
+
+    const prevDocs = await Customer.find(query).select('_id name phone tags').lean();
+    const prevTagsById = new Map<string, Set<string>>();
+    for (const d of prevDocs) {
+      prevTagsById.set(d._id.toString(), new Set(Array.isArray(d.tags) ? d.tags : []));
+    }
 
     const update =
       parse.data.action === 'add'
@@ -645,6 +950,37 @@ router.post('/bulk-tags', async (req: Request, res: Response) => {
         : { $pullAll: { tags: cleanTags } };
 
     const result = await Customer.updateMany(query, update);
+
+    for (const prevDoc of prevDocs) {
+      const prevSet = prevTagsById.get(prevDoc._id.toString()) || new Set<string>();
+      if (parse.data.action === 'add') {
+        const addedTags = cleanTags.filter((t) => !prevSet.has(t));
+        if (addedTags.length > 0) {
+          void dispatchOutboundWebhook(tenantId, 'ADD_TAG', {
+            customerId: prevDoc._id.toString(),
+            customerName: prevDoc.name,
+            phone: prevDoc.phone,
+            tag: addedTags[0],
+            addedTags,
+            tags: Array.from(new Set([...Array.from(prevSet), ...addedTags])),
+            bulk: true,
+          }).catch(() => {});
+        }
+      } else {
+        const removedTags = cleanTags.filter((t) => prevSet.has(t));
+        if (removedTags.length > 0) {
+          void dispatchOutboundWebhook(tenantId, 'REMOVE_TAG', {
+            customerId: prevDoc._id.toString(),
+            customerName: prevDoc.name,
+            phone: prevDoc.phone,
+            tag: removedTags[0],
+            removedTags,
+            tags: Array.from(prevSet).filter((t) => !removedTags.includes(t)),
+            bulk: true,
+          }).catch(() => {});
+        }
+      }
+    }
 
     // Reflect bulk tag edits from Contacts back into Developer OS Universal Database
     Customer.find(query)
@@ -725,6 +1061,15 @@ router.post('/bulk-assign', async (req: Request, res: Response) => {
       isDeleted: { $ne: true }
     };
     await applyAgentQueueScope(req, query);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
+    if (Object.keys(visFilter).length > 0) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), visFilter];
+    }
 
     const result = await Customer.updateMany(
       query,
@@ -783,6 +1128,15 @@ router.post('/bulk-action', async (req: Request, res: Response) => {
       isDeleted: { $ne: true }
     };
     await applyAgentQueueScope(req, query);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
+    if (Object.keys(visFilter).length > 0) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), visFilter];
+    }
 
     if (parse.data.action === 'set_status') {
       if (!parse.data.chatStatus) {
@@ -832,6 +1186,184 @@ router.post('/bulk-action', async (req: Request, res: Response) => {
   }
 });
 
+// ── 1z. GET /api/customers/cx-surveillance : Manager CX Risk Radar ─────────
+router.get('/cx-surveillance', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
+    const query: any = {
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true },
+      'cxRisk.flagged': true,
+    };
+    if (Object.keys(visFilter).length > 0) {
+      query.$and = [visFilter];
+    }
+
+    const flagged = await Customer.find(query)
+      .sort({ 'cxRisk.flaggedAt': -1, lastInteraction: -1 })
+      .limit(100)
+      .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge')
+      .lean();
+
+    const customers = flagged.map((c: any) => applyCustomerPrivacyMask(c, visCtx.user));
+    return res.status(200).json({ customers, total: customers.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 1z2. Saved Inbox Filter Views (GET / POST / DELETE /views) ──────────────
+router.get('/views', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const tId = new mongoose.Types.ObjectId(tenantId);
+    const orConditions: any[] = [{ isShared: true }];
+    if (req.user?.userId && mongoose.Types.ObjectId.isValid(req.user.userId)) {
+      orConditions.push({ createdBy: new mongoose.Types.ObjectId(req.user.userId) });
+    }
+
+    const views = await SavedInboxView.find({
+      tenantId: tId,
+      $or: orConditions,
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({ views });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/views', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot save inbox views.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  if (!req.user?.userId || !mongoose.Types.ObjectId.isValid(req.user.userId)) {
+    return res.status(401).json({ error: 'Authenticated userId required.' });
+  }
+
+  const name = String(req.body?.name || '').trim().slice(0, 100);
+  if (!name) {
+    return res.status(400).json({ error: 'View name is required.' });
+  }
+  const filters =
+    req.body?.filters && typeof req.body.filters === 'object' && !Array.isArray(req.body.filters)
+      ? req.body.filters
+      : {};
+  const isShared = Boolean(req.body?.isShared);
+
+  try {
+    const view = await SavedInboxView.create({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      name,
+      filters,
+      isShared,
+      createdBy: new mongoose.Types.ObjectId(req.user.userId),
+    });
+    return res.status(201).json({ view });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/views/:viewId', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot delete inbox views.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.viewId)) {
+    return res.status(400).json({ error: 'Invalid view ID.' });
+  }
+
+  try {
+    const view = await SavedInboxView.findOne({
+      _id: new mongoose.Types.ObjectId(req.params.viewId),
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+    });
+    if (!view) {
+      return res.status(404).json({ error: 'Saved view not found.' });
+    }
+
+    const isAdmin = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+    const isOwner = Boolean(req.user?.userId && String(view.createdBy) === String(req.user.userId));
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({ error: 'Access denied: you can only delete views you created.' });
+    }
+
+    await SavedInboxView.deleteOne({ _id: view._id, tenantId: new mongoose.Types.ObjectId(tenantId) });
+    return res.status(200).json({ success: true, viewId: view._id.toString() });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 1z3. GET /api/customers/audit-logs/unmask : Admin Unmask Audit Log ───────
+router.get('/audit-logs/unmask', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit as string, 10) || 50));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, any> = {
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+    };
+    if (req.query.customerId && mongoose.Types.ObjectId.isValid(String(req.query.customerId))) {
+      filter.customerId = new mongoose.Types.ObjectId(String(req.query.customerId));
+    }
+    if (req.query.userId && mongoose.Types.ObjectId.isValid(String(req.query.userId))) {
+      filter.userId = new mongoose.Types.ObjectId(String(req.query.userId));
+    }
+    if (typeof req.query.fieldType === 'string' && req.query.fieldType.trim()) {
+      filter.fieldType = req.query.fieldType.trim();
+    }
+
+    const [logs, total] = await Promise.all([
+      UnmaskAuditLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      UnmaskAuditLog.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({ logs, total, page, limit });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 2. GET /api/customers/:id :  360° Profile ────────────────────────────────
 router.get('/:id', async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
@@ -852,11 +1384,16 @@ router.get('/:id', async (req: Request, res: Response) => {
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
     const visCtx = await resolveVisibilityContext(req, tenantId);
-    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer })) {
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
 
-    return res.status(200).json({ customer });
+    const maskedCustomer = applyCustomerPrivacyMask(
+      typeof (customer as any).toObject === 'function' ? (customer as any).toObject() : { ...customer },
+      visCtx.user
+    );
+
+    return res.status(200).json({ customer: maskedCustomer });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -970,6 +1507,7 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
       targetCustomerId = String(matchedCustomer._id);
     }
 
+    const visCtx = await resolveVisibilityContext(req, tenantId);
     if (mongoose.Types.ObjectId.isValid(targetCustomerId)) {
       const scopedCustomer = await Customer.findOne({
         _id: targetCustomerId,
@@ -981,8 +1519,7 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
       if (!scopedCustomer) {
         return res.status(404).json({ error: 'Customer not found.' });
       }
-      const visCtx = await resolveVisibilityContext(req, tenantId);
-      if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: scopedCustomer })) {
+      if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: scopedCustomer, podUserIds: visCtx.podUserIds })) {
         return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
       }
     }
@@ -1004,7 +1541,39 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
       })
     ]);
 
-    return res.status(200).json({ messages: messages.reverse(), total, page, limit });
+    const shouldMaskTextPii = Boolean(
+      visCtx.user && !isAdminRole(visCtx.user.role) && visCtx.user.maskPiiFields
+    );
+    const orderedMessages = messages.reverse();
+    const outputMessages = shouldMaskTextPii
+      ? orderedMessages.map((m: any) => {
+          const contentRes =
+            typeof m.content === 'string'
+              ? redactSensitiveText(m.content)
+              : { redacted: m.content, maskedCount: 0 };
+          const transRes =
+            typeof m.transcription === 'string'
+              ? redactSensitiveText(m.transcription)
+              : null;
+          const replyRes =
+            m.replyTo?.content && typeof m.replyTo.content === 'string'
+              ? redactSensitiveText(m.replyTo.content)
+              : null;
+          const wasRedacted =
+            contentRes.maskedCount > 0 ||
+            Boolean(transRes && transRes.maskedCount > 0) ||
+            Boolean(replyRes && replyRes.maskedCount > 0);
+          return {
+            ...m,
+            content: contentRes.redacted,
+            ...(transRes ? { transcription: transRes.redacted } : {}),
+            ...(replyRes ? { replyTo: { ...m.replyTo, content: replyRes.redacted } } : {}),
+            ...(wasRedacted ? { piiRedacted: true } : {}),
+          };
+        })
+      : orderedMessages;
+
+    return res.status(200).json({ messages: outputMessages, total, page, limit });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1035,7 +1604,20 @@ router.put('/:id', async (req: Request, res: Response) => {
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const prevStatus = customer.chatStatus;
+    const prevCustomFields = normalizeCustomFields(customer.customFields);
+    const customFieldChanges: Array<{
+      field: string;
+      action: 'added' | 'updated' | 'removed';
+      previousValue: any;
+      newValue: any;
+    }> = [];
+
     const data = parse.data;
     if (data.name !== undefined) customer.name = data.name;
     if (data.phone !== undefined) customer.phone = data.phone;
@@ -1046,15 +1628,66 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (data.chatQueue !== undefined) customer.chatQueue = data.chatQueue;
     if (data.optOut !== undefined) customer.optOut = data.optOut;
 
-    // Update dynamic custom fields map
+    // Update dynamic custom fields map and track added/updated/removed diffs
     if (data.customFields) {
       if (!customer.customFields) customer.customFields = new Map();
       for (const [key, value] of Object.entries(data.customFields)) {
-        customer.customFields.set(key, value);
+        const hadPrev =
+          Object.prototype.hasOwnProperty.call(prevCustomFields, key) &&
+          prevCustomFields[key] !== undefined &&
+          prevCustomFields[key] !== null &&
+          prevCustomFields[key] !== '';
+        const prevVal = prevCustomFields[key];
+        const isRemoval = value === null || value === undefined || value === '';
+
+        if (isRemoval) {
+          if (hadPrev) {
+            customFieldChanges.push({
+              field: key,
+              action: 'removed',
+              previousValue: prevVal,
+              newValue: null,
+            });
+          }
+          customer.customFields.delete(key);
+        } else {
+          const serializedPrev = typeof prevVal === 'object' ? JSON.stringify(prevVal) : prevVal;
+          const serializedNext = typeof value === 'object' ? JSON.stringify(value) : value;
+          if (!hadPrev) {
+            customFieldChanges.push({
+              field: key,
+              action: 'added',
+              previousValue: null,
+              newValue: value,
+            });
+          } else if (serializedPrev !== serializedNext) {
+            customFieldChanges.push({
+              field: key,
+              action: 'updated',
+              previousValue: prevVal,
+              newValue: value,
+            });
+          }
+          customer.customFields.set(key, value);
+        }
       }
     }
 
     await customer.save();
+
+    if (customFieldChanges.length > 0) {
+      const nextCustomFields = normalizeCustomFields(customer.customFields);
+      void dispatchOutboundWebhook(tenantId, 'UPDATE_CUSTOMER_CUSTOM_FIELD', {
+        customerId: customer._id.toString(),
+        customerName: customer.name,
+        phone: customer.phone,
+        changes: customFieldChanges,
+        added: customFieldChanges.filter((c) => c.action === 'added').map((c) => c.field),
+        updated: customFieldChanges.filter((c) => c.action === 'updated').map((c) => c.field),
+        removed: customFieldChanges.filter((c) => c.action === 'removed').map((c) => c.field),
+        customFields: nextCustomFields,
+      }).catch(() => {});
+    }
 
     if (prevStatus !== 'resolved' && customer.chatStatus === 'resolved') {
       const actor = req.user?.userId
@@ -1144,6 +1777,11 @@ async function handleAssignCustomer(req: Request, res: Response) {
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const prevAgentId = customer.assignedTo ? customer.assignedTo.toString() : null;
     let agent: any = null;
     if (agentId) {
@@ -1164,6 +1802,14 @@ async function handleAssignCustomer(req: Request, res: Response) {
     await customer.save();
 
     const nextAgentId = agent ? agent._id.toString() : null;
+    if (nextAgentId && prevAgentId !== nextAgentId) {
+      triggerWorkflowsForEvent(tenantId, 'conversation_assigned', customer, {
+        assignedTo: nextAgentId,
+        chatQueue: customer.chatQueue || 'General',
+      }).catch((err) =>
+        console.error('[Workflow Engine conversation_assigned Error]:', err.message)
+      );
+    }
     if (prevAgentId !== nextAgentId || chatQueue) {
       const queueSuffix =
         customer.chatQueue && customer.chatQueue !== 'General' ? ` · ${customer.chatQueue}` : '';
@@ -1226,6 +1872,244 @@ async function handleAssignCustomer(req: Request, res: Response) {
 router.put('/:id/assign', handleAssignCustomer);
 router.post('/:id/assign', handleAssignCustomer);
 
+// ── 4a. POST /api/customers/:id/unassign : Clear Assignee ───────────────────
+router.post('/:id/unassign', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const hadAssignee = Boolean(customer.assignedTo);
+    customer.assignedTo = undefined;
+    await customer.save();
+
+    if (hadAssignee) {
+      await createSystemTimelineEvent({
+        tenantId,
+        customerId: customer._id,
+        phoneNumberId: customer.lastChannelPhoneNumberId || 'system',
+        channelLabel: customer.channelLabel,
+        content: 'Conversation unassigned',
+        interactiveData: {
+          kind: 'assignment',
+          assigneeId: null,
+          assigneeName: null,
+          queueName: customer.chatQueue || 'General',
+        },
+      });
+    }
+
+    await broadcastRealtimeEvent(tenantId, 'customer:assigned', {
+      customerId: customer._id,
+      assignedTo: null,
+      chatQueue: customer.chatQueue,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Conversation unassigned.',
+      assignedTo: null,
+      customer,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4a2. POST /api/customers/:id/pin : Toggle Per-User Pinned Chat ───────────
+router.post('/:id/pin', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  if (!req.user?.userId || !mongoose.Types.ObjectId.isValid(req.user.userId)) {
+    return res.status(401).json({ error: 'Authenticated userId required.' });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const userObjId = new mongoose.Types.ObjectId(req.user.userId);
+    const existingList = Array.isArray(customer.pinnedBy) ? customer.pinnedBy : [];
+    const currentlyPinned = existingList.some((id) => String(id) === String(userObjId));
+    const nextPinned = req.body?.pinned !== undefined ? Boolean(req.body.pinned) : !currentlyPinned;
+
+    const updated = await Customer.findOneAndUpdate(
+      { _id: customer._id, tenantId, isDeleted: { $ne: true } },
+      nextPinned ? { $addToSet: { pinnedBy: userObjId } } : { $pull: { pinnedBy: userObjId } },
+      { new: true }
+    );
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id,
+      pinnedBy: updated?.pinnedBy || [],
+    });
+
+    return res.status(200).json({
+      success: true,
+      pinned: nextPinned,
+      pinnedBy: updated?.pinnedBy || [],
+      customer: updated,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4a3. PUT /api/customers/:id/read-state : Toggle Manual Unread State ──────
+router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  if (!req.user?.userId || !mongoose.Types.ObjectId.isValid(req.user.userId)) {
+    return res.status(401).json({ error: 'Authenticated userId required.' });
+  }
+  if (typeof req.body?.unread !== 'boolean') {
+    return res.status(400).json({ error: '{ unread: boolean } is required.' });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const userObjId = new mongoose.Types.ObjectId(req.user.userId);
+    const unread = Boolean(req.body.unread);
+    const updated = await Customer.findOneAndUpdate(
+      { _id: customer._id, tenantId, isDeleted: { $ne: true } },
+      unread ? { $addToSet: { manualUnreadBy: userObjId } } : { $pull: { manualUnreadBy: userObjId } },
+      { new: true }
+    );
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id,
+      manualUnreadBy: updated?.manualUnreadBy || [],
+    });
+
+    return res.status(200).json({
+      success: true,
+      unread,
+      manualUnreadBy: updated?.manualUnreadBy || [],
+      customer: updated,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4a4. POST /api/customers/:id/export-chats : 30-Day Excel-Compatible Export ─
+router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid customer ID.' });
+    }
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const maskedCustomer: any = applyCustomerPrivacyMask(customer, visCtx.user);
+    const rangeDays = 30;
+    const cutoff = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
+
+    const messages = await Message.find({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: customer._id,
+      isDeleted: { $ne: true },
+      createdAt: { $gte: cutoff },
+    })
+      .sort({ createdAt: 1 })
+      .lean();
+
+    const rows = messages.map((m: any) => ({
+      Timestamp: m.createdAt ? new Date(m.createdAt).toISOString() : '',
+      Direction: m.direction || '',
+      SenderType: m.senderType || '',
+      SenderName: m.senderName || '',
+      MessageType: m.messageType || 'text',
+      Status: m.status || '',
+      InternalNote: m.isInternalNote ? 'YES' : 'NO',
+      Content: m.content || '',
+      MediaUrl: m.mediaUrl || '',
+      WhatsAppMessageId: m.whatsappMessageId || '',
+    }));
+
+    const safeName = String(maskedCustomer.name || maskedCustomer.phone || 'chat').replace(/[^a-z0-9_-]+/gi, '_');
+    const fileName = `${safeName}_chats_30d_${Date.now()}.csv`;
+    const csvContent = '\uFEFF' + csvStringify(rows, { header: true });
+
+    if (String(req.query.format || req.body?.format || '').toLowerCase() === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.status(200).send(csvContent);
+    }
+
+    return res.status(200).json({
+      success: true,
+      customerId: customer._id.toString(),
+      customerName: maskedCustomer.name,
+      phone: maskedCustomer.phone,
+      rangeDays,
+      messageCount: rows.length,
+      fileName,
+      mimeType: 'text/csv; charset=utf-8',
+      exportedAt: new Date().toISOString(),
+      csvContent,
+      messages: rows,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 4b. POST /api/customers/:id/collaborators : Update Chat Collaborators ────
 router.post('/:id/collaborators', async (req: Request, res: Response) => {
   if (req.user?.role === 'VIEWER') {
@@ -1250,6 +2134,11 @@ router.post('/:id/collaborators', async (req: Request, res: Response) => {
       isDeleted: { $ne: true }
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
 
     const requestedIds = Array.from(
       new Set(parse.data.collaboratorIds.filter((id) => mongoose.Types.ObjectId.isValid(id)))
@@ -1359,7 +2248,7 @@ router.delete('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Re
 });
 
 // ── 5a. DELETE /api/customers/:id/messages : Delete/Clear Chat Messages ──────
-router.delete('/:id/messages', async (req: Request, res: Response) => {
+router.delete('/:id/messages', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1373,6 +2262,11 @@ router.delete('/:id/messages', async (req: Request, res: Response) => {
       isDeleted: { $ne: true }
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
 
     // Mark messages as soft-deleted
     await Message.updateMany(
@@ -1389,7 +2283,7 @@ router.delete('/:id/messages', async (req: Request, res: Response) => {
 });
 
 // ── 5b. POST /api/customers/:id/messages/:messageId/react : Message Reaction ─
-router.post('/:id/messages/:messageId/react', async (req: Request, res: Response) => {
+router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1403,6 +2297,11 @@ router.post('/:id/messages/:messageId/react', async (req: Request, res: Response
       isDeleted: { $ne: true }
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
 
     // Validate 24-hour customer window
     const lastInboundMsg = await Message.findOne({
@@ -1499,7 +2398,7 @@ router.post('/:id/messages/:messageId/react', async (req: Request, res: Response
 });
 
 // ── 5c. DELETE /api/customers/:id/messages/:messageId : Delete Single Message ─
-router.delete('/:id/messages/:messageId', async (req: Request, res: Response) => {
+router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1507,6 +2406,20 @@ router.delete('/:id/messages/:messageId', async (req: Request, res: Response) =>
   }
 
   try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    })
+      .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+      .lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const deleted = await Message.findOneAndUpdate(
       { _id: req.params.messageId, customerId: req.params.id, tenantId },
       { $set: { isDeleted: true, deletedAt: new Date() } },
@@ -1545,6 +2458,11 @@ router.put('/:id/block', async (req: Request, res: Response) => {
       isDeleted: { $ne: true }
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
 
     const shouldBlock = req.body.blocked !== undefined ? Boolean(req.body.blocked) : !customer.optOut;
     customer.optOut = shouldBlock;
@@ -1734,7 +2652,7 @@ function normalizeCustomFields(raw: unknown): Record<string, any> {
 }
 
 // ── 7. GET /api/customers/export/csv : Enriched Directory & CRM Export ──────
-router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+router.get('/export/csv', async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1752,7 +2670,15 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
 
     await applyAgentQueueScope(req, query, req.query.chatQueue);
     const visCtx = await resolveVisibilityContext(req, tenantId);
-    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
+    if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
+      return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
+    }
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
     if (Object.keys(visFilter).length > 0) {
       andClauses.push(visFilter);
     }
@@ -1880,7 +2806,8 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
     const callByCustomer = new Map(callStats.map((item: any) => [String(item._id), item]));
     const msgByCustomer = new Map(msgStats.map((item: any) => [String(item._id), item]));
 
-    const rows = customers.map((c: any) => {
+    const rows = customers.map((rawC: any) => {
+      const c = applyCustomerPrivacyMask(rawC, visCtx.user);
       const cf = normalizeCustomFields(c.customFields);
       const calls = callByCustomer.get(String(c._id));
       const msgs = msgByCustomer.get(String(c._id));
@@ -1974,12 +2901,22 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     const tId = new mongoose.Types.ObjectId(tenantId);
     const cId = new mongoose.Types.ObjectId(req.params.id);
 
-    const customer: any = await Customer.findOne({ _id: cId, tenantId: tId, isDeleted: { $ne: true } })
+    const rawCustomer: any = await Customer.findOne({ _id: cId, tenantId: tId, isDeleted: { $ne: true } })
       .populate('assignedTo', 'name email')
       .lean();
-    if (!customer) {
+    if (!rawCustomer) {
       return res.status(404).json({ error: 'Customer not found.' });
     }
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
+    if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
+      return res.status(403).json({ error: 'Access denied: CSV/dossier export permission is disabled for your account.' });
+    }
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: rawCustomer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+    const customer: any = applyCustomerPrivacyMask(rawCustomer, visCtx.user);
 
     const verticalHint =
       typeof req.query.vertical === 'string'
@@ -2150,8 +3087,171 @@ router.get('/:id/export', async (req: Request, res: Response) => {
   }
 });
 
-// ── 8. POST /api/customers/:id/notes :  Add Internal Staff Note ─────────────
-router.post('/:id/notes', async (req: Request, res: Response) => {
+// ── 8. Notes CRUD (:id/notes) ───────────────────────────────────────────────
+router.get('/:id/notes', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const notes = await Message.find({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: customer._id,
+      isInternalNote: true,
+      isDeleted: { $ne: true },
+    })
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    return res.status(200).json({ notes });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/:id/notes/:noteId', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const note = await Message.findOne({
+      _id: req.params.noteId,
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: customer._id,
+      isInternalNote: true,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!note) return res.status(404).json({ error: 'Note not found.' });
+
+    return res.status(200).json({ note });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const content = String(req.body?.content || req.body?.note || '').trim();
+  if (!content) {
+    return res.status(400).json({ error: 'Note content is required.' });
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const updatedNote = await Message.findOneAndUpdate(
+      {
+        _id: req.params.noteId,
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        customerId: customer._id,
+        isInternalNote: true,
+        isDeleted: { $ne: true },
+      },
+      { $set: { content } },
+      { new: true }
+    );
+    if (!updatedNote) return res.status(404).json({ error: 'Note not found.' });
+
+    await broadcastRealtimeEvent(tenantId, 'message:updated', {
+      customerId: customer._id.toString(),
+      message: updatedNote,
+    });
+    void dispatchOutboundWebhook(tenantId, 'note:updated', {
+      customerId: customer._id.toString(),
+      customerName: customer.name,
+      phone: customer.phone,
+      noteId: updatedNote._id.toString(),
+      content: updatedNote.content,
+      note: updatedNote,
+    }).catch(() => {});
+
+    return res.status(200).json({ success: true, note: updatedNote, message: updatedNote });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/:id/notes/:noteId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const deletedNote = await Message.findOneAndUpdate(
+      {
+        _id: req.params.noteId,
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        customerId: customer._id,
+        isInternalNote: true,
+        isDeleted: { $ne: true },
+      },
+      { $set: { isDeleted: true, deletedAt: new Date() } },
+      { new: true }
+    );
+    if (!deletedNote) return res.status(404).json({ error: 'Note not found.' });
+
+    await broadcastRealtimeEvent(tenantId, 'message:deleted', {
+      customerId: customer._id.toString(),
+      messageId: deletedNote._id,
+    });
+    void dispatchOutboundWebhook(tenantId, 'note:deleted', {
+      customerId: customer._id.toString(),
+      customerName: customer.name,
+      phone: customer.phone,
+      noteId: deletedNote._id.toString(),
+    }).catch(() => {});
+
+    return res.status(200).json({ success: true, noteId: deletedNote._id });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 8a. POST /api/customers/:id/notes :  Add Internal Staff Note (@mentions + @remind) ──
+router.post('/:id/notes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2167,17 +3267,25 @@ router.post('/:id/notes', async (req: Request, res: Response) => {
     const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const trimmed = content.trim();
+    const authorName = visCtx.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Staff Agent');
+
     const msg = await Message.create({
       tenantId: new mongoose.Types.ObjectId(tenantId),
       customerId: customer._id,
       senderId: req.user!.userId ? new mongoose.Types.ObjectId(req.user!.userId) : undefined,
-      senderName: req.user!.email ? req.user!.email.split('@')[0] : 'Staff Agent',
+      senderName: authorName,
       senderType: 'agent',
       direction: 'outbound',
       isInternalNote: true,
       messageType: 'text',
       status: 'sent',
-      content: content.trim(),
+      content: trimmed,
       contextMessageId: req.body.replyTo?.messageId,
       replyTo: req.body.replyTo
     });
@@ -2186,15 +3294,90 @@ router.post('/:id/notes', async (req: Request, res: Response) => {
       customer: { id: customer._id, name: customer.name, phone: customer.phone },
       message: msg
     });
+    void dispatchOutboundWebhook(tenantId, 'note:created', {
+      customerId: customer._id.toString(),
+      customerName: customer.name,
+      phone: customer.phone,
+      noteId: msg._id.toString(),
+      content: msg.content,
+      authorName,
+      note: msg,
+    }).catch(() => {});
 
-    return res.status(201).json({ success: true, message: msg });
+    // Detect @mentions (excluding @remind) and alert target teammates
+    const mentionedUserIds: string[] = [];
+    const mentionMatches = [...trimmed.matchAll(/@([A-Za-z0-9._-]{2,40})/g)]
+      .map((m) => m[1].toLowerCase())
+      .filter((token) => token !== 'remind');
+
+    if (mentionMatches.length > 0) {
+      const teamUsers = await User.find({
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        isActive: true,
+      })
+        .select('_id name email')
+        .lean();
+
+      for (const teammate of teamUsers as any[]) {
+        const firstToken = String(teammate.name || '').trim().toLowerCase().replace(/\s+/g, '');
+        const firstWord = String(teammate.name || '').trim().toLowerCase().split(/\s+/)[0];
+        const emailLocal = String(teammate.email || '').split('@')[0].toLowerCase();
+        const isHit = mentionMatches.some(
+          (tok) => tok === firstToken || tok === firstWord || tok === emailLocal
+        );
+        if (isHit) {
+          mentionedUserIds.push(teammate._id.toString());
+          await broadcastRealtimeEvent(tenantId, 'notification:mention', {
+            targetUserId: teammate._id.toString(),
+            targetUserName: teammate.name,
+            mentionedBy: authorName,
+            customerId: customer._id.toString(),
+            customerName: customer.name,
+            phone: customer.phone,
+            excerpt: trimmed.slice(0, 160),
+            messageId: msg._id.toString(),
+          });
+        }
+      }
+    }
+
+    // Parse optional @remind command into a ScheduledMessage reminder alarm
+    let createdReminder: any = null;
+    if (/@remind\b/i.test(trimmed)) {
+      const tenantTz = visCtx.tenant?.settings?.businessHours?.timezone || 'Asia/Kolkata';
+      const parsedReminder = parseReminderDirective(trimmed, tenantTz);
+      if (parsedReminder) {
+        createdReminder = await ScheduledMessage.create({
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          customerId: customer._id,
+          recipientPhone: customer.phone,
+          jobType: 'reminder',
+          priority: 1,
+          scheduledAt: parsedReminder.scheduledAt,
+          status: 'pending',
+          payload: {
+            reminderText: parsedReminder.reminderText,
+            customText: parsedReminder.reminderText,
+            createdByUserId: req.user?.userId,
+            mentionedUserIds,
+          },
+        });
+      }
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: msg,
+      mentionedUserIds,
+      reminder: createdReminder,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 });
 
-// ── 9. POST /api/customers/:id/resume-bot :  Clear CoEx Mute Lock ─────────────
-router.post('/:id/resume-bot', async (req: Request, res: Response) => {
+// ── 8b. POST /api/customers/:id/suggest-reply : AI Co-Pilot 1-Click Magic Replies ──
+router.post('/:id/suggest-reply', async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2202,6 +3385,485 @@ router.post('/:id/resume-bot', async (req: Request, res: Response) => {
   }
 
   try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const fullTenant = await Tenant.findById(tenantId).lean();
+    if (!fullTenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const draftHint = typeof req.body?.draftHint === 'string' ? req.body.draftHint.trim() : undefined;
+    const mode = req.body?.mode === 'pipo' ? 'pipo' : 'deterministic';
+    const result = await generateMagicReplies({
+      tenant: fullTenant,
+      customer,
+      draftHint,
+      mode,
+      tenantId,
+      userId: req.user?.userId,
+    });
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 8b2. POST /api/customers/:id/unmask : Audited PII Unmask Reveal ───────────
+router.post('/:id/unmask', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot unmask sensitive fields.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  if (!req.user?.userId || !mongoose.Types.ObjectId.isValid(req.user.userId)) {
+    return res.status(401).json({ error: 'Authenticated userId required.' });
+  }
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const rawMessageId = typeof req.body?.messageId === 'string' ? req.body.messageId.trim() : '';
+    let targetMessage: any = null;
+    if (rawMessageId) {
+      if (!mongoose.Types.ObjectId.isValid(rawMessageId)) {
+        return res.status(400).json({ error: 'Invalid messageId.' });
+      }
+      targetMessage = await Message.findOne({
+        _id: new mongoose.Types.ObjectId(rawMessageId),
+        customerId: customer._id,
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        isDeleted: { $ne: true },
+      }).lean();
+      if (!targetMessage) {
+        return res.status(404).json({ error: 'Message not found.' });
+      }
+    }
+
+    const fieldType =
+      (typeof req.body?.fieldType === 'string' && req.body.fieldType.trim()) ||
+      (targetMessage ? 'message' : 'all');
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 500)
+        : undefined;
+    const forwardedFor = req.headers['x-forwarded-for'];
+    const ip =
+      (typeof forwardedFor === 'string'
+        ? forwardedFor.split(',')[0].trim()
+        : Array.isArray(forwardedFor)
+        ? String(forwardedFor[0] || '').trim()
+        : '') ||
+      req.ip ||
+      req.socket?.remoteAddress ||
+      '';
+
+    const userName = visCtx.user?.name || req.user?.email || 'Agent';
+
+    const auditLog = await UnmaskAuditLog.create({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      userId: new mongoose.Types.ObjectId(req.user.userId),
+      userName,
+      customerId: customer._id,
+      fieldType,
+      ...(rawMessageId ? { messageId: rawMessageId } : {}),
+      ...(reason ? { reason } : {}),
+      ip,
+    });
+
+    const unmaskedCustomFields = normalizeCustomFields(customer.customFields);
+
+    return res.status(200).json({
+      success: true,
+      auditLogId: auditLog._id.toString(),
+      fieldType,
+      customerId: customer._id.toString(),
+      unmasked: {
+        phone: customer.phone,
+        email: customer.email || null,
+        customFields: unmaskedCustomFields,
+        ...(targetMessage
+          ? {
+              messageId: targetMessage._id.toString(),
+              content: targetMessage.content,
+              transcription: targetMessage.transcription || null,
+            }
+          : {}),
+      },
+      ...(targetMessage ? { message: targetMessage, content: targetMessage.content } : {}),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 8b3. POST /api/customers/:id/typing : WhatsApp Typing Indicator ─────────
+router.post('/:id/typing', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot send typing indicators.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    })
+      .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+      .lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const result = await sendTypingIndicator({
+      tenantId,
+      customerId: req.params.id,
+      messageId: typeof req.body?.messageId === 'string' ? req.body.messageId.trim() : undefined,
+      channelPhoneNumberId:
+        typeof req.body?.channelPhoneNumberId === 'string'
+          ? req.body.channelPhoneNumberId.trim()
+          : undefined,
+    });
+
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(err.response?.status || 500).json({ error: err.message });
+  }
+});
+
+// ── 8b4. GET /api/customers/:id/ai-summary : Pipo-Gated 1:1 Thread Summary ───
+router.get('/:id/ai-summary', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot run Pipo AI summaries.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    })
+      .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+      .lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const summary = await generateChatAiSummary({
+      tenantId,
+      userId: req.user?.userId,
+      customerId: req.params.id,
+    });
+
+    return res.status(200).json(summary);
+  } catch (err: any) {
+    if (err instanceof CreditExhaustedError || err?.statusCode === 402) {
+      return res.status(402).json({
+        error: err.message,
+        code: err.code || 'PIPO_CREDITS_EXHAUSTED',
+        requiredCredits: err.requiredCredits,
+        availableCredits: err.availableCredits,
+      });
+    }
+    return res.status(err?.status || 500).json({ error: err.message });
+  }
+});
+
+// ── 8b5. POST /api/customers/:id/polish-draft : Pipo-Gated On-Demand Polish ──
+router.post('/:id/polish-draft', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot polish drafts with Pipo AI.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
+  }
+
+  const draft = typeof req.body?.draft === 'string' ? req.body.draft.trim() : '';
+  if (!draft) {
+    return res.status(400).json({ error: 'draft text is required.' });
+  }
+
+  const validTones: PolishTone[] = ['professional', 'friendly', 'concise', 'fix_grammar'];
+  const requestedTone = req.body?.tone !== undefined ? String(req.body.tone).trim() : 'professional';
+  if (!validTones.includes(requestedTone as PolishTone)) {
+    return res.status(400).json({
+      error: `Invalid tone "${requestedTone}". Allowed: professional, friendly, concise, fix_grammar.`,
+    });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    })
+      .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+      .lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const result = await polishAgentDraft({
+      tenantId,
+      userId: req.user?.userId,
+      customerId: req.params.id,
+      draft,
+      tone: requestedTone as PolishTone,
+    });
+
+    return res.status(200).json(result);
+  } catch (err: any) {
+    if (err instanceof CreditExhaustedError || err?.statusCode === 402) {
+      return res.status(402).json({
+        error: err.message,
+        code: err.code || 'PIPO_CREDITS_EXHAUSTED',
+        requiredCredits: err.requiredCredits,
+        availableCredits: err.availableCredits,
+      });
+    }
+    return res.status(err?.status || 500).json({ error: err.message });
+  }
+});
+
+// ── 8c. POST /api/customers/:id/cx-surveillance/resolve : Clear Manager CX Risk Flag ──
+router.post('/:id/cx-surveillance/resolve', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    customer.cxRisk = { flagged: false };
+    await customer.save();
+    await createSystemTimelineEvent({
+      tenantId,
+      customerId: customer._id.toString(),
+      content: `CX Risk alert marked resolved by ${visCtx.user?.name || req.user?.email || 'Manager'}.`,
+    });
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id.toString(),
+      cxRisk: customer.cxRisk,
+    });
+    return res.status(200).json({ success: true, customer });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 8d. GET / POST / DELETE 1:1 Scheduled Messages ──────────────────────────
+router.get('/:id/scheduled-messages', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const jobs = await ScheduledMessage.find({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: customer._id,
+      status: { $in: ['pending', 'processing'] },
+      jobType: { $in: ['one_to_one', 'reminder', 'custom'] },
+    })
+      .sort({ scheduledAt: 1 })
+      .limit(30)
+      .lean();
+
+    return res.status(200).json({ scheduledMessages: jobs });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/:id/schedule-message', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const scheduledAt = new Date(req.body.scheduledAt);
+    if (Number.isNaN(scheduledAt.getTime())) {
+      return res.status(400).json({ error: 'Valid scheduledAt timestamp is required.' });
+    }
+    if (scheduledAt.getTime() < Date.now() - 60_000) {
+      return res.status(400).json({ error: 'scheduledAt must be in the future.' });
+    }
+
+    const customText = typeof req.body.customText === 'string' ? req.body.customText.trim() : '';
+    const templateName = typeof req.body.templateName === 'string' ? req.body.templateName.trim() : '';
+    if (!customText && !templateName) {
+      return res.status(400).json({ error: 'Either customText or templateName is required.' });
+    }
+
+    const job = await ScheduledMessage.create({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: customer._id,
+      channelPhoneNumberId:
+        (typeof req.body.channelId === 'string' && req.body.channelId.trim()) ||
+        customer.lastChannelPhoneNumberId,
+      recipientPhone: customer.phone,
+      jobType: 'one_to_one',
+      priority: 2,
+      scheduledAt,
+      status: 'pending',
+      payload: {
+        customText: customText || undefined,
+        templateName: templateName || undefined,
+        templateLanguage: req.body.templateLanguage || 'en',
+        components: Array.isArray(req.body.components) ? req.body.components : undefined,
+        mediaUrl: req.body.mediaUrl || undefined,
+        createdByUserId: req.user?.userId,
+      },
+    });
+
+    await createSystemTimelineEvent({
+      tenantId,
+      customerId: customer._id.toString(),
+      content: `Scheduled 1:1 send for ${scheduledAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}: "${(customText || templateName).slice(0, 90)}"`,
+    });
+
+    return res.status(201).json({ success: true, scheduledMessage: job });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/:id/scheduled-messages/:jobId', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } })
+      .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+      .lean();
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const updated = await ScheduledMessage.findOneAndUpdate(
+      {
+        _id: req.params.jobId,
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        customerId: new mongoose.Types.ObjectId(req.params.id),
+        status: 'pending',
+      },
+      { $set: { status: 'cancelled' } },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Pending scheduled message not found.' });
+    return res.status(200).json({ success: true, scheduledMessage: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 9. POST /api/customers/:id/resume-bot :  Clear CoEx Mute Lock ─────────────
+router.post('/:id/resume-bot', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const existingCustomer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!existingCustomer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: existingCustomer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const customer = await Customer.findOneAndUpdate(
       { _id: req.params.id, tenantId, isDeleted: { $ne: true } },
       { $unset: { botMutedUntil: 1 } },
@@ -2234,6 +3896,11 @@ router.post('/:id/send-pdf', async (req: Request, res: Response) => {
   try {
     const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
 
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
@@ -2294,6 +3961,14 @@ router.put('/:id/status', async (req: Request, res: Response) => {
   }
 
   try {
+    const existingCustomer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!existingCustomer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: existingCustomer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const customer = await Customer.findOneAndUpdate(
       { _id: req.params.id, tenantId, isDeleted: { $ne: true } },
       { $set: { chatStatus } },
@@ -2329,6 +4004,11 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
     const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     let tagNewlyAdded = false;
     if (!customer.tags.includes(cleanTag)) {
       customer.tags.push(cleanTag);
@@ -2351,6 +4031,13 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
     if (tagNewlyAdded) {
+      void dispatchOutboundWebhook(tenantId, 'ADD_TAG', {
+        customerId: customer._id.toString(),
+        customerName: customer.name,
+        phone: customer.phone,
+        tag: cleanTag,
+        tags: customer.tags,
+      }).catch(() => {});
       triggerWorkflowsForEvent(tenantId, 'tag_added', customer, { addedTags: [cleanTag] }).catch((err) =>
         console.warn('[Workflow tag_added error]', err.message)
       );
@@ -2379,7 +4066,13 @@ router.delete('/:id/tags/:tag', async (req: Request, res: Response) => {
     const customer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
-    customer.tags = customer.tags.filter(t => t.toLowerCase() !== targetTag);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const removedTags = (customer.tags || []).filter((t) => t.toLowerCase() === targetTag);
+    customer.tags = (customer.tags || []).filter((t) => t.toLowerCase() !== targetTag);
     await customer.save();
 
     // Bi-directional sync: reflect updated Chats tags back to linked Developer Lead
@@ -2398,6 +4091,16 @@ router.delete('/:id/tags/:tag', async (req: Request, res: Response) => {
     }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
+    if (removedTags.length > 0) {
+      void dispatchOutboundWebhook(tenantId, 'REMOVE_TAG', {
+        customerId: customer._id.toString(),
+        customerName: customer.name,
+        phone: customer.phone,
+        tag: removedTags[0],
+        removedTags,
+        tags: customer.tags,
+      }).catch(() => {});
+    }
     return res.status(200).json({ message: 'Tag removed.', tags: customer.tags });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2521,120 +4224,6 @@ router.delete('/tenants/:slug/tags/:tag', requireRole('TENANT_ADMIN', 'SUPER_ADM
   }
 });
 
-// ── 15. GET /api/tenants/:slug/snippets :  Canned Response Snippets ───────────
-router.get('/tenants/:slug/snippets', async (req: Request, res: Response) => {
-  try {
-    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
-    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
-
-    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-      return res.status(403).json({
-        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
-        code: 'TENANT_ACCESS_DENIED'
-      });
-    }
-
-    let snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
-
-    // Default snippets if none exist
-    if (snippets.length === 0) {
-      await Snippet.insertMany([
-        {
-          tenantId: tenant._id,
-          code: 'hours',
-          title: 'Business Hours',
-          category: 'General',
-          content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'pricing',
-          title: 'Pricing & Packages',
-          category: 'Billing',
-          content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'location',
-          title: 'Clinic Address',
-          category: 'General',
-          content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'bank',
-          title: 'UPI Payment Details',
-          category: 'Billing',
-          content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
-        }
-      ]);
-      snippets = await Snippet.find({ tenantId: tenant._id }).sort({ code: 1 }).lean();
-    }
-
-    return res.status(200).json({ snippets });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-// ── 16. POST /api/tenants/:slug/snippets :  Create Canned Snippet ─────────────
-router.post('/tenants/:slug/snippets', async (req: Request, res: Response) => {
-  const { code, title, content, category } = req.body;
-  if (!code || !title || !content) {
-    return res.status(400).json({ error: 'code, title, and content are required.' });
-  }
-
-  try {
-    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
-    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
-
-    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-      return res.status(403).json({
-        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
-        code: 'TENANT_ACCESS_DENIED'
-      });
-    }
-
-    const cleanCode = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-
-    const snippet = await Snippet.findOneAndUpdate(
-      { tenantId: tenant._id, code: cleanCode },
-      {
-        $set: {
-          title: title.trim(),
-          content: content.trim(),
-          category: (category || 'General').trim()
-        }
-      },
-      { upsert: true, new: true }
-    );
-
-    return res.status(201).json({ message: 'Snippet saved.', snippet });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-// ── 17. DELETE /api/tenants/:slug/snippets/:id :  Remove Canned Snippet ───────
-router.delete('/tenants/:slug/snippets/:id', async (req: Request, res: Response) => {
-  try {
-    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
-    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
-
-    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-      return res.status(403).json({
-        error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
-        code: 'TENANT_ACCESS_DENIED'
-      });
-    }
-
-    await Snippet.findOneAndDelete({ _id: req.params.id, tenantId: tenant._id });
-    return res.status(200).json({ message: 'Snippet deleted.' });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -2672,7 +4261,11 @@ async function handleContactsQuery(req: Request, res: Response) {
 
     await applyAgentQueueScope(req, query, req.body.queues || req.body.chatQueue);
     const visCtx = await resolveVisibilityContext(req, tenantId);
-    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
     if (Object.keys(visFilter).length > 0) {
       andClauses.push(visFilter);
     }
@@ -2768,8 +4361,10 @@ async function handleContactsQuery(req: Request, res: Response) {
 
     const estimatedCost = totalCount * 0.85;
 
+    const maskedCustomers = customers.map((c: any) => applyCustomerPrivacyMask(c, visCtx.user));
+
     return res.status(200).json({
-      customers,
+      customers: maskedCustomers,
       totalCount,
       page: safePage,
       limit: safeLimit,

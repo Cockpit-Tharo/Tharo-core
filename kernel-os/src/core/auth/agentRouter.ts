@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import mongoose from 'mongoose';
 import User from './User';
 import { requireAuth, requireRole } from './authMiddleware';
 import { broadcastRealtimeEvent } from '../events/pusherService';
@@ -73,9 +74,9 @@ router.get('/', async (req: Request, res: Response) => {
     const agents = await User.find({
       tenantId,
       isActive: true,
-      role: { $in: ['TENANT_ADMIN', 'AGENT', 'VIEWER'] }
+      role: { $in: ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT', 'VIEWER'] }
     })
-      .select('name email role assignedQueues assignedChannelId chatVisibilityOverride isOnline presenceStatus avatarBadge lastLogin createdAt')
+      .select('name email role assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus avatarBadge lastLogin createdAt')
       .sort({ name: 1 })
       .lean();
 
@@ -135,7 +136,7 @@ router.put('/status', async (req: Request, res: Response) => {
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const user = await User.findById(req.user!.userId)
-      .select('name email role tenantId assignedQueues assignedChannelId chatVisibilityOverride isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin createdAt')
+      .select('name email role tenantId assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin createdAt')
       .lean();
     if (!user) return res.status(404).json({ error: 'User not found.' });
     const branchBinding = await resolveAssignedBranchForUser({
@@ -229,6 +230,10 @@ const AgentRoutingSchema = z.object({
   chatVisibilityOverride: z
     .enum(['inherit', 'all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'])
     .optional(),
+  managerId: z.string().nullable().optional(),
+  maskPhoneNumbers: z.boolean().optional(),
+  maskPiiFields: z.boolean().optional(),
+  canExportCsv: z.boolean().optional(),
 });
 
 router.patch('/:id/routing', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
@@ -253,6 +258,27 @@ router.patch('/:id/routing', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (
     if (parse.data.chatVisibilityOverride !== undefined) {
       agent.chatVisibilityOverride = parse.data.chatVisibilityOverride;
     }
+    if (parse.data.managerId !== undefined) {
+      if (parse.data.managerId) {
+        if (!mongoose.Types.ObjectId.isValid(parse.data.managerId)) {
+          return res.status(400).json({ error: 'Invalid managerId.' });
+        }
+        if (parse.data.managerId === String(agent._id)) {
+          return res.status(400).json({ error: 'A team member cannot report to themselves.' });
+        }
+        const manager = await User.findOne({ _id: parse.data.managerId, tenantId, isActive: true }).select('_id managerId');
+        if (!manager) return res.status(404).json({ error: 'Reporting manager not found for this tenant.' });
+        if (manager.managerId && String(manager.managerId) === String(agent._id)) {
+          return res.status(400).json({ error: 'Circular reporting structure is not allowed.' });
+        }
+        agent.managerId = manager._id as mongoose.Types.ObjectId;
+      } else {
+        agent.managerId = null;
+      }
+    }
+    if (parse.data.maskPhoneNumbers !== undefined) agent.maskPhoneNumbers = parse.data.maskPhoneNumbers;
+    if (parse.data.maskPiiFields !== undefined) agent.maskPiiFields = parse.data.maskPiiFields;
+    if (parse.data.canExportCsv !== undefined) agent.canExportCsv = parse.data.canExportCsv;
     await agent.save();
 
     return res.status(200).json({
@@ -265,6 +291,10 @@ router.patch('/:id/routing', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (
         assignedChannelId: agent.assignedChannelId || null,
         assignedQueues: agent.assignedQueues,
         chatVisibilityOverride: agent.chatVisibilityOverride || 'inherit',
+        managerId: agent.managerId ? String(agent.managerId) : null,
+        maskPhoneNumbers: Boolean(agent.maskPhoneNumbers),
+        maskPiiFields: Boolean(agent.maskPiiFields),
+        canExportCsv: agent.canExportCsv !== false,
       },
     });
   } catch (err: any) {

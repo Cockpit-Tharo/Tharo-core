@@ -76,7 +76,7 @@ export interface IRealEstateLead extends Document {
   slaDueAt?: Date;
   nextFollowUpAt?: Date;
   lastCallAt?: Date;
-  lastCallMode?: 'twilio' | 'plivo' | 'manual';
+  lastCallMode?: 'twilio' | 'plivo' | 'manual' | 'whatsapp_voip';
   lastCallOutcome?: string;
   lastCallSummary?: string;
   lastCallSentiment?: string;
@@ -202,7 +202,7 @@ const RealEstateLeadSchema = new Schema<IRealEstateLead>(
     slaDueAt: { type: Date },
     nextFollowUpAt: { type: Date },
     lastCallAt: { type: Date },
-    lastCallMode: { type: String, enum: ['twilio', 'plivo', 'manual'] },
+    lastCallMode: { type: String, enum: ['twilio', 'plivo', 'manual', 'whatsapp_voip'] },
     lastCallOutcome: { type: String, trim: true },
     lastCallSummary: { type: String, trim: true },
     lastCallSentiment: { type: String, trim: true },

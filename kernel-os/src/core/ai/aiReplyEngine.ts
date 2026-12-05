@@ -1,6 +1,9 @@
+import mongoose from 'mongoose';
 import Tenant, { ITenant } from '../tenant/Tenant';
 import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
+import User from '../auth/User';
+import { pickRoundRobinHandoffAgent } from '../messaging/leadRoutingService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { getAdapterForVertical } from '../../adapters';
@@ -11,7 +14,15 @@ import {
   debitPipoCredits,
   ensureTenantCreditWalletsInitialized
 } from '../wallet/walletService';
-import { isGeminiConfigured, runGeminiAdvisorOrChat } from './geminiService';
+import { decryptSecret } from '../security/secretCrypto';
+import {
+  AiProviderType,
+  HANDOFF_SENTINEL,
+  isGeminiConfigured,
+  parseHandoffSentinel,
+  resolveTenantAiExecutionConfig,
+  runGeminiAdvisorOrChat
+} from './geminiService';
 
 export interface IAIReplyOptions {
   tenant: ITenant;
@@ -191,6 +202,8 @@ Strict Guardrails:
       .join('\n\n')}\n--- END EXTRA BUSINESS KNOWLEDGE ---`;
   }
 
+  systemPrompt += `\n\nHuman Handoff Protocol: If the customer explicitly asks to speak with a human/manager/specialist, expresses urgent dissatisfaction, or requires approval/expertise outside your knowledge base, reply politely and append the exact token ${HANDOFF_SENTINEL} at the very end so a human agent takes over immediately.`;
+
   return { systemPrompt, maxOutputTokens, contextMessageCount };
 }
 
@@ -262,9 +275,12 @@ export async function handleAIAutoReply(
 ): Promise<{ replied: boolean; replyText?: string; reason?: string; creditsCharged?: number; draftedOnly?: boolean }> {
   const { tenant, customer, incomingText } = options;
 
-  // 1. Guard: Customer Opt-Out Check
+  // 1. Guard: Customer Opt-Out & Human Handoff Check
   if (customer.optOut) {
     return { replied: false, reason: 'Customer opted out' };
+  }
+  if (customer.aiAutoReplyDisabled) {
+    return { replied: false, reason: 'AI auto-reply disabled for this conversation (human handoff active)' };
   }
 
   // 2. Guard: Human Proxy / CoEx Human Takeover Lock
@@ -291,20 +307,28 @@ export async function handleAIAutoReply(
     return { replied: true, replyText: afterHoursCopy, creditsCharged: 0 };
   }
 
-  // 3. Guard: Check if AI is enabled for this tenant
+  // 3. Guard: Check if AI is enabled for this tenant & per-conversation reply cap
   const aiConfig = tenant.aiConfig;
   if (aiConfig && aiConfig.enabled === false) {
     return { replied: false, reason: 'AI auto-reply disabled in tenant configuration' };
   }
+  const maxRepliesPerConvo = Math.max(0, Number(aiConfig?.autoReplyMaxPerConversation || 0));
+  if (maxRepliesPerConvo > 0 && Number(customer.aiReplyCount || 0) >= maxRepliesPerConvo) {
+    return { replied: false, reason: `AI auto-reply conversation limit reached (${maxRepliesPerConvo})` };
+  }
 
-  // 4. Pre-check Wallet 1 (Normal Pipo AI Credits >= 1 Cr)
-  const freshTenant = await ensureTenantCreditWalletsInitialized(tenant._id);
-  const w1Avail =
-    Math.max(0, Number(freshTenant.pipoCredits?.monthlyRemaining || 0)) +
-    Math.max(0, Number(freshTenant.pipoCredits?.topUpBalance || 0));
+  // 4. Resolve execution mode (Default Pipo vs BYOK) and pre-check Wallet 1 only when Default Pipo
+  const execCfg = resolveTenantAiExecutionConfig(aiConfig);
+  const isByok = execCfg.keySource === 'byok';
+  if (!isByok) {
+    const freshTenant = await ensureTenantCreditWalletsInitialized(tenant._id);
+    const w1Avail =
+      Math.max(0, Number(freshTenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(freshTenant.pipoCredits?.topUpBalance || 0));
 
-  if (w1Avail < PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY) {
-    return { replied: false, reason: 'Insufficient Pipo AI credits (Wallet 1 exhausted)' };
+    if (w1Avail < PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY) {
+      return { replied: false, reason: 'Insufficient Pipo AI credits (Wallet 1 exhausted)' };
+    }
   }
 
   // 5. High-Risk Advice Hard Stop (Discounts / Guaranteed ROI / Legal / Medical Prescriptions)
@@ -317,33 +341,41 @@ export async function handleAIAutoReply(
       senderRole: 'ai'
     });
 
+    const charged = !isByok && sendRes.success ? PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY : 0;
     if (sendRes.success) {
-      if (!customer.tags.includes('#advisor-attention')) {
-        customer.tags.push('#advisor-attention');
-      }
-      customer.slaBreached = true;
-      await customer.save().catch(() => {});
+      await Customer.updateOne(
+        { _id: customer._id },
+        {
+          $addToSet: { tags: '#advisor-attention' },
+          $set: { slaBreached: true },
+          $inc: { aiReplyCount: 1 }
+        }
+      ).catch(() => {});
 
-      await debitPipoCredits({
-        tenantId: tenant._id,
-        credits: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY,
-        category: 'pipo_whatsapp_autoreply',
-        reference: sendRes.wamid,
-        description: `WhatsApp AI high-risk escalation reply to ${customer.phone}`
-      }).catch(() => {});
+      if (!isByok) {
+        await debitPipoCredits({
+          tenantId: tenant._id,
+          credits: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY,
+          category: 'pipo_whatsapp_autoreply',
+          reference: sendRes.wamid,
+          description: `WhatsApp AI high-risk escalation reply to ${customer.phone}`
+        }).catch(() => {});
+      }
     }
 
     return {
       replied: true,
       replyText: escalationReply,
-      creditsCharged: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY
+      creditsCharged: charged
     };
   }
 
   // 6. Check LLM Key availability
-  const provider = (aiConfig?.provider || 'gemini') as 'gemini' | 'groq' | 'openai' | 'custom';
-  if (provider === 'gemini' && !isGeminiConfigured() && !process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
+  if (!isByok && !isGeminiConfigured() && !process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
     return { replied: false, reason: 'Missing GEMINI_API_KEY / fallback LLM API key' };
+  }
+  if (isByok && execCfg.provider === 'custom' && !execCfg.customEndpoint) {
+    return { replied: false, reason: 'Missing custom AI endpoint URL for BYOK configuration' };
   }
 
   try {
@@ -372,19 +404,36 @@ export async function handleAIAutoReply(
       customer.name
     );
 
+    const isDraftOnly = Boolean(humanProxyEnabled && aiConfig?.humanProxyDraftOnly);
+    const expectedCredits = isByok || isDraftOnly ? 0 : PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY;
+
     const llmRes = await runGeminiAdvisorOrChat({
       systemInstruction: systemPrompt,
       history: formattedHistory,
       userPrompt: incomingText,
       temperature: aiConfig?.temperature ?? 0.2,
       maxOutputTokens,
-      providerOverride: provider,
-      modelOverride: aiConfig?.model,
-      customEndpoint: aiConfig?.customEndpoint,
-      customApiKey: aiConfig?.customApiKey
+      aiOverride: {
+        keySource: execCfg.keySource,
+        provider: execCfg.provider,
+        model: execCfg.model,
+        customApiKey: execCfg.apiKey,
+        customEndpoint: execCfg.customEndpoint
+      },
+      usageTracking: {
+        tenantId: tenant._id.toString(),
+        mode: 'auto_reply',
+        customerId: customer._id.toString(),
+        creditsCharged: expectedCredits
+      }
     });
 
-    const rawReply = llmRes.text?.trim();
+    const { cleanText, handoff } = parseHandoffSentinel(llmRes.text || '');
+    const rawReply =
+      cleanText ||
+      (handoff
+        ? 'Let me connect you with one of our team specialists right away — they will assist you shortly.'
+        : '');
     if (!rawReply) {
       return { replied: false, reason: 'Empty response returned by AI provider' };
     }
@@ -396,7 +445,7 @@ export async function handleAIAutoReply(
       .trim();
 
     // Human Proxy Draft-Only Mode: save as internal yellow draft note instead of auto-sending to customer
-    if (humanProxyEnabled && aiConfig?.humanProxyDraftOnly) {
+    if (isDraftOnly) {
       const draftMsg = await Message.create({
         tenantId: tenant._id,
         customerId: customer._id,
@@ -431,21 +480,96 @@ export async function handleAIAutoReply(
       senderRole: 'ai'
     });
 
+    let creditsCharged = 0;
     if (sendRes.success) {
-      await debitPipoCredits({
-        tenantId: tenant._id,
-        credits: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY,
-        category: 'pipo_whatsapp_autoreply',
-        reference: sendRes.wamid,
-        description: `WhatsApp AI auto-reply (${llmRes.model}) to ${customer.phone}`
-      });
+      if (!isByok) {
+        await debitPipoCredits({
+          tenantId: tenant._id,
+          credits: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY,
+          category: 'pipo_whatsapp_autoreply',
+          reference: sendRes.wamid,
+          description: `WhatsApp AI auto-reply (${llmRes.model}) to ${customer.phone}`
+        });
+        creditsCharged = PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY;
+      }
+
+      const setPayload: Record<string, any> = {};
+      let assignedAgentName: string | undefined;
+
+      if (handoff) {
+        const muteUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        setPayload.aiAutoReplyDisabled = true;
+        setPayload.botMutedUntil = muteUntil;
+        setPayload.needsReply = true;
+
+        if (aiConfig?.handoffAgentId === 'round_robin') {
+          const rrUser = await pickRoundRobinHandoffAgent(tenant);
+          if (rrUser) {
+            setPayload.assignedTo = rrUser._id;
+            assignedAgentName = rrUser.name;
+          }
+        } else if (aiConfig?.handoffAgentId && mongoose.Types.ObjectId.isValid(aiConfig.handoffAgentId)) {
+          const handoffUser = await User.findOne({
+            _id: new mongoose.Types.ObjectId(aiConfig.handoffAgentId),
+            tenantId: tenant._id,
+            isActive: { $ne: false }
+          })
+            .select('_id name')
+            .lean();
+          if (handoffUser) {
+            setPayload.assignedTo = handoffUser._id;
+            assignedAgentName = handoffUser.name;
+          }
+        }
+      }
+
+      const updatedCustomer = await Customer.findByIdAndUpdate(
+        customer._id,
+        {
+          $inc: { aiReplyCount: 1 },
+          ...(Object.keys(setPayload).length > 0 ? { $set: setPayload } : {})
+        },
+        { new: true }
+      ).lean();
+
+      if (handoff) {
+        const handoffNote = await Message.create({
+          tenantId: tenant._id,
+          customerId: customer._id,
+          phoneNumberId: customer.lastChannelPhoneNumberId || undefined,
+          channelLabel: customer.channelLabel || undefined,
+          senderType: 'ai',
+          senderName: 'Pipo AI Handoff',
+          direction: 'outbound',
+          isInternalNote: true,
+          messageType: 'text',
+          status: 'sent',
+          content: `AI Handed Off to Human${assignedAgentName ? ` (${assignedAgentName})` : ''}: AI auto-reply paused for 24h on this conversation.`
+        });
+
+        await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
+          customer: { id: customer._id, name: customer.name, phone: customer.phone },
+          message: handoffNote
+        });
+
+        await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+          customerId: customer._id.toString(),
+          aiAutoReplyDisabled: true,
+          botMutedUntil: setPayload.botMutedUntil,
+          assignedTo: updatedCustomer?.assignedTo,
+          needsReply: true,
+          aiReplyCount: updatedCustomer?.aiReplyCount ?? (customer.aiReplyCount || 0) + 1
+        });
+      }
     }
 
-    console.log(`[AI Auto-Reply] Dispatched (${llmRes.provider}/${llmRes.model}) reply to ${customer.phone} (-1 Pipo Cr)`);
+    console.log(
+      `[AI Auto-Reply] Dispatched (${llmRes.provider}/${llmRes.model}${isByok ? ' · BYOK' : ''}) reply to ${customer.phone} (-${creditsCharged} Pipo Cr)`
+    );
     return {
       replied: true,
       replyText: generatedReply,
-      creditsCharged: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY
+      creditsCharged
     };
   } catch (err: any) {
     console.error('[AI Auto-Reply Error]:', err.response?.data || err.message);
@@ -460,21 +584,37 @@ export async function testPipoAiBrain(params: {
   tenant: ITenant;
   sampleQuestion: string;
   aiConfigOverride?: Partial<NonNullable<ITenant['aiConfig']>>;
-}): Promise<{ replyText: string; provider: string; model: string; contextMessageCount: number; promptPreview: string }> {
+}): Promise<{
+  replyText: string;
+  provider: string;
+  model: string;
+  contextMessageCount: number;
+  promptPreview: string;
+  handoff?: boolean;
+}> {
+  const baseAiConfig = params.tenant.aiConfig || {
+    enabled: true,
+    keyMode: 'default_pipo' as const,
+    provider: 'gemini' as const,
+    model: 'gemini-3.1-flash-lite',
+    temperature: 0.2,
+    maxTokens: 220
+  };
+  const overrideRaw = params.aiConfigOverride || {};
+  const overrideKey =
+    overrideRaw.customApiKey && !String(overrideRaw.customApiKey).startsWith('••')
+      ? String(overrideRaw.customApiKey).trim()
+      : baseAiConfig.customApiKey;
+
   const mergedTenant: Pick<ITenant, '_id' | 'name' | 'vertical' | 'settings' | 'aiConfig'> = {
     _id: params.tenant._id,
     name: params.tenant.name,
     vertical: params.tenant.vertical,
     settings: params.tenant.settings,
     aiConfig: {
-      ...(params.tenant.aiConfig || {
-        enabled: true,
-        provider: 'gemini',
-        model: 'gemini-3.1-flash-lite',
-        temperature: 0.2,
-        maxTokens: 220
-      }),
-      ...(params.aiConfigOverride || {})
+      ...baseAiConfig,
+      ...overrideRaw,
+      customApiKey: overrideKey
     }
   };
 
@@ -485,11 +625,14 @@ export async function testPipoAiBrain(params: {
     'Sample Customer'
   );
 
-  const provider = (mergedTenant.aiConfig?.provider || 'gemini') as 'gemini' | 'groq' | 'openai' | 'custom';
-  if (provider === 'gemini' && !isGeminiConfigured() && !process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
+  const execCfg = resolveTenantAiExecutionConfig(mergedTenant.aiConfig);
+  const isByok = execCfg.keySource === 'byok';
+  const provider = execCfg.provider as AiProviderType;
+
+  if (!isByok && !isGeminiConfigured() && !process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
     const snippetsCount = (mergedTenant.aiConfig?.extraKnowledge || []).filter((k) => k.enabled !== false).length;
     return {
-      replyText: `[Preview Mode · No LLM Key] Brain loaded (${contextMessageCount} context msgs, ${(mergedTenant.aiConfig?.habits || []).length} habits, ${snippetsCount} extra knowledge cards). Configure GEMINI_API_KEY or GROQ_API_KEY for live generation.`,
+      replyText: `[Preview Mode · No LLM Key] Brain loaded (${contextMessageCount} context msgs, ${(mergedTenant.aiConfig?.habits || []).length} habits, ${snippetsCount} extra knowledge cards). Configure GEMINI_API_KEY or a BYOK key for live generation.`,
       provider: 'preview',
       model: mergedTenant.aiConfig?.model || 'gemini-3.1-flash-lite',
       contextMessageCount,
@@ -503,17 +646,23 @@ export async function testPipoAiBrain(params: {
     userPrompt: params.sampleQuestion,
     temperature: mergedTenant.aiConfig?.temperature ?? 0.2,
     maxOutputTokens,
-    providerOverride: provider,
-    modelOverride: mergedTenant.aiConfig?.model,
-    customEndpoint: mergedTenant.aiConfig?.customEndpoint,
-    customApiKey: mergedTenant.aiConfig?.customApiKey
+    aiOverride: {
+      keySource: execCfg.keySource,
+      provider,
+      model: execCfg.model,
+      customApiKey: decryptSecret(execCfg.apiKey),
+      customEndpoint: execCfg.customEndpoint
+    }
   });
 
+  const { cleanText, handoff } = parseHandoffSentinel(llmRes.text || '');
+
   return {
-    replyText: llmRes.text?.trim() || 'No reply generated.',
+    replyText: cleanText || 'No reply generated.',
     provider: llmRes.provider,
     model: llmRes.model,
     contextMessageCount,
-    promptPreview: systemPrompt.slice(0, 600)
+    promptPreview: systemPrompt.slice(0, 600),
+    handoff
   };
 }

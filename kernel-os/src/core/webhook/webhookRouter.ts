@@ -36,8 +36,36 @@ import {
   recordMetaWebhookPricing
 } from '../messaging/metaBillingService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { dispatchOutboundWebhook } from './outboundWebhookService';
 import { triggerWorkflowsForEvent, resumeWaitingWorkflows } from '../automation/workflowEngine';
 import { handleInboundNumericMenuOrSalonReply } from '../messaging/numericMenuHandler';
+import {
+  isClosingAcknowledgement,
+  evaluateCxSurveillance,
+  extractAndMergeCrmFields,
+} from '../ai/aiCopilotService';
+import { processEndedCall } from '../../connectors/telephony/callProcessor';
+import { fetchMetaCallTranscript } from '../../connectors/telephony/whatsAppCallingService';
+
+const VALID_MESSAGE_TYPES = new Set([
+  'text',
+  'image',
+  'document',
+  'audio',
+  'video',
+  'location',
+  'template',
+  'interactive',
+  'button',
+  'reaction',
+]);
+
+function normalizeWaMessageType(
+  rawType?: string
+): 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction' {
+  const t = String(rawType || 'text').toLowerCase();
+  return VALID_MESSAGE_TYPES.has(t) ? (t as any) : 'text';
+}
 
 function evaluateWhatsAppOptKeyword(
   rawText: string,
@@ -129,6 +157,97 @@ export const verifyMetaSignature = (req: Request, res: Response, next: Function)
   next();
 };
 
+async function ingestSmbStateSync(
+  tenant: any,
+  stateSyncItems: any[]
+): Promise<void> {
+  if (!tenant || !Array.isArray(stateSyncItems)) return;
+  for (const item of stateSyncItems) {
+    if (item?.type === 'contact' && item.contact?.phone_number) {
+      const rawP = String(item.contact.phone_number).trim();
+      const normP = rawP.startsWith('+') ? rawP : `+${rawP.replace(/\D/g, '')}`;
+      const displayName = String(item.contact.full_name || item.contact.first_name || normP).trim();
+      if (item.action === 'remove') continue;
+      await Customer.findOneAndUpdate(
+        { tenantId: tenant._id, phone: normP },
+        {
+          $set: { name: displayName, whatsappName: displayName },
+          $setOnInsert: {
+            tenantId: tenant._id,
+            phone: normP,
+            chatStatus: 'open',
+            lastInteraction: new Date(),
+          },
+        },
+        { upsert: true }
+      ).catch(() => {});
+    }
+  }
+}
+
+async function ingestCoExHistoryChunks(
+  tenant: any,
+  channel: any,
+  phoneId: string,
+  historyChunks: any[]
+): Promise<void> {
+  if (!tenant || !channel || !Array.isArray(historyChunks)) return;
+  const channelDigits = String(channel.displayPhoneNumber || '').replace(/\D/g, '');
+  for (const chunk of historyChunks) {
+    const threads = Array.isArray(chunk?.threads)
+      ? chunk.threads
+      : Array.isArray(chunk?.messages)
+      ? [{ id: '', messages: chunk.messages }]
+      : [];
+    for (const thread of threads) {
+      for (const hm of thread?.messages || []) {
+        if (!hm?.id) continue;
+        const dup = await Message.findOne({ whatsappMessageId: hm.id }).select('_id').lean();
+        if (dup) continue;
+        const fromDigits = String(hm.from || '').replace(/\D/g, '');
+        const isOut = Boolean(hm.from_me || hm.is_echo || (channelDigits && fromDigits === channelDigits));
+        const peerRaw = isOut ? (hm.to || thread.id || hm.from) : (hm.from || thread.id);
+        if (!peerRaw) continue;
+        const peerPhone = String(peerRaw).startsWith('+')
+          ? String(peerRaw)
+          : `+${String(peerRaw).replace(/\D/g, '')}`;
+        const msgDate = hm.timestamp ? new Date(Number(hm.timestamp) * 1000) : new Date();
+
+        let histCustomer = await Customer.findOne({ tenantId: tenant._id, phone: peerPhone });
+        if (!histCustomer) {
+          histCustomer = await Customer.create({
+            tenantId: tenant._id,
+            name: peerPhone,
+            phone: peerPhone,
+            lastChannelPhoneNumberId: phoneId,
+            channelLabel: channel.label,
+            lastInteraction: msgDate,
+            chatStatus: 'open',
+          });
+        }
+        const histType = normalizeWaMessageType(hm.type);
+        const histBody = hm.text?.body || hm[histType]?.caption || `[${histType.toUpperCase()}]`;
+
+        await Message.create({
+          tenantId: tenant._id,
+          customerId: histCustomer._id,
+          phoneNumberId: phoneId,
+          channelLabel: channel.label,
+          senderType: isOut ? 'coex_mobile_app' : 'customer',
+          senderName: isOut ? 'Owner (History Sync)' : histCustomer.name,
+          direction: isOut ? 'outbound' : 'inbound',
+          messageType: histType,
+          status: isOut ? 'sent' : 'received',
+          content: histBody,
+          mediaId: hm[histType]?.id,
+          whatsappMessageId: hm.id,
+          createdAt: msgDate,
+        }).catch(() => {});
+      }
+    }
+  }
+}
+
 /**
  * Core Payload Processor: Decoupled for standard webhook ingestion AND dead-letter replay
  */
@@ -154,27 +273,87 @@ export async function processWebhookPayload(payload: any) {
             if (val.subject) groupDoc.subject = String(val.subject);
 
             const updates = Array.isArray(val.participants) ? val.participants : val.wa_id ? [val] : [];
+            const joinedParticipants: Array<{ phone: string; name: string; action: string }> = [];
+            const leftParticipants: Array<{ phone: string; name: string; action: string }> = [];
+
             for (const p of updates) {
               const rawPhone = String(p.wa_id || p.phone || '');
               if (!rawPhone) continue;
               const normPhone = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
               const action = String(p.action || val.event || '').toLowerCase();
+              const isLeaveOrRemove = action.includes('leave') || action.includes('remove');
               const existing = groupDoc.participants.find((item: any) => item.phone === normPhone);
-              if (existing) {
-                existing.status = action.includes('leave') || action.includes('remove') ? 'left' : 'joined';
-                if (existing.status === 'joined' && !existing.joinedAt) existing.joinedAt = new Date();
-              } else if (!action.includes('leave')) {
+              if (isLeaveOrRemove) {
+                if (existing) {
+                  existing.status = 'left';
+                }
+                leftParticipants.push({
+                  phone: normPhone,
+                  name: existing?.name || p.profile_name || normPhone,
+                  action: action || 'left',
+                });
+              } else if (existing) {
+                const prevStatus = existing.status;
+                existing.status = 'joined';
+                if (!existing.joinedAt) existing.joinedAt = new Date();
+                if (prevStatus !== 'joined') {
+                  joinedParticipants.push({
+                    phone: normPhone,
+                    name: existing.name || p.profile_name || normPhone,
+                    action: action || 'joined',
+                  });
+                }
+              } else {
+                const displayName = p.profile_name || normPhone;
                 groupDoc.participants.push({
                   phone: normPhone,
-                  name: p.profile_name || normPhone,
+                  name: displayName,
                   status: 'joined',
                   joinedAt: new Date(),
+                });
+                joinedParticipants.push({
+                  phone: normPhone,
+                  name: displayName,
+                  action: action || 'joined',
                 });
               }
             }
 
             await groupDoc.save();
-            await broadcastRealtimeEvent(groupDoc.tenantId.toString(), 'group:updated', { group: groupDoc });
+            const grpTenantId = groupDoc.tenantId.toString();
+            await broadcastRealtimeEvent(grpTenantId, 'group:updated', { group: groupDoc });
+
+            const lifecycleEvent = String(val.event || val.type || '').toLowerCase();
+            if (change.field === 'group_lifecycle_update' && lifecycleEvent.includes('create')) {
+              void dispatchOutboundWebhook(grpTenantId, 'GROUP_CREATED', {
+                groupId: groupDoc._id.toString(),
+                metaGroupId: groupDoc.metaGroupId,
+                subject: groupDoc.subject,
+                inviteLink: groupDoc.inviteLink,
+                source: 'webhook',
+                group: groupDoc,
+              }).catch(() => {});
+            }
+
+            for (const jp of joinedParticipants) {
+              void dispatchOutboundWebhook(grpTenantId, 'GROUP_PARTICIPANT_JOINED', {
+                groupId: groupDoc._id.toString(),
+                metaGroupId: groupDoc.metaGroupId,
+                subject: groupDoc.subject,
+                source: 'webhook',
+                participant: jp,
+              }).catch(() => {});
+            }
+
+            for (const lp of leftParticipants) {
+              void dispatchOutboundWebhook(grpTenantId, 'GROUP_PARTICIPANT_LEFT', {
+                groupId: groupDoc._id.toString(),
+                metaGroupId: groupDoc.metaGroupId,
+                subject: groupDoc.subject,
+                source: 'webhook',
+                participant: lp,
+              }).catch(() => {});
+            }
           }
         }
         continue;
@@ -337,6 +516,28 @@ export async function processWebhookPayload(payload: any) {
         continue;
       }
 
+      // ── SMB APP STATE SYNC & HISTORY BACKFILL (WhatsApp CoEx) ─────────────
+      if (change.field === 'smb_app_state_sync' && change.value) {
+        const val = change.value;
+        const phoneId = val.metadata?.phone_number_id;
+        const syncTenant = phoneId
+          ? await getTenantByPhoneNumberIdCached(phoneId)
+          : wabaTenant
+          ? await Tenant.findById(wabaTenant._id)
+          : null;
+        await ingestSmbStateSync(syncTenant, val.state_sync || val.smb_app_state_sync);
+        continue;
+      }
+
+      if (change.field === 'history' && change.value) {
+        const val = change.value;
+        const phoneId = val.metadata?.phone_number_id;
+        const histTenant = phoneId ? await getTenantByPhoneNumberIdCached(phoneId) : null;
+        const histChannel = histTenant?.channels?.find((c) => c.phoneNumberId === phoneId);
+        await ingestCoExHistoryChunks(histTenant, histChannel, phoneId, val.history);
+        continue;
+      }
+
       if (change.field !== 'messages' || !change.value) continue;
 
       const value = change.value;
@@ -354,6 +555,13 @@ export async function processWebhookPayload(payload: any) {
 
       const channel = tenant.channels.find(c => c.phoneNumberId === incomingPhoneNumberId);
       if (!channel) continue;
+
+      if (Array.isArray(value.state_sync) || Array.isArray(value.smb_app_state_sync)) {
+        await ingestSmbStateSync(tenant, value.state_sync || value.smb_app_state_sync);
+      }
+      if (Array.isArray(value.history)) {
+        await ingestCoExHistoryChunks(tenant, channel, incomingPhoneNumberId, value.history);
+      }
 
       // ── A. HANDLE STATUS UPDATES (sent, delivered, read, failed) ────────────────
       if (value.statuses && value.statuses[0]) {
@@ -453,6 +661,84 @@ export async function processWebhookPayload(payload: any) {
         }
       }
 
+      // ── A2. HANDLE WHATSAPP BUSINESS CALLING WEBHOOKS (SSE + CallRecord sync) ──
+      if (Array.isArray(value?.calls) && value.calls[0]) {
+        for (const callObj of value.calls) {
+          const waCallId = String(callObj.id || '').trim();
+          const callerRaw = String(callObj.from || callObj.to || '').trim();
+          const digits = callerRaw.replace(/\D/g, '');
+          const normalizedPhone = digits.length === 10 ? `+91${digits}` : digits ? `+${digits}` : callerRaw;
+          const callStatusRaw = String(callObj.event || callObj.status || 'ringing').toLowerCase();
+          const dur = callObj.duration ? parseInt(String(callObj.duration), 10) : 0;
+          const direction: 'inbound' | 'outbound' =
+            callObj.direction === 'USER_INITIATED' || callObj.direction === 'inbound' ? 'inbound' : 'outbound';
+
+          const matchedCallCustomer = normalizedPhone
+            ? await Customer.findOne({ tenantId: tenant._id, phone: normalizedPhone, isDeleted: { $ne: true } })
+                .select('_id name phone')
+                .lean()
+            : null;
+
+          const callSsePayload = {
+            callId: waCallId,
+            from: callObj.from || normalizedPhone,
+            to: callObj.to || channel.displayPhoneNumber || '',
+            status: callStatusRaw,
+            direction,
+            durationSeconds: dur,
+            phoneNumberId: incomingPhoneNumberId,
+            customerId: matchedCallCustomer?._id ? String(matchedCallCustomer._id) : null,
+            customerName: matchedCallCustomer?.name || null,
+            sdp: callObj.session?.sdp || undefined,
+          };
+
+          if (callStatusRaw === 'ringing' || callStatusRaw === 'connected' || callStatusRaw === 'connect') {
+            if (direction === 'inbound' && callStatusRaw === 'ringing') {
+              await broadcastRealtimeEvent(tenant._id.toString(), 'whatsapp:incoming_call', callSsePayload);
+            }
+            await broadcastRealtimeEvent(tenant._id.toString(), 'whatsapp:call_status', callSsePayload);
+          }
+
+          if (callStatusRaw === 'terminate' || callStatusRaw === 'ended' || callStatusRaw === 'missed' || callStatusRaw === 'rejected') {
+            const mappedStatus: any =
+              callStatusRaw === 'missed'
+                ? 'no-answer'
+                : callStatusRaw === 'rejected'
+                ? 'busy'
+                : 'completed';
+
+            let transcriptOverride: string | undefined = callObj.transcription?.text;
+            if (!transcriptOverride && callObj.transcription?.id && channel.accessToken) {
+              transcriptOverride = await fetchMetaCallTranscript(
+                String(callObj.transcription.id),
+                channel.accessToken
+              ).catch(() => undefined);
+            }
+
+            await processEndedCall({
+              tenantId: tenant._id.toString(),
+              callSid: waCallId || `wa_call_${Date.now()}`,
+              from: callObj.from || normalizedPhone,
+              to: callObj.to || channel.displayPhoneNumber || '',
+              durationSeconds: dur,
+              channel: 'WHATSAPP_CALLING',
+              direction,
+              status: mappedStatus,
+              ...(transcriptOverride ? { transcriptOverride } : {}),
+            }).catch((callErr: any) => {
+              console.warn('[WA Call Webhook Sync Warning]', callErr.message);
+            });
+            if (waCallId) {
+              await CallRecord.updateOne(
+                { tenantId: tenant._id, callSid: waCallId },
+                { $set: { mode: 'whatsapp_voip' } }
+              ).catch(() => {});
+            }
+            await broadcastRealtimeEvent(tenant._id.toString(), 'whatsapp:call_status', callSsePayload);
+          }
+        }
+      }
+
       // ── B. HANDLE INCOMING MESSAGES (Customer or Echo) ───────────────────────────
       if (value.messages && value.messages[0]) {
         const messageObj = value.messages[0];
@@ -487,6 +773,19 @@ export async function processWebhookPayload(payload: any) {
               messageObj.caption ||
               `[${String(messageObj.type || 'message').toUpperCase()}]`;
 
+            const grpMsgType = normalizeWaMessageType(messageObj.type);
+            let grpMediaUrl: string | undefined;
+            const grpMediaId = messageObj[grpMsgType]?.id;
+            if (['image', 'document', 'video', 'audio'].includes(grpMsgType) && grpMediaId && channel.accessToken) {
+              const r2Res = await streamMediaToR2(
+                tenant._id.toString(),
+                channel.accessToken,
+                grpMediaId,
+                messageObj[grpMsgType]?.mime_type || 'application/octet-stream'
+              ).catch(() => null);
+              grpMediaUrl = r2Res?.publicUrl;
+            }
+
             const grpMsg = await Message.create({
               tenantId: tenant._id,
               groupId: groupDoc._id,
@@ -497,9 +796,11 @@ export async function processWebhookPayload(payload: any) {
               senderPhone: fromPhone,
               direction: 'inbound',
               isInternalNote: false,
-              messageType: messageObj.type === 'text' ? 'text' : 'text',
+              messageType: grpMsgType,
               status: 'received',
               content: bodyText,
+              mediaUrl: grpMediaUrl,
+              mediaId: grpMediaId,
               whatsappMessageId: messageObj.id,
             });
 
@@ -524,7 +825,88 @@ export async function processWebhookPayload(payload: any) {
           continue;
         }
 
-        // 2. FIND OR UPSERT CUSTOMER IDENTITY
+        // 2. COEX DETECTION BEFORE CUSTOMER UPSERT (Outbound mobile echoes must NOT mutate lastMessageReceivedAt)
+        const isCoExEcho = Boolean((messageObj as any).is_echo || value.is_echo);
+        if (isCoExEcho) {
+          const rawRecipient = String(
+            (messageObj as any).to || value.contacts?.[0]?.wa_id || messageObj.from || ''
+          ).trim();
+          const recipientPhone = rawRecipient
+            ? rawRecipient.startsWith('+')
+              ? rawRecipient
+              : `+${rawRecipient}`
+            : fromPhone;
+
+          let echoCustomer = await Customer.findOne({ tenantId: tenant._id, phone: recipientPhone });
+          if (!echoCustomer) {
+            echoCustomer = await Customer.create({
+              tenantId: tenant._id,
+              name: value.contacts?.[0]?.profile?.name || recipientPhone,
+              whatsappName: value.contacts?.[0]?.profile?.name,
+              phone: recipientPhone,
+              lastChannelPhoneNumberId: incomingPhoneNumberId,
+              channelLabel: channel.label,
+              lastMessageSentAt: now,
+              lastInteraction: now,
+              needsReply: false,
+              chatStatus: 'open',
+            });
+          } else {
+            echoCustomer.lastMessageSentAt = now;
+            echoCustomer.lastInteraction = now;
+            echoCustomer.lastChannelPhoneNumberId = incomingPhoneNumberId;
+            echoCustomer.channelLabel = channel.label;
+            echoCustomer.needsReply = false;
+            echoCustomer.chatStatus = 'open';
+          }
+
+          if (tenant.aiConfig?.humanProxyEnabled !== false) {
+            const muteMins = tenant.settings?.humanTakeoverMuteMinutes || 45;
+            console.log(`[CoEx] Outbound echo detected from mobile app for ${recipientPhone}. Activating ${muteMins}-min human proxy snooze.`);
+            echoCustomer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
+          }
+          await echoCustomer.save();
+
+          const echoMsgType = normalizeWaMessageType(messageObj.type);
+          const echoContent =
+            messageObj.text?.body ||
+            messageObj[echoMsgType]?.caption ||
+            `[${echoMsgType.toUpperCase()} sent from phone]`;
+
+          const savedEcho = await Message.create({
+            tenantId: tenant._id,
+            customerId: echoCustomer._id,
+            phoneNumberId: incomingPhoneNumberId,
+            channelLabel: channel.label,
+            senderType: 'coex_mobile_app',
+            senderName: 'Owner (Mobile App)',
+            direction: 'outbound',
+            messageType: echoMsgType,
+            status: 'sent',
+            content: echoContent,
+            mediaId: messageObj[echoMsgType]?.id,
+            whatsappMessageId: messageObj.id
+          });
+
+          await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
+            customer: {
+              id: echoCustomer._id,
+              name: echoCustomer.name,
+              phone: echoCustomer.phone,
+              chatStatus: echoCustomer.chatStatus,
+              channelLabel: echoCustomer.channelLabel,
+              lastChannelPhoneNumberId: echoCustomer.lastChannelPhoneNumberId,
+              assignedTo: echoCustomer.assignedTo,
+              collaborators: echoCustomer.collaborators,
+              needsReply: echoCustomer.needsReply,
+              sourceChannel: echoCustomer.sourceChannel || 'whatsapp',
+            },
+            message: savedEcho,
+          });
+          continue;
+        }
+
+        // 3. FIND OR UPSERT INBOUND CUSTOMER IDENTITY
         const ctwaExpiry = messageObj.referral
           ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
           : undefined;
@@ -556,33 +938,6 @@ export async function processWebhookPayload(payload: any) {
             customer.chatStatus = 'open';
           }
           await customer.save();
-        }
-
-        // 3. COEX DETECTION (Echo messages sent from official WhatsApp mobile app)
-        const isCoExEcho = !!(messageObj as any).is_echo;
-        if (isCoExEcho) {
-          if (tenant.aiConfig?.humanProxyEnabled !== false) {
-            const muteMins = tenant.settings?.humanTakeoverMuteMinutes || 45;
-            console.log(`[CoEx] Outbound echo detected from mobile app for ${fromPhone}. Activating ${muteMins}-min human proxy snooze.`);
-            customer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
-          }
-          customer.chatStatus = 'open';
-          await customer.save();
-
-          await Message.create({
-            tenantId: tenant._id,
-            customerId: customer._id,
-            phoneNumberId: incomingPhoneNumberId,
-            channelLabel: channel.label,
-            senderType: 'coex_mobile_app',
-            senderName: 'Owner (Mobile App)',
-            direction: 'outbound',
-            messageType: 'text',
-            status: 'sent',
-            content: messageObj.text?.body || '[Media sent from phone]',
-            whatsappMessageId: messageObj.id
-          });
-          continue;
         }
 
         // 3.1 AUTO-ASSIGN INBOUND LEAD (Channel Owner / Round-Robin / Skill-Based)
@@ -631,9 +986,25 @@ export async function processWebhookPayload(payload: any) {
         let mediaUrl: string | undefined;
         let transcription: string | undefined;
         let interactiveData: any = undefined;
+        let locationData: { latitude: number; longitude: number; name?: string; address?: string } | undefined;
 
         if (messageObj.type === 'text') {
           content = messageObj.text?.body || '';
+        } else if (messageObj.type === 'location' && messageObj.location) {
+          const lat = Number(messageObj.location.latitude);
+          const lng = Number(messageObj.location.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            locationData = {
+              latitude: lat,
+              longitude: lng,
+              ...(messageObj.location.name ? { name: String(messageObj.location.name) } : {}),
+              ...(messageObj.location.address ? { address: String(messageObj.location.address) } : {}),
+            };
+          }
+          const locLabel = [messageObj.location.name, messageObj.location.address].filter(Boolean).join(' — ');
+          content = locLabel
+            ? `[Location] ${locLabel} (${lat}, ${lng})`
+            : `[Location] ${lat}, ${lng}`;
         } else if (messageObj.type === 'audio') {
           const mediaId = messageObj.audio?.id;
           content = '[Voice Note]';
@@ -801,6 +1172,23 @@ export async function processWebhookPayload(payload: any) {
             } catch {
               interactiveData = { rawPayload: inter };
             }
+          } else if (inter?.type === 'call_permission_reply') {
+            const resp = String(inter.call_permission_reply?.response || '').toLowerCase();
+            const granted = resp === 'accept' || resp === 'accepted' || resp === 'allow';
+            customer.callPermissionGranted = granted;
+            customer.callPermissionUpdatedAt = now;
+            await customer.save();
+            await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+              customerId: customer._id.toString(),
+              callPermissionGranted: granted,
+              callPermissionUpdatedAt: customer.callPermissionUpdatedAt,
+            });
+            content = granted ? '[Call Permission Granted]' : '[Call Permission Declined]';
+            interactiveData = {
+              actionId: granted ? 'call_permission_granted' : 'call_permission_declined',
+              actionTitle: content,
+              rawPayload: inter,
+            };
           } else {
             content = '[Interactive Selection]';
           }
@@ -899,20 +1287,50 @@ export async function processWebhookPayload(payload: any) {
           });
         }
 
-        // Intent Classification & Automatic Tagging
-        const intentResult = classifyMessageIntent(transcription || content);
+        // Intent Classification & Automatic Tagging + Semantic Awaiting Reply & CX Surveillance
+        const effectiveInboundText = transcription || content;
+        const intentResult = classifyMessageIntent(effectiveInboundText);
+        let customerDirty = false;
+
         if (intentResult.autoTags && intentResult.autoTags.length > 0) {
           const existingTags = customer.tags || [];
-          let tagsModified = false;
           for (const t of intentResult.autoTags) {
             if (!existingTags.includes(t)) {
               existingTags.push(t);
-              tagsModified = true;
+              customerDirty = true;
             }
           }
-          if (tagsModified) {
+          if (customerDirty) {
             customer.tags = existingTags;
-            await customer.save();
+          }
+        }
+
+        const isAckOnly = messageObj.type === 'text' && isClosingAcknowledgement(effectiveInboundText);
+        if (customer.needsReply !== !isAckOnly) {
+          customer.needsReply = !isAckOnly;
+          customerDirty = true;
+        }
+
+        const cxEval = evaluateCxSurveillance({ text: effectiveInboundText, direction: 'inbound' });
+        if (cxEval.flagged) {
+          customer.cxRisk = {
+            flagged: true,
+            reason: cxEval.reason,
+            severity: cxEval.severity || 'high',
+            flaggedAt: now,
+          };
+          customerDirty = true;
+        }
+
+        if (customerDirty) {
+          await customer.save();
+          if (cxEval.flagged) {
+            await broadcastRealtimeEvent(tenant._id.toString(), 'cx:risk_flagged', {
+              customerId: customer._id.toString(),
+              name: customer.name,
+              phone: customer.phone,
+              cxRisk: customer.cxRisk,
+            });
           }
         }
 
@@ -934,6 +1352,14 @@ export async function processWebhookPayload(payload: any) {
         }
 
         // 5. SAVE MESSAGE RECORD
+        const finalInteractiveData =
+          interactiveData || messageObj.referral
+            ? {
+                ...(interactiveData || {}),
+                ...(messageObj.referral ? { referral: messageObj.referral } : {}),
+              }
+            : undefined;
+
         const savedMsg = await Message.create({
           tenantId: tenant._id,
           customerId: customer._id,
@@ -945,10 +1371,11 @@ export async function processWebhookPayload(payload: any) {
           messageType: messageObj.type,
           status: 'received',
           content,
+          ...(locationData ? { location: locationData } : {}),
           transcription,
           mediaUrl,
           mediaId: messageObj[messageObj.type]?.id,
-          interactiveData,
+          interactiveData: finalInteractiveData,
           intentData: {
             intent: intentResult.intent,
             label: intentResult.label,
@@ -971,9 +1398,17 @@ export async function processWebhookPayload(payload: any) {
             lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
             assignedTo: customer.assignedTo,
             collaborators: customer.collaborators,
+            needsReply: customer.needsReply,
+            cxRisk: customer.cxRisk,
+            sourceChannel: customer.sourceChannel || 'whatsapp',
           },
           message: savedMsg
         });
+
+        // Non-blocking background CRM field extraction (Budget, BHK, Target Date, Treatment, Email)
+        if (effectiveInboundText && !isAckOnly) {
+          void extractAndMergeCrmFields({ tenant, customer, text: effectiveInboundText });
+        }
 
         console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
 
@@ -1042,6 +1477,17 @@ export async function processWebhookPayload(payload: any) {
               workflowHandledReply = true;
             } else {
               let triggeredCount = 0;
+              if (isFirstInboundCustomer) {
+                triggeredCount += await triggerWorkflowsForEvent(
+                  tenant._id.toString(),
+                  'new_contact_created',
+                  customer,
+                  {
+                    sourceChannel: 'whatsapp',
+                    incomingText: content,
+                  }
+                );
+              }
               if (messageObj.referral) {
                 triggeredCount += await triggerWorkflowsForEvent(tenant._id.toString(), 'ctwa_lead', customer, {
                   incomingText: content,
@@ -1049,6 +1495,18 @@ export async function processWebhookPayload(payload: any) {
                   interactiveTitle: interactiveData?.actionTitle,
                   campaignName: messageObj.referral.headline || messageObj.referral.source_id || ''
                 });
+              }
+              if (interactiveData?.actionId || interactiveData?.actionTitle) {
+                triggeredCount += await triggerWorkflowsForEvent(
+                  tenant._id.toString(),
+                  'interactive_reply',
+                  customer,
+                  {
+                    incomingText: content,
+                    interactiveId: interactiveData?.actionId,
+                    interactiveTitle: interactiveData?.actionTitle,
+                  }
+                );
               }
               if (isFirstInboundCustomer) {
                 triggeredCount += await triggerWorkflowsForEvent(tenant._id.toString(), 'first_message', customer, {

@@ -11,6 +11,8 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
 import styles from './ChatsView.module.css';
@@ -63,9 +65,18 @@ import {
   MailOpen,
   Users,
   Link2,
-  ClipboardList
+  ClipboardList,
+  Loader2,
+  Paperclip,
+  UserPlus,
+  MapPin,
+  Bookmark,
+  ExternalLink,
+  Eye,
+  LocateFixed,
+  Wand2
 } from 'lucide-react';
-import { SnippetsModal } from './SnippetsModal';
+import { SnippetsModal, SnippetItem, SnippetMediaType } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
 import { WhatsAppFlowsModal } from './WhatsAppFlowsModal';
 import { PdfModal } from './PdfModal';
@@ -84,6 +95,174 @@ import {
   resolveAssigneeObject,
   TeamAgentOption,
 } from './ChatAssignmentControls';
+
+type PolishTone = 'professional' | 'friendly' | 'concise' | 'fix_grammar';
+
+interface LocationPayload {
+  latitude: number;
+  longitude: number;
+  name?: string;
+  address?: string;
+}
+
+type ChatMessage = Omit<Message, 'messageType'> & {
+  messageType: Message['messageType'] | 'location';
+  location?: LocationPayload;
+};
+
+interface SavedInboxViewFilters {
+  selectedQueue?: string;
+  selectedLabel?: string;
+  ownershipFilter?: 'all' | 'me' | 'unassigned';
+  selectedChannelPhoneId?: string;
+  searchQuery?: string;
+}
+
+interface SavedInboxView {
+  _id: string;
+  name: string;
+  filters?: SavedInboxViewFilters;
+  isShared?: boolean;
+  createdBy?: string;
+}
+
+interface UnmaskedMessageState {
+  content?: string;
+  transcription?: string | null;
+}
+
+interface UnmaskedCustomerState {
+  phone?: string;
+  email?: string | null;
+  customFields?: Record<string, string>;
+}
+
+interface ExportAppointmentItem {
+  date?: string;
+  serviceName?: string;
+  status?: string;
+  staffName?: string;
+  price?: number;
+}
+
+interface ExportInvoiceItem {
+  date?: string;
+  invoiceId?: string;
+  amount?: number;
+  status?: string;
+  paymentMethod?: string;
+  itemsSummary?: string;
+}
+
+interface ExportDossierAnalytics {
+  ltvFormatted?: string;
+  ltvSource?: string;
+  loyaltyAndProfile?: {
+    preferredStaff?: string;
+    segment?: string;
+    membershipTier?: string;
+    loyaltyPoints?: number;
+    walletBalance?: number;
+    activePackages?: string[];
+    allergiesOrAlerts?: string;
+    treatmentNotes?: string;
+    totalVisits?: number;
+    formsCount?: number;
+    signedFormsCount?: number;
+    waitlistSummary?: string;
+    waitlistCount?: number;
+  };
+  appointments?: {
+    total?: number;
+    completed?: number;
+    upcoming?: number;
+    cancelledOrNoShow?: number;
+    lastAppointmentAt?: string;
+    lastService?: string;
+    nextAppointmentAt?: string;
+    recent?: ExportAppointmentItem[];
+  };
+  billing?: {
+    invoicesCount?: number;
+    paidCount?: number;
+    totalPaidAmount?: number;
+    pendingCount?: number;
+    pendingDueAmount?: number;
+    preferredPaymentMethod?: string;
+    lastPaymentAt?: string;
+    recent?: ExportInvoiceItem[];
+  };
+}
+
+interface ExportCallItem {
+  createdAt?: string;
+  mode?: string;
+  outcome?: string;
+  status?: string;
+  durationSeconds?: number;
+  sentiment?: string;
+  summary?: string;
+  transcript?: string;
+}
+
+interface ExportCustomerProfile {
+  _id?: string;
+  name?: string;
+  whatsappName?: string;
+  phone?: string;
+  email?: string;
+  chatStatus?: string;
+  leadStage?: string;
+  chatQueue?: string;
+  tags?: string[];
+  createdAt?: string;
+  lastInteraction?: string;
+  customFields?: Record<string, string>;
+  lastMessagePreview?: { content?: string } | null;
+}
+
+interface ScheduledMessageJob {
+  _id: string;
+  scheduledAt: string;
+  payload?: { customText?: string; reminderText?: string };
+  jobType: string;
+}
+
+interface GroupSummaryData {
+  overview?: string;
+  topics?: Array<{ title: string; summary: string }>;
+  actionItems?: string[];
+  activeParticipants?: Array<{ name: string; phone?: string; messageCount: number }>;
+  messageCount?: number;
+  timeframeDays?: number;
+}
+
+const nowEpochMs = (): number => Date.now();
+
+function hasMaskedPiiValue(val: unknown): boolean {
+  return typeof val === 'string' && (val.includes('••••') || val.includes('[MASKED'));
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return fallback;
+}
+
+function isCreditExhaustedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const typed = err as { status?: number; code?: string };
+  return typed.status === 402 || typed.code === 'PIPO_CREDITS_EXHAUSTED';
+}
+
+function parseLocationFallback(content?: string): LocationPayload | null {
+  if (!content) return null;
+  const match = content.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { latitude: lat, longitude: lng };
+}
 
 const REACTION_OPTIONS = [
   { id: 'like', label: 'Like', Icon: ThumbsUp, color: 'text-amber-500 fill-amber-500' },
@@ -111,12 +290,60 @@ interface ChatsViewProps {
   isDarkMode?: boolean;
 }
 
+function buildZonedIsoDateTime(dateStr: string, timeStr: string, timeZone: string): string {
+  const safeTime = timeStr && /^\d{2}:\d{2}$/.test(timeStr) ? timeStr : '10:00';
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const [hour, minute] = safeTime.split(':').map(Number);
+  if (!year || !month || !day || Number.isNaN(hour) || Number.isNaN(minute)) {
+    return `${dateStr}T${safeTime}:00+05:30`;
+  }
+
+  const computeOffsetMinutes = (tz: string): number => {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const getWallUtcMs = (utcMs: number) => {
+      const parts = formatter.formatToParts(new Date(utcMs));
+      const val = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+      const h = val('hour') === 24 ? 0 : val('hour');
+      return Date.UTC(val('year'), val('month') - 1, val('day'), h, val('minute'), val('second'));
+    };
+    const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0);
+    const initialOffsetMin = Math.round((getWallUtcMs(utcGuess) - utcGuess) / 60000);
+    const targetUtc = utcGuess - initialOffsetMin * 60000;
+    return Math.round((getWallUtcMs(targetUtc) - targetUtc) / 60000);
+  };
+
+  let offsetMinutes = 330;
+  try {
+    offsetMinutes = computeOffsetMinutes(timeZone || 'Asia/Kolkata');
+  } catch {
+    try {
+      offsetMinutes = computeOffsetMinutes('Asia/Kolkata');
+    } catch {
+      offsetMinutes = 330;
+    }
+  }
+
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMinutes);
+  const offH = String(Math.floor(abs / 60)).padStart(2, '0');
+  const offM = String(abs % 60).padStart(2, '0');
+  return `${dateStr}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00${sign}${offH}:${offM}`;
+}
+
 export const ChatsView: React.FC<ChatsViewProps> = ({
   tenant,
   activeCustomer,
   onSelectCustomer,
   onRefreshWallet,
-  onOpenTemplates,
   onOpenCalendar,
   isDarkMode,
 }) => {
@@ -156,6 +383,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     Boolean(tenant?.settings?.multiNumberEnabled) || (tenant?.channels?.length || 0) > 1;
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchMessagesEnabled, setSearchMessagesEnabled] = useState(true);
+  const [tenantTimezone, setTenantTimezone] = useState<string>(
+    () =>
+      (tenant?.settings as { businessHours?: { timezone?: string } } | undefined)?.businessHours
+        ?.timezone || 'Asia/Kolkata'
+  );
   const [inputText, setInputText] = useState('');
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
@@ -163,6 +396,100 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  // AI Co-Pilot Magic Replies, Location Pin, Draft Polish & 1:1 Scheduled Sends
+  const [magicReplyBtnEl, setMagicReplyBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [scheduleSendBtnEl, setScheduleSendBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [locationBtnEl, setLocationBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [viewsBtnEl, setViewsBtnEl] = useState<HTMLButtonElement | null>(null);
+  const noteTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastTypingSentRef = useRef<{ customerId: string; sentAt: number } | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => nowEpochMs());
+
+  // Saved Custom Inbox Views
+  const [savedViews, setSavedViews] = useState<SavedInboxView[]>([]);
+  const [isLoadingViews, setIsLoadingViews] = useState(false);
+  const [isViewsMenuOpen, setIsViewsMenuOpen] = useState(false);
+  const [newViewName, setNewViewName] = useState('');
+  const [newViewShared, setNewViewShared] = useState(false);
+  const [isSavingView, setIsSavingView] = useState(false);
+  const [deletingViewId, setDeletingViewId] = useState<string | null>(null);
+  const [viewsError, setViewsError] = useState<string | null>(null);
+
+  // Location Pin Composer Tool
+  const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
+  const [locLatitude, setLocLatitude] = useState('');
+  const [locLongitude, setLocLongitude] = useState('');
+  const [locName, setLocName] = useState('');
+  const [locAddress, setLocAddress] = useState('');
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [isSendingLocation, setIsSendingLocation] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  // Audited PII Unmask Reveal (session state)
+  const [unmaskedMessages, setUnmaskedMessages] = useState<Record<string, UnmaskedMessageState>>({});
+  const [unmaskedCustomers, setUnmaskedCustomers] = useState<Record<string, UnmaskedCustomerState>>({});
+  const [unmaskTarget, setUnmaskTarget] = useState<{
+    customerId: string;
+    messageId?: string;
+    fieldType: 'message' | 'phone' | 'all';
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [unmaskReason, setUnmaskReason] = useState('');
+  const [isUnmasking, setIsUnmasking] = useState(false);
+  const [unmaskError, setUnmaskError] = useState<string | null>(null);
+
+  // On-Demand Polish Draft (explicit click only, 1 credit)
+  const [polishTone, setPolishTone] = useState<PolishTone>('professional');
+  const [isPolishingDraft, setIsPolishingDraft] = useState(false);
+  const [polishError, setPolishError] = useState<string | null>(null);
+  const [mentionTriggerState, setMentionTriggerState] = useState<{
+    query: string;
+    startIdx: number;
+    caretIdx: number;
+  } | null>(null);
+  const [mentionActiveIdx, setMentionActiveIdx] = useState<number>(0);
+  const [composerSnippets, setComposerSnippets] = useState<SnippetItem[]>([]);
+  const [slashTriggerState, setSlashTriggerState] = useState<{
+    query: string;
+    startIdx: number;
+    caretIdx: number;
+  } | null>(null);
+  const [slashActiveIdx, setSlashActiveIdx] = useState<number>(0);
+  const [pendingMediaAttachment, setPendingMediaAttachment] = useState<{
+    url: string;
+    type: SnippetMediaType;
+    title?: string;
+  } | null>(null);
+  const [isMagicReplyOpen, setIsMagicReplyOpen] = useState(false);
+  const [isLoadingMagicReplies, setIsLoadingMagicReplies] = useState(false);
+  const [isLoadingPipoReplies, setIsLoadingPipoReplies] = useState(false);
+  const [magicReplyProvider, setMagicReplyProvider] = useState<string>('deterministic');
+  const [magicReplyOptions, setMagicReplyOptions] = useState<Array<{ title: string; tone: string; text: string }>>([]);
+  const [isManagingQuickReplies, setIsManagingQuickReplies] = useState(false);
+  const [customQuickRepliesOverride, setCustomQuickRepliesOverride] = useState<{
+    tenantId: string;
+    items: Array<{ id: string; title: string; tone?: string; text: string }>;
+  } | null>(null);
+  const customQuickReplies =
+    customQuickRepliesOverride?.tenantId === (tenant?.id || '')
+      ? customQuickRepliesOverride.items
+      : Array.isArray(tenant?.settings?.quickReplyPresets)
+      ? tenant.settings.quickReplyPresets
+      : [];
+  const [newQuickReplyTitle, setNewQuickReplyTitle] = useState('');
+  const [newQuickReplyTone, setNewQuickReplyTone] = useState('Custom');
+  const [newQuickReplyText, setNewQuickReplyText] = useState('');
+  const [isSavingQuickReplies, setIsSavingQuickReplies] = useState(false);
+  const [isScheduleSendOpen, setIsScheduleSendOpen] = useState(false);
+  const [scheduleDate, setScheduleDate] = useState<string>(() => {
+    const d = new Date(nowEpochMs() + 24 * 60 * 60 * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [scheduleTime, setScheduleTime] = useState<string>('10:00');
+  const [scheduleDraftText, setScheduleDraftText] = useState<string>('');
+  const [isSchedulingSend, setIsSchedulingSend] = useState(false);
+  const [pendingScheduledMsgs, setPendingScheduledMsgs] = useState<ScheduledMessageJob[]>([]);
   const [showQuickActions, setShowQuickActions] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMoreCustomers, setHasMoreCustomers] = useState(false);
@@ -187,10 +514,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isBulkDeleteMsgsOpen, setIsBulkDeleteMsgsOpen] = useState(false);
   const [isActionLoading, setIsActionLoading] = useState(false);
   const [bubbleMenuTriggerEl, setBubbleMenuTriggerEl] = useState<HTMLElement | null>(null);
-  const moreActionsBtnRef = useRef<HTMLButtonElement>(null);
-  const bulkDeleteBtnRef = useRef<HTMLButtonElement>(null);
+  const [moreActionsBtnEl, setMoreActionsBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [bulkDeleteBtnEl, setBulkDeleteBtnEl] = useState<HTMLButtonElement | null>(null);
   const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const emojiTriggerRef = useRef<HTMLButtonElement>(null);
+  const [emojiTriggerEl, setEmojiTriggerEl] = useState<HTMLButtonElement | null>(null);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -289,23 +616,125 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     });
   };
 
-  const markCustomerAsRead = (cust: Customer) => {
+  const currentUserId = String(currentAgent?.id || currentAgent?._id || '');
+
+  const isCustomerPinned = (cust: Customer): boolean => {
+    const serverPinnedBy = (cust as unknown as { pinnedBy?: unknown[] }).pinnedBy;
+    if (currentUserId && Array.isArray(serverPinnedBy)) {
+      return serverPinnedBy.some((id) => String(id) === currentUserId);
+    }
+    return pinnedCustomerIds.includes(cust._id);
+  };
+
+  const markCustomerAsRead = (cust: Customer, syncToServer = false) => {
     const eventMs = cust.lastInteraction ? new Date(cust.lastInteraction).getTime() : 0;
     updateChatReadEntry(cust._id, {
       status: 'read',
       seenAt: Math.max(Date.now(), eventMs),
     });
+
+    const serverManualUnreadBy = (cust as unknown as { manualUnreadBy?: unknown[] }).manualUnreadBy;
+    const hadServerManualUnread = Boolean(
+      currentUserId &&
+        Array.isArray(serverManualUnreadBy) &&
+        serverManualUnreadBy.some((id) => String(id) === currentUserId)
+    );
+
+    if (currentUserId) {
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c._id !== cust._id) return c;
+          const existing = Array.isArray((c as unknown as { manualUnreadBy?: unknown[] }).manualUnreadBy)
+            ? ((c as unknown as { manualUnreadBy?: unknown[] }).manualUnreadBy as unknown[])
+            : [];
+          return {
+            ...c,
+            manualUnreadBy: existing.filter((id) => String(id) !== currentUserId),
+          } as Customer;
+        })
+      );
+    }
+
+    if (tenant?.id && currentAgent?.role !== 'VIEWER' && (syncToServer || hadServerManualUnread)) {
+      apiClient<{ manualUnreadBy?: string[] }>(
+        `/api/customers/${cust._id}/read-state?tenantId=${tenant.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ unread: false, tenantId: tenant.id }),
+        }
+      )
+        .then((res) => {
+          if (Array.isArray(res?.manualUnreadBy)) {
+            setCustomers((prev) =>
+              prev.map((c) =>
+                c._id === cust._id ? ({ ...c, manualUnreadBy: res.manualUnreadBy } as Customer) : c
+              )
+            );
+          }
+        })
+        .catch(() => {
+          // Keep responsive local state if offline or viewer
+        });
+    }
   };
 
   const markCustomerAsUnread = (cust: Customer) => {
     updateChatReadEntry(cust._id, { status: 'unread' });
+
+    if (currentUserId) {
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c._id !== cust._id) return c;
+          const existing = Array.isArray((c as unknown as { manualUnreadBy?: unknown[] }).manualUnreadBy)
+            ? [...((c as unknown as { manualUnreadBy?: unknown[] }).manualUnreadBy as unknown[])]
+            : [];
+          if (!existing.some((id) => String(id) === currentUserId)) {
+            existing.push(currentUserId);
+          }
+          return { ...c, manualUnreadBy: existing } as Customer;
+        })
+      );
+    }
+
+    if (tenant?.id && currentAgent?.role !== 'VIEWER') {
+      apiClient<{ manualUnreadBy?: string[] }>(
+        `/api/customers/${cust._id}/read-state?tenantId=${tenant.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ unread: true, tenantId: tenant.id }),
+        }
+      )
+        .then((res) => {
+          if (Array.isArray(res?.manualUnreadBy)) {
+            setCustomers((prev) =>
+              prev.map((c) =>
+                c._id === cust._id ? ({ ...c, manualUnreadBy: res.manualUnreadBy } as Customer) : c
+              )
+            );
+          }
+        })
+        .catch((err: unknown) => {
+          showToast(err instanceof Error ? err.message : 'Unable to mark chat unread.', 'error');
+        });
+    }
   };
 
   const isCustomerUnread = (cust: Customer): boolean => {
+    const serverManualUnreadBy = (cust as unknown as { manualUnreadBy?: unknown[] }).manualUnreadBy;
+    if (currentUserId && Array.isArray(serverManualUnreadBy)) {
+      if (serverManualUnreadBy.some((id) => String(id) === currentUserId)) {
+        return true;
+      }
+    }
     const key = `${tenant?.id || 'default'}:${cust._id}`;
     const entry = chatReadState[key];
     const lastEventMs = cust.lastInteraction ? new Date(cust.lastInteraction).getTime() : 0;
-    if (entry?.status === 'unread') return true;
+    if (entry?.status === 'unread') {
+      if (currentUserId && Array.isArray(serverManualUnreadBy)) {
+        return false;
+      }
+      return true;
+    }
     if (entry?.status === 'read') {
       return (
         cust.lastMessagePreview?.direction === 'inbound' &&
@@ -316,9 +745,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   };
 
   const togglePinCustomer = (custId: string) => {
+    const targetCust =
+      customers.find((c) => c._id === custId) ||
+      (activeCustomer?._id === custId ? activeCustomer : undefined);
+    const currentlyPinned = targetCust
+      ? isCustomerPinned(targetCust)
+      : pinnedCustomerIds.includes(custId);
+    const nextPinned = !currentlyPinned;
+
     setPinnedCustomerIds((prev) => {
       const exists = prev.includes(custId);
-      const next = exists ? prev.filter((id) => id !== custId) : [custId, ...prev];
+      const next = nextPinned
+        ? exists
+          ? prev
+          : [custId, ...prev]
+        : prev.filter((id) => id !== custId);
       try {
         window.localStorage.setItem('tharo_pinned_chats', JSON.stringify(next));
       } catch {
@@ -326,6 +767,48 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
       return next;
     });
+
+    if (currentUserId) {
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c._id !== custId) return c;
+          const existing = Array.isArray((c as unknown as { pinnedBy?: unknown[] }).pinnedBy)
+            ? [...((c as unknown as { pinnedBy?: unknown[] }).pinnedBy as unknown[])]
+            : [];
+          const nextPinnedBy = nextPinned
+            ? existing.some((id) => String(id) === currentUserId)
+              ? existing
+              : [...existing, currentUserId]
+            : existing.filter((id) => String(id) !== currentUserId);
+          return { ...c, pinnedBy: nextPinnedBy } as Customer;
+        })
+      );
+    }
+
+    if (tenant?.id && currentAgent?.role !== 'VIEWER') {
+      apiClient<{ pinned?: boolean; pinnedBy?: string[] }>(
+        `/api/customers/${custId}/pin?tenantId=${tenant.id}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ pinned: nextPinned, tenantId: tenant.id }),
+        }
+      )
+        .then((res) => {
+          if (Array.isArray(res?.pinnedBy)) {
+            setCustomers((prev) =>
+              prev.map((c) =>
+                c._id === custId ? ({ ...c, pinnedBy: res.pinnedBy } as Customer) : c
+              )
+            );
+            if (activeCustomerIdRef.current === custId && activeCustomer) {
+              onSelectCustomer({ ...activeCustomer, pinnedBy: res.pinnedBy } as Customer);
+            }
+          }
+        })
+        .catch((err: unknown) => {
+          showToast(err instanceof Error ? err.message : 'Unable to update pin state.', 'error');
+        });
+    }
   };
 
   const handleToggleResolveChat = async (cust: Customer) => {
@@ -350,16 +833,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     try {
       const qs = tenant?.id ? `?tenantId=${encodeURIComponent(tenant.id)}&format=json` : '?format=json';
       const dossier = await apiClient<{
-        customer?: any;
-        analytics?: any;
-        calls?: any[];
+        customer?: ExportCustomerProfile;
+        analytics?: ExportDossierAnalytics;
+        calls?: ExportCallItem[];
         messages?: Message[];
       }>(`/api/customers/${cust._id}/export${qs}`);
 
       const thread: Message[] = Array.isArray(dossier?.messages) ? dossier.messages : [];
-      const calls: any[] = Array.isArray(dossier?.calls) ? dossier.calls : [];
-      const profile = dossier?.customer || cust;
-      const cf = (profile?.customFields || {}) as Record<string, any>;
+      const calls: ExportCallItem[] = Array.isArray(dossier?.calls) ? dossier.calls : [];
+      const profile: ExportCustomerProfile = dossier?.customer || cust;
+      const cf = (profile?.customFields || {}) as Record<string, string | undefined>;
       const op = dossier?.analytics;
 
       const headerLines = [
@@ -392,8 +875,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           ? [
               `--- RECENT APPOINTMENTS (${op.appointments.recent.length}) ---`,
               ...op.appointments.recent.map(
-                (a: any) =>
-                  `[${a.date ? new Date(a.date).toLocaleString('en-IN') : 'N/A'}] ${a.serviceName} · ${a.status}${a.staffName ? ` · Staff: ${a.staffName}` : ''}${a.price ? ` · ₹${a.price}` : ''}`
+                (a) =>
+                  `[${a.date ? new Date(a.date).toLocaleString('en-IN') : 'N/A'}] ${a.serviceName || ''} · ${a.status || ''}${a.staffName ? ` · Staff: ${a.staffName}` : ''}${a.price ? ` · ₹${a.price}` : ''}`
               ),
               '',
             ]
@@ -402,8 +885,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           ? [
               `--- RECENT INVOICES & PAYMENTS (${op.billing.recent.length}) ---`,
               ...op.billing.recent.map(
-                (inv: any) =>
-                  `[${inv.date ? new Date(inv.date).toLocaleString('en-IN') : 'N/A'}] ${inv.invoiceId} · ₹${Number(inv.amount || 0).toLocaleString('en-IN')} · ${inv.status}${inv.paymentMethod ? ` (${inv.paymentMethod})` : ''}${inv.itemsSummary ? ` — ${inv.itemsSummary}` : ''}`
+                (inv) =>
+                  `[${inv.date ? new Date(inv.date).toLocaleString('en-IN') : 'N/A'}] ${inv.invoiceId || ''} · ₹${Number(inv.amount || 0).toLocaleString('en-IN')} · ${inv.status || ''}${inv.paymentMethod ? ` (${inv.paymentMethod})` : ''}${inv.itemsSummary ? ` — ${inv.itemsSummary}` : ''}`
               ),
               '',
             ]
@@ -448,7 +931,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       const dlUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = dlUrl;
-      a.download = `${(cust.name || cust.phone || 'chat').replace(/[^a-z0-9_-]+/gi, '_')}_chat_${Date.now()}.txt`;
+      a.download = `${(cust.name || cust.phone || 'chat').replace(/[^a-z0-9_-]+/gi, '_')}_chat_${nowEpochMs()}.txt`;
       a.click();
       window.URL.revokeObjectURL(dlUrl);
       showToast('Complete chat, summary & client data exported.');
@@ -490,8 +973,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       onSelectCustomer(null);
       setIsDeleteContactOpen(false);
       showToast('Contact deleted successfully.');
-    } catch (err: any) {
-      showToast(err.message || 'Failed to delete contact.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to delete contact.'), 'error');
     } finally {
       setIsActionLoading(false);
     }
@@ -511,8 +994,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setCustomers(prev => prev.map(c => c._id === activeCustomer._id ? updated : c));
       setIsDeleteChatOpen(false);
       showToast('Chat history cleared successfully.');
-    } catch (err: any) {
-      showToast(err.message || 'Failed to clear chat.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to clear chat.'), 'error');
     } finally {
       setIsActionLoading(false);
     }
@@ -535,8 +1018,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setCustomers(prev => prev.map(c => c._id === activeCustomer._id ? updated : c));
       setIsBlockModalOpen(false);
       showToast(shouldBlock ? 'Contact blocked.' : 'Contact unblocked.');
-    } catch (err: any) {
-      showToast(err.message || 'Failed to update contact block status.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to update contact block status.'), 'error');
     } finally {
       setIsActionLoading(false);
     }
@@ -552,7 +1035,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
   const [isExportingSelectedContacts, setIsExportingSelectedContacts] = useState<boolean>(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
-  const exportMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const [exportMenuBtnEl, setExportMenuBtnEl] = useState<HTMLButtonElement | null>(null);
   const [groups, setGroups] = useState<WhatsAppGroup[]>([]);
   const [activeGroup, setActiveGroup] = useState<WhatsAppGroup | null>(null);
   const [groupMessages, setGroupMessages] = useState<Message[]>([]);
@@ -561,17 +1044,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState<boolean>(false);
   const [isGroupDrawerOpen, setIsGroupDrawerOpen] = useState<boolean>(false);
   const [isGroupSummaryOpen, setIsGroupSummaryOpen] = useState<boolean>(false);
-  const [groupSummaryDays, setGroupSummaryDays] = useState<'1' | '7' | '30'>('7');
+  const [groupSummaryDays, setGroupSummaryDays] = useState<'1' | '3' | '7'>('7');
+  const [inviteMemberQuery, setInviteMemberQuery] = useState('');
+  const [selectedInviteIds, setSelectedInviteIds] = useState<string[]>([]);
+  const [isInvitingGroupMembers, setIsInvitingGroupMembers] = useState(false);
   const [isLoadingGroupSummary, setIsLoadingGroupSummary] = useState<boolean>(false);
-  const [groupSummaryData, setGroupSummaryData] = useState<{
-    overview?: string;
-    topics?: Array<{ title: string; summary: string }>;
-    actionItems?: string[];
-    activeParticipants?: Array<{ name: string; phone?: string; messageCount: number }>;
-    messageCount?: number;
-    timeframeDays?: number;
-  } | null>(null);
-  const groupSummaryBtnRef = useRef<HTMLButtonElement>(null);
+  const [groupSummaryData, setGroupSummaryData] = useState<GroupSummaryData | null>(null);
+  const [groupSummaryBtnEl, setGroupSummaryBtnEl] = useState<HTMLButtonElement | null>(null);
   const [groupInputText, setGroupInputText] = useState<string>('');
   const [isSendingGroupMsg, setIsSendingGroupMsg] = useState<boolean>(false);
   const activeGroupIdRef = useRef<string | null>(null);
@@ -605,16 +1084,31 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   }, []);
 
   // Reset interactive states and mark newly opened chat as read
+  const activeCustId = activeCustomer?._id;
   useEffect(() => {
-    setReplyingToMessage(null);
-    setIsSelectionMode(false);
-    setSelectedMessageIds([]);
-    setBubbleMenuMessageId(null);
-    setReactionPickerMessageId(null);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setReplyingToMessage(null);
+      setIsSelectionMode(false);
+      setSelectedMessageIds([]);
+      setBubbleMenuMessageId(null);
+      setReactionPickerMessageId(null);
+      setIsLocationPopoverOpen(false);
+      setLocationError(null);
+      setPolishError(null);
+      setNowMs(nowEpochMs());
+    });
     if (activeCustomer) {
-      markCustomerAsRead(activeCustomer);
+      queueMicrotask(() => {
+        if (active) markCustomerAsRead(activeCustomer);
+      });
     }
-  }, [activeCustomer?._id]);
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCustId]);
 
   // Escape exits selection modes first, or closes the active chat/group when no modal/popover is open
   useEffect(() => {
@@ -634,11 +1128,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         return;
       }
       if (
+        slashTriggerState ||
+        mentionTriggerState ||
         isBulkDeleteMsgsOpen ||
         forwardingMessages !== null ||
         isSnippetsOpen ||
         isButtonsOpen ||
         isFlowsOpen ||
+        isLocationPopoverOpen ||
+        isViewsMenuOpen ||
+        unmaskTarget !== null ||
         isPdfOpen ||
         isTemplateModalOpen ||
         isEditProfileOpen ||
@@ -681,9 +1180,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     isGroupDrawerOpen,
     isDrawerOpen,
     isBulkDeleteMsgsOpen,
+    slashTriggerState,
+    mentionTriggerState,
     forwardingMessages,
     isSnippetsOpen,
     isButtonsOpen,
+    isFlowsOpen,
+    isGroupSummaryOpen,
+    isLocationPopoverOpen,
+    isViewsMenuOpen,
+    unmaskTarget,
     isPdfOpen,
     isTemplateModalOpen,
     isEditProfileOpen,
@@ -746,10 +1252,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         body: JSON.stringify({ reaction: newReaction })
       });
       showToast(newReaction ? 'Reaction sent.' : 'Reaction removed.');
-    } catch (err: any) {
+    } catch (err: unknown) {
       // Revert optimistic update
       setMessages(prev => prev.map(item => item._id === messageId ? { ...item, agentReaction: currentReaction } : item));
-      showToast(err.message || 'Failed to send reaction.', 'error');
+      showToast(getErrorMessage(err, 'Failed to send reaction.'), 'error');
     }
   };
 
@@ -762,8 +1268,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       await apiClient(url, { method: 'DELETE' });
       setMessages(prev => prev.filter(item => item._id !== messageId));
       showToast('Message deleted.');
-    } catch (err: any) {
-      showToast(err.message || 'Failed to delete message.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to delete message.'), 'error');
     }
   };
 
@@ -826,7 +1332,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     const a = document.createElement('a');
     a.href = url;
     const safeName = (activeCustomer.name || activeCustomer.phone || 'chat').replace(/[^a-z0-9_-]+/gi, '_');
-    a.download = `${safeName}_selected_messages_${Date.now()}.csv`;
+    a.download = `${safeName}_selected_messages_${nowEpochMs()}.csv`;
     a.click();
     window.URL.revokeObjectURL(url);
     showToast(`Exported ${selectedMsgs.length} selected message(s).`);
@@ -853,9 +1359,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           const fallbackCustomer = customers.find((c) => c._id === custId);
           try {
             const res = await apiClient<{
-              customer?: any;
-              analytics?: any;
-              calls?: any[];
+              customer?: ExportCustomerProfile;
+              analytics?: ExportDossierAnalytics;
+              calls?: ExportCallItem[];
               messages?: Message[];
             }>(`/api/customers/${custId}/export${qs}`);
             return {
@@ -922,9 +1428,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       ];
 
       const rows = dossiers.map(({ profile, analytics: op, calls, messages: thread }) => {
-        const cf = (profile?.customFields || {}) as Record<string, any>;
+        const cf = (profile?.customFields || {}) as Record<string, string | undefined>;
         const callSummaryText = calls
-          .map((call: any) => {
+          .map((call) => {
             const when = call.createdAt ? new Date(call.createdAt).toLocaleString('en-IN') : '';
             return `[${when}] ${call.mode || 'call'} · ${call.outcome || call.status || ''}: ${call.summary || 'No summary'}`;
           })
@@ -984,7 +1490,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           Array.isArray(profile?.tags) ? profile.tags.join('; ') : '',
           op?.loyaltyAndProfile?.preferredStaff || cf.assignedStaffName || '',
           cf.source || '',
-          profile?.createdAt ? new Date(profile.createdAt).toISOString() : '',
+          (profile as ExportCustomerProfile)?.createdAt
+            ? new Date((profile as ExportCustomerProfile).createdAt!).toISOString()
+            : '',
           profile?.lastInteraction ? new Date(profile.lastInteraction).toISOString() : '',
           calls.length,
           callSummaryText,
@@ -1001,15 +1509,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `selected_contacts_export_${Date.now()}.csv`;
+      a.download = `selected_contacts_export_${nowEpochMs()}.csv`;
       a.click();
       window.URL.revokeObjectURL(url);
 
       showToast(`Exported ${dossiers.length} selected contact(s) with full summaries & chats.`);
       setIsContactSelectionMode(false);
       setSelectedCustomerIds([]);
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to export selected contacts.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to export selected contacts.'), 'error');
     } finally {
       setIsExportingSelectedContacts(false);
     }
@@ -1031,8 +1539,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setIsSelectionMode(false);
       setSelectedMessageIds([]);
       setIsBulkDeleteMsgsOpen(false);
-    } catch (err: any) {
-      showToast(err.message || 'Failed to delete messages.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to delete messages.'), 'error');
     } finally {
       setIsActionLoading(false);
     }
@@ -1057,8 +1565,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setForwardingMessages(null);
       setIsSelectionMode(false);
       setSelectedMessageIds([]);
-    } catch (err: any) {
-      showToast(err.message || 'Failed to forward message.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to forward message.'), 'error');
     } finally {
       setIsForwardingLoading(false);
     }
@@ -1170,7 +1678,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   // Auto-restore customer draft from sessionStorage across tab navigation & unmounts
   useEffect(() => {
-    setIsEmojiPickerOpen(false);
+    let active = true;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       shouldSendOnStopRef.current = false;
       try {
@@ -1180,24 +1688,107 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
     }
     releaseVoiceRecorderResources();
-    setIsRecordingVoice(false);
-    setRecordingSeconds(0);
 
     const custId = activeCustomer?._id;
-    if (!custId) {
-      setInputText('');
-      return;
+    let restored = '';
+    if (custId) {
+      try {
+        restored = sessionStorage.getItem(`draft_${custId}`) || '';
+      } catch {
+        // Safe fallback
+      }
     }
-    try {
-      const saved = sessionStorage.getItem(`draft_${custId}`);
-      setInputText(saved || '');
-    } catch {
-      // Safe fallback
-    }
+    queueMicrotask(() => {
+      if (!active) return;
+      setIsEmojiPickerOpen(false);
+      setIsRecordingVoice(false);
+      setRecordingSeconds(0);
+      setInputText(restored);
+    });
+    return () => {
+      active = false;
+    };
   }, [activeCustomer?._id]);
 
-  const handleInputChange = (val: string) => {
+  // Keep 24-hour window timer fresh without calling Date.now() during render
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNowMs(nowEpochMs());
+    }, 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const handleInputChange = (val: string, caretPos?: number) => {
     setInputText(val);
+    if (polishError) setPolishError(null);
+    const caret = typeof caretPos === 'number' ? caretPos : val.length;
+    const beforeCaret = val.slice(0, caret);
+
+    if (isInternalNote) {
+      if (slashTriggerState) setSlashTriggerState(null);
+      const match = beforeCaret.match(/(?:^|\s)(@[A-Za-z0-9._-]*)$/);
+      if (match) {
+        const tokenWithAt = match[1];
+        const startIdx = beforeCaret.length - tokenWithAt.length;
+        setMentionTriggerState({
+          query: tokenWithAt.slice(1).toLowerCase(),
+          startIdx,
+          caretIdx: caret,
+        });
+        setMentionActiveIdx(0);
+      } else {
+        setMentionTriggerState(null);
+      }
+    } else {
+      if (mentionTriggerState) setMentionTriggerState(null);
+      const slashMatch = beforeCaret.match(/(?:^|\s)(\/[A-Za-z0-9_-]*)$/);
+      if (slashMatch) {
+        const tokenWithSlash = slashMatch[1];
+        const startIdx = beforeCaret.length - tokenWithSlash.length;
+        setSlashTriggerState({
+          query: tokenWithSlash.slice(1).toLowerCase(),
+          startIdx,
+          caretIdx: caret,
+        });
+        setSlashActiveIdx(0);
+      } else if (slashTriggerState) {
+        setSlashTriggerState(null);
+      }
+
+      // Throttled 1:1 WhatsApp typing indicator (max once every 8s when 24h window is open)
+      if (
+        tenant?.id &&
+        activeCustomer?._id &&
+        !activeCustomer.optOut &&
+        activeCustomer.sourceChannel !== 'instagram' &&
+        currentAgent?.role !== 'VIEWER' &&
+        val.trim().length > 0 &&
+        get24HourStatus().isOpen
+      ) {
+        const now = nowEpochMs();
+        const prevTyping = lastTypingSentRef.current;
+        if (
+          !prevTyping ||
+          prevTyping.customerId !== activeCustomer._id ||
+          now - prevTyping.sentAt >= 8000
+        ) {
+          lastTypingSentRef.current = { customerId: activeCustomer._id, sentAt: now };
+          const chosenChannel =
+            multiNumberEnabled && replyChannelId !== 'auto'
+              ? tenant.channels?.find((ch) => ch.channelId === replyChannelId)
+              : undefined;
+          const channelPhoneNumberId =
+            chosenChannel?.phoneNumberId || activeCustomer.lastChannelPhoneNumberId || undefined;
+          void apiClient(
+            `/api/customers/${activeCustomer._id}/typing?tenantId=${encodeURIComponent(tenant.id)}`,
+            {
+              method: 'POST',
+              body: JSON.stringify(channelPhoneNumberId ? { channelPhoneNumberId } : {}),
+            }
+          ).catch(() => {});
+        }
+      }
+    }
     const custId = activeCustomer?._id;
     if (custId) {
       try {
@@ -1221,16 +1812,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   const handleExportCsv = async () => {
     try {
-      const res = await apiClient<string>('/api/customers/export/csv');
-      const csvContent = typeof res === 'string' ? res : (res as any)?.csvContent || '';
+      const res = await apiClient<string | { csvContent?: string }>('/api/customers/export/csv');
+      const csvContent = typeof res === 'string' ? res : res?.csvContent || '';
       const blob = new Blob([csvContent], { type: 'text/csv' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `customers_${Date.now()}.csv`;
+      a.download = `customers_${nowEpochMs()}.csv`;
       a.click();
       window.URL.revokeObjectURL(url);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to export CSV:', err);
     }
   };
@@ -1238,6 +1829,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   // Fetch customers list with cursor/page pagination
   const fetchCustomers = async (pageToFetch = 1) => {
     if (!tenant) return;
+    await Promise.resolve();
     if (pageToFetch === 1) {
       setIsLoadingCustomers(true);
     } else {
@@ -1246,8 +1838,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
     try {
       let url = `/api/customers?tenantId=${tenant.id}&page=${pageToFetch}&limit=100`;
-      if (selectedQueue === 'urgent') {
-        url += `&queue=urgent`;
+      if (selectedQueue === 'awaiting') {
+        url += `&needsReply=true`;
+      } else if (selectedQueue === 'urgent') {
+        url += `&chatQueue=urgent`;
       } else if (selectedQueue === 'sla') {
         url += `&slaBreached=true`;
       } else if (selectedQueue === 'resolved') {
@@ -1257,6 +1851,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
       if (debouncedSearch.trim()) {
         url += `&search=${encodeURIComponent(debouncedSearch.trim())}`;
+        if (searchMessagesEnabled) {
+          url += `&searchMessages=true`;
+        }
       }
       if (selectedLabel && selectedLabel !== 'all') {
         url += `&tag=${encodeURIComponent(selectedLabel)}`;
@@ -1298,9 +1895,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         setCurrentPage(pageToFetch);
       }
 
-      setHasMoreCustomers(pageToFetch * 50 < total);
-    } catch (err: any) {
-      showToast(err?.message || 'Unable to load conversations', 'error');
+      setHasMoreCustomers(pageToFetch * 100 < total);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Unable to load conversations'), 'error');
     } finally {
       setIsLoadingCustomers(false);
       setIsLoadingMore(false);
@@ -1309,13 +1906,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   // Fetch active conversation messages
   const fetchMessages = async (custId: string) => {
+    await Promise.resolve();
     setIsLoadingMessages(true);
     try {
       const url = tenant ? `/api/customers/${custId}/messages?tenantId=${tenant.id}` : `/api/customers/${custId}/messages`;
-      const res = await apiClient(url);
+      const res = await apiClient<{ messages?: Message[] }>(url);
       setMessages(res.messages || []);
-    } catch (err: any) {
-      const msg = err?.message || 'Unable to load messages';
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, 'Unable to load messages');
       if (msg.toLowerCase().includes('visibility scope') || msg.toLowerCase().includes('access denied')) {
         showToast(msg, 'error');
         onSelectCustomer(null);
@@ -1341,11 +1939,321 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const fetchLabels = async () => {
     if (!tenant) return;
     try {
-      const res = await apiClient(`/api/customers/tags?tenantId=${tenant.id}`);
+      const res = await apiClient<{
+        tags?: Array<string | { name?: string; count?: number }>;
+      }>(`/api/customers/tags?tenantId=${tenant.id}`);
       const raw = res.tags || [];
-      setAvailableLabels(raw.map((t: any) => typeof t === 'string' ? { name: t } : { name: t.name || String(t), count: t.count }));
+      setAvailableLabels(
+        raw.map((t) =>
+          typeof t === 'string' ? { name: t } : { name: t.name || String(t), count: t.count }
+        )
+      );
     } catch {
       setAvailableLabels([]);
+    }
+  };
+
+  const fetchSavedViews = async () => {
+    if (!tenant?.id) return;
+    await Promise.resolve();
+    setIsLoadingViews(true);
+    try {
+      const res = await apiClient<{ views?: SavedInboxView[] }>(
+        `/api/customers/views?tenantId=${encodeURIComponent(tenant.id)}`
+      );
+      setSavedViews(Array.isArray(res?.views) ? res.views : []);
+    } catch {
+      setSavedViews([]);
+    } finally {
+      setIsLoadingViews(false);
+    }
+  };
+
+  const handleApplySavedView = (view: SavedInboxView) => {
+    const f = view.filters || {};
+    setSelectedQueue(typeof f.selectedQueue === 'string' ? f.selectedQueue : 'all');
+    setSelectedLabel(typeof f.selectedLabel === 'string' ? f.selectedLabel : 'all');
+    setOwnershipFilter(
+      f.ownershipFilter === 'me' || f.ownershipFilter === 'unassigned' ? f.ownershipFilter : 'all'
+    );
+    setSelectedChannelPhoneId(
+      typeof f.selectedChannelPhoneId === 'string' ? f.selectedChannelPhoneId : 'all'
+    );
+    const nextSearch = typeof f.searchQuery === 'string' ? f.searchQuery : '';
+    setSearchQuery(nextSearch);
+    setDebouncedSearch(nextSearch);
+    setIsViewsMenuOpen(false);
+    showToast(`Applied view "${view.name}"`);
+  };
+
+  const handleSaveInboxView = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant?.id || isSavingView) return;
+    const name = newViewName.trim();
+    if (!name) {
+      setViewsError('Enter a name for this view.');
+      return;
+    }
+    setIsSavingView(true);
+    setViewsError(null);
+    try {
+      const res = await apiClient<{ view?: SavedInboxView }>(
+        `/api/customers/views?tenantId=${encodeURIComponent(tenant.id)}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name,
+            isShared: newViewShared,
+            filters: {
+              selectedQueue,
+              selectedLabel,
+              ownershipFilter,
+              selectedChannelPhoneId,
+              searchQuery,
+            },
+          }),
+        }
+      );
+      if (res?.view) {
+        setSavedViews((prev) => [res.view!, ...prev]);
+      } else {
+        await fetchSavedViews();
+      }
+      setNewViewName('');
+      setNewViewShared(false);
+      showToast(`Saved view "${name}"`);
+    } catch (err: unknown) {
+      setViewsError(getErrorMessage(err, 'Could not save inbox view.'));
+    } finally {
+      setIsSavingView(false);
+    }
+  };
+
+  const handleDeleteSavedView = async (viewId: string) => {
+    if (!tenant?.id || deletingViewId) return;
+    setDeletingViewId(viewId);
+    setViewsError(null);
+    try {
+      await apiClient(
+        `/api/customers/views/${encodeURIComponent(viewId)}?tenantId=${encodeURIComponent(tenant.id)}`,
+        { method: 'DELETE' }
+      );
+      setSavedViews((prev) => prev.filter((v) => v._id !== viewId));
+      showToast('Saved view deleted');
+    } catch (err: unknown) {
+      setViewsError(getErrorMessage(err, 'Could not delete saved view.'));
+    } finally {
+      setDeletingViewId(null);
+    }
+  };
+
+  const handleUseMyGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationError('Geolocation is not supported in this browser.');
+      return;
+    }
+    setIsLocatingGps(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocLatitude(pos.coords.latitude.toFixed(6));
+        setLocLongitude(pos.coords.longitude.toFixed(6));
+        setIsLocatingGps(false);
+      },
+      (geoErr) => {
+        setIsLocatingGps(false);
+        setLocationError(
+          geoErr?.code === 1
+            ? 'Location access denied. Allow location permission or enter coordinates manually.'
+            : geoErr?.message || 'Unable to detect GPS coordinates.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const handleSendLocationPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant?.id || !activeCustomer || isSendingLocation) return;
+    const lat = Number(locLatitude);
+    const lng = Number(locLongitude);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      setLocationError('Enter a valid latitude between -90 and 90.');
+      return;
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      setLocationError('Enter a valid longitude between -180 and 180.');
+      return;
+    }
+    setIsSendingLocation(true);
+    setLocationError(null);
+    try {
+      await apiClient('/api/messages/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: tenant.id,
+          customerId: activeCustomer._id,
+          type: 'location',
+          location: {
+            latitude: lat,
+            longitude: lng,
+            ...(locName.trim() ? { name: locName.trim() } : {}),
+            ...(locAddress.trim() ? { address: locAddress.trim() } : {}),
+          },
+          ...(multiNumberEnabled && replyChannelId !== 'auto'
+            ? { channelId: replyChannelId }
+            : {}),
+        }),
+      });
+      setIsLocationPopoverOpen(false);
+      setLocName('');
+      setLocAddress('');
+      onRefreshWallet();
+      showToast('Location pin sent');
+      await fetchMessages(activeCustomer._id);
+      await fetchCustomers();
+    } catch (err: unknown) {
+      setLocationError(getErrorMessage(err, 'Failed to send location pin.'));
+    } finally {
+      setIsSendingLocation(false);
+    }
+  };
+
+  const handleConfirmUnmask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant?.id || !unmaskTarget || isUnmasking) return;
+    setIsUnmasking(true);
+    setUnmaskError(null);
+    try {
+      const res = await apiClient<{
+        success?: boolean;
+        auditLogId?: string;
+        unmasked?: {
+          phone?: string;
+          email?: string | null;
+          customFields?: Record<string, string>;
+          messageId?: string;
+          content?: string;
+          transcription?: string | null;
+        };
+      }>(
+        `/api/customers/${encodeURIComponent(unmaskTarget.customerId)}/unmask?tenantId=${encodeURIComponent(tenant.id)}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(unmaskTarget.messageId ? { messageId: unmaskTarget.messageId } : {}),
+            fieldType: unmaskTarget.fieldType,
+            ...(unmaskReason.trim() ? { reason: unmaskReason.trim() } : {}),
+          }),
+        }
+      );
+      if (res?.unmasked) {
+        if (unmaskTarget.messageId && res.unmasked.content !== undefined) {
+          const msgId = unmaskTarget.messageId;
+          setUnmaskedMessages((prev) => ({
+            ...prev,
+            [msgId]: {
+              content: res.unmasked?.content,
+              transcription: res.unmasked?.transcription ?? null,
+            },
+          }));
+        }
+        setUnmaskedCustomers((prev) => ({
+          ...prev,
+          [unmaskTarget.customerId]: {
+            phone: res.unmasked?.phone ?? prev[unmaskTarget.customerId]?.phone,
+            email:
+              res.unmasked?.email !== undefined
+                ? res.unmasked.email
+                : prev[unmaskTarget.customerId]?.email,
+            customFields:
+              res.unmasked?.customFields ?? prev[unmaskTarget.customerId]?.customFields,
+          },
+        }));
+      }
+      setUnmaskTarget(null);
+      setUnmaskReason('');
+      showToast('Revealed for this session (logged to audit trail)');
+    } catch (err: unknown) {
+      setUnmaskError(getErrorMessage(err, 'Unable to reveal masked value.'));
+    } finally {
+      setIsUnmasking(false);
+    }
+  };
+
+  const handlePolishDraft = async () => {
+    if (!tenant?.id || !activeCustomer || !inputText.trim() || isPolishingDraft) return;
+    setIsPolishingDraft(true);
+    setPolishError(null);
+    try {
+      const res = await apiClient<{
+        polishedDraft?: string;
+        tone?: PolishTone;
+        creditsUsed?: number;
+      }>(
+        `/api/customers/${encodeURIComponent(activeCustomer._id)}/polish-draft?tenantId=${encodeURIComponent(tenant.id)}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            draft: inputText.trim(),
+            tone: polishTone,
+          }),
+        }
+      );
+      if (res?.polishedDraft) {
+        const nextDraft = res.polishedDraft.slice(0, 1024);
+        setInputText(nextDraft);
+        try {
+          sessionStorage.setItem(`draft_${activeCustomer._id}`, nextDraft);
+        } catch {
+          // Safe fallback
+        }
+        requestAnimationFrame(() => {
+          composerTextareaRef.current?.focus();
+        });
+        showToast(`Draft polished (${res.creditsUsed ?? 1} Pipo credit)`);
+      }
+    } catch (err: unknown) {
+      if (isCreditExhaustedError(err)) {
+        setPolishError(
+          getErrorMessage(err, 'Pipo AI credits exhausted. Top up credits in Billing to polish drafts.')
+        );
+      } else {
+        setPolishError(getErrorMessage(err, 'Could not polish draft.'));
+      }
+    } finally {
+      setIsPolishingDraft(false);
+    }
+  };
+
+  const fetchSnippetsForComposer = async () => {
+    if (!tenant?.slug) return;
+    try {
+      const res = await apiClient<{ snippets?: SnippetItem[] }>(
+        `/api/tenants/${tenant.slug}/snippets`
+      );
+      setComposerSnippets(Array.isArray(res?.snippets) ? res.snippets : []);
+    } catch {
+      // Non-fatal fallback
+    }
+  };
+
+  const fetchTenantTimezone = async () => {
+    if (!tenant?.slug) return;
+    const inlineTz = (tenant?.settings as { businessHours?: { timezone?: string } } | undefined)
+      ?.businessHours?.timezone;
+    if (inlineTz) {
+      setTenantTimezone(inlineTz);
+      return;
+    }
+    try {
+      const res = await apiClient<{ settings?: { businessHours?: { timezone?: string } } }>(
+        `/api/tenants/${encodeURIComponent(tenant.slug)}/settings`
+      );
+      const fetchedTz = res?.settings?.businessHours?.timezone;
+      if (fetchedTz) setTenantTimezone(fetchedTz);
+    } catch {
+      // Keep default Asia/Kolkata
     }
   };
 
@@ -1369,7 +2277,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     if (!activeCustomer || !tenant) return;
     try {
       const res = await apiClient<{
-        assignedTo?: any;
+        assignedTo?: Customer['assignedTo'];
         chatQueue?: string;
         message?: string;
       }>(`/api/customers/${activeCustomer._id}/assign?tenantId=${tenant.id}`, {
@@ -1399,7 +2307,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     if (!activeCustomer || !tenant) return;
     try {
       const res = await apiClient<{
-        collaborators?: any[];
+        collaborators?: Customer['collaborators'];
         customer?: Customer;
       }>(`/api/customers/${activeCustomer._id}/collaborators?tenantId=${tenant.id}`, {
         method: 'POST',
@@ -1424,16 +2332,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   useTenantRealtimeEvents(tenant?.id);
 
   useEffect(() => {
-    fetchCustomers();
-    fetchTemplates();
-    fetchLabels();
-    fetchAgentsDirectory();
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      fetchCustomers();
+      fetchTemplates();
+      fetchLabels();
+      fetchSavedViews();
+      fetchAgentsDirectory();
+      fetchSnippetsForComposer();
+      fetchTenantTimezone();
+    });
 
     const handleSync = () => {
       fetchCustomers();
       fetchTemplates();
       fetchLabels();
+      fetchSavedViews();
       fetchAgentsDirectory();
+      fetchSnippetsForComposer();
+      fetchTenantTimezone();
       if (activeCustomerIdRef.current) {
         fetchMessages(activeCustomerIdRef.current);
       }
@@ -1441,14 +2359,24 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     window.addEventListener('tharo:metadata_updated', handleSync);
     window.addEventListener('tharo:vertical_changed', handleSync);
     return () => {
+      active = false;
       window.removeEventListener('tharo:metadata_updated', handleSync);
       window.removeEventListener('tharo:vertical_changed', handleSync);
     };
-  }, [tenant, selectedQueue, selectedLabel, debouncedSearch, ownershipFilter, selectedChannelPhoneId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant, selectedQueue, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedChannelPhoneId]);
 
   // Live SSE synchronization with role-based visibility scoping
   useEffect(() => {
-    const canSeeRealtimeCustomer = (payloadCustomer: any): boolean => {
+    interface RealtimeCustomerPayload {
+      id?: string;
+      _id?: string;
+      assignedTo?: string | { _id?: string; id?: string } | null;
+      collaborators?: Array<string | { _id?: string; id?: string }>;
+      lastChannelPhoneNumberId?: string;
+    }
+
+    const canSeeRealtimeCustomer = (payloadCustomer?: RealtimeCustomerPayload | null): boolean => {
       if (!currentAgent) return true;
       if (currentAgent.role === 'SUPER_ADMIN' || currentAgent.role === 'TENANT_ADMIN') return true;
       const mode =
@@ -1463,7 +2391,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           ? String(payloadCustomer?.assignedTo?._id || payloadCustomer?.assignedTo?.id || '')
           : String(payloadCustomer?.assignedTo || '');
       const isCollab = Array.isArray(payloadCustomer?.collaborators)
-        ? payloadCustomer.collaborators.some((c: any) => String(c?._id || c?.id || c) === meId)
+        ? payloadCustomer.collaborators.some((c) => {
+            const cId = typeof c === 'object' ? c?._id || c?.id : c;
+            return String(cId || '') === meId;
+          })
         : false;
 
       if (mode === 'assigned_and_collaborating') {
@@ -1487,10 +2418,45 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       return true;
     };
 
+    interface RealtimeEventData {
+      customerId?: string;
+      pinnedBy?: string[];
+      manualUnreadBy?: string[];
+      cxRisk?: Customer['cxRisk'];
+      assignedTo?: Customer['assignedTo'];
+      chatQueue?: string;
+      message?: Message;
+      customer?: RealtimeCustomerPayload;
+      name?: string;
+      phone?: string;
+      newAgentName?: string;
+      targetUserName?: string;
+      mentionedBy?: string;
+      customerName?: string;
+      reminderText?: string;
+    }
+
     const onRealtime = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ eventName?: string; data?: any }>).detail;
+      const detail = (ev as CustomEvent<{ eventName?: string; data?: RealtimeEventData }>).detail;
       if (!detail?.eventName) return;
       const { eventName, data } = detail;
+
+      if (eventName === 'customer:updated') {
+        const targetId = String(data?.customerId || '');
+        if (!targetId) return;
+        setCustomers((prev) =>
+          prev.map((c) => {
+            if (c._id !== targetId) return c;
+            return {
+              ...c,
+              ...(Array.isArray(data?.pinnedBy) ? { pinnedBy: data.pinnedBy } : {}),
+              ...(Array.isArray(data?.manualUnreadBy) ? { manualUnreadBy: data.manualUnreadBy } : {}),
+              ...(data?.cxRisk !== undefined ? { cxRisk: data.cxRisk } : {}),
+            } as Customer;
+          })
+        );
+        return;
+      }
 
       if (eventName === 'customer:assigned') {
         const targetId = String(data?.customerId || '');
@@ -1498,15 +2464,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         setCustomers((prev) =>
           prev.map((c) =>
             c._id === targetId
-              ? { ...c, assignedTo: data.assignedTo ?? null, chatQueue: data.chatQueue || c.chatQueue }
+              ? { ...c, assignedTo: data?.assignedTo ?? null, chatQueue: data?.chatQueue || c.chatQueue }
               : c
           )
         );
         if (activeCustomerIdRef.current === targetId && activeCustomer) {
           onSelectCustomer({
             ...activeCustomer,
-            assignedTo: data.assignedTo ?? null,
-            chatQueue: data.chatQueue || activeCustomer.chatQueue,
+            assignedTo: data?.assignedTo ?? null,
+            chatQueue: data?.chatQueue || activeCustomer.chatQueue,
           });
         }
         return;
@@ -1524,15 +2490,39 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           );
         }
         fetchCustomers();
+        return;
+      }
+
+      if (eventName === 'cx:risk_flagged') {
+        showToast(`CX Risk Flagged (${data?.name || 'Client'}): ${data?.cxRisk?.reason || 'Manager attention needed'}`, 'error');
+        fetchCustomers();
+        return;
+      }
+
+      if (eventName === 'sla:reassigned') {
+        showToast(`SLA Reassigned: ${data?.name || data?.phone || 'Lead'} -> ${data?.newAgentName || 'Next Agent'}`);
+        fetchCustomers();
+        return;
+      }
+
+      if (eventName === 'notification:mention') {
+        showToast(`@${data?.targetUserName || 'Team'} mentioned by ${data?.mentionedBy || 'Staff'} in ${data?.customerName || 'chat'}`);
+        return;
+      }
+
+      if (eventName === 'notification:reminder') {
+        showToast(`Reminder: ${data?.customerName || ''} — ${data?.reminderText || 'Follow up'}`);
       }
     };
 
     window.addEventListener('tharo:realtime', onRealtime);
     return () => window.removeEventListener('tharo:realtime', onRealtime);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentAgent, tenant, activeCustomer]);
 
   const fetchGroups = async () => {
     if (!tenant) return;
+    await Promise.resolve();
     setIsLoadingGroups(true);
     try {
       const qs = new URLSearchParams({ tenantId: tenant.id });
@@ -1553,6 +2543,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   const fetchGroupMessages = async (groupId: string) => {
     if (!tenant) return;
+    await Promise.resolve();
     setIsLoadingGroupMessages(true);
     try {
       const res = await apiClient<{ group?: WhatsAppGroup; messages?: Message[] }>(
@@ -1580,9 +2571,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       });
       await fetchGroupMessages(activeGroup._id);
       await fetchGroups();
-    } catch (err: any) {
+    } catch (err: unknown) {
       setGroupInputText(text);
-      showToast(err?.message || 'Failed to send group message.', 'error');
+      showToast(getErrorMessage(err, 'Failed to send group message.'), 'error');
     } finally {
       setIsSendingGroupMsg(false);
     }
@@ -1599,57 +2590,117 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
       showToast(`Group "${group.subject}" removed.`);
       await fetchGroups();
-    } catch (err: any) {
-      showToast(err?.message || 'Could not remove group.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Could not remove group.'), 'error');
     }
   };
 
   useEffect(() => {
-    fetchGroups();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) fetchGroups();
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant?.id, debouncedSearch]);
 
+  const activeGrpId = activeGroup?._id;
   useEffect(() => {
-    activeGroupIdRef.current = activeGroup?._id || null;
-    if (activeGroup) {
-      fetchGroupMessages(activeGroup._id);
-      setIsGroupSummaryOpen(false);
-      setGroupSummaryData(null);
-    } else {
-      setGroupMessages([]);
-      setIsGroupDrawerOpen(false);
-      setIsGroupSummaryOpen(false);
-      setGroupSummaryData(null);
+    activeGroupIdRef.current = activeGrpId || null;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (activeGrpId) {
+        fetchGroupMessages(activeGrpId);
+        setIsGroupSummaryOpen(false);
+        setGroupSummaryData(null);
+        setInviteMemberQuery('');
+        setSelectedInviteIds([]);
+      } else {
+        setGroupMessages([]);
+        setIsGroupDrawerOpen(false);
+        setIsGroupSummaryOpen(false);
+        setGroupSummaryData(null);
+        setInviteMemberQuery('');
+        setSelectedInviteIds([]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGrpId]);
+
+  const handleInviteGroupMembers = async () => {
+    if (!tenant || !activeGroup || selectedInviteIds.length === 0 || isInvitingGroupMembers) return;
+    setIsInvitingGroupMembers(true);
+    try {
+      const res = await apiClient<{ group?: WhatsAppGroup; invitedCount?: number }>(
+        `/api/groups/${activeGroup._id}/invite?tenantId=${tenant.id}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ customerIds: selectedInviteIds }),
+        }
+      );
+      if (res?.group) {
+        setActiveGroup(res.group);
+        setGroups((prev) => prev.map((g) => (g._id === res.group!._id ? res.group! : g)));
+      } else {
+        await fetchGroups();
+      }
+      const count = res?.invitedCount ?? selectedInviteIds.length;
+      setSelectedInviteIds([]);
+      setInviteMemberQuery('');
+      showToast(`Invited ${count} member${count === 1 ? '' : 's'} to ${activeGroup.subject}`);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Unable to invite members.', 'error');
+    } finally {
+      setIsInvitingGroupMembers(false);
     }
-  }, [activeGroup?._id]);
+  };
 
   const fetchGroupAiSummary = async (groupId: string, days: string = groupSummaryDays) => {
     if (!tenant) return;
     setIsLoadingGroupSummary(true);
     try {
-      const res = await apiClient<any>(
+      const res = await apiClient<GroupSummaryData>(
         `/api/groups/${groupId}/ai-summary?tenantId=${tenant.id}&days=${encodeURIComponent(days)}`
       );
       setGroupSummaryData(res || null);
-    } catch (err: any) {
-      showToast(err?.message || 'Could not generate group AI summary.', 'error');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Could not generate group AI summary.'), 'error');
     } finally {
       setIsLoadingGroupSummary(false);
     }
   };
 
   useEffect(() => {
-    activeCustomerIdRef.current = activeCustomer?._id || null;
-    if (activeCustomer) {
-      setActiveGroup(null);
-      didUserCloseChatRef.current = false;
-      fetchMessages(activeCustomer._id);
-      setIsInternalNote(false); // Reset note mode when switching customers
-      setReplyChannelId('auto');
-      setSendError(null);
-    } else {
-      setMessages([]);
-    }
-  }, [activeCustomer?._id]);
+    activeCustomerIdRef.current = activeCustId || null;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (activeCustId) {
+        setActiveGroup(null);
+        didUserCloseChatRef.current = false;
+        fetchMessages(activeCustId);
+        setIsInternalNote(false); // Reset note mode when switching customers
+        setSlashTriggerState(null);
+        setPendingMediaAttachment(null);
+        setReplyChannelId('auto');
+        setSendError(null);
+      } else {
+        setMessages([]);
+        setSlashTriggerState(null);
+        setPendingMediaAttachment(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCustId]);
 
   // Periodic silent catch-up sync for active chat thread (with document.hidden battery/CPU guard)
   useEffect(() => {
@@ -1685,6 +2736,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }, 5000);
 
     return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCustomer?._id, tenant?.id]);
 
   // Re-sync messages and contacts on window focus or network reconnect
@@ -1702,6 +2754,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       window.removeEventListener('focus', handleReconnected);
       window.removeEventListener('online', handleReconnected);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCustomer?._id]);
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -1750,8 +2803,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       return { isOpen: false, text: '24h Window Closed: Template Required', hoursLeft: 0 };
     }
     const lastReceived = new Date(activeCustomer.lastMessageReceivedAt).getTime();
-    const now = Date.now();
-    const diffHours = (now - lastReceived) / (1000 * 60 * 60);
+    const diffHours = (nowMs - lastReceived) / (1000 * 60 * 60);
 
     if (diffHours < 24) {
       const remaining = Math.max(0, Math.floor(24 - diffHours));
@@ -1783,16 +2835,201 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     return curr !== prev;
   };
 
+  const fetchMagicRepliesForCurrent = async (mode: 'deterministic' | 'pipo' = 'deterministic') => {
+    if (!tenant || !activeCustomer) return;
+    if (mode === 'pipo') {
+      setIsLoadingPipoReplies(true);
+    } else {
+      setIsLoadingMagicReplies(true);
+    }
+    try {
+      const res = await apiClient<{
+        suggestions?: Array<{ title: string; tone: string; text: string }>;
+        provider?: string;
+      }>(
+        `/api/customers/${activeCustomer._id}/suggest-reply?tenantId=${tenant.id}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            draftHint: inputText.trim() || undefined,
+            ...(mode === 'pipo' ? { mode: 'pipo' } : {}),
+          }),
+        }
+      );
+      setMagicReplyOptions(Array.isArray(res.suggestions) ? res.suggestions : []);
+      setMagicReplyProvider(res.provider || mode);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Unable to generate AI suggestions right now'), 'error');
+      if (mode === 'deterministic') {
+        setIsMagicReplyOpen(false);
+      }
+    } finally {
+      if (mode === 'pipo') {
+        setIsLoadingPipoReplies(false);
+      } else {
+        setIsLoadingMagicReplies(false);
+      }
+    }
+  };
+
+  const handleOpenMagicReplies = async () => {
+    if (!tenant || !activeCustomer) return;
+    const nextOpen = !isMagicReplyOpen;
+    setIsScheduleSendOpen(false);
+    setIsLocationPopoverOpen(false);
+    setIsEmojiPickerOpen(false);
+    setShowQuickActions(false);
+    setIsManagingQuickReplies(false);
+    setIsMagicReplyOpen(nextOpen);
+    if (!nextOpen) return;
+    await fetchMagicRepliesForCurrent();
+  };
+
+  const persistQuickReplyPresets = async (
+    nextPresets: Array<{ id: string; title: string; tone?: string; text: string }>,
+    toastMsg: string
+  ) => {
+    if (!tenant) return;
+    setIsSavingQuickReplies(true);
+    try {
+      await apiClient(`/api/tenants/${encodeURIComponent(tenant.slug || tenant.id)}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify({ settings: { quickReplyPresets: nextPresets } }),
+      });
+      setCustomQuickRepliesOverride({ tenantId: tenant.id, items: nextPresets });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('tharo:metadata_updated'));
+      }
+      showToast(toastMsg);
+      await fetchMagicRepliesForCurrent();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to save quick replies'), 'error');
+    } finally {
+      setIsSavingQuickReplies(false);
+    }
+  };
+
+  const handleAddQuickReplyPreset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newQuickReplyTitle.trim();
+    const text = newQuickReplyText.trim();
+    if (!title || !text) {
+      showToast('Enter both a title and message text', 'error');
+      return;
+    }
+    const nextItem = {
+      id: `qr_${nowEpochMs()}`,
+      title,
+      tone: newQuickReplyTone.trim() || 'Custom',
+      text,
+    };
+    await persistQuickReplyPresets([nextItem, ...customQuickReplies], 'Quick reply added');
+    setNewQuickReplyTitle('');
+    setNewQuickReplyText('');
+  };
+
+  const handleDeleteQuickReplyPreset = async (presetId: string) => {
+    const nextList = customQuickReplies.filter((q) => q.id !== presetId);
+    await persistQuickReplyPresets(nextList, 'Quick reply removed');
+  };
+
+  const loadPendingScheduledMessages = async (custId: string) => {
+    if (!tenant) return;
+    try {
+      const res = await apiClient<{ scheduledMessages?: ScheduledMessageJob[] }>(
+        `/api/customers/${custId}/scheduled-messages?tenantId=${tenant.id}`
+      );
+      setPendingScheduledMsgs(Array.isArray(res.scheduledMessages) ? res.scheduledMessages : []);
+    } catch {
+      setPendingScheduledMsgs([]);
+    }
+  };
+
+  const handleOpenSchedulePopover = async () => {
+    if (!tenant || !activeCustomer) return;
+    const nextOpen = !isScheduleSendOpen;
+    setIsMagicReplyOpen(false);
+    setIsLocationPopoverOpen(false);
+    setIsEmojiPickerOpen(false);
+    setShowQuickActions(false);
+    setIsScheduleSendOpen(nextOpen);
+    if (!nextOpen) return;
+    setScheduleDraftText(inputText.trim());
+    await loadPendingScheduledMessages(activeCustomer._id);
+  };
+
+  const handleConfirmScheduleSend = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!tenant || !activeCustomer || isSchedulingSend) return;
+    const textToSchedule = (scheduleDraftText || inputText).trim();
+    if (!textToSchedule) {
+      showToast('Type a message before scheduling.', 'error');
+      return;
+    }
+    const isoTarget = buildZonedIsoDateTime(scheduleDate, scheduleTime || '10:00', tenantTimezone);
+    setIsSchedulingSend(true);
+    try {
+      await apiClient(`/api/customers/${activeCustomer._id}/schedule-message?tenantId=${tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          scheduledAt: isoTarget,
+          customText: textToSchedule,
+          channelId: multiNumberEnabled && replyChannelId !== 'auto' ? replyChannelId : undefined,
+        }),
+      });
+      setInputText('');
+      setScheduleDraftText('');
+      showToast(`Message scheduled for ${scheduleDate} ${scheduleTime}`);
+      await loadPendingScheduledMessages(activeCustomer._id);
+      await fetchMessages(activeCustomer._id);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to schedule message'), 'error');
+    } finally {
+      setIsSchedulingSend(false);
+    }
+  };
+
+  const handleCancelScheduledSend = async (jobId: string) => {
+    if (!tenant || !activeCustomer) return;
+    try {
+      await apiClient(`/api/customers/${activeCustomer._id}/scheduled-messages/${jobId}?tenantId=${tenant.id}`, {
+        method: 'DELETE',
+      });
+      await loadPendingScheduledMessages(activeCustomer._id);
+      showToast('Scheduled send cancelled.');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Unable to cancel scheduled send'), 'error');
+    }
+  };
+
+  const handleResolveCxRisk = async () => {
+    if (!tenant || !activeCustomer) return;
+    try {
+      await apiClient(`/api/customers/${activeCustomer._id}/cx-surveillance/resolve?tenantId=${tenant.id}`, {
+        method: 'POST',
+      });
+      const updated = { ...activeCustomer, cxRisk: { flagged: false } };
+      onSelectCustomer(updated);
+      setCustomers((prev) => prev.map((c) => (c._id === activeCustomer._id ? updated : c)));
+      showToast('CX Risk alert resolved.');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Could not resolve CX Risk alert'), 'error');
+    }
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!tenant || !activeCustomer || !inputText.trim() || isSending) return;
+    if (!tenant || !activeCustomer || (!inputText.trim() && !pendingMediaAttachment) || isSending) return;
 
     setIsSending(true);
     setSendError(null);
     const content = inputText.trim();
     const currentReply = replyingToMessage;
+    const currentAttachment = pendingMediaAttachment;
     setInputText('');
     setReplyingToMessage(null);
+    setSlashTriggerState(null);
+    setPendingMediaAttachment(null);
 
     const replyPayload = currentReply ? {
       messageId: currentReply._id,
@@ -1824,7 +3061,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             ...(multiNumberEnabled && replyChannelId !== 'auto'
               ? { channelId: replyChannelId }
               : {}),
-            customText: content,
+            ...(content ? { customText: content } : {}),
+            ...(currentAttachment
+              ? {
+                  mediaUrl: currentAttachment.url,
+                  mediaType: currentAttachment.type,
+                }
+              : {}),
             replyTo: replyPayload,
             replyToMessageId: currentReply?._id
           }),
@@ -1836,6 +3079,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
 
       const custId = activeCustomer._id;
+      lastTypingSentRef.current = null;
       if (custId) {
         try {
           sessionStorage.removeItem(`draft_${custId}`);
@@ -1846,9 +3090,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
       await fetchMessages(activeCustomer._id);
       await fetchCustomers();
-    } catch (err: any) {
-      setSendError(err.message || 'Failed to send message.');
+    } catch (err: unknown) {
+      setSendError(getErrorMessage(err, 'Failed to send message.'));
       setInputText(content); // Restore so user doesn't lose their message
+      if (currentAttachment) setPendingMediaAttachment(currentAttachment);
       const custId = activeCustomer._id;
       if (custId) {
         try {
@@ -1862,7 +3107,203 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
+  const noteSuggestions = React.useMemo(() => {
+    if (!isInternalNote || !mentionTriggerState) return [];
+    const q = mentionTriggerState.query;
+    const memberItems = (teamAgents || [])
+      .filter((a) => {
+        if (!q) return true;
+        const name = String(a.name || '').toLowerCase();
+        const email = String(a.email || '').toLowerCase();
+        return name.includes(q) || email.includes(q);
+      })
+      .slice(0, 5)
+      .map((a) => {
+        const cleanFirst = String(a.name || '').trim().split(/\s+/)[0]?.replace(/[^A-Za-z0-9._-]/g, '') ||
+          String(a.email || '').split('@')[0];
+        const initials = String(a.name || a.email || 'U')
+          .trim()
+          .split(/\s+/)
+          .map((p) => p[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase();
+        return {
+          kind: 'member' as const,
+          id: String(a.id || a._id || a.email),
+          label: a.name || a.email,
+          sublabel: a.role || a.email,
+          initials,
+          insertText: `@${cleanFirst} `,
+        };
+      });
+
+    const remindPresets = [
+      { kind: 'remind' as const, id: 'rem-30m', label: '@remind in 30m', sublabel: 'Alarm in 30 minutes', initials: '', insertText: '@remind in 30m ' },
+      { kind: 'remind' as const, id: 'rem-2h', label: '@remind in 2h', sublabel: 'Alarm in 2 hours', initials: '', insertText: '@remind in 2h ' },
+      { kind: 'remind' as const, id: 'rem-tmrw', label: '@remind tomorrow 10am', sublabel: 'Alarm tomorrow 10:00 AM', initials: '', insertText: '@remind tomorrow 10am ' },
+    ].filter((r) => !q || 'remind'.startsWith(q) || r.label.toLowerCase().includes(q));
+
+    return [...memberItems, ...remindPresets];
+  }, [isInternalNote, mentionTriggerState, teamAgents]);
+
+  useEffect(() => {
+    let active = true;
+    if (tenant?.id && teamAgents.length === 0) {
+      queueMicrotask(() => {
+        if (active) fetchAgentsDirectory();
+      });
+    }
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant?.id]);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (isInternalNote && teamAgents.length === 0 && tenant) {
+        fetchAgentsDirectory();
+      }
+      if (!isInternalNote) {
+        setMentionTriggerState(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInternalNote, tenant?.id]);
+
+  const applyNoteSuggestion = (insertText: string) => {
+    if (!mentionTriggerState) return;
+    const { startIdx, caretIdx } = mentionTriggerState;
+    const nextVal = `${inputText.slice(0, startIdx)}${insertText}${inputText.slice(caretIdx)}`.slice(0, 1024);
+    const nextCaret = Math.min(startIdx + insertText.length, nextVal.length);
+    setMentionTriggerState(null);
+    setInputText(nextVal);
+    requestAnimationFrame(() => {
+      if (noteTextareaRef.current) {
+        noteTextareaRef.current.focus();
+        noteTextareaRef.current.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
+
+  const slashSuggestions = React.useMemo(() => {
+    if (isInternalNote || !slashTriggerState) return [];
+    const q = slashTriggerState.query;
+    return composerSnippets
+      .filter((s) => {
+        if (!q) return true;
+        const cleanCode = s.code.replace(/^\/+/, '').toLowerCase();
+        return (
+          cleanCode.includes(q) ||
+          (s.title || '').toLowerCase().includes(q) ||
+          (s.content || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 8);
+  }, [isInternalNote, slashTriggerState, composerSnippets]);
+
+  const applySlashSnippet = (snippet: SnippetItem) => {
+    if (!slashTriggerState) return;
+    const { startIdx, caretIdx } = slashTriggerState;
+    const nextVal = `${inputText.slice(0, startIdx)}${snippet.content}${inputText.slice(caretIdx)}`.slice(0, 1024);
+    const nextCaret = Math.min(startIdx + snippet.content.length, nextVal.length);
+    setSlashTriggerState(null);
+    setInputText(nextVal);
+    if (snippet.mediaUrl) {
+      setPendingMediaAttachment({
+        url: snippet.mediaUrl,
+        type: snippet.mediaType || 'document',
+        title: snippet.title,
+      });
+    }
+    const custId = activeCustomer?._id;
+    if (custId) {
+      try {
+        if (nextVal.trim()) {
+          sessionStorage.setItem(`draft_${custId}`, nextVal);
+        }
+      } catch {
+        // Safe fallback
+      }
+    }
+    requestAnimationFrame(() => {
+      if (composerTextareaRef.current) {
+        composerTextareaRef.current.focus();
+        composerTextareaRef.current.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
+
+  const applyModalSnippetItem = (snippet: SnippetItem) => {
+    const nextVal = (inputText ? `${inputText} ${snippet.content}` : snippet.content).slice(0, 1024);
+    setInputText(nextVal);
+    if (snippet.mediaUrl) {
+      setPendingMediaAttachment({
+        url: snippet.mediaUrl,
+        type: snippet.mediaType || 'document',
+        title: snippet.title,
+      });
+    }
+    requestAnimationFrame(() => {
+      composerTextareaRef.current?.focus();
+    });
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!isInternalNote && slashTriggerState) {
+      if (slashSuggestions.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setSlashActiveIdx((prev) => (prev + 1) % slashSuggestions.length);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setSlashActiveIdx((prev) => (prev - 1 + slashSuggestions.length) % slashSuggestions.length);
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          const chosen = slashSuggestions[Math.min(slashActiveIdx, slashSuggestions.length - 1)];
+          if (chosen) applySlashSnippet(chosen);
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashTriggerState(null);
+        return;
+      }
+    }
+    if (isInternalNote && mentionTriggerState && noteSuggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionActiveIdx((prev) => (prev + 1) % noteSuggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionActiveIdx((prev) => (prev - 1 + noteSuggestions.length) % noteSuggestions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const chosen = noteSuggestions[Math.min(mentionActiveIdx, noteSuggestions.length - 1)];
+        if (chosen) applyNoteSuggestion(chosen.insertText);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionTriggerState(null);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage();
@@ -1934,7 +3375,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       mediaRecorderRef.current = recorder;
       recordedChunksRef.current = [];
       shouldSendOnStopRef.current = false;
-      recordingStartedAtRef.current = Date.now();
+      recordingStartedAtRef.current = nowEpochMs();
       setRecordingSeconds(0);
       setIsRecordingVoice(true);
 
@@ -2011,8 +3452,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           });
           await fetchMessages(activeCustomer._id);
           await fetchCustomers();
-        } catch (err: any) {
-          setSendError(err.message || 'Failed to send voice message.');
+        } catch (err: unknown) {
+          setSendError(getErrorMessage(err, 'Failed to send voice message.'));
         } finally {
           setIsSendingVoice(false);
         }
@@ -2024,14 +3465,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           Math.max(0, Math.floor((Date.now() - recordingStartedAtRef.current) / 1000))
         );
       }, 250);
-    } catch (err: any) {
+    } catch (err: unknown) {
       releaseVoiceRecorderResources();
       setIsRecordingVoice(false);
       setRecordingSeconds(0);
+      const errName = err instanceof Error ? err.name : '';
       setSendError(
-        err?.name === 'NotAllowedError'
+        errName === 'NotAllowedError'
           ? 'Microphone permission was denied. Enable mic access to record voice notes.'
-          : err?.message || 'Unable to start voice recording.'
+          : getErrorMessage(err, 'Unable to start voice recording.')
       );
     }
   };
@@ -2090,46 +3532,247 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <Search className="w-3.5 h-3.5 text-slate-400 group-hover/search:text-slate-600 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-focus-within/search:text-zinc-200 absolute left-2.5 pointer-events-none transition-colors" />
               <input
                 type="text"
-                placeholder={`Search ${verticalProfile.contactNoun.toLowerCase()}s`}
+                placeholder={
+                  searchMessagesEnabled
+                    ? `Search ${verticalProfile.contactNoun.toLowerCase()}s & msgs`
+                    : `Search ${verticalProfile.contactNoun.toLowerCase()}s`
+                }
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 className={`w-full h-full pl-8 ${
-                  searchQuery ? 'pr-7' : 'pr-2.5'
+                  searchQuery ? 'pr-13' : 'pr-8'
                 } rounded-xl bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none`}
               />
-              {searchQuery && (
+              <div className="absolute right-1.5 flex items-center gap-1">
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSearchChange('')}
+                    aria-label="Clear search"
+                    className="w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <X className="w-2.5 h-2.5 stroke-[2.5]" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleSearchChange('')}
-                  aria-label="Clear search"
-                  className="w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center absolute right-2 cursor-pointer transition-colors"
+                  onClick={() => setSearchMessagesEnabled((prev) => !prev)}
+                  data-tahoe-tooltip={
+                    searchMessagesEnabled
+                      ? 'Searching contacts & message content'
+                      : 'Searching contacts only (click to include messages)'
+                  }
+                  aria-label="Toggle message content search"
+                  aria-pressed={searchMessagesEnabled}
+                  className={`w-5 h-5 rounded-md inline-flex items-center justify-center cursor-pointer transition-colors ${
+                    searchMessagesEnabled
+                      ? 'bg-[#008069]/15 text-[#008069] dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300'
+                  }`}
                 >
-                  <X className="w-2.5 h-2.5 stroke-[2.5]" />
+                  <MessageSquare className="w-3 h-3" />
                 </button>
-              )}
-            </div>
-
-            {availableLabels.length > 0 && (
-              <div className="shrink-0 max-w-[118px] sm:max-w-[128px]">
-                <SalonSelect
-                  value={selectedLabel}
-                  onValueChange={(next) => setSelectedLabel(next)}
-                  aria-label="Filter chats by label"
-                  className="h-8 px-2.5 rounded-xl bg-slate-100/85 hover:bg-slate-100 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/[0.12] text-[11.5px] font-medium text-slate-700 dark:text-zinc-200"
-                >
-                  <option value="all">All Labels</option>
-                  {availableLabels.map((lbl) => (
-                    <option key={lbl.name} value={lbl.name}>
-                      {lbl.name}
-                    </option>
-                  ))}
-                </SalonSelect>
               </div>
-            )}
+            </div>
 
             {!isContactSelectionMode && (
               <>
+                <button
+                  ref={setViewsBtnEl}
+                  type="button"
+                  onClick={() => {
+                    setViewsError(null);
+                    setIsViewsMenuOpen((prev) => !prev);
+                  }}
+                  data-tahoe-tooltip="Saved inbox filter views"
+                  aria-label="Saved inbox views"
+                  aria-haspopup="dialog"
+                  aria-expanded={isViewsMenuOpen}
+                  className={`h-8 px-2.5 rounded-xl inline-flex items-center gap-1.5 border text-[11.5px] font-semibold cursor-pointer shrink-0 transition-colors ${
+                    isViewsMenuOpen
+                      ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
+                      : 'bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 hover:text-[#008069] dark:hover:text-emerald-400'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                  <span>Views</span>
+                </button>
+
+                <TahoeAnchoredPopover
+                  open={isViewsMenuOpen}
+                  anchorEl={viewsBtnEl}
+                  onClose={() => setIsViewsMenuOpen(false)}
+                  preferredPlacement="bottom-start"
+                  width={304}
+                  maxHeight={440}
+                  mobileMode="sheet"
+                  showArrow={false}
+                  role="dialog"
+                  ariaLabel="Saved inbox views"
+                  className="p-3 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                      <Bookmark className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>Saved Inbox Views</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {(selectedQueue !== 'all' ||
+                        selectedLabel !== 'all' ||
+                        ownershipFilter !== 'all' ||
+                        selectedChannelPhoneId !== 'all' ||
+                        searchQuery.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedQueue('all');
+                            setSelectedLabel('all');
+                            setOwnershipFilter('all');
+                            setSelectedChannelPhoneId('all');
+                            setSearchQuery('');
+                            setDebouncedSearch('');
+                            setIsViewsMenuOpen(false);
+                          }}
+                          className="text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsViewsMenuOpen(false)}
+                        aria-label="Close saved views"
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isLoadingViews ? (
+                    <div className="py-4 text-center text-xs text-slate-500 dark:text-zinc-400">
+                      Loading saved views
+                    </div>
+                  ) : savedViews.length === 0 ? (
+                    <div className="py-3 text-center text-[11px] text-slate-500 dark:text-zinc-400">
+                      No saved views yet. Save your active filter combination below.
+                    </div>
+                  ) : (
+                    <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+                      {savedViews.map((v) => {
+                        const isAdmin =
+                          currentAgent?.role === 'SUPER_ADMIN' ||
+                          currentAgent?.role === 'TENANT_ADMIN';
+                        const isOwner = Boolean(
+                          currentUserId && v.createdBy && String(v.createdBy) === currentUserId
+                        );
+                        const canDelete = isAdmin || isOwner || !v.createdBy;
+                        return (
+                          <div
+                            key={v._id}
+                            className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] hover:border-[#008069]/40 transition"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleApplySavedView(v)}
+                              className="flex-1 min-w-0 text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
+                                  {v.name}
+                                </span>
+                                {v.isShared && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-[#008069]/12 text-[#008069] dark:text-emerald-300 text-[10.5px] font-semibold shrink-0">
+                                    Shared
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                                {[
+                                  v.filters?.selectedQueue && v.filters.selectedQueue !== 'all'
+                                    ? `Queue: ${v.filters.selectedQueue}`
+                                    : null,
+                                  v.filters?.selectedLabel && v.filters.selectedLabel !== 'all'
+                                    ? `Label: ${v.filters.selectedLabel}`
+                                    : null,
+                                  v.filters?.ownershipFilter && v.filters.ownershipFilter !== 'all'
+                                    ? `Owner: ${v.filters.ownershipFilter}`
+                                    : null,
+                                  v.filters?.searchQuery?.trim()
+                                    ? `"${v.filters.searchQuery.trim()}"`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || 'All active chats'}
+                              </div>
+                            </button>
+                            {canDelete && currentAgent?.role !== 'VIEWER' && (
+                              <button
+                                type="button"
+                                disabled={deletingViewId === v._id}
+                                onClick={() => handleDeleteSavedView(v._id)}
+                                aria-label={`Delete view ${v.name}`}
+                                className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer shrink-0"
+                              >
+                                {deletingViewId === v._id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {currentAgent?.role !== 'VIEWER' && (
+                    <form
+                      onSubmit={handleSaveInboxView}
+                      className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2"
+                    >
+                      <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        Save Current Filters
+                      </div>
+                      <input
+                        type="text"
+                        value={newViewName}
+                        onChange={(e) => setNewViewName(e.target.value)}
+                        placeholder="View name (e.g. Urgent Mine)"
+                        maxLength={100}
+                        className="w-full h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={newViewShared}
+                            onChange={(e) => setNewViewShared(e.target.checked)}
+                            className="rounded border-slate-300 text-[#008069] focus:ring-[#008069]"
+                          />
+                          <span>Share with team</span>
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={isSavingView || !newViewName.trim()}
+                          className="h-7 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                        >
+                          {isSavingView && <Loader2 className="w-3 h-3 animate-spin" />}
+                          <span>Save View</span>
+                        </button>
+                      </div>
+                      {viewsError && (
+                        <div className="text-[11px] text-rose-600 dark:text-rose-400">
+                          {viewsError}
+                        </div>
+                      )}
+                    </form>
+                  )}
+                </TahoeAnchoredPopover>
+
                 <button
                   type="button"
                   onClick={() => setIsCreateGroupOpen(true)}
@@ -2141,7 +3784,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 </button>
 
                 <button
-                  ref={exportMenuBtnRef}
+                  ref={setExportMenuBtnEl}
                   type="button"
                   onClick={() => setIsExportMenuOpen((prev) => !prev)}
                   data-tahoe-tooltip="Export chats"
@@ -2159,7 +3802,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
                 <TahoeAnchoredPopover
                   open={isExportMenuOpen}
-                  anchorEl={exportMenuBtnRef.current}
+                  anchorEl={exportMenuBtnEl}
                   onClose={() => setIsExportMenuOpen(false)}
                   preferredPlacement="bottom-end"
                   width={220}
@@ -2277,22 +3920,45 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 layoutId="chats-queue-segment"
                 ariaLabel="Chat queues"
                 compact={false}
-                equalWidth={true}
-                className="w-full"
-                buttonClassName="px-1 text-[10.5px] sm:text-[11px]"
+                equalWidth={false}
+                className="max-w-full overflow-x-auto scrollbar-none"
+                buttonClassName="px-2 text-[11px]"
                 value={selectedQueue}
                 onChange={(val) => setSelectedQueue(val)}
                 options={[
                   { value: 'all', label: `All (${customers.length})` },
-                  { value: 'groups', label: `Groups (${groups.length})` },
+                  {
+                    value: 'awaiting',
+                    label: 'Reply',
+                    title: 'Threads genuinely awaiting reply (excludes closing acks like Ok thanks)',
+                  },
                   { value: 'urgent', label: 'Urgent' },
                   { value: 'sla', label: 'SLA' },
+                  { value: 'groups', label: `Groups (${groups.length})` },
                   { value: 'resolved', label: 'Resolved' },
                 ]}
               />
 
-              {selectedQueue !== 'groups' && (leadAssignmentEnabled || multiNumberEnabled) && (
+              {selectedQueue !== 'groups' &&
+                (availableLabels.length > 0 || leadAssignmentEnabled || multiNumberEnabled) && (
                 <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  {availableLabels.length > 0 && (
+                    <div className="shrink-0 min-w-[108px] max-w-[140px]">
+                      <SalonSelect
+                        value={selectedLabel}
+                        onValueChange={(next) => setSelectedLabel(next)}
+                        aria-label="Filter chats by label"
+                        className="w-full min-h-[32px] h-8 px-2.5 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                      >
+                        <option value="all">All Labels</option>
+                        {availableLabels.map((lbl) => (
+                          <option key={lbl.name} value={lbl.name}>
+                            {lbl.name}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                  )}
                   {leadAssignmentEnabled && (
                     <SalonSegmentedControl
                       layoutId="chats-ownership-segment"
@@ -2425,24 +4091,29 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           ) : (
             [...customers]
               .sort((a, b) => {
-                const aPin = pinnedCustomerIds.includes(a._id) ? 0 : 1;
-                const bPin = pinnedCustomerIds.includes(b._id) ? 0 : 1;
+                const aPin = isCustomerPinned(a) ? 0 : 1;
+                const bPin = isCustomerPinned(b) ? 0 : 1;
                 return aPin - bPin;
               })
               .map((c) => {
                 const isSelected = activeCustomer?._id === c._id;
                 const isContactChecked = selectedCustomerIds.includes(c._id);
                 const isMenuOpen = rowMenuState?.customer._id === c._id;
-                const isPinned = pinnedCustomerIds.includes(c._id);
+                const isPinned = isCustomerPinned(c);
                 const initial = (c.name || c.phone || 'C').charAt(0).toUpperCase();
                 const hasUnread = isCustomerUnread(c);
                 const isOutboundPreview =
                   Boolean(c.lastMessagePreview?.content) &&
                   c.lastMessagePreview?.direction === 'outbound';
+                const unmaskedCust = unmaskedCustomers[c._id];
+                const displayRowPhone = unmaskedCust?.phone ?? c.phone;
                 const preview = c.lastMessagePreview?.content
                   ? c.lastMessagePreview.content.replace(/\n/g, ' ').slice(0, 56) +
                     (c.lastMessagePreview.content.length > 56 ? '…' : '')
                   : null;
+                const isRowMasked =
+                  !unmaskedCust &&
+                  (hasMaskedPiiValue(c.phone) || hasMaskedPiiValue(c.lastMessagePreview?.content));
                 const formattedTs = formatChatRowTimestamp(c.lastInteraction);
 
                 return (
@@ -2564,8 +4235,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 : 'text-slate-500 dark:text-zinc-400'
                             }`}
                           >
-                            {preview ?? c.phone}
+                            {preview ?? displayRowPhone}
                           </span>
+                          {isRowMasked && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setUnmaskError(null);
+                                setUnmaskTarget({
+                                  customerId: c._id,
+                                  fieldType: 'phone',
+                                  anchorEl: e.currentTarget,
+                                });
+                              }}
+                              className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                            >
+                              <Eye className="w-2.5 h-2.5" />
+                              <span>Reveal (Logged)</span>
+                            </button>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -2596,6 +4285,32 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 className="w-2.5 h-2.5 rounded-full bg-[#00a884] dark:bg-[#25D366] shrink-0"
                               />
                             )
+                          )}
+                          {c.sourceChannel && c.sourceChannel !== 'whatsapp' && (
+                            <span
+                              data-tahoe-tooltip={`Inbound source: ${c.sourceChannel}`}
+                              className="h-5 px-1.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 text-[10.5px] font-semibold inline-flex items-center shrink-0"
+                            >
+                              {c.sourceChannel === 'instagram'
+                                ? 'IG'
+                                : c.sourceChannel === 'magicbricks'
+                                ? 'MB'
+                                : c.sourceChannel === 'meta_ads'
+                                ? 'Meta Ads'
+                                : c.sourceChannel === 'google_ads'
+                                ? 'Google Ads'
+                                : c.sourceChannel === 'housing'
+                                ? 'Housing'
+                                : c.sourceChannel}
+                            </span>
+                          )}
+                          {c.cxRisk?.flagged && (
+                            <span
+                              data-tahoe-tooltip={c.cxRisk.reason || 'Manager CX Risk Flagged'}
+                              className="inline-flex items-center text-rose-600 dark:text-rose-400 shrink-0"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            </span>
                           )}
                           {c.slaBreached && (
                             <span
@@ -2671,10 +4386,29 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-2 truncate">
-                    <span className="truncate">{activeCustomer.name || activeCustomer.phone}</span>
+                    <span className="truncate">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone}</span>
                     <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline">
-                      {activeCustomer.phone}
+                      {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone}
                     </span>
+                    {!unmaskedCustomers[activeCustomer._id]?.phone &&
+                      hasMaskedPiiValue(activeCustomer.phone) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setUnmaskError(null);
+                            setUnmaskTarget({
+                              customerId: activeCustomer._id,
+                              fieldType: 'phone',
+                              anchorEl: e.currentTarget,
+                            });
+                          }}
+                          className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Eye className="w-2.5 h-2.5" />
+                          <span>Reveal (Logged)</span>
+                        </button>
+                      )}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate flex items-center gap-2">
                     <span>{windowStatus.text}</span>
@@ -2682,6 +4416,25 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold">
                         Line: {activeCustomer.channelLabel}
                       </span>
+                    )}
+                    {activeCustomer.sourceChannel && activeCustomer.sourceChannel !== 'whatsapp' && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold">
+                        Source: {activeCustomer.sourceChannel}
+                      </span>
+                    )}
+                    {activeCustomer.cxRisk?.flagged && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleResolveCxRisk();
+                        }}
+                        data-tahoe-tooltip={`${activeCustomer.cxRisk.reason || 'CX Risk Flagged'} — Click to resolve`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/20"
+                      >
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>CX Risk · Resolve</span>
+                      </button>
                     )}
                     {activeCustomer.optOut && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
@@ -2736,7 +4489,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               {/* 3-Dot Options Dropdown */}
               <div className="relative">
                 <button
-                  ref={moreActionsBtnRef}
+                  ref={setMoreActionsBtnEl}
                   type="button"
                   onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
                   className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
@@ -2751,7 +4504,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <TahoeAnchoredPopover
                   open={isActionMenuOpen}
                   onClose={() => setIsActionMenuOpen(false)}
-                  anchorEl={moreActionsBtnRef.current}
+                  anchorEl={moreActionsBtnEl}
                   preferredPlacement="bottom-end"
                   width={208}
                   mobileMode="sheet"
@@ -2891,7 +4644,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             }}
             data-scroll-top={msgScrollTop}
             data-scroll-bottom={msgScrollBottom}
-            className={`relative z-10 flex-1 px-4 sm:px-6 pt-[72px] pb-[92px] space-y-2.5 ${styles.scrollViewport}`}
+            className={`relative z-10 flex-1 px-4 sm:px-6 pt-[72px] pb-[128px] space-y-2.5 ${styles.scrollViewport}`}
           >
             {isLoadingMessages ? (
               <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-8">Loading messages...</div>
@@ -3410,7 +5163,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 <span>{m.interactiveData?.flowName || 'WhatsApp Flow Submitted'}</span>
                               </div>
                               <div className="space-y-1">
-                                {Object.entries(m.interactiveData.flowResponse as Record<string, any>)
+                                {Object.entries(m.interactiveData.flowResponse as Record<string, unknown>)
                                   .filter(([k, v]) => k !== 'flow_token' && v !== undefined && v !== null && String(v).trim() !== '')
                                   .map(([k, v]) => (
                                     <div key={k} className="text-[11.5px] flex items-baseline gap-1.5">
@@ -3436,8 +5189,95 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 <span>{m.interactiveData?.ctaLabel || m.interactiveData?.rawPayload?.action?.flowCta || 'Open Form'}</span>
                               </div>
                             </div>
+                          ) : (m as ChatMessage).messageType === 'location' ? (
+                            (() => {
+                              const chatMsg = m as ChatMessage;
+                              const loc = chatMsg.location || parseLocationFallback(m.content);
+                              const hasCoords = Boolean(
+                                loc &&
+                                  Number.isFinite(loc.latitude) &&
+                                  Number.isFinite(loc.longitude)
+                              );
+                              const mapsHref = hasCoords
+                                ? `https://www.google.com/maps?q=${loc!.latitude},${loc!.longitude}`
+                                : null;
+                              return (
+                                <div className="space-y-1.5 pr-4 min-w-[200px]">
+                                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 pb-1 border-b border-black/5 dark:border-white/10">
+                                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="whitespace-normal break-words">
+                                      {loc?.name || 'Shared Location'}
+                                    </span>
+                                  </div>
+                                  {loc?.address && (
+                                    <div className="text-[11.5px] text-slate-700 dark:text-slate-200 whitespace-normal break-words">
+                                      {loc.address}
+                                    </div>
+                                  )}
+                                  {hasCoords ? (
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-300 tabular-nums">
+                                      {loc!.latitude.toFixed(5)}, {loc!.longitude.toFixed(5)}
+                                    </div>
+                                  ) : (
+                                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                                  )}
+                                  {mapsHref && (
+                                    <a
+                                      href={mapsHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#008069]/12 hover:bg-[#008069]/20 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 text-[11px] font-semibold text-[#008069] dark:text-emerald-300 transition"
+                                    >
+                                      <ExternalLink className="w-3 h-3 shrink-0" />
+                                      <span>Open in Google Maps</span>
+                                    </a>
+                                  )}
+                                </div>
+                              );
+                            })()
                           ) : (
-                            <p className="whitespace-pre-wrap break-words pr-4">{m.content}</p>
+                            (() => {
+                              const revealed = unmaskedMessages[m._id];
+                              const displayBody = revealed?.content ?? m.content;
+                              const isMaskedBody =
+                                !revealed &&
+                                (hasMaskedPiiValue(m.content) || hasMaskedPiiValue(m.transcription));
+                              return (
+                                <div className="space-y-1.5 pr-4">
+                                  <p className="whitespace-pre-wrap break-words">{displayBody}</p>
+                                  {revealed?.transcription && (
+                                    <p className="text-[11px] italic text-slate-600 dark:text-slate-300/90 whitespace-pre-wrap break-words">
+                                      “{revealed.transcription}”
+                                    </p>
+                                  )}
+                                  {isMaskedBody && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setUnmaskError(null);
+                                        setUnmaskTarget({
+                                          customerId: activeCustomer._id,
+                                          messageId: m._id,
+                                          fieldType: 'message',
+                                          anchorEl: e.currentTarget,
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-[10.5px] font-semibold text-amber-900 dark:text-amber-200 cursor-pointer transition"
+                                    >
+                                      <Eye className="w-3 h-3 shrink-0" />
+                                      <span>Reveal (Logged)</span>
+                                    </button>
+                                  )}
+                                  {revealed && (
+                                    <div className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                                      Revealed for this session (Audited)
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()
                           )}
 
                           <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#54656f] dark:text-slate-300/75 tabular-nums select-none">
@@ -3688,7 +5528,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </button>
 
                   <button
-                    ref={bulkDeleteBtnRef}
+                    ref={setBulkDeleteBtnEl}
                     type="button"
                     disabled={selectedMessageIds.length === 0}
                     onClick={() => setIsBulkDeleteMsgsOpen(true)}
@@ -3725,7 +5565,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </button>
                 </div>
               </div>
-            ) : !windowStatus.isOpen && !isInternalNote ? (
+            ) : !windowStatus.isOpen && !isInternalNote && activeCustomer.sourceChannel !== 'instagram' ? (
               /* Case 1: 24h Customer Care Window Closed */
               <div
                 className={`p-3.5 sm:p-4 rounded-[20px] text-center space-y-2.5 ${
@@ -3811,10 +5651,66 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     </div>
                     <form onSubmit={handleSendMessage} className="flex items-end gap-2">
                       <div className="relative flex-1">
+                        {mentionTriggerState && (
+                          <div
+                            role="listbox"
+                            aria-label="Mention teammate or add reminder"
+                            className="absolute bottom-full left-0 mb-2 w-72 max-w-full rounded-2xl salon-liquid-glass p-1.5 z-40 space-y-0.5 max-h-56 overflow-y-auto"
+                          >
+                            <div className="px-2.5 py-1 text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                              Tag teammate or add @remind
+                            </div>
+                            {noteSuggestions.length === 0 ? (
+                              <div className="px-2.5 py-2 text-xs text-slate-500 dark:text-zinc-400">
+                                No teammate matching @{mentionTriggerState.query}
+                              </div>
+                            ) : (
+                              noteSuggestions.map((item, idx) => {
+                                const isActive = idx === mentionActiveIdx;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isActive}
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      applyNoteSuggestion(item.insertText);
+                                    }}
+                                    className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center gap-2.5 text-left transition cursor-pointer ${
+                                      isActive
+                                        ? 'bg-[#008069]/12 text-[#0f766e] dark:bg-emerald-500/20 dark:text-emerald-300'
+                                        : 'text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/10'
+                                    }`}
+                                  >
+                                    {item.kind === 'member' ? (
+                                      <span className="w-6 h-6 rounded-full bg-[#008069] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                        {item.initials}
+                                      </span>
+                                    ) : (
+                                      <span className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                                        <Clock className="w-3.5 h-3.5" />
+                                      </span>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-semibold leading-tight whitespace-normal break-words">
+                                        {item.label}
+                                      </div>
+                                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 leading-tight whitespace-normal break-words">
+                                        {item.sublabel}
+                                      </div>
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
                         <textarea
+                          ref={noteTextareaRef}
                           rows={2}
                           value={inputText}
-                          onChange={(e) => handleInputChange(e.target.value)}
+                          onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart ?? undefined)}
                           onKeyDown={handleKeyDown}
                           onFocus={() => {
                             scrollToBottom('auto');
@@ -3822,7 +5718,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             setTimeout(() => scrollToBottom('smooth'), 300);
                             setTimeout(() => scrollToBottom('smooth'), 500);
                           }}
-                          placeholder="Write a private note for team members..."
+                          placeholder="Write a private note (@name to mention team, @remind in 30m or tomorrow 10am)"
                           maxLength={1024}
                           className="w-full px-3.5 py-2 text-sm rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
                         />
@@ -3884,138 +5780,747 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 ) : (
                   /* Case 3: Active WhatsApp Floating Specular Glass Composer Pill */
                   <>
-                    {multiNumberEnabled && (tenant?.channels?.length || 0) > 1 && (
-                      <div className="mb-1.5 flex items-center justify-end gap-2 px-1">
-                        <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                          Send via
-                        </span>
-                        <div className="w-52">
-                          <SalonSelect
-                            aria-label="Reply from WhatsApp line"
-                            value={replyChannelId}
-                            onValueChange={(val) => setReplyChannelId(val)}
-                            className="w-full min-h-[28px] h-7 px-2.5 rounded-xl text-[11px] font-semibold bg-white/88 dark:bg-[#14151a]/88 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200"
-                          >
-                            <option value="auto">
-                              Auto ({activeCustomer.channelLabel || 'Default Line'})
-                            </option>
-                            {(tenant?.channels || []).map((ch) => (
-                              <option key={ch.channelId} value={ch.channelId}>
-                                {ch.label} ({ch.displayPhoneNumber})
-                              </option>
-                            ))}
-                          </SalonSelect>
+                    {pendingMediaAttachment && (
+                      <div
+                        className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl mb-1.5 text-xs ${
+                          isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Paperclip className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                          <span className="font-semibold text-slate-800 dark:text-zinc-100 capitalize shrink-0">
+                            {pendingMediaAttachment.type}
+                          </span>
+                          <span className="text-slate-500 dark:text-zinc-400 truncate">
+                            {pendingMediaAttachment.title
+                              ? `${pendingMediaAttachment.title} · ${pendingMediaAttachment.url}`
+                              : pendingMediaAttachment.url}
+                          </span>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => setPendingMediaAttachment(null)}
+                          aria-label="Remove attachment"
+                          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
                     <form
                       onSubmit={handleSendMessage}
-                      className={`px-2.5 py-2 rounded-[22px] flex items-end gap-2 ${
+                      className={`px-2.5 py-2 rounded-[22px] space-y-1.5 ${
                         isDark ? styles.floatingComposerDark : styles.floatingComposerLight
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setShowQuickActions(!showQuickActions)}
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                          showQuickActions
-                            ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400 rotate-45'
-                            : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
-                        }`}
-                        aria-label="Toggle Quick Actions"
-                        title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
-                      >
-                        <Plus className="w-4 h-4 transition-transform duration-200" />
-                      </button>
+                      <div className="flex items-end gap-1.5 sm:gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowQuickActions(!showQuickActions)}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            showQuickActions
+                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400 rotate-45'
+                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                          }`}
+                          aria-label="Toggle Quick Actions"
+                          title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
+                        >
+                          <Plus className="w-4 h-4 transition-transform duration-200" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setIsInternalNote(true)}
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer ${
-                          isDark ? styles.specularPillDark : styles.specularPillLight
-                        }`}
-                        title="Add private internal team note"
-                        aria-label="Add private internal team note"
-                      >
-                        <Lock className="w-4 h-4" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsInternalNote(true)}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer ${
+                            isDark ? styles.specularPillDark : styles.specularPillLight
+                          }`}
+                          title="Add private internal team note"
+                          aria-label="Add private internal team note"
+                        >
+                          <Lock className="w-4 h-4" />
+                        </button>
 
-                      <button
-                        ref={emojiTriggerRef}
-                        type="button"
-                        onClick={() => {
-                          setShowQuickActions(false);
-                          setIsEmojiPickerOpen((prev) => !prev);
-                        }}
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                          isEmojiPickerOpen
-                            ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
-                            : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
-                        }`}
-                        title="Open emoji keyboard"
-                        aria-label="Open emoji keyboard"
-                      >
-                        <Smile className="w-4 h-4" />
-                      </button>
-
-                      <div className="relative flex-1">
-                        <textarea
-                          ref={composerTextareaRef}
-                          rows={1}
-                          value={inputText}
-                          onChange={(e) => handleInputChange(e.target.value)}
-                          onKeyDown={handleKeyDown}
-                          onFocus={() => {
-                            scrollToBottom('auto');
-                            setTimeout(() => scrollToBottom('smooth'), 120);
-                            setTimeout(() => scrollToBottom('smooth'), 300);
-                            setTimeout(() => scrollToBottom('smooth'), 500);
+                        <button
+                          ref={setEmojiTriggerEl}
+                          type="button"
+                          onClick={() => {
+                            setShowQuickActions(false);
+                            setIsMagicReplyOpen(false);
+                            setIsScheduleSendOpen(false);
+                            setIsLocationPopoverOpen(false);
+                            setIsEmojiPickerOpen((prev) => !prev);
                           }}
-                          placeholder="Type a message..."
-                          maxLength={1024}
-                          className="w-full px-3 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
-                        />
-                        {inputText.length > 800 && (
-                          <span
-                            className={`absolute bottom-1 right-2 text-[10px] tabular-nums select-none pointer-events-none ${
-                              inputText.length > 950 ? 'text-rose-500' : 'text-amber-600'
-                            }`}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isEmojiPickerOpen
+                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                          }`}
+                          title="Open emoji keyboard"
+                          aria-label="Open emoji keyboard"
+                        >
+                          <Smile className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          ref={setMagicReplyBtnEl}
+                          type="button"
+                          onClick={handleOpenMagicReplies}
+                          data-tahoe-tooltip="Quick Reply Drafts"
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isMagicReplyOpen
+                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                          }`}
+                          aria-label="Quick Reply Drafts"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          ref={setLocationBtnEl}
+                          type="button"
+                          onClick={() => {
+                            setShowQuickActions(false);
+                            setIsMagicReplyOpen(false);
+                            setIsScheduleSendOpen(false);
+                            setIsEmojiPickerOpen(false);
+                            setLocationError(null);
+                            setIsLocationPopoverOpen((prev) => !prev);
+                          }}
+                          data-tahoe-tooltip="Send Location Pin"
+                          aria-label="Send Location Pin"
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isLocationPopoverOpen
+                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                          }`}
+                        >
+                          <MapPin className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          ref={setScheduleSendBtnEl}
+                          type="button"
+                          onClick={handleOpenSchedulePopover}
+                          data-tahoe-tooltip="Schedule 1:1 send"
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isScheduleSendOpen
+                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                          }`}
+                          aria-label="Schedule 1:1 message"
+                        >
+                          <Clock className="w-4 h-4" />
+                        </button>
+
+                        <div className="relative flex-1 min-w-[120px]">
+                          {slashTriggerState && (
+                            <div
+                              role="listbox"
+                              aria-label="Insert canned snippet"
+                              className="absolute bottom-full left-0 mb-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] rounded-2xl salon-liquid-glass p-1.5 z-40 space-y-0.5 max-h-64 overflow-y-auto shadow-xl"
+                            >
+                              <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                                <span>Snippets & Quick Replies</span>
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    setSlashTriggerState(null);
+                                    setIsSnippetsOpen(true);
+                                  }}
+                                  className="text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                                >
+                                  Manage
+                                </button>
+                              </div>
+                              {slashSuggestions.length === 0 ? (
+                                <div className="px-2.5 py-2 text-xs text-slate-500 dark:text-zinc-400">
+                                  No snippet matching /{slashTriggerState.query}
+                                </div>
+                              ) : (
+                                slashSuggestions.map((snip, idx) => {
+                                  const isActive = idx === slashActiveIdx;
+                                  const displayCode = snip.code.startsWith('/') ? snip.code : `/${snip.code}`;
+                                  return (
+                                    <button
+                                      key={snip._id}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={isActive}
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        applySlashSnippet(snip);
+                                      }}
+                                      className={`w-full px-2.5 py-1.5 rounded-xl flex flex-col gap-0.5 text-left transition cursor-pointer ${
+                                        isActive
+                                          ? 'bg-[#008069]/12 text-[#0f766e] dark:bg-emerald-500/20 dark:text-emerald-300'
+                                          : 'text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/10'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2 w-full">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold bg-[#008069]/12 text-[#008069] dark:text-emerald-300 shrink-0">
+                                            {displayCode}
+                                          </span>
+                                          <span className="text-xs font-semibold truncate">
+                                            {snip.title}
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          {snip.scope && snip.scope !== 'everyone' && (
+                                            <span className="px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 text-[10px] font-medium text-slate-600 dark:text-zinc-300">
+                                              {snip.scope === 'me' ? 'Me' : 'Agent'}
+                                            </span>
+                                          )}
+                                          {snip.mediaUrl && (
+                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#008069]/10 text-[#008069] dark:text-emerald-300 text-[10px] font-medium">
+                                              <Paperclip className="w-2.5 h-2.5" />
+                                              <span>{snip.mediaType || 'media'}</span>
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2 whitespace-normal break-words">
+                                        {snip.content}
+                                      </div>
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                          <textarea
+                            ref={composerTextareaRef}
+                            rows={1}
+                            value={inputText}
+                            onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart ?? undefined)}
+                            onKeyDown={handleKeyDown}
+                            onFocus={() => {
+                              scrollToBottom('auto');
+                              setTimeout(() => scrollToBottom('smooth'), 120);
+                              setTimeout(() => scrollToBottom('smooth'), 300);
+                              setTimeout(() => scrollToBottom('smooth'), 500);
+                            }}
+                            placeholder="Type a message or / for snippets"
+                            maxLength={1024}
+                            className="w-full px-2.5 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
+                          />
+                          {inputText.length > 800 && (
+                            <span
+                              className={`absolute bottom-1 right-2 text-[10px] tabular-nums select-none pointer-events-none ${
+                                inputText.length > 950 ? 'text-rose-500' : 'text-amber-600'
+                              }`}
+                            >
+                              {inputText.length}/1024
+                            </span>
+                          )}
+                        </div>
+
+                        {inputText.trim() || pendingMediaAttachment ? (
+                          <button
+                            type="submit"
+                            disabled={isSending}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            title="Send WhatsApp message"
+                            aria-label="Send WhatsApp message"
                           >
-                            {inputText.length}/1024
-                          </span>
+                            <Send className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={startVoiceRecording}
+                            disabled={isSending}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            title="Record voice message"
+                            aria-label="Record voice message"
+                          >
+                            <Mic className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
 
-                      {inputText.trim() ? (
-                        <button
-                          type="submit"
-                          disabled={isSending}
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                          title="Send WhatsApp message"
-                          aria-label="Send WhatsApp message"
-                        >
-                          <Send className="w-4 h-4" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={startVoiceRecording}
-                          disabled={isSending}
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                          title="Record voice message"
-                          aria-label="Record voice message"
-                        >
-                          <Mic className="w-4 h-4" />
-                        </button>
-                      )}
+                      {/* Secondary Composer Tool Row: On-Demand Polish Draft + Tone + Multi-Number Send Via */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <div className="w-[116px] shrink-0">
+                            <SalonSelect
+                              aria-label="Draft polish tone"
+                              value={polishTone}
+                              onValueChange={(val) => setPolishTone(val as PolishTone)}
+                              className="w-full min-h-[28px] h-7 px-2 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                            >
+                              <option value="professional">Professional</option>
+                              <option value="friendly">Friendly</option>
+                              <option value="concise">Concise</option>
+                              <option value="fix_grammar">Fix Grammar</option>
+                            </SalonSelect>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handlePolishDraft}
+                            disabled={!inputText.trim() || isPolishingDraft || isSending}
+                            data-tahoe-tooltip="Polish typed draft with Pipo AI (1 credit)"
+                            className="h-7 px-2.5 rounded-xl bg-[#008069]/12 hover:bg-[#008069]/20 dark:bg-emerald-500/18 dark:hover:bg-emerald-500/28 text-[#008069] dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition shrink-0"
+                          >
+                            {isPolishingDraft ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Wand2 className="w-3 h-3" />
+                            )}
+                            <span>{isPolishingDraft ? 'Polishing' : 'Polish Draft'}</span>
+                          </button>
+                          {polishError && (
+                            <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 whitespace-normal break-words">
+                              {polishError}
+                            </span>
+                          )}
+                        </div>
+
+                        {multiNumberEnabled && (tenant?.channels?.length || 0) > 1 && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                              Send via
+                            </span>
+                            <div className="w-44 sm:w-52">
+                              <SalonSelect
+                                aria-label="Reply from WhatsApp line"
+                                value={replyChannelId}
+                                onValueChange={(val) => setReplyChannelId(val)}
+                                className="w-full min-h-[28px] h-7 px-2.5 rounded-xl text-[11px] font-semibold bg-white/88 dark:bg-[#14151a]/88 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                              >
+                                <option value="auto">
+                                  Auto ({activeCustomer.channelLabel || 'Default Line'})
+                                </option>
+                                {(tenant?.channels || []).map((ch) => (
+                                  <option key={ch.channelId} value={ch.channelId}>
+                                    {ch.label} ({ch.displayPhoneNumber})
+                                  </option>
+                                ))}
+                              </SalonSelect>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </form>
 
                     <WhatsAppEmojiPicker
                       open={isEmojiPickerOpen}
-                      anchorEl={emojiTriggerRef.current}
+                      anchorEl={emojiTriggerEl}
                       onClose={() => setIsEmojiPickerOpen(false)}
                       onSelectEmoji={handleInsertEmoji}
                     />
+
+                    <TahoeAnchoredPopover
+                      open={isLocationPopoverOpen}
+                      anchorEl={locationBtnEl}
+                      onClose={() => setIsLocationPopoverOpen(false)}
+                      preferredPlacement="top-start"
+                      width={312}
+                      mobileMode="sheet"
+                      showArrow={false}
+                      role="dialog"
+                      ariaLabel="Send location pin"
+                    >
+                      <form onSubmit={handleSendLocationPin} className="p-3 space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                            <MapPin className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                            <span>Send Location Pin</span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={handleUseMyGps}
+                              disabled={isLocatingGps}
+                              className="h-7 px-2 rounded-lg bg-[#008069]/12 hover:bg-[#008069]/20 dark:bg-emerald-500/18 text-[#008069] dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                            >
+                              {isLocatingGps ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <LocateFixed className="w-3 h-3" />
+                              )}
+                              <span>{isLocatingGps ? 'Locating' : 'Use My GPS'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsLocationPopoverOpen(false)}
+                              aria-label="Close location popover"
+                              className="w-6 h-6 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                              Latitude
+                            </label>
+                            <input
+                              type="number"
+                              step="any"
+                              required
+                              value={locLatitude}
+                              onChange={(e) => setLocLatitude(e.target.value)}
+                              placeholder="19.0760"
+                              className="w-full h-8 px-2.5 rounded-xl text-xs tabular-nums bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                              Longitude
+                            </label>
+                            <input
+                              type="number"
+                              step="any"
+                              required
+                              value={locLongitude}
+                              onChange={(e) => setLocLongitude(e.target.value)}
+                              placeholder="72.8777"
+                              className="w-full h-8 px-2.5 rounded-xl text-xs tabular-nums bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                            Place Name (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={locName}
+                            onChange={(e) => setLocName(e.target.value)}
+                            placeholder="e.g. Bandra Flagship Studio"
+                            maxLength={120}
+                            className="w-full h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                            Address (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={locAddress}
+                            onChange={(e) => setLocAddress(e.target.value)}
+                            placeholder="Street, Landmark, City"
+                            maxLength={240}
+                            className="w-full h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          />
+                        </div>
+
+                        {locationError && (
+                          <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+                            {locationError}
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsLocationPopoverOpen(false)}
+                            className="h-8 px-3 rounded-xl border border-slate-200 dark:border-white/15 text-slate-600 dark:text-zinc-300 text-xs font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isSendingLocation || !locLatitude.trim() || !locLongitude.trim()}
+                            className="h-8 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isSendingLocation ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <MapPin className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isSendingLocation ? 'Sending' : 'Send Pin'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    </TahoeAnchoredPopover>
+
+                    <TahoeAnchoredPopover
+                      open={isMagicReplyOpen}
+                      anchorEl={magicReplyBtnEl}
+                      onClose={() => setIsMagicReplyOpen(false)}
+                      preferredPlacement="top-start"
+                      width={350}
+                      mobileMode="sheet"
+                      showArrow={false}
+                      role="dialog"
+                      ariaLabel="Quick Reply Drafts"
+                    >
+                      <div className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                            <Sparkles className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                            <span>{isManagingQuickReplies ? 'Configure Quick Replies' : 'Quick Reply Drafts'}</span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setIsManagingQuickReplies((prev) => !prev)}
+                              className="h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-[#008069]/10 cursor-pointer"
+                            >
+                              {isManagingQuickReplies ? (
+                                <span>Back</span>
+                              ) : (
+                                <>
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Add</span>
+                                </>
+                              )}
+                            </button>
+                            {!isManagingQuickReplies && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => fetchMagicRepliesForCurrent('pipo')}
+                                  disabled={isLoadingMagicReplies || isLoadingPipoReplies}
+                                  data-tahoe-tooltip="Generate AI reply drafts with Pipo"
+                                  className="h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] font-semibold bg-[#008069]/10 text-[#008069] dark:bg-emerald-500/15 dark:text-emerald-300 hover:bg-[#008069]/18 disabled:opacity-50 cursor-pointer transition"
+                                >
+                                  {isLoadingPipoReplies ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="w-3 h-3" />
+                                  )}
+                                  <span>Ask Pipo AI</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => fetchMagicRepliesForCurrent('deterministic')}
+                                  disabled={isLoadingMagicReplies || isLoadingPipoReplies}
+                                  data-tahoe-tooltip="Refresh drafts"
+                                  className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-[#008069] dark:text-zinc-400 dark:hover:text-emerald-400 disabled:opacity-40 cursor-pointer"
+                                  aria-label="Refresh quick replies"
+                                >
+                                  <RotateCcw className={`w-3.5 h-3.5 ${isLoadingMagicReplies ? 'animate-spin' : ''}`} />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setIsMagicReplyOpen(false)}
+                              className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                              aria-label="Close quick replies"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isManagingQuickReplies ? (
+                          <div className="space-y-2.5">
+                            <form onSubmit={handleAddQuickReplyPreset} className="space-y-2">
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <input
+                                  type="text"
+                                  value={newQuickReplyTitle}
+                                  onChange={(e) => setNewQuickReplyTitle(e.target.value)}
+                                  placeholder="Title (e.g. Location)"
+                                  maxLength={40}
+                                  className="h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none"
+                                  required
+                                />
+                                <input
+                                  type="text"
+                                  value={newQuickReplyTone}
+                                  onChange={(e) => setNewQuickReplyTone(e.target.value)}
+                                  placeholder="Tag (e.g. Helpful)"
+                                  maxLength={28}
+                                  className="h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none"
+                                />
+                              </div>
+                              <textarea
+                                rows={2}
+                                value={newQuickReplyText}
+                                onChange={(e) => setNewQuickReplyText(e.target.value)}
+                                placeholder="Message text (use {firstName} for contact name)"
+                                maxLength={1024}
+                                className="w-full px-2.5 py-2 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none resize-none"
+                                required
+                              />
+                              <button
+                                type="submit"
+                                disabled={isSavingQuickReplies || !newQuickReplyTitle.trim() || !newQuickReplyText.trim()}
+                                className="w-full min-h-[44px] sm:min-h-0 sm:h-8 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                {isSavingQuickReplies ? 'Saving' : 'Save Quick Reply'}
+                              </button>
+                            </form>
+
+                            {customQuickReplies.length > 0 && (
+                              <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.06] space-y-1.5 max-h-36 overflow-y-auto">
+                                <div className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  Saved Team Quick Replies ({customQuickReplies.length})
+                                </div>
+                                {customQuickReplies.map((qr) => (
+                                  <div
+                                    key={qr.id}
+                                    className="flex items-start justify-between gap-2 p-2 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06] text-[11px]"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-slate-800 dark:text-zinc-100">
+                                        {qr.title}
+                                      </div>
+                                      <div className="text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                                        {qr.text}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingQuickReplies}
+                                      onClick={() => handleDeleteQuickReplyPreset(qr.id)}
+                                      aria-label={`Remove ${qr.title}`}
+                                      className="min-h-[28px] w-7 rounded-lg inline-flex items-center justify-center text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 shrink-0 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : isLoadingMagicReplies ? (
+                          <div className="py-5 text-center text-xs text-slate-500 dark:text-zinc-400">
+                            Loading quick replies
+                          </div>
+                        ) : (
+                          <>
+                            <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                              {magicReplyOptions.map((opt, idx) => (
+                                <button
+                                  key={`${opt.title}-${idx}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setInputText(opt.text);
+                                    setIsMagicReplyOpen(false);
+                                    setTimeout(() => composerTextareaRef.current?.focus(), 40);
+                                  }}
+                                  className="w-full text-left p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-[#008069]/10 dark:hover:bg-emerald-500/15 border border-slate-200/80 dark:border-white/[0.08] transition cursor-pointer space-y-1"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                                    <span className="text-[#008069] dark:text-emerald-400">{opt.title}</span>
+                                    <span className="text-slate-400 dark:text-zinc-500">{opt.tone}</span>
+                                  </div>
+                                  <div className="text-xs text-slate-800 dark:text-zinc-100 leading-relaxed whitespace-normal break-words">
+                                    {opt.text}
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                            <div className="pt-1 border-t border-slate-200/60 dark:border-white/[0.06] text-[10.5px] text-slate-400 dark:text-zinc-500">
+                              {magicReplyProvider !== 'deterministic'
+                                ? 'Pipo AI drafts — review and edit before sending'
+                                : 'Zero-token templates — click Ask Pipo AI for smart drafts'}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </TahoeAnchoredPopover>
+
+                    <TahoeAnchoredPopover
+                      open={isScheduleSendOpen}
+                      anchorEl={scheduleSendBtnEl}
+                      onClose={() => setIsScheduleSendOpen(false)}
+                      preferredPlacement="top-end"
+                      width={320}
+                      mobileMode="sheet"
+                      showArrow={false}
+                      role="dialog"
+                      ariaLabel="Schedule 1:1 message"
+                    >
+                      <form onSubmit={handleConfirmScheduleSend} className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                            <Clock className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                            <span>Schedule 1:1 Send</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsScheduleSendOpen(false)}
+                            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                            aria-label="Close schedule popover"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={scheduleDraftText}
+                          onChange={(e) => setScheduleDraftText(e.target.value)}
+                          placeholder="Message to schedule (e.g. cost sheet follow-up)"
+                          className="w-full px-2.5 py-2 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none resize-none"
+                        />
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <SalonDatePicker
+                            value={scheduleDate}
+                            onValueChange={(val) => setScheduleDate(val)}
+                            aria-label="Schedule date"
+                            className="w-full h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10]"
+                          />
+                          <SalonTimePicker
+                            value={scheduleTime}
+                            onValueChange={(val) => setScheduleTime(val)}
+                            aria-label="Schedule time"
+                            className="w-full h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10]"
+                          />
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                          Scheduled in {tenantTimezone}
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isSchedulingSend || !(scheduleDraftText || inputText).trim()}
+                          className="w-full min-h-[44px] sm:min-h-0 sm:h-8 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {isSchedulingSend ? 'Scheduling' : 'Schedule Message'}
+                        </button>
+
+                        {pendingScheduledMsgs.length > 0 && (
+                          <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-1.5 max-h-36 overflow-y-auto">
+                            <div className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                              Upcoming Queue ({pendingScheduledMsgs.length})
+                            </div>
+                            {pendingScheduledMsgs.map((job) => (
+                              <div
+                                key={job._id}
+                                className="flex items-start justify-between gap-2 p-2 rounded-lg bg-white/75 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06] text-[11px]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+                                    {new Date(job.scheduledAt).toLocaleString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </div>
+                                  <div className="text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                                    {job.payload?.customText || job.payload?.reminderText || job.jobType}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelScheduledSend(job._id)}
+                                  className="min-h-[28px] px-1.5 text-rose-600 dark:text-rose-400 hover:underline shrink-0 text-[10.5px] font-semibold cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </form>
+                    </TahoeAnchoredPopover>
                   </>
                 )}
               </>
@@ -4077,7 +6582,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
-                ref={groupSummaryBtnRef}
+                ref={setGroupSummaryBtnEl}
                 type="button"
                 onClick={() => {
                   const next = !isGroupSummaryOpen;
@@ -4143,7 +6648,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             <TahoeAnchoredPopover
               open={isGroupSummaryOpen}
-              anchorEl={groupSummaryBtnRef.current}
+              anchorEl={groupSummaryBtnEl}
               onClose={() => setIsGroupSummaryOpen(false)}
               preferredPlacement="bottom-end"
               width={360}
@@ -4164,14 +6669,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   ariaLabel="Summary timeframe"
                   value={groupSummaryDays}
                   onChange={(val) => {
-                    const nextDays = val as '1' | '7' | '30';
+                    const nextDays = val as '1' | '3' | '7';
                     setGroupSummaryDays(nextDays);
                     if (activeGroup) fetchGroupAiSummary(activeGroup._id, nextDays);
                   }}
                   options={[
                     { value: '1', label: '24h' },
+                    { value: '3', label: '3d' },
                     { value: '7', label: '7d' },
-                    { value: '30', label: '30d' },
                   ]}
                 />
               </div>
@@ -4462,6 +6967,138 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             <div className="space-y-2">
               <div className="font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
+                Invite Members
+              </div>
+              {(() => {
+                const maxMembers = activeGroup.maxParticipants || 8;
+                const activeCount = (activeGroup.participants || []).filter(
+                  (p) => p.status !== 'left'
+                ).length;
+                const remainingSlots = Math.max(0, maxMembers - activeCount);
+                const existingPhones = new Set(
+                  (activeGroup.participants || []).map((p) => p.phone)
+                );
+                const q = inviteMemberQuery.trim().toLowerCase();
+                const invitableContacts = customers
+                  .filter(
+                    (c) =>
+                      !c.optOut &&
+                      !existingPhones.has(c.phone) &&
+                      (!q ||
+                        (c.name || '').toLowerCase().includes(q) ||
+                        (c.phone || '').toLowerCase().includes(q))
+                  )
+                  .slice(0, 12);
+
+                if (remainingSlots === 0) {
+                  return (
+                    <div className="p-2.5 rounded-xl bg-white/65 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 text-[11px] text-slate-500 dark:text-zinc-400">
+                      Group has reached the {maxMembers}-member Meta Cloud API cap.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="p-2.5 rounded-2xl bg-white/65 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2">
+                    <div className="salon-tahoe-search-well h-8 rounded-xl px-2.5 flex items-center gap-2">
+                      <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={inviteMemberQuery}
+                        onChange={(e) => setInviteMemberQuery(e.target.value)}
+                        placeholder={`Search contacts (${remainingSlots} slot${remainingSlots === 1 ? '' : 's'} left)`}
+                        className="w-full bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                      />
+                      {inviteMemberQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setInviteMemberQuery('')}
+                          aria-label="Clear invite search"
+                          className="w-4 h-4 rounded-full bg-slate-300/75 dark:bg-white/15 inline-flex items-center justify-center text-slate-600 dark:text-zinc-200 cursor-pointer"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {invitableContacts.length === 0 ? (
+                      <div className="py-2 text-center text-[11px] text-slate-400 dark:text-zinc-500">
+                        No eligible contacts found
+                      </div>
+                    ) : (
+                      <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                        {invitableContacts.map((c) => {
+                          const checked = selectedInviteIds.includes(c._id);
+                          const disabled = !checked && selectedInviteIds.length >= remainingSlots;
+                          return (
+                            <button
+                              key={c._id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => {
+                                setSelectedInviteIds((prev) =>
+                                  prev.includes(c._id)
+                                    ? prev.filter((id) => id !== c._id)
+                                    : prev.length < remainingSlots
+                                    ? [...prev, c._id]
+                                    : prev
+                                );
+                              }}
+                              className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                checked
+                                  ? 'bg-[#008069]/12 dark:bg-emerald-500/18 text-slate-950 dark:text-white'
+                                  : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[11.5px] font-semibold truncate">
+                                  {c.name || c.phone}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                                  {c.phone}
+                                </div>
+                              </div>
+                              <div
+                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                                  checked
+                                    ? 'bg-[#008069] border-[#008069] text-white'
+                                    : 'border-slate-300 dark:border-zinc-600 bg-white/80 dark:bg-transparent'
+                                }`}
+                              >
+                                {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={selectedInviteIds.length === 0 || isInvitingGroupMembers}
+                      onClick={handleInviteGroupMembers}
+                      className="w-full h-8 rounded-xl bg-[#008069] hover:bg-[#00725c] disabled:opacity-50 text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition tabular-nums"
+                    >
+                      {isInvitingGroupMembers ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <UserPlus className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isInvitingGroupMembers
+                          ? 'Sending Invites'
+                          : selectedInviteIds.length > 0
+                          ? `Invite Members (${selectedInviteIds.length})`
+                          : 'Invite Members'}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="space-y-2">
+              <div className="font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
                 Participants ({(activeGroup.participants || []).length}/{activeGroup.maxParticipants || 8})
               </div>
               <div className="space-y-1.5">
@@ -4524,7 +7161,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       {isSnippetsOpen && (
         <SnippetsModal
           tenant={tenant}
+          teamAgents={teamAgents}
+          currentAgent={currentAgent}
           onSelectSnippet={(text) => setInputText((prev) => (prev ? `${prev} ${text}` : text))}
+          onSelectSnippetItem={applyModalSnippetItem}
+          onSnippetsChanged={(nextList) => setComposerSnippets(nextList)}
           onClose={() => setIsSnippetsOpen(false)}
         />
       )}
@@ -4623,7 +7264,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant="danger"
           icon={<UserX className="w-5 h-5" />}
           isLoading={isActionLoading}
-          anchorEl={moreActionsBtnRef.current}
+          anchorEl={moreActionsBtnEl}
           onClose={() => setIsDeleteContactOpen(false)}
           onConfirm={handleDeleteContact}
           description={
@@ -4648,7 +7289,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant="warning"
           icon={<Trash2 className="w-5 h-5" />}
           isLoading={isActionLoading}
-          anchorEl={moreActionsBtnRef.current}
+          anchorEl={moreActionsBtnEl}
           onClose={() => setIsDeleteChatOpen(false)}
           onConfirm={handleDeleteChat}
           description={
@@ -4673,7 +7314,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant={activeCustomer.optOut ? "success" : "danger"}
           icon={activeCustomer.optOut ? <ShieldCheck className="w-5 h-5" /> : <Ban className="w-5 h-5" />}
           isLoading={isActionLoading}
-          anchorEl={moreActionsBtnRef.current}
+          anchorEl={moreActionsBtnEl}
           onClose={() => setIsBlockModalOpen(false)}
           onConfirm={handleToggleBlock}
           description={
@@ -4714,21 +7355,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         ariaLabel="Chat actions"
         className="p-1.5 select-none"
       >
-        {rowMenuState && (() => {
-          const target = rowMenuState.customer;
-          const isTargetActive = activeCustomer?._id === target._id;
-          const isPinned = pinnedCustomerIds.includes(target._id);
-          const isResolved = target.chatStatus === 'resolved';
-          const menuItemClass =
-            'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer';
-
-          return (
+        {rowMenuState && (
             <div className="space-y-0.5">
               <button
                 type="button"
                 role="menuitem"
-                onMouseEnter={scheduleCloseTemplateSubmenu}
+                onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
+                  const target = rowMenuState.customer;
+                  const isTargetActive = activeCustomer?._id === target._id;
                   if (isTargetActive) {
                     didUserCloseChatRef.current = true;
                     setIsDrawerOpen(false);
@@ -4737,33 +7372,35 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     didUserCloseChatRef.current = false;
                     onSelectCustomer(target);
                   }
-                  closeRowMenuAndSubmenu();
+                  setTemplateSubmenuRect(null);
+                  setRowMenuState(null);
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
-                {isTargetActive ? (
+                {activeCustomer?._id === rowMenuState.customer._id ? (
                   <X className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 ) : (
                   <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 )}
-                <span>{isTargetActive ? 'Close Chat' : 'Open Chat'}</span>
+                <span>{activeCustomer?._id === rowMenuState.customer._id ? 'Close Chat' : 'Open Chat'}</span>
               </button>
 
               <button
                 type="button"
                 role="menuitem"
-                onMouseEnter={scheduleCloseTemplateSubmenu}
+                onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
+                  const target = rowMenuState.customer;
                   if (isCustomerUnread(target)) {
-                    markCustomerAsRead(target);
+                    markCustomerAsRead(target, true);
                   } else {
                     markCustomerAsUnread(target);
                   }
                   closeRowMenuAndSubmenu();
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
-                {isCustomerUnread(target) ? (
+                {isCustomerUnread(rowMenuState.customer) ? (
                   <>
                     <MailOpen className="w-3.5 h-3.5 shrink-0 opacity-80" />
                     <span>Mark as read</span>
@@ -4779,14 +7416,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 type="button"
                 role="menuitem"
-                onMouseEnter={scheduleCloseTemplateSubmenu}
+                onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
-                  handleToggleResolveChat(target);
+                  handleToggleResolveChat(rowMenuState.customer);
                   closeRowMenuAndSubmenu();
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
-                {isResolved ? (
+                {rowMenuState.customer.chatStatus === 'resolved' ? (
                   <>
                     <RotateCcw className="w-3.5 h-3.5 shrink-0 opacity-80" />
                     <span>Reopen Chat</span>
@@ -4802,15 +7439,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 type="button"
                 role="menuitem"
-                onMouseEnter={scheduleCloseTemplateSubmenu}
+                onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
-                  togglePinCustomer(target._id);
+                  togglePinCustomer(rowMenuState.customer._id);
                   closeRowMenuAndSubmenu();
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
                 <Pin className="w-3.5 h-3.5 shrink-0 rotate-45 opacity-80" />
-                <span>{isPinned ? 'Unpin' : 'Pin'}</span>
+                <span>{isCustomerPinned(rowMenuState.customer) ? 'Unpin' : 'Pin'}</span>
               </button>
 
               <button
@@ -4824,7 +7461,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   isTemplatePopoverPinnedRef.current = true;
                   openTemplateSubmenu(e.currentTarget);
                 }}
-                className={`${menuItemClass} ${
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer ${
                   templateSubmenuRect
                     ? '!bg-[#00a884] !text-white'
                     : ''
@@ -4843,11 +7480,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
                   didUserCloseChatRef.current = false;
-                  onSelectCustomer(target);
+                  onSelectCustomer(rowMenuState.customer);
                   closeRowMenuAndSubmenu();
                   setIsDrawerOpen(true);
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
                 <Info className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 <span>Contact info</span>
@@ -4858,10 +7495,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 role="menuitem"
                 onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
-                  handleExportSingleChat(target);
+                  handleExportSingleChat(rowMenuState.customer);
                   closeRowMenuAndSubmenu();
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 <span>Export chat</span>
@@ -4872,13 +7509,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 role="menuitem"
                 onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
+                  const target = rowMenuState.customer;
                   setIsContactSelectionMode(true);
                   setSelectedCustomerIds((prev) =>
                     prev.includes(target._id) ? prev : [...prev, target._id]
                   );
                   closeRowMenuAndSubmenu();
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
                 <CheckSquare className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 <span>Select contacts</span>
@@ -4890,11 +7528,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
                   didUserCloseChatRef.current = false;
-                  onSelectCustomer(target);
+                  onSelectCustomer(rowMenuState.customer);
                   closeRowMenuAndSubmenu();
                   setIsDeleteChatOpen(true);
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0 opacity-80" />
                 <span>Clear chat</span>
@@ -4906,13 +7544,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
                   didUserCloseChatRef.current = false;
-                  onSelectCustomer(target);
+                  onSelectCustomer(rowMenuState.customer);
                   closeRowMenuAndSubmenu();
                   setIsBlockModalOpen(true);
                 }}
-                className={menuItemClass}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-800 dark:text-zinc-100 hover:bg-[#00a884] hover:text-white dark:hover:bg-[#00a884] dark:hover:text-white transition-colors text-left cursor-pointer"
               >
-                {target.optOut ? (
+                {rowMenuState.customer.optOut ? (
                   <>
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0 opacity-80" />
                     <span>Unblock</span>
@@ -4931,7 +7569,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 onMouseEnter={() => scheduleCloseTemplateSubmenu()}
                 onClick={() => {
                   didUserCloseChatRef.current = false;
-                  onSelectCustomer(target);
+                  onSelectCustomer(rowMenuState.customer);
                   closeRowMenuAndSubmenu();
                   setIsDeleteContactOpen(true);
                 }}
@@ -4941,8 +7579,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <span>Delete contact</span>
               </button>
             </div>
-          );
-        })()}
+        )}
       </TahoeAnchoredPopover>
 
       {/* ── Connected Stage-2 Compact Liquid Glass "Dispatch Template" Popup ── */}
@@ -5048,12 +7685,90 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant="danger"
           icon={<Trash2 className="w-5 h-5" />}
           isLoading={isActionLoading}
-          anchorEl={bulkDeleteBtnRef.current}
+          anchorEl={bulkDeleteBtnEl}
           onClose={() => setIsBulkDeleteMsgsOpen(false)}
           onConfirm={handleDeleteSelectedMessages}
           description={`Permanently delete ${selectedMessageIds.length} selected message(s) from this conversation?`}
         />
       )}
+
+      {/* ── Audited PII Unmask Reveal Popover ── */}
+      <TahoeAnchoredPopover
+        open={Boolean(unmaskTarget)}
+        anchorEl={unmaskTarget?.anchorEl || null}
+        onClose={() => {
+          setUnmaskTarget(null);
+          setUnmaskReason('');
+          setUnmaskError(null);
+        }}
+        preferredPlacement="bottom-start"
+        width={296}
+        mobileMode="sheet"
+        ariaLabel="Reveal masked PII"
+      >
+        <form onSubmit={handleConfirmUnmask} className="p-3.5 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+              <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span>Reveal PII (Logged)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setUnmaskTarget(null);
+                setUnmaskReason('');
+                setUnmaskError(null);
+              }}
+              aria-label="Close reveal dialog"
+              className="w-6 h-6 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+            Revealing masked data is recorded in the compliance audit log for your session.
+          </p>
+          <div>
+            <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
+              Audit Reason (Optional)
+            </label>
+            <input
+              type="text"
+              value={unmaskReason}
+              onChange={(e) => setUnmaskReason(e.target.value)}
+              placeholder="e.g. Verify booking details"
+              maxLength={500}
+              className="w-full h-8 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-slate-400"
+            />
+          </div>
+          {unmaskError && (
+            <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+              {unmaskError}
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setUnmaskTarget(null);
+                setUnmaskReason('');
+                setUnmaskError(null);
+              }}
+              className="h-8 px-3 rounded-xl border border-slate-200 dark:border-white/15 text-slate-600 dark:text-zinc-300 text-xs font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isUnmasking}
+              className="h-8 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {isUnmasking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isUnmasking ? 'Revealing' : 'Reveal Now'}</span>
+            </button>
+          </div>
+        </form>
+      </TahoeAnchoredPopover>
 
       {/* ── Forward Message Modal ── */}
       <ForwardMessageModal

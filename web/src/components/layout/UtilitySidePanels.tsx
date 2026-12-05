@@ -22,7 +22,8 @@ import {
   X,
   Sparkles,
   CreditCard,
-  Clock
+  Clock,
+  Key
 } from 'lucide-react';
 import {
   useBranch,
@@ -35,7 +36,11 @@ import {
   DemoDatasetSize
 } from '@/context/BranchContext';
 import { IndustryVerticalId } from '@/config/verticals/types';
-import { SettingsSectionId } from '@/components/profile/UserProfileModal';
+import {
+  SETTINGS_GROUPS,
+  SettingsSectionId,
+  buildSettingsCatalog
+} from '@/config/settingsCatalog';
 import { OS_CATALOG, OS_SWITCH_ORDER } from './FloatingNavRail';
 import { UtilityPanelType } from './UtilityRail';
 import { TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
@@ -49,6 +54,7 @@ interface UtilitySidePanelsProps {
   isDarkMode: boolean;
   onOpenProfile: () => void;
   onOpenSettings: (section?: SettingsSectionId | null) => void;
+  onOpenSettingsSearch?: () => void;
   onOpenSystemLogs: () => void;
   onSelectVertical: (vertical: IndustryVerticalId) => void;
   onSeedDemo: (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => Promise<void>;
@@ -63,6 +69,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
   isDarkMode,
   onOpenProfile,
   onOpenSettings,
+  onOpenSettingsSearch,
   onOpenSystemLogs,
   onSelectVertical,
   onSeedDemo,
@@ -180,56 +187,19 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
       : 'online'
     : presenceStatus;
 
-  const settingsModules: { id: SettingsSectionId; title: string; subtitle: string; icon: React.ReactNode }[] = [
-    {
-      id: 'roles',
-      title: 'Roles & Permissions',
-      subtitle: `${terminology.staffLabelPlural} & role access matrix`,
-      icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-    },
-    {
-      id: 'clinic',
-      title: terminology.orgLabelFull,
-      subtitle: `${terminology.orgLabel} identity & branches`,
-      icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-    },
-    {
-      id: 'integrations',
-      title: 'Integrations & Communication',
-      subtitle: 'Meta WhatsApp WABA & API registry',
-      icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-    },
-    {
-      id: 'billing',
-      title: 'Billing & Subscription',
-      subtitle: 'Credits, plan tier & invoices',
-      icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-    },
-    {
-      id: 'security',
-      title: 'Security & Privacy',
-      subtitle: 'Sessions, 2FA & privacy audit',
-      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-    },
-    {
-      id: 'ai_receptionist',
-      title: 'AI Receptionist & Auto-Reply',
-      subtitle: 'Tone, after-hours reply & mute window',
-      icon: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-    },
-    {
-      id: 'payments_gst',
-      title: 'Payments, UPI & GST Invoicing',
-      subtitle: 'UPI VPA, Razorpay keys, GSTIN & tax',
-      icon: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-    },
-    {
-      id: 'operating_hours',
-      title: 'Operating Hours & Capacity',
-      subtitle: 'Business hours, holidays & slots',
-      icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-    }
-  ];
+  const sectionIcons: Record<SettingsSectionId, React.ReactNode> = {
+    clinic: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+    roles: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+    operating_hours: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+    ai_receptionist: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+    ai_keys: <Key className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+    integrations: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+    payments_gst: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+    billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+    security: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+  };
+
+  const settingsCatalog = buildSettingsCatalog(terminology, verticalConfig);
 
   const filteredOS = !osSearchQuery.trim()
     ? OS_CATALOG
@@ -290,7 +260,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
               </div>
 
               {/* Operator Availability */}
-              <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+              <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                 Availability
               </div>
               <div className="space-y-0.5 mb-2">
@@ -312,7 +282,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
               {activeVertical === 'dental' && (
                 <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mb-2">
-                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                     Active Doctors on Duty
                   </div>
                   <div className="space-y-0.5 max-h-36 overflow-y-auto [scrollbar-width:thin]">
@@ -355,7 +325,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     <User className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
                     <span className="font-medium">Edit Personal Profile</span>
                   </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                 </button>
               </div>
             </motion.div>
@@ -389,15 +359,40 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                 <div className="space-y-0.5">
                   <button
                     type="button"
+                    onClick={() => {
+                      handleClose();
+                      if (onOpenSettingsSearch) {
+                        onOpenSettingsSearch();
+                      } else {
+                        onOpenSettings(null);
+                      }
+                    }}
+                    data-testid="gear-search-settings-btn"
+                    className="w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-xl salon-tahoe-search-well text-left text-[12px] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition-colors mb-1.5 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Search className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                      <span className="truncate font-medium">Search Settings</span>
+                    </span>
+                    <kbd className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-900/6 dark:bg-white/10 text-slate-500 dark:text-zinc-400 shrink-0">
+                      ⌘,
+                    </kbd>
+                  </button>
+
+                  <button
+                    type="button"
                     onMouseEnter={() => handleRowHover('modules')}
                     onClick={() => handleRowClick('modules')}
                     className={rowClass(activeSubmenu === 'modules')}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Settings className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
-                      <span className="truncate">Workspace Settings</span>
+                      <span className="truncate">All Settings</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      <span className="tabular-nums">{settingsCatalog.length}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
                   </button>
 
                   <button
@@ -410,8 +405,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       <Building2 className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
                       <span className="truncate">Switch Branches</span>
                     </span>
-                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
-                      <span>{branches.length}</span>
+                    <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      <span className="tabular-nums">{branches.length}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </span>
                   </button>
@@ -425,9 +420,9 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Layers className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
-                      <span className="truncate">Switch Operating System</span>
+                      <span className="truncate">Switch App Mode</span>
                     </span>
-                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                    <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
                       <span>{verticalConfig.shortName}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </span>
@@ -441,9 +436,9 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Sliders className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
-                      <span className="truncate">Demo & Simulation</span>
+                      <span className="truncate">Demo &amp; Test Data</span>
                     </span>
-                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                    <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
                       <span>{demoPlan === 'BASIC' ? 'Basic' : demoPlan === 'PRO' ? 'Pro' : 'Ultra'}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </span>
@@ -460,7 +455,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       <Globe className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
                       <span className="truncate">Language</span>
                     </span>
-                    <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 shrink-0">
+                    <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
                       <span>{language === 'hi' ? 'हिन्दी' : 'English'}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </span>
@@ -479,7 +474,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     >
                       <span className="flex items-center gap-2.5">
                         <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                        <span>Audit & System Logs</span>
+                        <span>Audit &amp; Activity Logs</span>
                       </span>
                     </button>
                   </div>
@@ -499,37 +494,51 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     className={`w-[308px] p-2.5 max-h-[min(520px,calc(100dvh-2rem))] flex flex-col ${popoverClass} ${styles.submenuCorridor}`}
                   >
                     {activeSubmenu === 'modules' && (
-                      <div className="space-y-0.5">
-                        <div className="px-2 pb-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
-                          Control Centre Modules
-                        </div>
-                        {settingsModules.map((mod) => (
-                          <button
-                            key={mod.id}
-                            type="button"
-                            onClick={() => {
-                              handleClose();
-                              onOpenSettings(mod.id);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
-                          >
-                            <span className="w-7 h-7 rounded-lg bg-slate-900/4 dark:bg-white/8 flex items-center justify-center shrink-0">
-                              {mod.icon}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                                {mod.title}
+                      <div className="flex flex-col min-h-0 space-y-2.5 overflow-y-auto max-h-[min(500px,calc(100dvh-5rem))] pr-0.5 [scrollbar-width:thin]">
+                        {SETTINGS_GROUPS.map((grp, grpIdx) => {
+                          const items = settingsCatalog.filter((m) => m.groupId === grp.id);
+                          return (
+                            <div
+                              key={grp.id}
+                              className={
+                                grpIdx > 0
+                                  ? 'border-t border-slate-200/70 dark:border-white/10 pt-2 space-y-0.5'
+                                  : 'space-y-0.5'
+                              }
+                            >
+                              <div className="px-2 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                                {grp.label}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                                {mod.subtitle}
-                              </div>
+                              {items.map((mod) => (
+                                <button
+                                  key={mod.id}
+                                  type="button"
+                                  onClick={() => {
+                                    handleClose();
+                                    onOpenSettings(mod.id);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                                >
+                                  <span className="w-7 h-7 rounded-lg bg-slate-900/4 dark:bg-white/8 flex items-center justify-center shrink-0">
+                                    {sectionIcons[mod.id]}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                                      {mod.title}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                                      {mod.shortSubtitle}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))}
                             </div>
-                          </button>
-                        ))}
+                          );
+                        })}
                         {isSuperAdmin && (activeVertical === 'developer_os' || activeVertical === 'broker_os') && (
-                          <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
-                            <div className="px-2 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
-                              Studio Modules ({activeVertical === 'developer_os' ? 'Developer OS' : 'Channel Partner OS'})
+                          <div className="border-t border-slate-200/70 dark:border-white/10 pt-2 space-y-0.5">
+                            <div className="px-2 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                              Real Estate Tools ({activeVertical === 'developer_os' ? 'Developer OS' : 'Channel Partner OS'})
                             </div>
                             <div
                               data-testid="toggle-vastuflow-visibility-btn"
@@ -557,18 +566,18 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                               className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                                   Compliance &amp; Tax Rules
                                 </div>
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                                   India State Presets, Circle Rate &amp; RERA Caps
                                 </div>
                               </div>
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
                             </button>
                           </div>
                         )}
-                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -577,7 +586,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             }}
                             className="w-full py-1.5 text-center text-[12px] font-semibold text-[#008069] dark:text-emerald-400 hover:bg-slate-900/5 dark:hover:bg-white/6 rounded-xl transition-colors cursor-pointer"
                           >
-                            Open Full Settings Overview
+                            Open Full Settings
                           </button>
                         </div>
                       </div>
@@ -586,7 +595,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     {activeSubmenu === 'branches' && (
                       <div className="flex flex-col min-h-0 space-y-2">
                         <div className="px-1.5 flex items-center justify-between">
-                          <span className="text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          <span className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             Active Locations
                           </span>
                           <span className="text-[11px] text-slate-500 dark:text-zinc-400">
@@ -646,7 +655,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                   <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                                     {b.address}
                                   </div>
-                                  <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
                                     {b.chairsCount ?? b.unitsCount} Units · {b.city || 'Regional'}
                                   </div>
                                 </div>
@@ -682,7 +691,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     {activeSubmenu === 'os' && (
                       <div className="flex flex-col min-h-0 space-y-2">
                         <div className="flex items-center justify-between px-1">
-                          <span className="text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          <span className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             Operating Systems
                           </span>
                           <button
@@ -761,7 +770,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     {activeSubmenu === 'demo' && (
                       <div className="flex flex-col min-h-0 space-y-2.5 overflow-y-auto max-h-[420px] pr-0.5 [scrollbar-width:thin]">
                         <div>
-                          <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             Switch Plan Tier
                           </div>
                           <div className="grid grid-cols-3 gap-1">
@@ -785,7 +794,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                   }`}
                                 >
                                   <div className="text-[12px] font-semibold">{tier.label}</div>
-                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500">{tier.hint}</div>
+                                  <div className="text-[10px] text-slate-500 dark:text-zinc-400">{tier.hint}</div>
                                 </button>
                               );
                             })}
@@ -793,7 +802,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                         </div>
 
                         <div className="border-t border-slate-200/70 dark:border-white/10 pt-2">
-                          <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             User Persona
                           </div>
                           <div className="space-y-0.5">
@@ -820,7 +829,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                         </div>
 
                         <div className="border-t border-slate-200/70 dark:border-white/10 pt-2 space-y-2">
-                          <div className="px-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                          <div className="px-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             Dataset Size
                           </div>
                           <div
@@ -934,7 +943,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
                     {activeSubmenu === 'language' && (
                       <div className="space-y-1.5">
-                        <div className="px-1.5 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                        <div className="px-1.5 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                           System Display Language
                         </div>
 

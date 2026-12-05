@@ -19,8 +19,15 @@ import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
+import {
+  SETTINGS_GROUPS,
+  SettingsSectionId,
+  buildSettingsCatalog,
+  buildSettingsSearchItems
+} from '@/config/settingsCatalog';
 import { SectionRolesPermissions } from './RolesPermissionsSection';
 import { TeamRoutingChannelsCard } from './TeamRoutingChannelsCard';
+import { AiAgentsSettingsSection } from './AiAgentsSettingsSection';
 import {
   X,
   User,
@@ -83,15 +90,7 @@ import {
   Play
 } from 'lucide-react';
 
-export type SettingsSectionId =
-  | 'roles'
-  | 'clinic'
-  | 'integrations'
-  | 'billing'
-  | 'security'
-  | 'ai_receptionist'
-  | 'payments_gst'
-  | 'operating_hours';
+export type { SettingsSectionId };
 export type SectionId = 'profile' | SettingsSectionId;
 
 export interface PersonalProfileModalProps {
@@ -107,6 +106,8 @@ export interface SettingsModalProps {
   tenant: Tenant | null;
   isDarkMode?: boolean;
   initialSection?: SettingsSectionId | null;
+  initialAnchorId?: string | null;
+  initialSearchFocus?: boolean;
 }
 
 interface UserProfileModalProps {
@@ -115,6 +116,8 @@ interface UserProfileModalProps {
   tenant: Tenant | null;
   isDarkMode?: boolean;
   initialSection?: SectionId | null;
+  initialAnchorId?: string | null;
+  initialSearchFocus?: boolean;
 }
 
 interface NavCard {
@@ -257,7 +260,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   tenant,
   isDarkMode,
-  initialSection = null
+  initialSection = null,
+  initialAnchorId = null,
+  initialSearchFocus = false
 }) => {
   const {
     branches,
@@ -268,84 +273,195 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPresenceStatus,
     activeVertical,
     terminology,
-    verticalConfig
+    verticalConfig,
+    isSuperAdmin
   } = useBranch();
 
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection);
+  const [settingsQuery, setSettingsQuery] = useState('');
+  const [highlightedAnchor, setHighlightedAnchor] = useState<string | null>(initialAnchorId);
   const [presenceMenuOpen, setPresenceMenuOpen] = useState(false);
   const [presenceAnchorEl, setPresenceAnchorEl] = useState<HTMLElement | null>(null);
   const presenceMenuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const contentScrollRef = useRef<HTMLDivElement>(null);
 
-  // Synchronize activeSection whenever modal opens or initialSection changes (e.g. Wallet click direct routing)
+  // Synchronize activeSection & anchor whenever modal opens or props change
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
     queueMicrotask(() => {
-      if (active) setActiveSection(initialSection || null);
+      if (!active) return;
+      setActiveSection(initialSection || null);
+      setHighlightedAnchor(initialAnchorId || null);
+      if (initialSearchFocus) {
+        setSettingsQuery('');
+      }
     });
+    const focusTimer = initialSearchFocus
+      ? window.setTimeout(() => {
+          if (searchInputRef.current && window.innerWidth >= 768) {
+            searchInputRef.current.focus();
+          } else {
+            mobileSearchInputRef.current?.focus();
+          }
+        }, 60)
+      : null;
     return () => {
       active = false;
+      if (focusTimer) window.clearTimeout(focusTimer);
     };
-  }, [isOpen, initialSection]);
+  }, [isOpen, initialSection, initialAnchorId, initialSearchFocus]);
 
-  const navCards = useMemo<NavCard[]>(() => [
-    {
-      id: 'roles',
-      title: 'Roles & Permissions',
-      subtitle: `${terminology.staffLabelPlural} directory, role editor, ${verticalConfig.permissionModules.length}-module permissions & invitations.`,
-      icon: <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />,
-      iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800'
-    },
-    {
-      id: 'clinic',
-      title: terminology.orgLabelFull,
-      subtitle: `${terminology.orgLabel} identity, multi-branch topology, 7-step branch creation & legal compliance.`,
-      icon: <Building2 className="w-5 h-5 text-sky-600 dark:text-sky-400" />,
-      iconBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800'
-    },
-    {
-      id: 'integrations',
-      title: 'Integrations & Communication',
-      subtitle: 'Meta WhatsApp WABA, messaging limits, API registry & webhooks.',
-      icon: <MessageSquare className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
-      iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
-    },
-    {
-      id: 'billing',
-      title: 'Billing & Subscription',
-      subtitle: 'Current plan, branch quotas, prepaid credits, usage & invoices.',
-      icon: <Wallet className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
-      iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
-    },
-    {
-      id: 'security',
-      title: 'Security & Privacy',
-      subtitle: 'Authentication, active sessions, 2FA, data privacy & support access.',
-      icon: <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400" />,
-      iconBg: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
-    },
-    {
-      id: 'ai_receptionist',
-      title: 'Pipo Brain, Context & Habits',
-      subtitle: 'Context message count, wait time, human proxy toggle, AI habits & pasted knowledge base',
-      icon: <Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
-      iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
-    },
-    {
-      id: 'payments_gst',
-      title: 'Payments, UPI & GST Invoicing',
-      subtitle: 'UPI VPA, Razorpay keys, business GSTIN, invoice prefix and receipt footer',
-      icon: <CreditCard className="w-5 h-5 text-sky-600 dark:text-sky-400" />,
-      iconBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800'
-    },
-    {
-      id: 'operating_hours',
-      title: 'Operating Hours & Capacity',
-      subtitle: 'Business working hours, weekly closed days, holidays and chair/slot capacity',
-      icon: <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
-      iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+  // Smooth-scroll to and temporarily highlight a deep-linked sub-card
+  useEffect(() => {
+    if (!isOpen || !activeSection || !highlightedAnchor) return;
+    let clearTimer: number | null = null;
+    let ringTarget: HTMLElement | null = null;
+    const raf = window.requestAnimationFrame(() => {
+      const root = contentScrollRef.current;
+      if (!root) return;
+      const el = root.querySelector(`[data-settings-anchor="${highlightedAnchor}"]`) as HTMLElement | null;
+      if (el) {
+        ringTarget = el;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('ring-2', 'ring-[#0f766e]/40', 'dark:ring-teal-400/45');
+        clearTimer = window.setTimeout(() => {
+          el.classList.remove('ring-2', 'ring-[#0f766e]/40', 'dark:ring-teal-400/45');
+          setHighlightedAnchor(null);
+        }, 2200);
+      } else {
+        contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (clearTimer) window.clearTimeout(clearTimer);
+      if (ringTarget) {
+        ringTarget.classList.remove('ring-2', 'ring-[#0f766e]/40', 'dark:ring-teal-400/45');
+      }
+    };
+  }, [isOpen, activeSection, highlightedAnchor]);
+
+  // Keyboard navigation inside SettingsModal: '/' focuses search, 'Escape' clears query then closes
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (settingsQuery.trim()) {
+          e.preventDefault();
+          setSettingsQuery('');
+          return;
+        }
+        onClose();
+        return;
+      }
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+        e.preventDefault();
+        if (window.innerWidth >= 768) searchInputRef.current?.focus();
+        else mobileSearchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, settingsQuery, onClose]);
+
+  const sectionIcons = useMemo<Record<SettingsSectionId, { icon: React.ReactNode; iconBg: string }>>(
+    () => ({
+      roles: {
+        icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+        iconBg: 'bg-indigo-50 dark:bg-white/[0.06] border-indigo-200 dark:border-white/[0.12]'
+      },
+      clinic: {
+        icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+        iconBg: 'bg-sky-50 dark:bg-white/[0.06] border-sky-200 dark:border-white/[0.12]'
+      },
+      integrations: {
+        icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-white/[0.06] border-teal-200 dark:border-white/[0.12]'
+      },
+      billing: {
+        icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+        iconBg: 'bg-amber-50 dark:bg-white/[0.06] border-amber-200 dark:border-white/[0.12]'
+      },
+      security: {
+        icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+        iconBg: 'bg-rose-50 dark:bg-white/[0.06] border-rose-200 dark:border-white/[0.12]'
+      },
+      ai_receptionist: {
+        icon: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+      },
+      ai_keys: {
+        icon: <Key className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+      },
+      payments_gst: {
+        icon: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+        iconBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800'
+      },
+      operating_hours: {
+        icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+        iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+      }
+    }),
+    []
+  );
+
+  const settingsCatalog = useMemo(
+    () => buildSettingsCatalog(terminology, verticalConfig),
+    [terminology, verticalConfig]
+  );
+  const deepSearchItems = useMemo(
+    () => buildSettingsSearchItems(terminology, verticalConfig),
+    [terminology, verticalConfig]
+  );
+
+  const navCards = useMemo<NavCard[]>(
+    () =>
+      settingsCatalog.map((item) => ({
+        id: item.id,
+        title: item.title,
+        subtitle: item.shortSubtitle,
+        icon: sectionIcons[item.id].icon,
+        iconBg: sectionIcons[item.id].iconBg
+      })),
+    [settingsCatalog, sectionIcons]
+  );
+
+  const normalizedQuery = settingsQuery.trim().toLowerCase();
+  const filteredModules = useMemo(() => {
+    if (!normalizedQuery) return settingsCatalog;
+    return settingsCatalog.filter(
+      (mod) =>
+        mod.title.toLowerCase().includes(normalizedQuery) ||
+        mod.shortSubtitle.toLowerCase().includes(normalizedQuery) ||
+        mod.keywords.some((kw) => kw.includes(normalizedQuery))
+    );
+  }, [settingsCatalog, normalizedQuery]);
+
+  const filteredDeepItems = useMemo(() => {
+    if (!normalizedQuery) return [];
+    return deepSearchItems.filter(
+      (entry) =>
+        entry.title.toLowerCase().includes(normalizedQuery) ||
+        entry.subtitle.toLowerCase().includes(normalizedQuery) ||
+        entry.sectionTitle.toLowerCase().includes(normalizedQuery) ||
+        entry.keywords.some((kw) => kw.includes(normalizedQuery))
+    );
+  }, [deepSearchItems, normalizedQuery]);
+
+  const handleSelectSection = (sectionId: SettingsSectionId | null, anchorId?: string | null) => {
+    setActiveSection(sectionId);
+    setHighlightedAnchor(anchorId || null);
+    if (!anchorId) {
+      contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  ], [terminology, verticalConfig]);
+  };
 
   // Close presence menu on outside click
   useEffect(() => {
@@ -380,6 +496,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const currentPresence = presenceLabels[normalizedPresenceStatus] || presenceLabels.online;
   const adminName = selectedPersona.name;
   const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
+  const effectiveUserRole =
+    (typeof window !== 'undefined' ? window.localStorage.getItem('tharo_user_role') : null) ||
+    (isSuperAdmin ? 'SUPER_ADMIN' : selectedPersona.role);
 
   return (
     <>
@@ -390,32 +509,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         className="fixed inset-0 z-40 bg-transparent"
       />
 
-      {/* Side-Anchored Settings Control Centre Sheet */}
+      {/* Side-Anchored Settings Split Sheet */}
       <div
         role="dialog"
         aria-modal="false"
         aria-label="Workspace Settings"
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-3 bottom-3 lg:w-[min(860px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
+        className="fixed z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-3 bottom-3 lg:w-[min(940px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
         {/* Settings Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-[#008069] text-white flex items-center justify-center font-semibold text-base shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#008069] text-white flex items-center justify-center font-semibold text-sm shrink-0">
               {dynamicInitials}
             </div>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white leading-tight truncate">
-                  {adminName}
+                  {activeSection ? navCards.find((c) => c.id === activeSection)?.title || 'Settings' : 'Settings'}
                 </h2>
                 <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
                   {selectedPersona.role}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
                 <span className="flex items-center gap-1 truncate text-[11.5px]">
                   <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
                   <span className="font-medium text-slate-700 dark:text-zinc-300 truncate">
@@ -423,7 +542,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </span>
                 </span>
                 <span className="hidden sm:inline">·</span>
-                <span className="hidden sm:inline text-[11px]">Settings & Control Centre</span>
+                <span className="hidden sm:inline text-[11px] truncate">{adminName}</span>
               </div>
             </div>
           </div>
@@ -497,107 +616,364 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {/* ── MODAL BODY: 8-CARD CONTROL CENTRE GRID OR ACTIVE SECTION VIEW ── */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {activeSection === null ? (
-            /* ── CLICKABLE SETTINGS NAVIGATION CARDS ── */
-            <div className="space-y-4 animate-in fade-in duration-150">
-              <div>
-                <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white">
-                  Super Admin Settings & Control Centre
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Select an administrative management module below to configure your {terminology.orgLabel.toLowerCase()} operations
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {navCards.map((card) => (
+        {/* ── MODAL BODY: DESKTOP SPLIT SIDEBAR + SEARCHABLE CONTENT PANE ── */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          {/* Persistent Left Sidebar (md+) with Search Bar */}
+          <aside
+            aria-label="Settings Categories"
+            className="hidden md:flex md:w-[256px] shrink-0 flex-col border-r border-slate-200/70 dark:border-white/[0.08] bg-[#eef1f6]/65 dark:bg-[#14161c]/85"
+          >
+            {/* Sidebar Optical Search Field */}
+            <div className="p-3 border-b border-slate-200/60 dark:border-white/[0.08] shrink-0">
+              <div className="group/search relative flex items-center h-8 rounded-xl salon-tahoe-search-well transition-all duration-150">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 group-hover/search:text-slate-600 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-focus-within/search:text-zinc-200 pointer-events-none transition-colors duration-150" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={settingsQuery}
+                  onChange={(e) => setSettingsQuery(e.target.value)}
+                  placeholder="Search settings"
+                  aria-label="Search settings"
+                  data-testid="settings-sidebar-search"
+                  className={`w-full h-full bg-transparent pl-8 ${
+                    settingsQuery ? 'pr-7' : 'pr-2.5'
+                  } rounded-xl text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none`}
+                />
+                {settingsQuery && (
                   <button
-                    key={card.id}
                     type="button"
-                    onClick={() => setActiveSection(card.id)}
-                    className="group relative p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex flex-col justify-between min-h-[135px]"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setSettingsQuery('')}
+                    aria-label="Clear settings search"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 flex items-center justify-center text-slate-600 dark:text-zinc-200 transition cursor-pointer"
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${card.iconBg}`}>
-                          {card.icon}
-                        </div>
-                        <div className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-400 transition-colors">
-                          <ChevronRight className="w-4 h-4" />
-                        </div>
-                      </div>
-
-                      <h4 className="font-semibold text-sm text-slate-900 dark:text-white group-hover:text-[#0f766e] dark:group-hover:text-teal-400 transition-colors">
-                        {card.title}
-                      </h4>
-                      <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed line-clamp-2">
-                        {card.subtitle}
-                      </p>
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] mt-3 flex items-center justify-between text-[11px] text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-400 font-semibold transition-colors">
-                      <span>Open Control</span>
-                      <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </div>
+                    <X className="w-2.5 h-2.5 stroke-[2.5]" />
                   </button>
-                ))}
+                )}
               </div>
             </div>
-          ) : (
-            /* ── ACTIVE SECTION VIEW WITH BACK TO SETTINGS BUTTON ── */
-            <div className="space-y-5 animate-in fade-in duration-150">
-              {/* Back to All Settings Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection(null)}
-                  className="flex items-center gap-1.5 h-8 px-3 rounded-xl bg-slate-900/6 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back to All Settings</span>
-                </button>
 
-                <div className="text-right">
-                  <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
-                    Control Centre Module
-                  </span>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    {navCards.find((c) => c.id === activeSection)?.title}
+            {/* Sidebar Category List or Filtered Search Results */}
+            <nav className="flex-1 overflow-y-auto p-2.5 space-y-3 [scrollbar-width:thin]">
+              {!normalizedQuery ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSection(null)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeSection === null
+                        ? 'bg-white dark:bg-white/[0.12] text-[#0f766e] dark:text-teal-300 shadow-2xs border border-slate-200/80 dark:border-white/[0.10]'
+                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <Settings className="w-4 h-4 shrink-0" />
+                    <span>All Settings</span>
+                  </button>
+
+                  {SETTINGS_GROUPS.map((grp) => {
+                    const items = settingsCatalog.filter((m) => m.groupId === grp.id);
+                    return (
+                      <div key={grp.id} className="space-y-1">
+                        <div className="px-2.5 pt-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                          {grp.label}
+                        </div>
+                        {items.map((mod) => {
+                          const isSelected = activeSection === mod.id;
+                          return (
+                            <button
+                              key={mod.id}
+                              type="button"
+                              onClick={() => handleSelectSection(mod.id)}
+                              data-testid={`settings-sidebar-${mod.id}`}
+                              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[12px] transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-white dark:bg-white/[0.12] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs border border-slate-200/80 dark:border-white/[0.10]'
+                                  : 'text-slate-700 dark:text-zinc-300 font-medium hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="shrink-0">{sectionIcons[mod.id].icon}</span>
+                              <span className="whitespace-normal break-words leading-snug">{mod.title}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                <div className="space-y-3">
+                  {filteredModules.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="px-2 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Sections ({filteredModules.length})
+                      </div>
+                      {filteredModules.map((mod) => {
+                        const isSelected = activeSection === mod.id;
+                        return (
+                          <button
+                            key={mod.id}
+                            type="button"
+                            onClick={() => handleSelectSection(mod.id)}
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[12px] transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-white dark:bg-white/[0.12] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs border border-slate-200/80 dark:border-white/[0.10]'
+                                : 'text-slate-700 dark:text-zinc-300 font-medium hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <span className="shrink-0">{sectionIcons[mod.id].icon}</span>
+                            <span className="whitespace-normal break-words leading-snug">{mod.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {filteredDeepItems.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="px-2 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Direct Settings ({filteredDeepItems.length})
+                      </div>
+                      {filteredDeepItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectSection(item.sectionId, item.anchorId)}
+                          className="w-full px-2.5 py-2 rounded-xl text-left hover:bg-slate-900/5 dark:hover:bg-white/[0.06] transition-colors cursor-pointer space-y-0.5"
+                        >
+                          <div className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                            {item.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                            in {item.sectionTitle}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {filteredModules.length === 0 && filteredDeepItems.length === 0 && (
+                    <div className="px-2.5 py-6 text-center space-y-2">
+                      <p className="text-xs text-slate-500 dark:text-zinc-400">
+                        No settings matched &ldquo;{settingsQuery.trim()}&rdquo;
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsQuery('')}
+                        className="h-7 px-3 rounded-lg bg-slate-900/6 dark:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                      >
+                        Clear Search
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </nav>
+          </aside>
+
+          {/* Right Content Detail Area */}
+          <div ref={contentScrollRef} className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
+            {activeSection === null ? (
+              <div className="space-y-5 animate-in fade-in duration-150">
+                {/* Mobile Search Field (< md) */}
+                <div className="md:hidden">
+                  <div className="group/search relative flex items-center h-9 rounded-xl salon-tahoe-search-well transition-all duration-150">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-focus-within/search:text-zinc-200 pointer-events-none" />
+                    <input
+                      ref={mobileSearchInputRef}
+                      type="text"
+                      value={settingsQuery}
+                      onChange={(e) => setSettingsQuery(e.target.value)}
+                      placeholder="Search settings (GST, WhatsApp, API key)"
+                      aria-label="Search settings"
+                      className={`w-full h-full bg-transparent pl-8 ${
+                        settingsQuery ? 'pr-7' : 'pr-3'
+                      } rounded-xl text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none`}
+                    />
+                    {settingsQuery && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setSettingsQuery('')}
+                        aria-label="Clear settings search"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-300/75 dark:bg-white/16 flex items-center justify-center text-slate-600 dark:text-zinc-200 cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5 stroke-[2.5]" />
+                      </button>
+                    )}
                   </div>
                 </div>
-              </div>
 
-              {/* Render Selected Section */}
-              {activeSection === 'roles' && <SectionRolesPermissions />}
-              {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
-              {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
-              {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
-              {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
-              {activeSection === 'ai_receptionist' && <SectionAIReceptionist tenant={tenant} />}
-              {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
-              {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
-            </div>
-          )}
+                <div>
+                  <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white">
+                    {normalizedQuery ? `Search Results for "${settingsQuery.trim()}"` : 'All Workspace Settings'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    {normalizedQuery
+                      ? 'Pick a matching section or jump directly to the specific configuration card'
+                      : `Manage your ${terminology.orgLabel.toLowerCase()} locations, team access, AI, WhatsApp, billing & security`}
+                  </p>
+                </div>
+
+                {/* Direct Deep-Setting Jump Results (when searching) */}
+                {normalizedQuery && filteredDeepItems.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                      Direct Setting Matches
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {filteredDeepItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectSection(item.sectionId, item.anchorId)}
+                          className="group p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-[#0f766e]/40 dark:hover:border-teal-500/40 text-left transition-colors cursor-pointer flex items-start justify-between gap-2.5"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-[13px] font-semibold text-slate-900 dark:text-white group-hover:text-[#0f766e] dark:group-hover:text-teal-400 whitespace-normal break-words leading-snug">
+                              {item.title}
+                            </div>
+                            <div className="text-[11px] font-medium text-[#0f766e] dark:text-teal-400">
+                              {item.sectionTitle}
+                            </div>
+                            <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-relaxed">
+                              {item.subtitle}
+                            </p>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-400 shrink-0 mt-0.5" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Grouped Section Cards */}
+                {filteredModules.length > 0 ? (
+                  <div className="space-y-5">
+                    {SETTINGS_GROUPS.map((grp) => {
+                      const groupMods = filteredModules.filter((m) => m.groupId === grp.id);
+                      if (groupMods.length === 0) return null;
+                      return (
+                        <div key={grp.id} className="space-y-2.5">
+                          <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                            {grp.label}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {groupMods.map((mod) => {
+                              const visual = sectionIcons[mod.id];
+                              return (
+                                <button
+                                  key={mod.id}
+                                  type="button"
+                                  onClick={() => handleSelectSection(mod.id)}
+                                  className="group p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex items-start gap-3"
+                                >
+                                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${visual.iconBg}`}>
+                                    {visual.icon}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <h4 className="font-semibold text-sm text-slate-900 dark:text-white group-hover:text-[#0f766e] dark:group-hover:text-teal-400 transition-colors whitespace-normal break-words leading-snug">
+                                        {mod.title}
+                                      </h4>
+                                      <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-400 shrink-0" />
+                                    </div>
+                                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed whitespace-normal break-words">
+                                      {mod.shortSubtitle}
+                                    </p>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : normalizedQuery && filteredDeepItems.length === 0 ? (
+                  <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 text-center space-y-2.5">
+                    <p className="text-sm font-semibold text-slate-800 dark:text-zinc-200">
+                      No settings found for &ldquo;{settingsQuery.trim()}&rdquo;
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400">
+                      Try searching for WhatsApp, GSTIN, Razorpay, Round Robin, Holidays, 2FA, or API keys.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsQuery('')}
+                      className="h-8 px-3.5 rounded-xl bg-slate-900/6 dark:bg-white/10 hover:bg-slate-900/12 text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                    >
+                      Show All Settings
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              /* ── ACTIVE SECTION VIEW ── */
+              <div className="space-y-4 animate-in fade-in duration-150">
+                {/* Mobile Back Bar + Desktop Section Subheader */}
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSection(null)}
+                    className="md:hidden flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-slate-900/6 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>All Settings</span>
+                  </button>
+
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white leading-tight">
+                      {navCards.find((c) => c.id === activeSection)?.title}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
+                      {navCards.find((c) => c.id === activeSection)?.subtitle}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Render Selected Section */}
+                {activeSection === 'roles' && (
+                  <div data-settings-anchor="roles-permissions">
+                    <SectionRolesPermissions />
+                  </div>
+                )}
+                {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
+                {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
+                {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
+                {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
+                {activeSection === 'ai_receptionist' && (
+                  <SectionAIReceptionist
+                    tenant={tenant}
+                    onOpenAiKeys={() => handleSelectSection('ai_keys')}
+                  />
+                )}
+                {activeSection === 'ai_keys' && (
+                  <AiAgentsSettingsSection tenant={tenant} userRole={effectiveUserRole} />
+                )}
+                {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
+                {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* ── MODAL FOOTER ── */}
-        {activeSection !== null && (
-          <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between shrink-0">
-            <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium">
-              Active Context: <span className="font-semibold text-slate-800 dark:text-zinc-200">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveSection(null)}
-              className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>Back to Settings Cards</span>
-            </button>
+        {/* ── CALM MODAL FOOTER ── */}
+        <div className="px-5 py-2.5 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
+          <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+            Active Location:{' '}
+            <span className="font-semibold text-slate-800 dark:text-zinc-200">
+              {currentBranch?.name || terminology.orgEntityNameDefault}
+            </span>
           </div>
-        )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-8 px-4 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 font-semibold text-xs transition cursor-pointer shrink-0"
+          >
+            Done
+          </button>
+        </div>
       </div>
     </>
   );
@@ -608,7 +984,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onClose,
   tenant,
   isDarkMode,
-  initialSection = null
+  initialSection = null,
+  initialAnchorId = null,
+  initialSearchFocus = false
 }) => {
   if (initialSection === 'profile') {
     return (
@@ -628,6 +1006,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       tenant={tenant}
       isDarkMode={isDarkMode}
       initialSection={initialSection as SettingsSectionId | null}
+      initialAnchorId={initialAnchorId}
+      initialSearchFocus={initialSearchFocus}
     />
   );
 };
@@ -840,7 +1220,7 @@ function SectionPersonalProfile({
                   {liveInitials}
                 </div>
               )}
-              <span className="absolute -bottom-1 -right-1 text-[8.5px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900 text-white border border-white dark:border-zinc-800">
+              <span className="absolute -bottom-1 -right-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900 text-white border border-white dark:border-zinc-800">
                 {selectedBadge}
               </span>
             </div>
@@ -1930,7 +2310,10 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
         </div>
       ) : (
         /* ── BRANCH LIST & TOPOLOGY (CRUD View) ── */
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+        <div
+          data-settings-anchor="clinic-branches"
+          className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        >
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
             <div>
               <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
@@ -2109,9 +2492,9 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     if (!tenant?.id) return;
     try {
       const [keysRes, hooksRes, slaRes] = await Promise.all([
-        apiClient<{ keys?: any[] }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] })),
-        apiClient<{ webhooks?: any[]; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] })),
-        apiClient<{ breachedCount?: number; breachedCustomers?: any[] }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] })),
+        apiClient<{ keys?: typeof apiKeys }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] })),
+        apiClient<{ webhooks?: typeof webhooks; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] })),
+        apiClient<{ breachedCount?: number; breachedCustomers?: typeof slaBreachedCustomers }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] })),
       ]);
       setApiKeys(Array.isArray(keysRes?.keys) ? keysRes.keys : []);
       setWebhooks(Array.isArray(hooksRes?.webhooks) ? hooksRes.webhooks : []);
@@ -2135,15 +2518,15 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     setIsCreatingKey(true);
     setDevError(null);
     try {
-      const res = await apiClient<{ apiKey: string; keyRecord: any }>('/api/developer/keys', {
+      const res = await apiClient<{ apiKey: string; keyRecord: Record<string, unknown> }>('/api/developer/keys', {
         method: 'POST',
         body: JSON.stringify({ tenantId: tenant.id, name: newKeyName.trim() }),
       });
       if (res?.apiKey) setNewlyCreatedSecret(res.apiKey);
       setNewKeyName('');
       await loadDeveloperHub();
-    } catch (err: any) {
-      setDevError(err?.message || 'Could not create API key');
+    } catch (err: unknown) {
+      setDevError(err instanceof Error ? err.message : 'Could not create API key');
     } finally {
       setIsCreatingKey(false);
     }
@@ -2154,8 +2537,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     try {
       await apiClient(`/api/developer/keys/${keyId}?tenantId=${tenant.id}`, { method: 'DELETE' });
       await loadDeveloperHub();
-    } catch (err: any) {
-      setDevError(err?.message || 'Could not revoke API key');
+    } catch (err: unknown) {
+      setDevError(err instanceof Error ? err.message : 'Could not revoke API key');
     }
   };
 
@@ -2177,8 +2560,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
       setNewHookName('');
       setNewHookUrl('');
       await loadDeveloperHub();
-    } catch (err: any) {
-      setDevError(err?.message || 'Could not register outbound webhook');
+    } catch (err: unknown) {
+      setDevError(err instanceof Error ? err.message : 'Could not register outbound webhook');
     } finally {
       setIsAddingHook(false);
     }
@@ -2219,8 +2602,11 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
           : `Failed (${r?.error || r?.statusCode || 'error'})`,
       }));
       await loadDeveloperHub();
-    } catch (err: any) {
-      setWebhookPingFeedback((prev) => ({ ...prev, [hookId]: err?.message || 'Ping failed' }));
+    } catch (err: unknown) {
+      setWebhookPingFeedback((prev) => ({
+        ...prev,
+        [hookId]: err instanceof Error ? err.message : 'Ping failed',
+      }));
     }
   };
 
@@ -2242,16 +2628,25 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   };
 
   const API_REGISTRY = [
+    { name: 'API Health & Scope Check', method: 'GET', endpoint: '/api/v1/health', status: 'API Key', purpose: 'Verify API key validity, active tenant scope, and Kernel API version' },
     { name: 'Send WhatsApp Message / Template', method: 'POST', endpoint: '/api/v1/messages/send', status: 'API Key', purpose: 'Send 24h replies or Meta templates via X-API-Key' },
     { name: 'Send Native WhatsApp Flow', method: 'POST', endpoint: '/api/v1/flows/:id/send', status: 'API Key', purpose: 'Dispatch booking or intake Flow directly to a customer' },
+    { name: 'List WhatsApp Flows', method: 'GET', endpoint: '/api/v1/flows', status: 'API Key', purpose: 'Query published WhatsApp Flows and submission counts' },
     { name: 'Customers CRM Upsert & Query', method: 'GET / POST', endpoint: '/api/v1/customers', status: 'API Key', purpose: 'Sync contacts, tags, and SLA breach queue' },
-    { name: 'Group AI Summary Digest', method: 'GET', endpoint: '/api/v1/groups/:id/ai-summary', status: 'API Key', purpose: 'Fetch AI topic & action-item summary for any group' }
+    { name: 'List Broadcast Campaigns', method: 'GET', endpoint: '/api/v1/campaigns', status: 'API Key', purpose: 'Fetch broadcast campaigns and live delivery telemetry counts' },
+    { name: 'List WhatsApp Groups', method: 'GET', endpoint: '/api/v1/groups', status: 'API Key', purpose: 'Retrieve active WhatsApp groups, invite links, and participants' },
+    { name: 'Group AI Summary Digest', method: 'GET', endpoint: '/api/v1/groups/:id/ai-summary', status: 'API Key', purpose: 'Fetch AI topic & action-item summary for any group' },
+    { name: '1:1 Chat AI Summary Digest', method: 'GET', endpoint: '/api/v1/customers/:id/ai-summary', status: 'API Key', purpose: 'Fetch Pipo-credit-gated AI summary & next actions for a 1:1 thread' },
+    { name: 'Organization Channel Profile', method: 'GET', endpoint: '/api/v1/organization/channel/profile', status: 'API Key', purpose: 'Fetch linked WABA channel profiles, quality ratings, and tier limits' }
   ];
 
   return (
     <div className="space-y-4">
       {/* Meta WhatsApp Production Identifiers Card */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
+      <div
+        data-settings-anchor="integrations-waba"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
@@ -2266,47 +2661,51 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1">
-            <div className="text-[10px] font-bold uppercase text-slate-400">WABA Account ID</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs tabular-nums">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">WABA Account ID</div>
             <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
               <span>WABA-992019482019</span>
               <button
                 type="button"
                 onClick={() => handleCopy('WABA-992019482019', 'waba')}
-                className="text-slate-400 hover:text-[#008069] transition cursor-pointer"
+                aria-label="Copy WABA Account ID"
+                data-tahoe-tooltip={copiedKey === 'waba' ? 'Copied' : 'Copy ID'}
+                className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
               >
                 {copiedKey === 'waba' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1">
-            <div className="text-[10px] font-bold uppercase text-slate-400">Phone Number ID (Graph Sender)</div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Phone Number ID (Graph Sender)</div>
             <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
               <span>PNID-108293740192</span>
               <button
                 type="button"
                 onClick={() => handleCopy('PNID-108293740192', 'pnid')}
-                className="text-slate-400 hover:text-[#008069] transition cursor-pointer"
+                aria-label="Copy Phone Number ID"
+                data-tahoe-tooltip={copiedKey === 'pnid' ? 'Copied' : 'Copy ID'}
+                className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
               >
                 {copiedKey === 'pnid' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1">
-            <div className="text-[10px] font-bold uppercase text-slate-400">Verified WhatsApp Number</div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Verified WhatsApp Number</div>
             <div className="flex items-center justify-between">
               <span className="font-mono font-bold text-slate-900 dark:text-white">+91 98765 43210</span>
-              <span className="text-[10px] font-bold text-emerald-600">OBA Approved</span>
+              <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">OBA Approved</span>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1">
-            <div className="text-[10px] font-bold uppercase text-slate-400">Meta Messaging Limit</div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Meta Messaging Limit</div>
             <div className="font-bold text-slate-900 dark:text-white">Tier 10K (10,000 / 24h)</div>
-            <div className="text-[10.5px] text-slate-500">428 / 10,000 unique recipients used (4.28%)</div>
+            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">428 / 10,000 unique recipients used (4.28%)</div>
           </div>
         </div>
 
@@ -2455,7 +2854,10 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
       </div>
 
       {/* Outbound Webhooks Manager */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
+      <div
+        data-settings-anchor="integrations-webhooks"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
+      >
         <div>
           <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
             Outbound Webhooks (`X-Tharo-Signature`)
@@ -2596,11 +2998,11 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
             </p>
           </div>
           <SettingsSwitch
-            checked={(settingsData.settings as any).slaAlertsEnabled !== false}
+            checked={settingsData.settings.slaAlertsEnabled !== false}
             onChange={(next) =>
               setSettingsData((prev) => ({
                 ...prev,
-                settings: { ...prev.settings, slaAlertsEnabled: next } as any,
+                settings: { ...prev.settings, slaAlertsEnabled: next },
               }))
             }
             label="Enable SLA Breach Alerts"
@@ -2649,11 +3051,11 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="text"
-              value={(settingsData.settings as any).slaEscalationPhone || ''}
+              value={settingsData.settings.slaEscalationPhone || ''}
               onChange={(e) =>
                 setSettingsData((prev) => ({
                   ...prev,
-                  settings: { ...prev.settings, slaEscalationPhone: e.target.value } as any,
+                  settings: { ...prev.settings, slaEscalationPhone: e.target.value },
                 }))
               }
               placeholder="+9198XXXXXXXX"
@@ -2689,8 +3091,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
                   {
                     settings: {
                       slaThresholdMinutes: settingsData.settings.slaThresholdMinutes,
-                      slaAlertsEnabled: (settingsData.settings as any).slaAlertsEnabled !== false,
-                      slaEscalationPhone: (settingsData.settings as any).slaEscalationPhone || '',
+                      slaAlertsEnabled: settingsData.settings.slaAlertsEnabled !== false,
+                      slaEscalationPhone: settingsData.settings.slaEscalationPhone || '',
                     },
                   },
                   'SLA alert settings saved'
@@ -2730,18 +3132,20 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
       </div>
 
       {/* Opt-In Team Routing, Chat Visibility & Multi-Number CoEx */}
-      <TeamRoutingChannelsCard
-        tenant={tenant}
-        settings={settingsData.settings}
-        onUpdateSettings={(patch) =>
-          setSettingsData((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, ...patch },
-          }))
-        }
-        onSaveSettings={saveSlaSection}
-        saving={savingSla}
-      />
+      <div data-settings-anchor="integrations-routing-channels">
+        <TeamRoutingChannelsCard
+          tenant={tenant}
+          settings={settingsData.settings}
+          onUpdateSettings={(patch) =>
+            setSettingsData((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, ...patch },
+            }))
+          }
+          onSaveSettings={saveSlaSection}
+          saving={savingSla}
+        />
+      </div>
     </div>
   );
 }
@@ -2984,7 +3388,10 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
       )}
 
       {/* Current Plan Overview Card */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-3">
+      <div
+        data-settings-anchor="billing-plan-wallet"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-3"
+      >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div>
             <div className="text-base font-semibold text-slate-900 dark:text-zinc-100">
@@ -3297,8 +3704,51 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 // 6. SECTION: SECURITY & PRIVACY (Section 11: Preserved Intact)
 // Kept clean: No session timeout, no audit log inside profile
 // ─────────────────────────────────────────────────────────────────────────────
+interface UnmaskAuditLogRecord {
+  _id: string;
+  userId?: string;
+  userName: string;
+  customerId: string;
+  fieldType: string;
+  messageId?: string;
+  reason?: string;
+  ip?: string;
+  createdAt: string;
+}
+
 function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const [unmaskLogs, setUnmaskLogs] = useState<UnmaskAuditLogRecord[]>([]);
+  const [unmaskTotal, setUnmaskTotal] = useState(0);
+  const [loadingUnmaskLogs, setLoadingUnmaskLogs] = useState(false);
+  const [unmaskLogsError, setUnmaskLogsError] = useState<string | null>(null);
+
+  const loadUnmaskAuditLogs = useCallback(async () => {
+    if (!tenant?.id) return;
+    setLoadingUnmaskLogs(true);
+    setUnmaskLogsError(null);
+    try {
+      const res = await apiClient<{ logs?: UnmaskAuditLogRecord[]; total?: number }>(
+        '/api/customers/audit-logs/unmask?limit=50'
+      );
+      setUnmaskLogs(Array.isArray(res?.logs) ? res.logs : []);
+      setUnmaskTotal(Number(res?.total || 0));
+    } catch (err: unknown) {
+      setUnmaskLogs([]);
+      setUnmaskLogsError(err instanceof Error ? err.message : 'Unable to load unmask audit trail');
+    } finally {
+      setLoadingUnmaskLogs(false);
+    }
+  }, [tenant?.id]);
+
+  useEffect(() => {
+    const timer = Promise.resolve().then(() => {
+      void loadUnmaskAuditLogs();
+    });
+    return () => {
+      void timer;
+    };
+  }, [loadUnmaskAuditLogs]);
 
   const ACTIVE_SESSIONS = [
     { device: 'MacBook Pro 16" (Sonoma 14.5)', browser: 'Chrome 126.0 (Apple Silicon)', ip: '103.21.144.92 (Calicut, India)', isCurrent: true, lastActive: 'Active Now' },
@@ -3336,7 +3786,10 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
       )}
 
       {/* Two-Factor Authentication Card */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+      <div
+        data-settings-anchor="security-2fa"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+      >
         <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div>
             <div className="flex items-center gap-2">
@@ -3419,6 +3872,121 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
           ))}
         </div>
       </div>
+
+      {/* Read-Only PII Unmask Audit Trail */}
+      <div
+        data-settings-anchor="security-pii-audit"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <Eye className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                PII Unmask Audit Trail
+              </h4>
+              {unmaskTotal > 0 && (
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                  ({unmaskTotal})
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Immutable read-only log of staff reveals for masked phone numbers and PII/PHI fields
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadUnmaskAuditLogs()}
+            disabled={loadingUnmaskLogs}
+            className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3 h-3 ${loadingUnmaskLogs ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        {unmaskLogsError && (
+          <div className="px-3 py-2 rounded-xl text-xs font-medium bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-amber-900 dark:text-amber-200">
+            {unmaskLogsError}
+          </div>
+        )}
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/40 dark:bg-white/[0.02]">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Timestamp
+                </th>
+                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Staff Member
+                </th>
+                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Field Type
+                </th>
+                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Customer Ref
+                </th>
+                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Reason &amp; IP
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+              {loadingUnmaskLogs ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
+                  >
+                    Loading PII unmask audit trail
+                  </td>
+                </tr>
+              ) : unmaskLogs.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
+                  >
+                    No PII unmask events recorded yet
+                  </td>
+                </tr>
+              ) : (
+                unmaskLogs.map((entry) => (
+                  <tr
+                    key={entry._id}
+                    className="hover:bg-white/80 dark:hover:bg-white/[0.03] transition-colors"
+                  >
+                    <td className="px-3 py-2.5 text-center align-middle text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                      {new Date(entry.createdAt).toLocaleString()}
+                    </td>
+                    <td className="px-3 py-2.5 text-left align-middle font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                      {entry.userName || 'Unknown Staff'}
+                    </td>
+                    <td className="px-3 py-2.5 text-center align-middle">
+                      <span className="inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200">
+                        {entry.fieldType || 'all'}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-center align-middle font-mono text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                      {entry.customerId ? String(entry.customerId).slice(-8) : '—'}
+                    </td>
+                    <td className="px-3 py-2.5 text-left align-middle text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                      <div>{entry.reason || 'Manual unmask reveal'}</div>
+                      {entry.ip && (
+                        <div className="text-[10.5px] font-mono text-slate-400 dark:text-zinc-500 tabular-nums">
+                          IP: {entry.ip}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
@@ -3426,8 +3994,13 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
 interface TenantOperationalSettingsPayload {
   settings: {
     slaThresholdMinutes: number;
+    slaAlertsEnabled?: boolean;
+    slaEscalationPhone?: string;
     autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
     roundRobinOnlineOnly?: boolean;
+    slaAutoReassignEnabled?: boolean;
+    slaReassignMinutes?: number;
+    missedCallWhatsappFallbackEnabled?: boolean;
     multiNumberEnabled?: boolean;
     leadAssignmentEnabled?: boolean;
     chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
@@ -3448,7 +4021,7 @@ interface TenantOperationalSettingsPayload {
   };
   aiConfig: {
     enabled: boolean;
-    provider: 'gemini' | 'groq' | 'openai' | 'custom';
+    provider: 'gemini' | 'groq' | 'openai' | 'anthropic' | 'custom';
     model: string;
     customEndpoint: string;
     customApiKey?: string;
@@ -3508,6 +4081,9 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       slaThresholdMinutes: 15,
       autoAssignPolicy: 'round_robin',
       roundRobinOnlineOnly: false,
+      slaAutoReassignEnabled: false,
+      slaReassignMinutes: 5,
+      missedCallWhatsappFallbackEnabled: true,
       multiNumberEnabled: false,
       leadAssignmentEnabled: false,
       chatVisibilityMode: 'all_team',
@@ -3525,7 +4101,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     aiConfig: {
       enabled: true,
       provider: 'gemini',
-      model: 'gemini-3.1-flash-lite',
+      model: '',
       customEndpoint: '',
       customApiKey: '',
       hasCustomApiKey: false,
@@ -3680,7 +4256,13 @@ function getStarterKnowledgeBase(vertical?: string): string {
 - Parking & Insurance: Basement visitor parking available. Cashless reimbursement invoices provided for all treatments.`;
 }
 
-function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
+function SectionAIReceptionist({
+  tenant,
+  onOpenAiKeys
+}: {
+  tenant: Tenant | null;
+  onOpenAiKeys?: () => void;
+}) {
   const { terminology, activeVertical } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
 
@@ -3757,8 +4339,8 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
         }
       );
       setTestResult(res);
-    } catch (err: any) {
-      setTestError(err?.message || 'Failed to test AI Brain');
+    } catch (err: unknown) {
+      setTestError(err instanceof Error ? err.message : 'Failed to test AI Brain');
     } finally {
       setIsTestingBrain(false);
     }
@@ -3800,6 +4382,28 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
 
   return (
     <form onSubmit={handleSave} className="space-y-4">
+      {onOpenAiKeys && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/95 dark:bg-white/[0.04] border border-slate-200/85 dark:border-white/[0.10] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Key className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400 shrink-0" />
+              <span>AI Keys &amp; Agent Studio</span>
+            </div>
+            <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Use Pipo Default AI (Built-in Credits) or bring your own OpenAI, Anthropic, Gemini, or Groq key at 0 credits, plus multi-turn Playground &amp; Usage telemetry
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenAiKeys()}
+            className="h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
+          >
+            <Key className="w-3.5 h-3.5" />
+            <span>Manage Custom AI Keys, Playground &amp; Usage</span>
+          </button>
+        </div>
+      )}
+
       {feedback && (
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
@@ -3813,7 +4417,10 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
       )}
 
       {/* 1. Pipo Context Management, Wait Time & Human Proxy Toggle */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="pipo-context"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
@@ -3966,7 +4573,10 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
       </div>
 
       {/* 2. Configure AI Habits & Personality */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="pipo-habits"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
             <Sliders className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
@@ -3989,7 +4599,10 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
               onValueChange={(val) =>
                 setData((prev) => ({
                   ...prev,
-                  aiConfig: { ...prev.aiConfig, tonePreset: val as any }
+                  aiConfig: {
+                    ...prev.aiConfig,
+                    tonePreset: val as TenantOperationalSettingsPayload['aiConfig']['tonePreset'],
+                  },
                 }))
               }
               className={SETTINGS_FIELD_CLASS}
@@ -4012,7 +4625,10 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
               onChange={(val) =>
                 setData((prev) => ({
                   ...prev,
-                  aiConfig: { ...prev.aiConfig, responseLength: val as any }
+                  aiConfig: {
+                    ...prev.aiConfig,
+                    responseLength: val as TenantOperationalSettingsPayload['aiConfig']['responseLength'],
+                  },
                 }))
               }
               options={[
@@ -4036,15 +4652,16 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                   ...prev,
                   aiConfig: {
                     ...prev.aiConfig,
-                    provider: nextProvider as 'gemini' | 'groq' | 'openai' | 'custom'
+                    provider: nextProvider as 'gemini' | 'groq' | 'openai' | 'anthropic' | 'custom'
                   }
                 }))
               }
               className={SETTINGS_FIELD_CLASS}
             >
-              <option value="gemini">Pipo Unified AI (Gemini 3.1 Flash-Lite)</option>
-              <option value="groq">Groq (Llama 3.3 70B Backup)</option>
+              <option value="gemini">Pipo Default AI (Built-in Credits)</option>
               <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="groq">Groq (Llama 3.3 70B Backup)</option>
               <option value="custom">Custom Endpoint</option>
             </SalonSelect>
           </div>
@@ -4078,7 +4695,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
               <input
                 type="text"
                 disabled={loading}
-                value={data.aiConfig.model}
+                value={/^gemini-3\.1/i.test(data.aiConfig.model || '') ? '' : data.aiConfig.model}
                 onChange={(e) =>
                   setData((prev) => ({
                     ...prev,
@@ -4327,8 +4944,9 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                           }
                         }))
                       }
-                      className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
                       aria-label={`Delete ${item.title}`}
+                      data-tahoe-tooltip="Delete knowledge note"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -4373,7 +4991,13 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
           {testResult && (
             <div className="p-3 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-700/40 text-xs space-y-1">
               <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 tabular-nums">
-                <span>Pipo Preview ({testResult.provider} · {testResult.model})</span>
+                <span>
+                  Pipo Preview (
+                  {!testResult.model || /^gemini-3\.1/i.test(testResult.model)
+                    ? 'Pipo Default AI (Built-in Credits)'
+                    : `${testResult.provider} · ${testResult.model}`}
+                  )
+                </span>
                 <span>Context: {testResult.contextMessageCount} msgs</span>
               </div>
               <p className="text-slate-800 dark:text-slate-100 whitespace-pre-wrap leading-relaxed">
@@ -4478,7 +5102,10 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="payments-upi"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
@@ -4541,7 +5168,10 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="payments-razorpay"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
@@ -4623,7 +5253,10 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="payments-gst-invoice"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
             POS Receipt Letterhead, Address &amp; GST Invoicing
@@ -4893,7 +5526,10 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="hours-schedule"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
             Business Hours &amp; Slot Defaults
@@ -5012,7 +5648,10 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div
+        data-settings-anchor="hours-holidays"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
             Weekly Closed Days &amp; Holidays

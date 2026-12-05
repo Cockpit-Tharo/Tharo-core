@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { requireAuth, requireRole, requireTenantAccess, requireActiveBilling } from '../auth/authMiddleware';
 import {
   createCampaign,
+  approveCampaign,
+  rejectCampaign,
   getCampaignProgress,
   cancelCampaign,
   pauseCampaign,
@@ -12,7 +14,16 @@ import {
   previewCsvAudience,
   normalizeCampaignVertical,
   getCampaignRetargetSegments,
-  RetargetSegmentKey
+  estimateCampaignCost,
+  RetargetSegmentKey,
+  listBroadcastGroups,
+  getBroadcastGroupById,
+  createBroadcastGroup,
+  updateBroadcastGroup,
+  deleteBroadcastGroup,
+  addBroadcastGroupMembers,
+  removeBroadcastGroupMembers,
+  updateBroadcastGroupAccess,
 } from './broadcastService';
 import BroadcastCampaign from './BroadcastCampaign';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -55,6 +66,11 @@ const CreateCampaignSchema = z.object({
   description: z.string().max(500).optional(),
   templateName: z.string().regex(/^[a-z0-9_]+$/, 'Template name must be lowercase alphanumeric with underscores'),
   templateLanguage: z.string().default('en'),
+  templateCategory: z
+    .string()
+    .transform((v) => v.trim().toUpperCase())
+    .pipe(z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']))
+    .optional(),
   templateParams: z.array(z.string()).default([]),
   channelPhoneNumberId: z.string().optional(),
   senderMode: z.enum(['single_channel', 'assigned_agent_channel', 'contact_last_channel']).optional().default('single_channel'),
@@ -67,7 +83,9 @@ const CreateCampaignSchema = z.object({
     ratePerSecond: z.number().min(1).max(200).optional(),
     quietHoursEnabled: z.boolean().optional()
   }).optional(),
+  broadcastGroupId: z.string().optional(),
   segmentFilters: z.object({
+    broadcastGroupId: z.string().optional(),
     customerIds: z.array(z.string()).optional(),
     tags: z.array(z.string()).optional(),
     leadStages: z.array(z.string()).optional(),
@@ -90,7 +108,16 @@ const CreateCampaignSchema = z.object({
 router.post('/preview-audience', async (req: Request, res: Response) => {
   const schema = z.object({
     tenantId: z.string(),
+    templateName: z.string().optional(),
+    templateLanguage: z.string().optional(),
+    templateCategory: z
+      .string()
+      .transform((v) => v.trim().toUpperCase())
+      .pipe(z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']))
+      .optional(),
+    broadcastGroupId: z.string().optional(),
     segmentFilters: z.object({
+      broadcastGroupId: z.string().optional(),
       customerIds: z.array(z.string()).optional(),
       tags: z.array(z.string()).optional(),
       leadStages: z.array(z.string()).optional(),
@@ -126,17 +153,27 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
       audienceSize = csvPreview.recipients.length;
       optOutExcluded = csvPreview.optOutCount;
     } else {
-      const audience = await resolveAudience(parse.data.tenantId, parse.data.segmentFilters);
+      const audience = await resolveAudience(
+        parse.data.tenantId,
+        parse.data.segmentFilters,
+        parse.data.broadcastGroupId
+      );
       audienceSize = audience.length;
     }
 
-    const estimatedCost = audienceSize * 0.85;
+    const costEstimate = await estimateCampaignCost(parse.data.tenantId, audienceSize, {
+      templateName: parse.data.templateName,
+      templateLanguage: parse.data.templateLanguage,
+      templateCategory: parse.data.templateCategory,
+    });
 
     return res.status(200).json({
       audienceSize,
       optOutExcluded,
-      estimatedCostINR: estimatedCost,
-      estimatedCostFormatted: `₹${estimatedCost.toFixed(2)}`
+      templateCategory: costEstimate.templateCategory,
+      unitRateINR: costEstimate.unitRateINR,
+      estimatedCostINR: costEstimate.estimatedCostINR,
+      estimatedCostFormatted: `₹${costEstimate.estimatedCostINR.toFixed(2)}`
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -144,7 +181,7 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
 });
 
 // ── POST /api/campaigns ─────────────────────────────────────────────────
-router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+router.post('/', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const parse = CreateCampaignSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json(formatZodValidationError(parse.error));
@@ -165,16 +202,21 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
       ...parse.data,
       vertical,
       scheduledAt: new Date(parse.data.scheduledAt),
-      createdBy: req.user!.userId
+      createdBy: req.user!.userId,
+      creatorRole: req.user!.role
     });
 
+    const isPendingApproval = campaign.status === 'pending_approval';
     return res.status(201).json({
-      message: 'Campaign scheduled successfully.',
+      message: isPendingApproval
+        ? 'Campaign submitted for admin approval.'
+        : 'Campaign scheduled successfully.',
       campaign: {
         id: campaign._id,
         name: campaign.name,
         vertical: campaign.vertical,
         status: campaign.status,
+        broadcastGroupId: campaign.broadcastGroupId,
         totalRecipients: campaign.totalRecipients,
         estimatedCostINR: campaign.estimatedCost,
         scheduledAt: campaign.scheduledAt
@@ -202,6 +244,10 @@ router.get('/', async (req: Request, res: Response) => {
       query.tenantId = tenantId;
     } else if (req.query.tenantId) {
       query.tenantId = req.query.tenantId;
+    }
+
+    if (typeof req.query.status === 'string' && req.query.status.trim()) {
+      query.status = req.query.status.trim();
     }
 
     const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
@@ -243,6 +289,41 @@ router.get('/:id/status', async (req: Request, res: Response) => {
     return res.status(200).json(progress);
   } catch (err: any) {
     return res.status(404).json({ error: err.message });
+  }
+});
+
+// ── POST /api/campaigns/:id/approve ──────────────────────────────────────
+router.post('/:id/approve', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    const campaign = await approveCampaign(req.params.id, tenantId, req.user!.userId);
+    return res.status(200).json({
+      message: 'Campaign approved and scheduled for dispatch.',
+      campaign
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── POST /api/campaigns/:id/reject ───────────────────────────────────────
+router.post('/:id/reject', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    const reason = req.body?.reason || req.body?.rejectedReason;
+    const campaign = await rejectCampaign(req.params.id, tenantId, req.user!.userId, reason);
+    return res.status(200).json({
+      message: 'Campaign rejected.',
+      campaign
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
   }
 });
 
@@ -317,7 +398,19 @@ router.get('/:id/retarget-segments', async (req: Request, res: Response) => {
 router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.role === 'SUPER_ADMIN' ? (req.body?.tenantId || req.user!.tenantId!) : req.user!.tenantId!;
-    const segmentKey = (req.body?.segment || 'read_not_replied') as RetargetSegmentKey;
+    const allowedSegments: RetargetSegmentKey[] = [
+      'read_not_replied',
+      'delivered_not_read',
+      'not_replied',
+      'replied',
+      'button_clicked',
+      'failed',
+    ];
+    const requestedSegment = String(req.body?.segment || 'read_not_replied') as RetargetSegmentKey;
+    if (!allowedSegments.includes(requestedSegment)) {
+      return res.status(400).json({ error: `Invalid retarget segment "${requestedSegment}".` });
+    }
+    const segmentKey = requestedSegment;
     const retargetData = await getCampaignRetargetSegments(req.params.id, tenantId);
     const chosen = retargetData.segments.find((s) => s.key === segmentKey);
     if (!chosen || chosen.customerIds.length === 0) {
@@ -339,6 +432,7 @@ router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (
       name: String(req.body?.name || `Retarget (${chosen.label}): ${retargetData.campaignName}`).slice(0, 200),
       templateName,
       templateLanguage: req.body?.templateLanguage || 'en',
+      templateCategory: req.body?.templateCategory,
       templateParams: Array.isArray(req.body?.templateParams) ? req.body.templateParams : [],
       segmentFilters: {
         customerIds: chosen.customerIds,
@@ -391,3 +485,160 @@ router.get('/customer/:customerId/history', async (req: Request, res: Response) 
 });
 
 export default router;
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BROADCAST RECIPIENT GROUPS & DYNAMIC SAVED SEGMENTS ROUTER (/api/broadcast-groups)
+// ═══════════════════════════════════════════════════════════════════════════════
+export const broadcastGroupsRouter = Router();
+broadcastGroupsRouter.use(requireAuth, requireActiveBilling);
+
+function resolveGroupTenantId(req: Request): string | null {
+  if (req.user?.role === 'SUPER_ADMIN') {
+    const candidate = (req.body?.tenantId || req.query?.tenantId || req.headers['x-tenant-id']) as string | undefined;
+    if (candidate) return candidate;
+  }
+  return req.user?.tenantId || null;
+}
+
+broadcastGroupsRouter.get('/', async (req: Request, res: Response) => {
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const groups = await listBroadcastGroups(tenantId, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(200).json({ groups, total: groups.length });
+  } catch (err: any) {
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.get('/:id', async (req: Request, res: Response) => {
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const group = await getBroadcastGroupById(tenantId, req.params.id, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(200).json({ group });
+  } catch (err: any) {
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.post('/', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Read-only accounts cannot create broadcast groups.' });
+  }
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const group = await createBroadcastGroup(tenantId, req.body, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(201).json({ group });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.put('/:id', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Read-only accounts cannot update broadcast groups.' });
+  }
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const group = await updateBroadcastGroup(tenantId, req.params.id, req.body, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(200).json({ group });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.delete('/:id', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Read-only accounts cannot delete broadcast groups.' });
+  }
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const result = await deleteBroadcastGroup(tenantId, req.params.id, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.post('/:id/members', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Read-only accounts cannot modify broadcast group members.' });
+  }
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const ids = req.body?.customerIds ?? req.body?.customerId;
+    const group = await addBroadcastGroupMembers(tenantId, req.params.id, ids, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(200).json({ group });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.delete('/:id/members', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Read-only accounts cannot modify broadcast group members.' });
+  }
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const ids =
+      req.body?.customerIds ??
+      req.body?.customerId ??
+      (typeof req.query?.customerIds === 'string' ? req.query.customerIds.split(',') : req.query?.customerId);
+    const group = await removeBroadcastGroupMembers(tenantId, req.params.id, ids, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
+    return res.status(200).json({ group });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+broadcastGroupsRouter.put('/:id/access', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Read-only accounts cannot modify broadcast group access.' });
+  }
+  const tenantId = resolveGroupTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  try {
+    const group = await updateBroadcastGroupAccess(
+      tenantId,
+      req.params.id,
+      {
+        restrictedToTeams: req.body?.restrictedToTeams,
+        allowedUserIds: req.body?.allowedUserIds,
+      },
+      {
+        userId: req.user!.userId,
+        role: req.user!.role,
+      }
+    );
+    return res.status(200).json({ group });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});

@@ -21,6 +21,11 @@ export interface TenantSettings {
   autoAssignPolicy?: 'round_robin' | 'manual' | 'skill_based';
   roundRobinOnlineOnly?: boolean;
   slaThresholdMinutes?: number;
+  slaAutoReassignEnabled?: boolean;
+  slaReassignMinutes?: number;
+  missedCallWhatsappFallbackEnabled?: boolean;
+  missedCallFallbackDelaySec?: number;
+  quickReplyPresets?: Array<{ id: string; title: string; tone?: string; text: string }>;
 }
 
 export interface Tenant {
@@ -54,6 +59,15 @@ export interface Customer {
   leadStage: string;
   chatQueue?: string;
   slaBreached?: boolean;
+  needsReply?: boolean;
+  sourceChannel?: 'whatsapp' | 'instagram' | '99acres' | 'magicbricks' | 'housing' | 'google_ads' | 'meta_ads' | 'manual';
+  instagramScopedId?: string;
+  cxRisk?: {
+    flagged: boolean;
+    reason?: string;
+    severity?: 'medium' | 'high' | 'critical';
+    flaggedAt?: string;
+  };
   optOut?: boolean;
   lastMessageReceivedAt?: string;
   lastInteraction?: string;

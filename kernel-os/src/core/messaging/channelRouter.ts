@@ -41,7 +41,95 @@ function serializeChannel(c: IWhatsAppChannel) {
     throughputMps: c.throughputMps ?? (c.connectionMode === 'coex' ? 15 : 80),
     coexStatus: c.coexStatus || 'active',
     monthlyFreeServiceUsed: c.monthlyFreeServiceUsed ?? 0,
+    businessProfile: c.businessProfile || {},
   };
+}
+
+const META_GRAPH_VERSION = 'v22.0';
+const VALID_WA_PROFILE_VERTICALS = [
+  'UNDEFINED',
+  'OTHER',
+  'AUTO',
+  'BEAUTY',
+  'APPAREL',
+  'EDU',
+  'ENTERTAIN',
+  'EVENT_PLAN',
+  'FINANCE',
+  'GROCERY',
+  'GOVT',
+  'HOTEL',
+  'HEALTH',
+  'NONPROFIT',
+  'PROF_SERVICES',
+  'RETAIL',
+  'TRAVEL',
+  'RESTAURANT',
+  'NOT_A_BIZ',
+  'REAL_ESTATE',
+] as const;
+
+function isLiveMetaToken(token?: string): boolean {
+  const t = String(token || '').trim();
+  return Boolean(
+    t &&
+      t.length > 15 &&
+      !t.startsWith('mock_') &&
+      !t.startsWith('sandbox_') &&
+      !t.startsWith('demo_') &&
+      t !== 'mock_channel_token'
+  );
+}
+
+async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promise<{
+  profile: NonNullable<IWhatsAppChannel['businessProfile']>;
+  syncedFromMeta: boolean;
+}> {
+  const cached = {
+    about: channel.businessProfile?.about || '',
+    address: channel.businessProfile?.address || '',
+    description: channel.businessProfile?.description || '',
+    email: channel.businessProfile?.email || '',
+    vertical: channel.businessProfile?.vertical || 'OTHER',
+    websites: Array.isArray(channel.businessProfile?.websites) ? channel.businessProfile!.websites : [],
+    profilePictureUrl: channel.businessProfile?.profilePictureUrl || '',
+    updatedAt: channel.businessProfile?.updatedAt,
+  };
+
+  if (!isLiveMetaToken(channel.accessToken) || !channel.phoneNumberId) {
+    return { profile: cached, syncedFromMeta: false };
+  }
+
+  try {
+    const graphRes = await axios.get(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`,
+      {
+        params: { fields: 'about,address,description,email,profile_picture_url,websites,vertical' },
+        headers: { Authorization: `Bearer ${channel.accessToken}` },
+        timeout: 8000,
+      }
+    );
+    const metaData = graphRes.data?.data?.[0];
+    if (metaData) {
+      return {
+        syncedFromMeta: true,
+        profile: {
+          about: metaData.about ?? cached.about,
+          address: metaData.address ?? cached.address,
+          description: metaData.description ?? cached.description,
+          email: metaData.email ?? cached.email,
+          vertical: metaData.vertical ?? cached.vertical,
+          websites: Array.isArray(metaData.websites) ? metaData.websites : cached.websites,
+          profilePictureUrl: metaData.profile_picture_url ?? cached.profilePictureUrl,
+          updatedAt: new Date(),
+        },
+      };
+    }
+  } catch (err: any) {
+    console.warn(`[Channel Profile] Meta fetch fallback for ${channel.channelId}:`, err?.response?.data?.error?.message || err.message);
+  }
+
+  return { profile: cached, syncedFromMeta: false };
 }
 
 async function syncAgentChannelBinding(
@@ -89,6 +177,293 @@ router.get('/', async (req: Request, res: Response) => {
     return res.status(500).json({ error: err.message || 'Failed to load WhatsApp channels.' });
   }
 });
+
+// ── 1B. GET /api/channels/profile : List Channel Business Profiles (<= 50 WABA filter) ──
+router.get('/profile', async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveTenantId(req);
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(400).json({ error: 'Valid tenantId is required.' });
+    }
+
+    const rawWabaFilter = req.query.wabaNumbers || req.query.wabaIds || req.query.channels;
+    const filterList: string[] = Array.isArray(rawWabaFilter)
+      ? rawWabaFilter.map(String)
+      : typeof rawWabaFilter === 'string' && rawWabaFilter.trim()
+      ? rawWabaFilter.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    if (filterList.length > 50) {
+      return res.status(400).json({ error: 'Maximum 50 WABA numbers allowed per filter query.' });
+    }
+
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    let matchingChannels = tenant.channels || [];
+    if (req.user?.role === 'AGENT') {
+      const dbUser = await User.findById(req.user.userId).select('assignedChannelId').lean();
+      const assignedChId = dbUser?.assignedChannelId ? String(dbUser.assignedChannelId) : '';
+      matchingChannels = matchingChannels.filter(
+        (c) =>
+          (assignedChId && (c.channelId === assignedChId || c.phoneNumberId === assignedChId)) ||
+          (c.assignedAgentId && c.assignedAgentId.toString() === req.user?.userId)
+      );
+    }
+
+    if (filterList.length > 0) {
+      const normalizedSet = new Set(filterList.map((v) => v.replace(/[^0-9A-Za-z_]/g, '').toLowerCase()));
+      matchingChannels = matchingChannels.filter((c) => {
+        const wabaNorm = String(c.wabaId || '').replace(/[^0-9A-Za-z_]/g, '').toLowerCase();
+        const phoneNorm = String(c.displayPhoneNumber || '').replace(/[^0-9A-Za-z_]/g, '').toLowerCase();
+        const pidNorm = String(c.phoneNumberId || '').replace(/[^0-9A-Za-z_]/g, '').toLowerCase();
+        return normalizedSet.has(wabaNorm) || normalizedSet.has(phoneNorm) || normalizedSet.has(pidNorm);
+      });
+    }
+
+    const profiles = await Promise.all(
+      matchingChannels.map(async (ch) => {
+        const { profile, syncedFromMeta } = await fetchMetaChannelBusinessProfile(ch);
+        if (syncedFromMeta) {
+          ch.businessProfile = profile;
+        }
+        return {
+          channelId: ch.channelId,
+          integrationId: ch.channelId,
+          label: ch.label,
+          wabaId: ch.wabaId,
+          phoneNumberId: ch.phoneNumberId,
+          displayPhoneNumber: ch.displayPhoneNumber,
+          isDefault: Boolean(ch.isDefault),
+          syncedFromMeta,
+          profile,
+        };
+      })
+    );
+
+    if (profiles.some((p) => p.syncedFromMeta)) {
+      await tenant.save().catch(() => {});
+      await invalidateTenantCache(tenant).catch(() => {});
+    }
+
+    return res.status(200).json({ channels: profiles, count: profiles.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch channel profiles.' });
+  }
+});
+
+// ── 1C. GET /api/channels/:channelId/profile : Single Channel Business Profile ──
+router.get('/:channelId/profile', async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveTenantId(req);
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(400).json({ error: 'Valid tenantId is required.' });
+    }
+
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const ch = (tenant.channels || []).find((c) => c.channelId === req.params.channelId);
+    if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+
+    if (req.user?.role === 'AGENT') {
+      const dbUser = await User.findById(req.user.userId).select('assignedChannelId').lean();
+      const assignedChId = dbUser?.assignedChannelId ? String(dbUser.assignedChannelId) : '';
+      const isAssigned =
+        (assignedChId && (ch.channelId === assignedChId || ch.phoneNumberId === assignedChId)) ||
+        (ch.assignedAgentId && ch.assignedAgentId.toString() === req.user?.userId);
+      if (!isAssigned) {
+        return res.status(403).json({ error: 'Access denied: Agents can only view their assigned channel profile.' });
+      }
+    }
+
+    const { profile, syncedFromMeta } = await fetchMetaChannelBusinessProfile(ch);
+    if (syncedFromMeta) {
+      ch.businessProfile = profile;
+      await tenant.save().catch(() => {});
+      await invalidateTenantCache(tenant).catch(() => {});
+    }
+
+    return res.status(200).json({
+      channelId: ch.channelId,
+      integrationId: ch.channelId,
+      label: ch.label,
+      displayPhoneNumber: ch.displayPhoneNumber,
+      phoneNumberId: ch.phoneNumberId,
+      syncedFromMeta,
+      profile,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch channel profile.' });
+  }
+});
+
+const UpdateBusinessProfileSchema = z.object({
+  about: z.string().max(139).optional(),
+  address: z.string().max(256).optional(),
+  description: z.string().max(512).optional(),
+  email: z.union([z.string().email().max(128), z.literal('')]).optional(),
+  vertical: z.string().max(40).optional(),
+  websites: z.array(z.string().max(256)).max(2).optional(),
+  profilePictureUrl: z.union([z.string().url().max(512), z.literal('')]).optional(),
+  profilePictureHandle: z.string().max(512).optional(),
+});
+
+// ── 1D. PATCH /api/channels/:channelId/profile : Update Business Profile ─────
+router.patch(
+  '/:channelId/profile',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = UpdateBusinessProfileSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({
+        error: 'Invalid WhatsApp business profile fields.',
+        details: parse.error.flatten().fieldErrors,
+      });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+        return res.status(400).json({ error: 'Valid tenantId is required.' });
+      }
+
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = (tenant.channels || []).find((c) => c.channelId === req.params.channelId);
+      if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+
+      const d = parse.data;
+      const cleanWebsites = Array.isArray(d.websites)
+        ? d.websites.map((w) => w.trim()).filter(Boolean).slice(0, 2)
+        : undefined;
+
+      const normalizedVertical =
+        d.vertical !== undefined && VALID_WA_PROFILE_VERTICALS.includes(d.vertical.trim().toUpperCase() as any)
+          ? d.vertical.trim().toUpperCase()
+          : d.vertical;
+
+      let syncedWithMeta = false;
+      let resolvedHandle = d.profilePictureHandle ? d.profilePictureHandle.trim() : '';
+
+      if (!resolvedHandle && d.profilePictureUrl && d.profilePictureUrl.trim() && isLiveMetaToken(ch.accessToken) && ch.phoneNumberId) {
+        const metaAppId = process.env.META_APP_ID || '';
+        if (metaAppId) {
+          try {
+            const imgRes = await axios.get(d.profilePictureUrl.trim(), {
+              responseType: 'arraybuffer',
+              timeout: 8000,
+            });
+            const imgBuf = Buffer.from(imgRes.data);
+            const rawMime = String(imgRes.headers?.['content-type'] || 'image/jpeg').split(';')[0].trim();
+            const startRes = await axios.post(
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(metaAppId)}/uploads`,
+              null,
+              {
+                params: {
+                  file_length: imgBuf.length,
+                  file_type: rawMime,
+                  file_name: 'whatsapp_profile_picture',
+                },
+                headers: { Authorization: `Bearer ${ch.accessToken}` },
+                timeout: 10000,
+              }
+            );
+            const uploadSessionId = startRes.data?.id;
+            if (uploadSessionId) {
+              const uploadRes = await axios.post(
+                `https://graph.facebook.com/${META_GRAPH_VERSION}/${uploadSessionId}`,
+                imgBuf,
+                {
+                  headers: {
+                    Authorization: `OAuth ${ch.accessToken}`,
+                    file_offset: '0',
+                    'Content-Type': rawMime,
+                  },
+                  timeout: 15000,
+                }
+              );
+              if (uploadRes.data?.h) {
+                resolvedHandle = String(uploadRes.data.h).trim();
+              }
+            }
+          } catch (uploadErr: any) {
+            console.warn(
+              `[Channel Profile] Meta Resumable Upload skipped for ${ch.channelId}:`,
+              uploadErr?.response?.data?.error?.message || uploadErr.message
+            );
+          }
+        }
+      }
+
+      if (isLiveMetaToken(ch.accessToken) && ch.phoneNumberId) {
+        const metaPayload: Record<string, any> = {
+          messaging_product: 'whatsapp',
+        };
+        if (d.about !== undefined) metaPayload.about = d.about.trim();
+        if (d.address !== undefined) metaPayload.address = d.address.trim();
+        if (d.description !== undefined) metaPayload.description = d.description.trim();
+        if (d.email !== undefined) metaPayload.email = d.email.trim();
+        if (normalizedVertical !== undefined) metaPayload.vertical = normalizedVertical;
+        if (cleanWebsites !== undefined) metaPayload.websites = cleanWebsites;
+        if (resolvedHandle) metaPayload.profile_picture_handle = resolvedHandle;
+
+        if (Object.keys(metaPayload).length > 1) {
+          try {
+            await axios.post(
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}/whatsapp_business_profile`,
+              metaPayload,
+              {
+                headers: {
+                  Authorization: `Bearer ${ch.accessToken}`,
+                  'Content-Type': 'application/json',
+                },
+                timeout: 10000,
+              }
+            );
+            syncedWithMeta = true;
+          } catch (metaErr: any) {
+            const msg = metaErr?.response?.data?.error?.message || metaErr.message || 'Meta profile update rejected.';
+            return res.status(400).json({ error: `Meta WhatsApp Profile update failed: ${msg}` });
+          }
+        }
+      }
+
+      const prev = ch.businessProfile || {};
+      ch.businessProfile = {
+        about: d.about !== undefined ? d.about.trim() : prev.about || '',
+        address: d.address !== undefined ? d.address.trim() : prev.address || '',
+        description: d.description !== undefined ? d.description.trim() : prev.description || '',
+        email: d.email !== undefined ? d.email.trim() : prev.email || '',
+        vertical: normalizedVertical !== undefined ? normalizedVertical : prev.vertical || 'OTHER',
+        websites: cleanWebsites !== undefined ? cleanWebsites : prev.websites || [],
+        profilePictureUrl:
+          d.profilePictureUrl !== undefined ? d.profilePictureUrl.trim() : prev.profilePictureUrl || '',
+        updatedAt: new Date(),
+      };
+
+      await tenant.save();
+      await invalidateTenantCache(tenant);
+
+      systemLogService.logInfo(
+        'CHANNELS',
+        'CHANNEL_PROFILE_UPDATED',
+        `Updated WhatsApp Business Profile for ${ch.label} (${ch.displayPhoneNumber})`,
+        { tenantId: tenant._id, tenantSlug: tenant.slug, target: { type: 'channel', id: ch.channelId, name: ch.label } }
+      );
+
+      return res.status(200).json({
+        success: true,
+        syncedWithMeta,
+        profile: ch.businessProfile,
+        channel: serializeChannel(ch),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Failed to update channel business profile.' });
+    }
+  }
+);
 
 // ── 2. POST /api/channels/manual : Add Dedicated Cloud API or CoEx Number ────
 const ManualChannelSchema = z.object({

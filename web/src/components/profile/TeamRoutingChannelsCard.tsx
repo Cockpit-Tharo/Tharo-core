@@ -1,23 +1,43 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
+  Building2,
   Check,
   CheckCircle2,
+  Code2,
+  Download,
   Info,
+  Link2,
+  Pencil,
   Phone,
   Plus,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { generateQrMatrix } from '@/lib/qrCode';
 import type { Tenant } from '@/types';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+
+export interface ChannelBusinessProfile {
+  about?: string;
+  address?: string;
+  description?: string;
+  email?: string;
+  vertical?: string;
+  websites?: string[];
+  profilePictureUrl?: string;
+}
 
 export interface ChannelItem {
   channelId: string;
@@ -31,6 +51,7 @@ export interface ChannelItem {
   coexStatus?: 'active' | 'pending_qr' | 'disconnected';
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   isDefault?: boolean;
+  businessProfile?: ChannelBusinessProfile;
 }
 
 export interface AgentDirectoryItem {
@@ -49,6 +70,10 @@ export interface AgentDirectoryItem {
   isOnline?: boolean;
   presenceStatus?: string;
   avatarBadge?: string;
+  managerId?: string | null;
+  maskPhoneNumbers?: boolean;
+  maskPiiFields?: boolean;
+  canExportCsv?: boolean;
 }
 
 export interface RoutingVisibilitySettingsSlice {
@@ -57,6 +82,30 @@ export interface RoutingVisibilitySettingsSlice {
   chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
   autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
   roundRobinOnlineOnly?: boolean;
+  slaAutoReassignEnabled?: boolean;
+  slaReassignMinutes?: number;
+  missedCallWhatsappFallbackEnabled?: boolean;
+}
+
+export interface WidgetConfigState {
+  enabled: boolean;
+  accentColor: string;
+  welcomeText: string;
+  position: 'bottom-right' | 'bottom-left';
+}
+
+export interface AgentScorecardItem {
+  agentId: string;
+  name: string;
+  role: string;
+  isOnline: boolean;
+  assignedChats: number;
+  openChats: number;
+  closedChats: number;
+  pendingReplyCount: number;
+  slaBreachCount: number;
+  avgFirstResponseMinutes: number;
+  avgResolutionMinutes: number;
 }
 
 export interface TeamRoutingChannelsCardProps {
@@ -88,6 +137,22 @@ export function TeamRoutingChannelsCard({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // WhatsApp Business Profile editor popover
+  const [editingProfileChannel, setEditingProfileChannel] = useState<ChannelItem | null>(null);
+  const [profileAnchorEl, setProfileAnchorEl] = useState<HTMLElement | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    about: '',
+    description: '',
+    address: '',
+    email: '',
+    vertical: 'OTHER',
+    website1: '',
+    website2: '',
+    profilePictureUrl: '',
+  });
+
   // Inline Add Number panel
   const [showAddForm, setShowAddForm] = useState(false);
   const [addMode, setAddMode] = useState<'cloud_api' | 'coex'>('cloud_api');
@@ -99,6 +164,26 @@ export function TeamRoutingChannelsCard({
   const [newAssignedAgentId, setNewAssignedAgentId] = useState('');
   const [submittingChannel, setSubmittingChannel] = useState(false);
   const [launchingEmbeddedSignup, setLaunchingEmbeddedSignup] = useState(false);
+
+  // Lead Links, QR Code & Website Chat Widget state
+  const [selectedLeadChannelId, setSelectedLeadChannelId] = useState<string>('');
+  const [waGreeting, setWaGreeting] = useState<string>('Hi! I would like to know more.');
+  const [copiedLeadKey, setCopiedLeadKey] = useState<'waLink' | 'embedScript' | null>(null);
+  const qrSvgRef = useRef<SVGSVGElement | null>(null);
+  const [widgetConfig, setWidgetConfig] = useState<WidgetConfigState>({
+    enabled: false,
+    accentColor: '#25D366',
+    welcomeText: 'Hi! Chat with us on WhatsApp.',
+    position: 'bottom-right',
+  });
+  const [savingWidget, setSavingWidget] = useState(false);
+  const [widgetNotice, setWidgetNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Agent Performance Scorecards (FRT & ART) state
+  const [scorecardDays, setScorecardDays] = useState<'7' | '30' | '90'>('30');
+  const [scorecards, setScorecards] = useState<AgentScorecardItem[]>([]);
+  const [loadingScorecards, setLoadingScorecards] = useState(false);
+  const [scorecardsError, setScorecardsError] = useState<string | null>(null);
 
   const isWorkspaceAdmin = currentUserRole === 'SUPER_ADMIN' || currentUserRole === 'TENANT_ADMIN';
   const multiNumberOn = Boolean(settings.multiNumberEnabled) || channels.length > 1;
@@ -139,8 +224,159 @@ export function TeamRoutingChannelsCard({
   }, [tenant?.id]);
 
   useEffect(() => {
-    loadChannelsAndAgents();
+    const timer = Promise.resolve().then(() => {
+      void loadChannelsAndAgents();
+    });
+    return () => {
+      void timer;
+    };
   }, [loadChannelsAndAgents]);
+
+  // Load widgetConfig from tenant settings
+  useEffect(() => {
+    const slug = tenant?.slug || tenant?.id;
+    if (!slug) return;
+    let active = true;
+    apiClient<{ widgetConfig?: Partial<WidgetConfigState> }>(
+      `/api/tenants/${encodeURIComponent(slug)}/settings`
+    )
+      .then((res) => {
+        if (!active || !res?.widgetConfig) return;
+        setWidgetConfig({
+          enabled: Boolean(res.widgetConfig.enabled),
+          accentColor: res.widgetConfig.accentColor || '#25D366',
+          welcomeText: res.widgetConfig.welcomeText || 'Hi! Chat with us on WhatsApp.',
+          position: res.widgetConfig.position === 'bottom-left' ? 'bottom-left' : 'bottom-right',
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tenant?.slug, tenant?.id]);
+
+  // Load Agent FRT & ART Scorecards
+  const loadAgentScorecards = useCallback(async () => {
+    if (!tenant?.id) return;
+    setLoadingScorecards(true);
+    setScorecardsError(null);
+    try {
+      const res = await apiClient<{ agents?: AgentScorecardItem[] }>(
+        `/api/analytics/agents?days=${scorecardDays}`
+      );
+      setScorecards(Array.isArray(res?.agents) ? res.agents : []);
+    } catch (err: unknown) {
+      setScorecards([]);
+      setScorecardsError(err instanceof Error ? err.message : 'Could not load agent scorecards');
+    } finally {
+      setLoadingScorecards(false);
+    }
+  }, [tenant?.id, scorecardDays]);
+
+  useEffect(() => {
+    const timer = Promise.resolve().then(() => {
+      void loadAgentScorecards();
+    });
+    return () => {
+      void timer;
+    };
+  }, [loadAgentScorecards]);
+
+  // Available channels for Lead Link / QR (prefer live channels, fallback to tenant.channels)
+  const leadChannelOptions = useMemo(() => {
+    if (channels.length > 0) return channels;
+    return (tenant?.channels || []).map((ch) => ({
+      channelId: ch.channelId,
+      label: ch.label,
+      displayPhoneNumber: ch.displayPhoneNumber,
+      phoneNumberId: ch.phoneNumberId || '',
+      isDefault: ch.isDefault,
+    }));
+  }, [channels, tenant?.channels]);
+
+  const activeLeadChannel = useMemo(() => {
+    if (leadChannelOptions.length === 0) return null;
+    return (
+      leadChannelOptions.find((c) => c.channelId === selectedLeadChannelId) ||
+      leadChannelOptions.find((c) => c.isDefault) ||
+      leadChannelOptions[0]
+    );
+  }, [leadChannelOptions, selectedLeadChannelId]);
+
+  const waLeadDigits = useMemo(
+    () => String(activeLeadChannel?.displayPhoneNumber || '').replace(/\D/g, ''),
+    [activeLeadChannel]
+  );
+
+  const waLeadLink = useMemo(() => {
+    if (!waLeadDigits) return '';
+    const encoded = encodeURIComponent(waGreeting.trim());
+    return `https://wa.me/${waLeadDigits}?text=${encoded}`;
+  }, [waLeadDigits, waGreeting]);
+
+  const qrMatrix = useMemo(
+    () => (waLeadLink ? generateQrMatrix(waLeadLink) : []),
+    [waLeadLink]
+  );
+
+  const backendOrigin = useMemo(() => {
+    const envUrl = process.env.NEXT_PUBLIC_API_URL || '';
+    const fallbackOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    return (envUrl || fallbackOrigin).replace(/\/$/, '');
+  }, []);
+
+  const widgetEmbedScript = useMemo(
+    () => `<script src="${backendOrigin}/api/widget/${tenant?.slug || 'tenant'}/embed.js" async></script>`,
+    [backendOrigin, tenant?.slug]
+  );
+
+  const handleCopyText = (value: string, key: 'waLink' | 'embedScript') => {
+    if (!value || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(value);
+    setCopiedLeadKey(key);
+    setTimeout(() => setCopiedLeadKey((prev) => (prev === key ? null : prev)), 2000);
+  };
+
+  const handleDownloadQrSvg = () => {
+    if (!qrSvgRef.current || !waLeadLink) return;
+    const serializer = new XMLSerializer();
+    const rawSvg = serializer.serializeToString(qrSvgRef.current);
+    const svgWithXmlns = rawSvg.includes('xmlns=')
+      ? rawSvg
+      : rawSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    const blob = new Blob([svgWithXmlns], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `whatsapp-lead-qr-${tenant?.slug || 'tharo'}.svg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveWidgetConfig = async () => {
+    const slug = tenant?.slug || tenant?.id;
+    if (!slug) return;
+    setSavingWidget(true);
+    setWidgetNotice(null);
+    try {
+      await apiClient(`/api/tenants/${encodeURIComponent(slug)}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify({ widgetConfig }),
+      });
+      notifyMetadataUpdated();
+      setWidgetNotice({ type: 'success', text: 'Website chat widget settings saved' });
+      setTimeout(() => setWidgetNotice(null), 3500);
+    } catch (err: unknown) {
+      setWidgetNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save widget settings',
+      });
+    } finally {
+      setSavingWidget(false);
+    }
+  };
 
   const notifyMetadataUpdated = () => {
     if (typeof window !== 'undefined') {
@@ -183,8 +419,11 @@ export function TeamRoutingChannelsCard({
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
       setChannelNotice({ type: 'success', text: 'Channel advisor binding updated' });
-    } catch (err: any) {
-      setChannelNotice({ type: 'error', text: err?.message || 'Failed to update channel binding' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update channel binding',
+      });
     } finally {
       setBusyId(null);
     }
@@ -201,8 +440,11 @@ export function TeamRoutingChannelsCard({
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
       setChannelNotice({ type: 'success', text: 'Default business number updated' });
-    } catch (err: any) {
-      setChannelNotice({ type: 'error', text: err?.message || 'Could not change default channel' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not change default channel',
+      });
     } finally {
       setBusyId(null);
     }
@@ -217,8 +459,11 @@ export function TeamRoutingChannelsCard({
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
       setChannelNotice({ type: 'success', text: 'Secondary number disconnected' });
-    } catch (err: any) {
-      setChannelNotice({ type: 'error', text: err?.message || 'Unable to remove channel' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to remove channel',
+      });
     } finally {
       setBusyId(null);
     }
@@ -240,7 +485,15 @@ export function TeamRoutingChannelsCard({
     setLaunchingEmbeddedSignup(true);
     setChannelNotice(null);
     try {
-      if (!(window as any).FB) {
+      interface MetaFbSdk {
+        init: (opts: { appId: string; autoLogAppEvents: boolean; xfbml: boolean; version: string }) => void;
+        login: (
+          cb: (response: { authResponse?: { code?: string } }) => void,
+          opts: Record<string, unknown>
+        ) => void;
+      }
+      const winWithFb = window as Window & { FB?: MetaFbSdk };
+      if (!winWithFb.FB) {
         await new Promise<void>((resolve, reject) => {
           const script = document.createElement('script');
           script.src = 'https://connect.facebook.net/en_US/sdk.js';
@@ -251,12 +504,13 @@ export function TeamRoutingChannelsCard({
           document.body.appendChild(script);
         });
       }
-      const FB = (window as any).FB;
+      const FB = winWithFb.FB;
+      if (!FB) throw new Error('Facebook SDK unavailable');
       FB.init({ appId: metaAppId, autoLogAppEvents: true, xfbml: true, version: 'v22.0' });
 
       const authCode = await new Promise<string>((resolve, reject) => {
         FB.login(
-          (response: any) => {
+          (response) => {
             if (response?.authResponse?.code) {
               resolve(String(response.authResponse.code));
             } else {
@@ -298,8 +552,11 @@ export function TeamRoutingChannelsCard({
             ? 'WhatsApp Business App (CoEx) number linked via Meta Embedded Signup with 15/s cap'
             : 'Cloud API number linked via Meta Embedded Signup',
       });
-    } catch (err: any) {
-      setChannelNotice({ type: 'error', text: err?.message || 'Meta Embedded Signup failed' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Meta Embedded Signup failed',
+      });
     } finally {
       setLaunchingEmbeddedSignup(false);
     }
@@ -347,8 +604,11 @@ export function TeamRoutingChannelsCard({
             ? 'WhatsApp Business App (CoEx) number linked with 15/s throughput protection'
             : 'Dedicated Cloud API number added',
       });
-    } catch (err: any) {
-      setChannelNotice({ type: 'error', text: err?.message || 'Failed to add WhatsApp channel' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to add WhatsApp channel',
+      });
     } finally {
       setSubmittingChannel(false);
     }
@@ -363,10 +623,121 @@ export function TeamRoutingChannelsCard({
       });
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
-    } catch (err: any) {
-      setChannelNotice({ type: 'error', text: err?.message || 'Failed to update member visibility' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update member visibility',
+      });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleUpdateAgentGovernance = async (
+    agentId: string,
+    patch: {
+      managerId?: string | null;
+      maskPhoneNumbers?: boolean;
+      maskPiiFields?: boolean;
+      canExportCsv?: boolean;
+    }
+  ) => {
+    setBusyId(agentId);
+    try {
+      await apiClient(`/api/agents/${encodeURIComponent(agentId)}/routing`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      await loadChannelsAndAgents();
+      notifyMetadataUpdated();
+      setChannelNotice({ type: 'success', text: 'Staff privacy & pod permissions updated' });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update staff permissions',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenProfileEditor = async (ch: ChannelItem, anchor: HTMLElement) => {
+    setEditingProfileChannel(ch);
+    setProfileAnchorEl(anchor);
+    const seed = ch.businessProfile || {};
+    setProfileForm({
+      about: seed.about || '',
+      description: seed.description || '',
+      address: seed.address || '',
+      email: seed.email || '',
+      vertical: seed.vertical || 'OTHER',
+      website1: seed.websites?.[0] || '',
+      website2: seed.websites?.[1] || '',
+      profilePictureUrl: seed.profilePictureUrl || '',
+    });
+    setLoadingProfile(true);
+    try {
+      const res = await apiClient<{ profile?: ChannelBusinessProfile }>(
+        `/api/channels/${encodeURIComponent(ch.channelId)}/profile`
+      );
+      if (res?.profile) {
+        setProfileForm({
+          about: res.profile.about || '',
+          description: res.profile.description || '',
+          address: res.profile.address || '',
+          email: res.profile.email || '',
+          vertical: res.profile.vertical || 'OTHER',
+          website1: res.profile.websites?.[0] || '',
+          website2: res.profile.websites?.[1] || '',
+          profilePictureUrl: res.profile.profilePictureUrl || '',
+        });
+      }
+    } catch {
+      // Keep cached values
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
+
+  const handleSaveChannelProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProfileChannel) return;
+    setSavingProfile(true);
+    setChannelNotice(null);
+    try {
+      const websites = [profileForm.website1.trim(), profileForm.website2.trim()].filter(Boolean);
+      const res = await apiClient<{ syncedWithMeta?: boolean }>(
+        `/api/channels/${encodeURIComponent(editingProfileChannel.channelId)}/profile`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            about: profileForm.about.trim(),
+            description: profileForm.description.trim(),
+            address: profileForm.address.trim(),
+            email: profileForm.email.trim(),
+            vertical: profileForm.vertical,
+            websites,
+            ...(profileForm.profilePictureUrl.trim()
+              ? { profilePictureUrl: profileForm.profilePictureUrl.trim() }
+              : {}),
+          }),
+        }
+      );
+      setEditingProfileChannel(null);
+      await loadChannelsAndAgents();
+      setChannelNotice({
+        type: 'success',
+        text: res?.syncedWithMeta
+          ? 'WhatsApp Business Profile synced with Meta'
+          : 'WhatsApp Business Profile saved locally',
+      });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update WhatsApp Business Profile',
+      });
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -483,6 +854,46 @@ export function TeamRoutingChannelsCard({
               />
             </div>
           </div>
+
+          <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                  SLA Auto-Reassignment
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Auto-reassign unanswered threads &amp; alert manager
+                </div>
+              </div>
+              <TahoeSwitch
+                checked={Boolean(settings.slaAutoReassignEnabled)}
+                onChange={(next) => onUpdateSettings({ slaAutoReassignEnabled: next })}
+                disabled={!isWorkspaceAdmin || saving}
+                label="SLA Auto-Reassignment"
+                size="regular"
+              />
+            </div>
+            {settings.slaAutoReassignEnabled && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Reassign After (Minutes)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={settings.slaReassignMinutes ?? 5}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      slaReassignMinutes: Math.max(1, Math.min(1440, Number(e.target.value) || 5)),
+                    })
+                  }
+                  disabled={!isWorkspaceAdmin || saving}
+                  className={`${FIELD_CLASS} tabular-nums`}
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -523,42 +934,129 @@ export function TeamRoutingChannelsCard({
         {nonAdminStaff.length > 0 && (
           <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
             <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 tabular-nums">
-              Per-Staff Visibility Override ({nonAdminStaff.length})
+              Per-Staff Pod Hierarchy, Data Masking &amp; Export Controls ({nonAdminStaff.length})
             </div>
-            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {nonAdminStaff.map((member) => (
                 <div
                   key={member.id}
-                  className="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/70 dark:border-white/[0.08]"
+                  className="p-2.5 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/70 dark:border-white/[0.08] space-y-2"
                 >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                      {member.name}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                        {member.name}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                        {member.role} · {member.email}
+                      </div>
                     </div>
-                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                      {member.role} · {member.email}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="w-44">
+                        <SalonSelect
+                          aria-label={`Visibility override for ${member.name}`}
+                          value={member.chatVisibilityOverride || 'inherit'}
+                          onValueChange={(val) => handleUpdateAgentVisibility(member.id, val)}
+                          disabled={!isWorkspaceAdmin || busyId === member.id}
+                          className={FIELD_CLASS}
+                        >
+                          <option value="inherit">Inherit Workspace Scope</option>
+                          <option value="all_team">All Team Chats</option>
+                          <option value="assigned_and_collaborating">Assigned &amp; Collaborating</option>
+                          <option value="assigned_and_unassigned">Assigned + Unassigned</option>
+                          <option value="channel_only">Bound Number Only</option>
+                        </SalonSelect>
+                      </div>
+                      <div className="w-40">
+                        <SalonSelect
+                          aria-label={`Reporting manager for ${member.name}`}
+                          value={member.managerId || ''}
+                          onValueChange={(val) =>
+                            handleUpdateAgentGovernance(member.id, { managerId: val || null })
+                          }
+                          disabled={!isWorkspaceAdmin || busyId === member.id}
+                          className={FIELD_CLASS}
+                        >
+                          <option value="">No Manager</option>
+                          {agents
+                            .filter((a) => a.id !== member.id)
+                            .map((mgr) => (
+                              <option key={mgr.id} value={mgr.id}>
+                                Mgr: {mgr.name}
+                              </option>
+                            ))}
+                        </SalonSelect>
+                      </div>
                     </div>
                   </div>
-                  <div className="w-48 shrink-0">
-                    <SalonSelect
-                      aria-label={`Visibility override for ${member.name}`}
-                      value={member.chatVisibilityOverride || 'inherit'}
-                      onValueChange={(val) => handleUpdateAgentVisibility(member.id, val)}
-                      disabled={!isWorkspaceAdmin || busyId === member.id}
-                      className={FIELD_CLASS}
-                    >
-                      <option value="inherit">Inherit Workspace Scope</option>
-                      <option value="all_team">All Team Chats</option>
-                      <option value="assigned_and_collaborating">Assigned &amp; Collaborating</option>
-                      <option value="assigned_and_unassigned">Assigned + Unassigned</option>
-                      <option value="channel_only">Bound Number Only</option>
-                    </SalonSelect>
+                  <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-slate-100 dark:border-white/[0.06] text-[11px] font-medium text-slate-600 dark:text-zinc-300">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none min-h-[28px]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(member.maskPhoneNumbers)}
+                        onChange={(e) =>
+                          handleUpdateAgentGovernance(member.id, { maskPhoneNumbers: e.target.checked })
+                        }
+                        disabled={!isWorkspaceAdmin || busyId === member.id}
+                        className="rounded border-slate-300 dark:border-white/20 accent-[#008069]"
+                      />
+                      <span>Mask Phone</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none min-h-[28px]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(member.maskPiiFields)}
+                        onChange={(e) =>
+                          handleUpdateAgentGovernance(member.id, { maskPiiFields: e.target.checked })
+                        }
+                        disabled={!isWorkspaceAdmin || busyId === member.id}
+                        className="rounded border-slate-300 dark:border-white/20 accent-[#008069]"
+                      />
+                      <span>Mask PII/PHI</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none min-h-[28px]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(member.canExportCsv)}
+                        onChange={(e) =>
+                          handleUpdateAgentGovernance(member.id, { canExportCsv: e.target.checked })
+                        }
+                        disabled={!isWorkspaceAdmin || busyId === member.id}
+                        className="rounded border-slate-300 dark:border-white/20 accent-[#008069]"
+                      />
+                      <span>Allow CSV Export</span>
+                    </label>
                   </div>
                 </div>
               ))}
             </div>
           </div>
         )}
+
+        {/* Missed-Call WhatsApp Fallback & Omnichannel Ingress */}
+        <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                Unanswered Call → WhatsApp Fallback
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Send an automatic WhatsApp follow-up 10s after a missed/no-answer outbound call
+              </div>
+            </div>
+            <TahoeSwitch
+              checked={settings.missedCallWhatsappFallbackEnabled !== false}
+              onChange={(next) => onUpdateSettings({ missedCallWhatsappFallbackEnabled: next })}
+              disabled={!isWorkspaceAdmin || saving}
+              label="Unanswered Call WhatsApp Fallback"
+              size="regular"
+            />
+          </div>
+          <div className="p-2.5 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] text-[10.5px] font-mono text-slate-600 dark:text-zinc-400 space-y-1 break-all">
+            <div>IG DM Webhook: POST /api/webhook/instagram?tenantSlug={tenant?.slug || 'tenant'}</div>
+            <div>Portals (99acres / MagicBricks / Housing): POST /api/omnichannel/portal-lead</div>
+          </div>
+        </div>
 
         {isWorkspaceAdmin && (
           <div className="flex justify-end pt-1">
@@ -574,9 +1072,12 @@ export function TeamRoutingChannelsCard({
                       chatVisibilityMode: settings.chatVisibilityMode || 'all_team',
                       autoAssignPolicy: settings.autoAssignPolicy || 'round_robin',
                       roundRobinOnlineOnly: Boolean(settings.roundRobinOnlineOnly),
+                      slaAutoReassignEnabled: Boolean(settings.slaAutoReassignEnabled),
+                      slaReassignMinutes: Number(settings.slaReassignMinutes ?? 5),
+                      missedCallWhatsappFallbackEnabled: settings.missedCallWhatsappFallbackEnabled !== false,
                     },
                   },
-                  'Team routing & chat visibility saved'
+                  'Team routing, SLA & chat visibility saved'
                 )
               }
               className="h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 transition cursor-pointer"
@@ -586,6 +1087,38 @@ export function TeamRoutingChannelsCard({
           </div>
         )}
       </div>
+
+      {/* Single-Number WhatsApp Business Profile Bar */}
+      {!multiNumberOn && channels[0] && (
+        <div className="p-3.5 rounded-xl bg-slate-50/75 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-teal-400 shrink-0" />
+              <span className="whitespace-normal break-words">
+                WhatsApp Business Profile · {channels[0].label}
+              </span>
+              <span className="text-[11px] font-mono font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
+                {channels[0].displayPhoneNumber}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
+              {channels[0].businessProfile?.about
+                ? channels[0].businessProfile.about
+                : 'Update your public WhatsApp bio, address, description, email, and websites'}
+            </p>
+          </div>
+          {isWorkspaceAdmin && (
+            <button
+              type="button"
+              onClick={(e) => handleOpenProfileEditor(channels[0], e.currentTarget)}
+              className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit WA Profile</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Connected WhatsApp Numbers & CoEx Hub (shown when Multi-Number ON or >1 channel exists) */}
       {multiNumberOn && (
@@ -616,7 +1149,7 @@ export function TeamRoutingChannelsCard({
                   onClick={() => setShowAddForm((prev) => !prev)}
                   className="h-8 px-2.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  {showAddForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                   {showAddForm ? 'Close Form' : 'Add Number'}
                 </button>
               )}
@@ -833,6 +1366,19 @@ export function TeamRoutingChannelsCard({
                       </SalonSelect>
                     </div>
 
+                    {isWorkspaceAdmin && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={(e) => handleOpenProfileEditor(ch, e.currentTarget)}
+                        data-tahoe-tooltip="Edit WhatsApp Business Profile"
+                        className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>WA Profile</span>
+                      </button>
+                    )}
+
                     {isWorkspaceAdmin && !ch.isDefault && (
                       <button
                         type="button"
@@ -874,6 +1420,616 @@ export function TeamRoutingChannelsCard({
           </div>
         </div>
       )}
+
+      {/* WhatsApp Business Profile Editor Popover */}
+      <TahoeAnchoredPopover
+        open={Boolean(editingProfileChannel)}
+        anchorEl={profileAnchorEl}
+        onClose={() => setEditingProfileChannel(null)}
+        preferredPlacement="bottom-end"
+        width={400}
+        maxHeight={560}
+        mobileMode="sheet"
+        showArrow={false}
+        role="dialog"
+        ariaLabel="Edit WhatsApp Business Profile"
+      >
+        <form onSubmit={handleSaveChannelProfile} className="p-3.5 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70 dark:border-white/[0.08]">
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-teal-400 shrink-0" />
+                <span>WhatsApp Business Profile</span>
+              </div>
+              {editingProfileChannel && (
+                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                  {editingProfileChannel.label} · {editingProfileChannel.displayPhoneNumber}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingProfileChannel(null)}
+              aria-label="Close WhatsApp profile editor"
+              data-tahoe-tooltip="Close"
+              className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {loadingProfile ? (
+            <div className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+              Loading WhatsApp profile details
+            </div>
+          ) : (
+            <>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                    About / Bio
+                  </label>
+                  <span className="text-[10px] text-slate-400 tabular-nums">
+                    {profileForm.about.length}/139
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  maxLength={139}
+                  value={profileForm.about}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, about: e.target.value }))}
+                  placeholder="Short WhatsApp status bio"
+                  className={FIELD_CLASS}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                    Description
+                  </label>
+                  <span className="text-[10px] text-slate-400 tabular-nums">
+                    {profileForm.description.length}/512
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={512}
+                  value={profileForm.description}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="Business overview, hours, or services"
+                  className={`${FIELD_CLASS} resize-none`}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Category Vertical
+                  </label>
+                  <SalonSelect
+                    aria-label="WhatsApp Business category"
+                    value={profileForm.vertical}
+                    onValueChange={(val) => setProfileForm((p) => ({ ...p, vertical: val }))}
+                    className={FIELD_CLASS}
+                  >
+                    <option value="BEAUTY">Beauty, Spa &amp; Salon</option>
+                    <option value="HEALTH">Medical &amp; Health</option>
+                    <option value="REAL_ESTATE">Real Estate</option>
+                    <option value="PROF_SERVICES">Professional Services</option>
+                    <option value="RETAIL">Retail &amp; Shopping</option>
+                    <option value="EVENT_PLAN">Event Planning</option>
+                    <option value="OTHER">Other</option>
+                  </SalonSelect>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Contact Email
+                  </label>
+                  <input
+                    type="email"
+                    maxLength={128}
+                    value={profileForm.email}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="desk@business.com"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Business Address
+                </label>
+                <input
+                  type="text"
+                  maxLength={256}
+                  value={profileForm.address}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, address: e.target.value }))}
+                  placeholder="Street, Locality, City"
+                  className={FIELD_CLASS}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Primary Website
+                  </label>
+                  <input
+                    type="url"
+                    maxLength={256}
+                    value={profileForm.website1}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, website1: e.target.value }))}
+                    placeholder="https://example.com"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Secondary Website
+                  </label>
+                  <input
+                    type="url"
+                    maxLength={256}
+                    value={profileForm.website2}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, website2: e.target.value }))}
+                    placeholder="https://booking.example.com"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1.5 border-t border-slate-200/70 dark:border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => setEditingProfileChannel(null)}
+                  className="min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {savingProfile ? 'Saving' : 'Save Profile'}
+                </button>
+              </div>
+            </>
+          )}
+        </form>
+      </TahoeAnchoredPopover>
+
+      {/* Lead Links, QR Code & Website Chat Widget */}
+      <div className="p-3.5 rounded-xl bg-slate-50/75 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/[0.08] space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h5 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <QrCode className="w-3.5 h-3.5 text-[#008069] dark:text-teal-400" />
+              <span>Lead Links, QR Code &amp; Website Chat Widget</span>
+            </h5>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Generate scannable wa.me QR links per WhatsApp number and embed a floating lead capture widget on your website
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-4 items-start">
+          {/* Left: wa.me Link Builder & Widget Config */}
+          <div className="space-y-3 min-w-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  WhatsApp Channel Number
+                </label>
+                {leadChannelOptions.length > 0 ? (
+                  <SalonSelect
+                    aria-label="WhatsApp channel for lead link"
+                    value={activeLeadChannel?.channelId || ''}
+                    onValueChange={(val) => setSelectedLeadChannelId(val)}
+                    className={FIELD_CLASS}
+                  >
+                    {leadChannelOptions.map((ch) => (
+                      <option key={ch.channelId} value={ch.channelId}>
+                        {ch.label} ({ch.displayPhoneNumber})
+                      </option>
+                    ))}
+                  </SalonSelect>
+                ) : (
+                  <div className="px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/[0.10] bg-white/60 dark:bg-white/[0.04] text-xs text-slate-500 dark:text-zinc-400">
+                    No WhatsApp number connected yet
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Prefilled WhatsApp Greeting
+                </label>
+                <input
+                  type="text"
+                  value={waGreeting}
+                  onChange={(e) => setWaGreeting(e.target.value)}
+                  placeholder="Hi! I would like to book an appointment."
+                  className={FIELD_CLASS}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Direct Lead Link (wa.me)
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/[0.10] bg-white dark:bg-[#14151a] text-[11px] font-mono text-slate-700 dark:text-zinc-200 break-all">
+                  {waLeadLink || 'Connect a WhatsApp number with digits to generate a wa.me link'}
+                </div>
+                <button
+                  type="button"
+                  disabled={!waLeadLink}
+                  onClick={() => handleCopyText(waLeadLink, 'waLink')}
+                  className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+                >
+                  {copiedLeadKey === 'waLink' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedLeadKey === 'waLink' ? 'Copied' : 'Copy Link'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Live SVG QR Preview & Download */}
+          <div className="p-3 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/75 dark:border-white/[0.08] flex flex-col items-center gap-2.5 shrink-0">
+            {qrMatrix.length > 0 ? (
+              <svg
+                ref={qrSvgRef}
+                width={136}
+                height={136}
+                viewBox={`0 0 ${qrMatrix.length + 8} ${qrMatrix.length + 8}`}
+                shapeRendering="crispEdges"
+                role="img"
+                aria-label="WhatsApp Lead QR Code"
+                className="rounded-lg border border-slate-200/70 dark:border-white/10"
+              >
+                <rect x={0} y={0} width={qrMatrix.length + 8} height={qrMatrix.length + 8} fill="#ffffff" />
+                {qrMatrix.map((row, r) =>
+                  row.map((dark, c) =>
+                    dark ? (
+                      <rect
+                        key={`${r}-${c}`}
+                        x={c + 4}
+                        y={r + 4}
+                        width={1}
+                        height={1}
+                        fill="#0f172a"
+                      />
+                    ) : null
+                  )
+                )}
+              </svg>
+            ) : (
+              <div className="w-[136px] h-[136px] rounded-lg border border-dashed border-slate-300 dark:border-white/15 flex items-center justify-center text-[11px] text-slate-400 text-center px-2">
+                No phone digits for QR
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={qrMatrix.length === 0}
+              onClick={handleDownloadQrSvg}
+              className="w-full h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download SVG</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Website Chat Widget Configuration */}
+        <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.08] space-y-3">
+          {widgetNotice && (
+            <div
+              className={`px-3 py-2 rounded-xl text-xs font-medium border ${
+                widgetNotice.type === 'success'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/25 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-200'
+              }`}
+            >
+              {widgetNotice.text}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                Enable Floating Website Chat Widget
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                Show a branded WhatsApp lead launcher on external websites using the embed script below
+              </p>
+            </div>
+            <TahoeSwitch
+              checked={widgetConfig.enabled}
+              onChange={(next) => setWidgetConfig((prev) => ({ ...prev, enabled: next }))}
+              disabled={!isWorkspaceAdmin || savingWidget}
+              label="Enable Website Chat Widget"
+              size="regular"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Accent Color
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Widget accent color picker"
+                  value={widgetConfig.accentColor}
+                  onChange={(e) =>
+                    setWidgetConfig((prev) => ({ ...prev, accentColor: e.target.value }))
+                  }
+                  disabled={!isWorkspaceAdmin}
+                  className="w-8 h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-transparent cursor-pointer shrink-0"
+                />
+                <input
+                  type="text"
+                  value={widgetConfig.accentColor}
+                  onChange={(e) =>
+                    setWidgetConfig((prev) => ({ ...prev, accentColor: e.target.value }))
+                  }
+                  disabled={!isWorkspaceAdmin}
+                  placeholder="#25D366"
+                  className={`${FIELD_CLASS} font-mono`}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Launcher Position
+              </label>
+              <SalonSegmentedControl
+                layoutId="profile-widget-position"
+                ariaLabel="Widget screen position"
+                compact={false}
+                equalWidth
+                className="w-full"
+                value={widgetConfig.position}
+                onChange={(val) => {
+                  if (!isWorkspaceAdmin) return;
+                  setWidgetConfig((prev) => ({
+                    ...prev,
+                    position: val as 'bottom-right' | 'bottom-left',
+                  }));
+                }}
+                options={[
+                  { value: 'bottom-left', label: 'Bottom Left' },
+                  { value: 'bottom-right', label: 'Bottom Right' },
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Welcome Prompt
+              </label>
+              <input
+                type="text"
+                maxLength={300}
+                value={widgetConfig.welcomeText}
+                onChange={(e) =>
+                  setWidgetConfig((prev) => ({ ...prev, welcomeText: e.target.value }))
+                }
+                disabled={!isWorkspaceAdmin}
+                placeholder="Hi! Chat with us on WhatsApp."
+                className={FIELD_CLASS}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+              Website Embed Script Tag
+            </label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/[0.10] bg-white dark:bg-[#14151a] text-[11px] font-mono text-slate-700 dark:text-zinc-200 break-all">
+                {widgetEmbedScript}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(widgetEmbedScript, 'embedScript')}
+                  className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedLeadKey === 'embedScript' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Code2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedLeadKey === 'embedScript' ? 'Copied' : 'Copy Embed'}</span>
+                </button>
+                {isWorkspaceAdmin && (
+                  <button
+                    type="button"
+                    disabled={savingWidget}
+                    onClick={() => void handleSaveWidgetConfig()}
+                    className="h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingWidget ? 'Saving' : 'Save Widget'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Agent Performance Scorecards (FRT & ART) */}
+      <div className="p-3.5 rounded-xl bg-slate-50/75 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/[0.08] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h5 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <BarChart3 className="w-3.5 h-3.5 text-[#008069] dark:text-teal-400" />
+              <span>Agent Performance Scorecards (FRT &amp; ART)</span>
+            </h5>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              First Response Time (FRT), Average Resolution Time (ART), active load, and SLA breaches per team member
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <SalonSegmentedControl
+              layoutId="profile-agent-scorecards-days"
+              ariaLabel="Scorecard time window"
+              compact={false}
+              equalWidth={false}
+              className="w-fit"
+              buttonClassName="px-2.5"
+              value={scorecardDays}
+              onChange={(val) => setScorecardDays(val as '7' | '30' | '90')}
+              options={[
+                { value: '7', label: '7d' },
+                { value: '30', label: '30d' },
+                { value: '90', label: '90d' },
+              ]}
+            />
+            <button
+              type="button"
+              onClick={() => void loadAgentScorecards()}
+              disabled={loadingScorecards}
+              aria-label="Refresh agent scorecards"
+              data-tahoe-tooltip="Refresh scorecards"
+              className="h-8 px-2.5 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingScorecards ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {scorecardsError && (
+          <div className="px-3 py-2 rounded-xl text-xs font-medium bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-amber-900 dark:text-amber-200">
+            {scorecardsError}
+          </div>
+        )}
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#14151a]">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50/90 dark:bg-white/[0.03] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Agent
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Status
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Assigned
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Open
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Closed
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Pending Reply
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  SLA Breaches
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Avg FRT
+                </th>
+                <th className="px-2.5 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                  Avg ART
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+              {loadingScorecards ? (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
+                  >
+                    Loading agent performance metrics
+                  </td>
+                </tr>
+              ) : scorecards.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
+                  >
+                    No agent metrics recorded for this {scorecardDays}-day window
+                  </td>
+                </tr>
+              ) : (
+                scorecards.map((row) => (
+                  <tr
+                    key={row.agentId}
+                    className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors"
+                  >
+                    <td className="px-3 py-2.5 text-left align-middle whitespace-normal break-words">
+                      <div className="font-semibold text-slate-900 dark:text-white leading-snug">
+                        {row.name}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 leading-snug">
+                        {row.role}
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle tabular-nums">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                          row.isOnline
+                            ? 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-zinc-400'
+                        }`}
+                      >
+                        {row.isOnline ? 'Online' : 'Offline'}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
+                      {row.assignedChats}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle text-slate-700 dark:text-zinc-300 tabular-nums">
+                      {row.openChats}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle text-emerald-700 dark:text-emerald-400 font-medium tabular-nums">
+                      {row.closedChats}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle text-amber-700 dark:text-amber-300 font-medium tabular-nums">
+                      {row.pendingReplyCount}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle tabular-nums">
+                      <span
+                        className={
+                          row.slaBreachCount > 0
+                            ? 'font-semibold text-rose-600 dark:text-rose-400'
+                            : 'text-slate-600 dark:text-zinc-400'
+                        }
+                      >
+                        {row.slaBreachCount}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
+                      {row.avgFirstResponseMinutes.toFixed(1)}m
+                    </td>
+                    <td className="px-2.5 py-2.5 text-center align-middle font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
+                      {row.avgResolutionMinutes.toFixed(1)}m
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

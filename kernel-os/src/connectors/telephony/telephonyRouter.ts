@@ -17,7 +17,7 @@ import {
   verifyPlivoWebhookSignature
 } from './plivoService';
 import { analyzeCallTranscript, processEndedCall } from './callProcessor';
-import { parseWhatsAppCallWebhook } from './whatsAppCallingService';
+import { fetchMetaCallTranscript, parseWhatsAppCallWebhook } from './whatsAppCallingService';
 import { CALLING_WALLET_RATES, THARO_CALL_RATES } from './types';
 import {
   CreditExhaustedError,
@@ -1285,18 +1285,58 @@ router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
 
     console.log(`[WhatsApp Calling Webhook] Inbound call event: ${event.status} from ${event.from}`);
 
-    if (event.status === 'ended' && event.duration) {
-      const tenant = await Tenant.findOne({ 'channels.displayPhoneNumber': event.to });
+    const normalizedEventStatus = String(event.status || '').toLowerCase();
+    if (['ended', 'terminate', 'missed', 'rejected'].includes(normalizedEventStatus)) {
+      const phoneNumberId =
+        req.body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id ||
+        req.body?.changes?.[0]?.value?.metadata?.phone_number_id ||
+        '';
+      const cleanToDigits = String(event.to || '').replace(/\D/g, '');
+      const tenantMatchOr: any[] = [];
+      if (phoneNumberId) {
+        tenantMatchOr.push({ 'channels.phoneNumberId': String(phoneNumberId) });
+      }
+      if (event.to) {
+        tenantMatchOr.push({ 'channels.displayPhoneNumber': event.to });
+        if (cleanToDigits) {
+          tenantMatchOr.push({ 'channels.displayPhoneNumber': `+${cleanToDigits}` });
+        }
+      }
+
+      const tenant = tenantMatchOr.length > 0 ? await Tenant.findOne({ $or: tenantMatchOr }) : null;
       if (tenant) {
+        const matchedChannel =
+          tenant.channels?.find(
+            (c: any) =>
+              (phoneNumberId && c.phoneNumberId === String(phoneNumberId)) ||
+              (event.to && (c.displayPhoneNumber === event.to || c.displayPhoneNumber === `+${cleanToDigits}`))
+          ) || tenant.channels?.[0];
+
+        let transcriptOverride = event.transcription?.text;
+        if (!transcriptOverride && event.transcription?.id && matchedChannel?.accessToken) {
+          transcriptOverride = await fetchMetaCallTranscript(
+            event.transcription.id,
+            matchedChannel.accessToken
+          ).catch(() => '');
+        }
+
+        const mappedStatus =
+          normalizedEventStatus === 'missed'
+            ? 'no-answer'
+            : normalizedEventStatus === 'rejected'
+            ? 'busy'
+            : 'completed';
+
         await processEndedCall({
           tenantId: tenant._id.toString(),
           callSid: event.id,
           from: event.from,
           to: event.to,
-          durationSeconds: event.duration,
+          durationSeconds: event.duration ?? 0,
           channel: 'WHATSAPP_CALLING',
           direction: event.direction,
-          status: 'completed'
+          status: mappedStatus,
+          ...(transcriptOverride ? { transcriptOverride } : {}),
         });
       }
     }

@@ -199,8 +199,9 @@ export function validateNodeConfig(node: IWorkflowNode): WorkflowValidationIssue
         };
       }
     }
-    if (cfg.saveResponseAs && String(cfg.saveResponseAs).trim()) {
-      if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(String(cfg.saveResponseAs).trim())) {
+    const responseVarKey = cfg.responseVariable || cfg.saveResponseAs;
+    if (responseVarKey && String(responseVarKey).trim()) {
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(String(responseVarKey).trim())) {
         return {
           nodeId: node.id,
           nodeLabel: node.label,
@@ -222,14 +223,152 @@ export function validateNodeConfig(node: IWorkflowNode): WorkflowValidationIssue
     };
   }
 
-  if (node.type === 'add_tag' && !String(cfg.tagName || cfg.tags || '').trim()) {
+  if (node.type === 'add_tag' || node.type === 'remove_tag') {
+    if (!String(cfg.tagName || cfg.tags || '').trim()) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'MISSING_TAG_NAME',
+        message: `Label step "${node.label}" requires a label name.`
+      };
+    }
+  }
+
+  if (node.type === 'update_custom_field' && !String(cfg.customFieldKey || cfg.fieldKey || cfg.key || '').trim()) {
     return {
       nodeId: node.id,
       nodeLabel: node.label,
       level: 'error',
-      code: 'MISSING_TAG_NAME',
-      message: `Label step "${node.label}" requires a label name.`
+      code: 'MISSING_CUSTOM_FIELD_KEY',
+      message: `Custom field step "${node.label}" requires a field key.`
     };
+  }
+
+  if (node.type === 'add_to_broadcast_group' && !String(cfg.broadcastGroupId || cfg.groupId || '').trim()) {
+    return {
+      nodeId: node.id,
+      nodeLabel: node.label,
+      level: 'error',
+      code: 'MISSING_BROADCAST_GROUP_ID',
+      message: `Broadcast group step "${node.label}" requires a target broadcast group.`
+    };
+  }
+
+  if (
+    (node.type === 'fire_custom_event' || node.type === 'trigger_custom_event' || node.type === 'custom_event') &&
+    !String(cfg.customEventKey || cfg.eventKey || '').trim()
+  ) {
+    return {
+      nodeId: node.id,
+      nodeLabel: node.label,
+      level: 'error',
+      code: 'MISSING_CUSTOM_EVENT_KEY',
+      message: `Custom event step "${node.label}" requires an event key.`
+    };
+  }
+
+  if (node.type === 'trigger_repeat_weekly' || node.type === 'repeat_weekly') {
+    if (cfg.weekdays !== undefined && (!Array.isArray(cfg.weekdays) || cfg.weekdays.length === 0)) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'MISSING_WEEKLY_SCHEDULE',
+        message: `Weekly trigger "${node.label}" requires at least one weekday.`
+      };
+    }
+    if (cfg.timeHHMM && !/^\d{1,2}:\d{2}$/.test(String(cfg.timeHHMM).trim())) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'INVALID_WEEKLY_TIME',
+        message: `Weekly trigger "${node.label}" requires time in HH:MM format.`
+      };
+    }
+  }
+
+  if (node.type === 'send_interactive') {
+    const btns = Array.isArray(cfg.buttons) ? cfg.buttons : [];
+    if (btns.length === 0 || btns.length > 3) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'INVALID_INTERACTIVE_BUTTONS',
+        message: `Interactive buttons step "${node.label}" requires 1 to 3 buttons.`
+      };
+    }
+    if (btns.some((b: any) => !String(b?.title || '').trim() || String(b?.title || '').trim().length > 20)) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'INVALID_BUTTON_TITLE',
+        message: `Every button title in "${node.label}" must be 1 to 20 characters.`
+      };
+    }
+  }
+
+  if (node.type === 'send_list') {
+    const rows = Array.isArray(cfg.rows) ? cfg.rows : [];
+    if (rows.length === 0 || rows.length > 10) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'INVALID_LIST_ROWS',
+        message: `Interactive list step "${node.label}" requires 1 to 10 list options.`
+      };
+    }
+  }
+
+  if (node.type === 'condition' && String(cfg.conditionRule || '').toLowerCase() === 'time_of_day') {
+    let startStr = String(cfg.startTime || '').trim();
+    let endStr = String(cfg.endTime || '').trim();
+    if ((!startStr || !endStr) && typeof cfg.value === 'string' && cfg.value.includes('-')) {
+      const parts = cfg.value.split('-').map((p: string) => p.trim());
+      if (parts.length === 2) {
+        startStr = parts[0];
+        endStr = parts[1];
+      }
+    }
+    if (!/^\d{1,2}:\d{2}$/.test(startStr) || !/^\d{1,2}:\d{2}$/.test(endStr)) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'INVALID_TIME_WINDOW',
+        message: `Time-of-day condition "${node.label}" requires valid Start and End times (HH:MM).`
+      };
+    }
+    if (cfg.timezone && String(cfg.timezone).trim()) {
+      try {
+        new Intl.DateTimeFormat('en-GB', { timeZone: String(cfg.timezone).trim() });
+      } catch {
+        return {
+          nodeId: node.id,
+          nodeLabel: node.label,
+          level: 'error',
+          code: 'INVALID_TIMEZONE',
+          message: `Condition "${node.label}" has an invalid IANA timezone (${cfg.timezone}).`
+        };
+      }
+    }
+  }
+
+  if (node.type === 'assign_agent') {
+    const mode = String(cfg.assignMode || '').toLowerCase();
+    if (mode !== 'round_robin' && mode !== 'queue_only' && !String(cfg.assignedTo || '').trim() && !String(cfg.chatQueue || '').trim()) {
+      return {
+        nodeId: node.id,
+        nodeLabel: node.label,
+        level: 'error',
+        code: 'MISSING_ASSIGN_TARGET',
+        message: `Assign Agent step "${node.label}" needs Round Robin, a staff member, or a queue name.`
+      };
+    }
   }
 
   return null;

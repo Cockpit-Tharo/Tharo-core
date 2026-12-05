@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import Tenant, { ITenant, invalidateTenantCache } from '../tenant/Tenant';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 
 const GRAPH_VERSION = 'v21.0';
 const META_BILLING_HUB_URL = 'https://business.facebook.com/billing_hub/accounts';
@@ -199,6 +200,25 @@ export async function recordMetaWebhookPricing(params: {
     );
 
     await invalidateTenantCache(tenantDoc);
+  }
+
+  if (!isFree && estInr > 0) {
+    void dispatchOutboundWebhook(String(tenantId), 'CONVERSATION_COST_DEDUCTED', {
+      messageId: String(messageId),
+      whatsappMessageId: claimed.whatsappMessageId,
+      customerId: claimed.customerId ? String(claimed.customerId) : undefined,
+      category: rawCategory,
+      effectiveCategory,
+      pricingModel: String(pricing.pricing_model || 'PMP'),
+      pricingType,
+      conversationId: conversation?.id,
+      conversationOriginType: conversation?.origin?.type,
+      estimatedCostInr: estInr,
+      currency: 'INR',
+      recordedAt: now.toISOString(),
+    }).catch((err) => {
+      console.warn('[MetaBilling] CONVERSATION_COST_DEDUCTED webhook error:', err?.message || err);
+    });
   }
 
   return { recorded: true, estimatedCostInr: estInr };

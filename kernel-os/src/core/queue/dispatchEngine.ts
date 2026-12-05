@@ -5,14 +5,20 @@ import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant from '../tenant/Tenant';
+import User from '../auth/User';
+import { createSystemTimelineEvent } from '../messaging/leadRoutingService';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { emitTenantEvent } from '../events/realtimeEventHub';
 import { redisLeakyBucketAcquire } from '../resilience/redisClient';
 import {
+  enrollContactsInWorkflow,
   resumeDelayedWorkflowStep,
   sweepInactiveCustomerWorkflows,
   triggerWorkflowsForEvent
 } from '../automation/workflowEngine';
+import Workflow from '../automation/Workflow';
+import { resolveAudience } from '../campaign/broadcastService';
 import DentalAppointment from '../../models/dental/DentalAppointment';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import DentalInventoryItem from '../../models/dental/DentalInventoryItem';
@@ -123,6 +129,76 @@ export async function handleCronDispatch(req: Request, res: Response) {
         );
 
         if (!lockedJob) continue; // Another concurrent ticker instance already grabbed it
+
+        // ── IN-CHAT @REMIND ALARM DISPATCH (No external Meta call) ──
+        if (lockedJob.jobType === 'reminder') {
+          try {
+            const reminderBody =
+              lockedJob.payload?.reminderText ||
+              lockedJob.payload?.customText ||
+              'Follow up on conversation';
+            const cust = await Customer.findById(lockedJob.customerId).select('name phone').lean();
+            const reminderMsg = await Message.create({
+              tenantId: lockedJob.tenantId,
+              customerId: lockedJob.customerId,
+              senderType: 'system',
+              senderName: 'Reminder Alarm',
+              direction: 'outbound',
+              isInternalNote: true,
+              messageType: 'text',
+              status: 'sent',
+              content: `⏰ Reminder Alarm: ${reminderBody}`,
+            });
+            const broadcastJobs: Array<Promise<any>> = [
+              broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'message:new', {
+                customer: {
+                  id: lockedJob.customerId,
+                  name: (cust as any)?.name || lockedJob.recipientPhone,
+                  phone: (cust as any)?.phone || lockedJob.recipientPhone,
+                },
+                message: reminderMsg,
+              }),
+              broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'notification:reminder', {
+                customerId: lockedJob.customerId.toString(),
+                customerName: (cust as any)?.name || lockedJob.recipientPhone,
+                phone: (cust as any)?.phone || lockedJob.recipientPhone,
+                reminderText: reminderBody,
+                targetUserId: lockedJob.payload?.createdByUserId || null,
+                triggeredAt: new Date().toISOString(),
+              }),
+            ];
+
+            const mentionedIds: string[] = Array.isArray(lockedJob.payload?.mentionedUserIds)
+              ? lockedJob.payload!.mentionedUserIds.map(String).filter(Boolean)
+              : [];
+            for (const targetUserId of mentionedIds) {
+              broadcastJobs.push(
+                broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'notification:mention', {
+                  targetUserId,
+                  mentionedBy: 'Reminder Alarm',
+                  customerId: lockedJob.customerId.toString(),
+                  customerName: (cust as any)?.name || lockedJob.recipientPhone,
+                  phone: (cust as any)?.phone || lockedJob.recipientPhone,
+                  excerpt: `⏰ Reminder: ${reminderBody}`.slice(0, 160),
+                  messageId: reminderMsg._id.toString(),
+                  isReminder: true,
+                })
+              );
+            }
+
+            await Promise.all(broadcastJobs);
+            lockedJob.status = 'sent';
+            lockedJob.lockedAt = undefined;
+            lockedJob.executedAt = new Date();
+            await lockedJob.save();
+          } catch (remErr: any) {
+            lockedJob.status = 'failed';
+            lockedJob.lockedAt = undefined;
+            lockedJob.lastError = remErr.message;
+            await lockedJob.save();
+          }
+          continue;
+        }
 
         // ── BROADCAST CAMPAIGN GUARD: Pause, Cancel, Quiet Hours (IST 09:00–21:00) & Status Transition ──
         if (lockedJob.jobType === 'broadcast' && lockedJob.campaignId) {
@@ -267,12 +343,17 @@ export async function handleCronDispatch(req: Request, res: Response) {
     // ── STEP C: SLA BREACH SCANNER (Tenant-configurable thresholds & escalations) ──
     const slaSummary = await runSlaBreachScan(undefined, now);
 
-    // ── STEP D: 24-HOUR META SERVICE WINDOW AUTO-EXPIRY ─────────────────────
+    // ── STEP D: 24-HOUR META SERVICE WINDOW AUTO-EXPIRY (WhatsApp only) ──────
     const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     await Customer.updateMany(
       {
         chatStatus: 'open',
-        lastMessageReceivedAt: { $lt: twentyFourHoursAgo }
+        lastMessageReceivedAt: { $lt: twentyFourHoursAgo },
+        $or: [
+          { sourceChannel: 'whatsapp' },
+          { sourceChannel: { $exists: false } },
+          { sourceChannel: null },
+        ],
       },
       { $set: { chatStatus: 'expired' } }
     );
@@ -293,6 +374,14 @@ export async function handleCronDispatch(req: Request, res: Response) {
       console.warn('[Cron Dental Sweeps Error]', dentalErr.message);
     }
 
+    // ── STEP G: WEEKLY REPEAT WORKFLOW SCHEDULER ─────────────────────────────
+    let weeklyWorkflows: WeeklySchedulerSummary | null = null;
+    try {
+      weeklyWorkflows = await runWeeklyWorkflowScheduler(now);
+    } catch (weeklyErr: any) {
+      console.warn('[Cron Weekly Workflow Scheduler Error]', weeklyErr.message);
+    }
+
     return res.status(200).json({
       status: 'completed',
       timestamp: now.toISOString(),
@@ -301,7 +390,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
       recoveredLocksCount: recoveredLocks.modifiedCount,
       slaBreachedCount: slaSummary.breachedCount,
       inactiveWorkflowsTriggered,
-      dentalSweeps
+      dentalSweeps,
+      weeklyWorkflows
     });
   } catch (globalErr: any) {
     console.error('[Queue Fatal Error]:', globalErr);
@@ -790,7 +880,7 @@ export async function runSlaBreachScan(
           )
         : thresholdMins;
 
-      await broadcastRealtimeEvent(tenant._id.toString(), 'customer:sla_breached', {
+      const slaPayload = {
         customerId: customer._id.toString(),
         phone: customer.phone,
         name: customer.name,
@@ -798,7 +888,13 @@ export async function runSlaBreachScan(
         waitMinutes,
         thresholdMinutes: thresholdMins,
         lastInteraction: customer.lastInteraction,
-      });
+      };
+
+      if (settings.slaAutoWebhookEnabled !== false) {
+        await broadcastRealtimeEvent(tenant._id.toString(), 'customer:sla_breached', slaPayload);
+      } else {
+        emitTenantEvent(tenant._id.toString(), 'customer:sla_breached', slaPayload);
+      }
 
       systemLogService.logWarn(
         'CHANNELS',
@@ -832,7 +928,275 @@ export async function runSlaBreachScan(
         }
       }
     }
+
+    // Automated SLA Reassignment Engine
+    if (settings.slaAutoReassignEnabled === true) {
+      const reassignMins = Math.max(1, Math.min(1440, Number(settings.slaReassignMinutes ?? 5)));
+      const reassignCutoff = new Date(now.getTime() - reassignMins * 60 * 1000);
+
+      const candidatesForReassign = await Customer.find({
+        tenantId: tenant._id,
+        isDeleted: { $ne: true },
+        optOut: { $ne: true },
+        chatStatus: { $in: ['open', 'awaiting_reply'] },
+        slaReassignedAt: { $exists: false },
+        lastMessageReceivedAt: { $lt: reassignCutoff },
+        $or: [
+          { lastMessageSentAt: { $exists: false } },
+          { $expr: { $gt: ['$lastMessageReceivedAt', '$lastMessageSentAt'] } },
+        ],
+      }).limit(25);
+
+      if (candidatesForReassign.length > 0) {
+        const tenantAgents = await User.find({
+          tenantId: tenant._id,
+          role: 'AGENT',
+          isActive: true,
+        })
+          .select('_id name managerId isOnline presenceStatus assignedQueues')
+          .sort({ isOnline: -1, createdAt: 1, _id: 1 })
+          .lean();
+
+        for (const customer of candidatesForReassign) {
+          const prevAgentId = customer.assignedTo ? customer.assignedTo.toString() : null;
+          const queueName = customer.chatQueue || 'General';
+          const eligiblePool = tenantAgents.filter((a: any) => {
+            if (prevAgentId && a._id.toString() === prevAgentId) return false;
+            if (Array.isArray(a.assignedQueues) && a.assignedQueues.length > 0) {
+              return a.assignedQueues.includes(queueName);
+            }
+            return true;
+          });
+          const onlineFirst = eligiblePool.filter((a: any) => a.isOnline && a.presenceStatus !== 'offline');
+          const nextAgent: any = (onlineFirst.length > 0 ? onlineFirst : eligiblePool)[0];
+          if (!nextAgent) continue;
+
+          const prevAgent: any = prevAgentId
+            ? tenantAgents.find((a: any) => a._id.toString() === prevAgentId) || null
+            : null;
+
+          customer.assignedTo = nextAgent._id;
+          customer.slaReassignedAt = now;
+          customer.slaBreached = true;
+          await customer.save();
+
+          const waitMinutes = customer.lastMessageReceivedAt
+            ? Math.max(reassignMins, Math.round((now.getTime() - new Date(customer.lastMessageReceivedAt).getTime()) / 60000))
+            : reassignMins;
+
+          await createSystemTimelineEvent({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            content: prevAgent
+              ? `SLA Auto-Reassigned (${waitMinutes}m wait): ${prevAgent.name} -> ${nextAgent.name}`
+              : `SLA Auto-Assigned (${waitMinutes}m wait) -> ${nextAgent.name}`,
+          });
+
+          await Promise.all([
+            broadcastRealtimeEvent(tenant._id.toString(), 'customer:assigned', {
+              customerId: customer._id.toString(),
+              assignedTo: nextAgent._id.toString(),
+              assignedToName: nextAgent.name,
+              reason: 'sla_auto_reassign',
+            }),
+            broadcastRealtimeEvent(tenant._id.toString(), 'sla:reassigned', {
+              customerId: customer._id.toString(),
+              name: customer.name,
+              phone: customer.phone,
+              previousAgentId: prevAgentId,
+              previousAgentName: prevAgent?.name || null,
+              newAgentId: nextAgent._id.toString(),
+              newAgentName: nextAgent.name,
+              managerId: prevAgent?.managerId ? prevAgent.managerId.toString() : null,
+              waitMinutes,
+              thresholdMinutes: reassignMins,
+            }),
+          ]);
+        }
+      }
+    }
   }
 
   return { breachedCount, scannedTenants: tenants.length };
+}
+
+export interface WeeklySchedulerSummary {
+  scanned: number;
+  triggeredWorkflows: number;
+  enrolledCustomers: number;
+}
+
+function getZonedClockParts(date: Date, timeZone: string): {
+  slotKey: string;
+  weekday: number;
+  hhmm: string;
+} {
+  const safeTz = timeZone || 'Asia/Kolkata';
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
+    const dayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const weekday = dayMap[parts.weekday] ?? date.getUTCDay();
+    const hour = String(Number(parts.hour) % 24).padStart(2, '0');
+    const minute = String(Number(parts.minute)).padStart(2, '0');
+    const hhmm = `${hour}:${minute}`;
+    return {
+      slotKey: `${parts.year}-${parts.month}-${parts.day} ${hhmm}`,
+      weekday,
+      hhmm,
+    };
+  } catch {
+    return getZonedClockParts(date, 'Asia/Kolkata');
+  }
+}
+
+function normalizeTimeHHMM(raw?: string): string {
+  const match = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return '';
+  const hh = Math.min(23, Math.max(0, Number(match[1])));
+  const mm = Math.min(59, Math.max(0, Number(match[2])));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/**
+ * Periodic scheduler for `repeat_weekly` workflows.
+ * Matches weekday + HH:MM in the workflow's timezone and uses an atomic `lastWeeklyRunSlot`
+ * update to guarantee each weekly minute slot fires at most once across workers.
+ */
+export async function runWeeklyWorkflowScheduler(
+  now: Date = new Date()
+): Promise<WeeklySchedulerSummary> {
+  const workflows = await Workflow.find({
+    enabled: true,
+    $or: [
+      { triggerType: 'repeat_weekly' },
+      { 'nodes.type': { $in: ['repeat_weekly', 'trigger_repeat_weekly'] } },
+    ],
+  });
+
+  let triggeredWorkflows = 0;
+  let enrolledCustomers = 0;
+
+  for (const wf of workflows) {
+    const trigNode = wf.nodes.find(
+      (n) => n.type === 'repeat_weekly' || n.type === 'trigger_repeat_weekly'
+    );
+    const mergedCfg = {
+      ...(trigNode?.config || {}),
+      ...(wf.triggerConfig || {}),
+    };
+
+    const rawWeekdays: unknown[] = Array.isArray(mergedCfg.weekdays) ? mergedCfg.weekdays : [];
+    const weekdays = rawWeekdays
+      .map((d) => Number(d))
+      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+    const targetHHMM = normalizeTimeHHMM(mergedCfg.timeHHMM);
+    if (weekdays.length === 0 || !targetHHMM) continue;
+
+    const tenant = await Tenant.findById(wf.tenantId)
+      .select('active settings.businessHours.timezone')
+      .lean();
+    if (!tenant || tenant.active === false) continue;
+
+    const tz =
+      String(mergedCfg.timezone || '').trim() ||
+      (tenant as any)?.settings?.businessHours?.timezone ||
+      'Asia/Kolkata';
+
+    const clock = getZonedClockParts(now, tz);
+    if (!weekdays.includes(clock.weekday) || clock.hhmm !== targetHHMM) {
+      continue;
+    }
+
+    const slotKey = `${clock.slotKey} (${tz})`;
+    if (trigNode?.config?.lastWeeklyRunSlot === slotKey) {
+      continue;
+    }
+
+    // Atomic slot claim prevents duplicate fires in the same weekly minute slot
+    const claimed = await Workflow.findOneAndUpdate(
+      {
+        _id: wf._id,
+        enabled: true,
+        'triggerConfig.lastWeeklyRunSlot': { $ne: slotKey },
+      },
+      {
+        $set: {
+          'triggerConfig.lastWeeklyRunSlot': slotKey,
+        },
+      },
+      { new: true }
+    );
+    if (!claimed) continue;
+
+    try {
+      const broadcastGroupId = String(mergedCfg.broadcastGroupId || '').trim() || undefined;
+      const tagFilter = String(mergedCfg.tagFilter || '').trim();
+      const tags = tagFilter
+        ? tagFilter
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean)
+        : undefined;
+
+      let customerIds: string[] = [];
+      if (broadcastGroupId || (tags && tags.length > 0)) {
+        const audience = await resolveAudience(
+          wf.tenantId.toString(),
+          {
+            excludeOptedOut: true,
+            ...(tags && tags.length > 0 ? { tags } : {}),
+          },
+          broadcastGroupId
+        );
+        customerIds = audience.map((a) => a.customerId);
+      } else {
+        const activeCustomers = await Customer.find({
+          tenantId: wf.tenantId,
+          isDeleted: { $ne: true },
+          optOut: { $ne: true },
+        })
+          .select('_id')
+          .limit(500)
+          .lean();
+        customerIds = activeCustomers.map((c: any) => String(c._id));
+      }
+
+      if (customerIds.length > 0) {
+        const enrollRes = await enrollContactsInWorkflow(
+          wf.tenantId.toString(),
+          wf._id.toString(),
+          customerIds,
+          {
+            triggerEvent: 'repeat_weekly',
+            variables: {
+              weeklySlot: slotKey,
+              ...(broadcastGroupId ? { broadcastGroupId } : {}),
+              ...(tagFilter ? { tagFilter } : {}),
+            },
+          }
+        );
+        enrolledCustomers += enrollRes.enrolledCount;
+      }
+
+      triggeredWorkflows += 1;
+    } catch (err: any) {
+      console.warn(`[Weekly Scheduler] Failed executing workflow ${wf._id}:`, err.message);
+    }
+  }
+
+  return {
+    scanned: workflows.length,
+    triggeredWorkflows,
+    enrolledCustomers,
+  };
 }

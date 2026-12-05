@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Message from '../messaging/Message';
 import Customer from '../messaging/Customer';
+import User from '../auth/User';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { requireAuth } from '../auth/authMiddleware';
@@ -62,8 +63,12 @@ router.get('/dashboard', async (req: Request, res: Response) => {
           $group: {
             _id: null,
             totalCampaigns: { $sum: 1 },
-            totalRecipients: { $sum: '$recipientCount' },
+            totalRecipients: { $sum: '$totalRecipients' },
             totalSent: { $sum: '$sentCount' },
+            totalDelivered: { $sum: '$deliveredCount' },
+            totalRead: { $sum: '$readCount' },
+            totalReplied: { $sum: '$repliedCount' },
+            totalButtonClicks: { $sum: '$buttonClickCount' },
             totalFailed: { $sum: '$failedCount' }
           }
         }
@@ -84,7 +89,7 @@ router.get('/dashboard', async (req: Request, res: Response) => {
 
     // Calculate delivery and read rates
     const statusCounts = await Message.aggregate([
-      { $match: { tenantId: tId, direction: 'outbound', createdAt: { $gte: thirtyDaysAgo } } },
+      { $match: { tenantId: tId, direction: 'outbound', createdAt: { $gte: thirtyDaysAgo }, isDeleted: { $ne: true } } },
       { $group: { _id: '$status', count: { $sum: 1 } } }
     ]);
 
@@ -116,6 +121,10 @@ router.get('/dashboard', async (req: Request, res: Response) => {
         totalCampaigns: 0,
         totalRecipients: 0,
         totalSent: 0,
+        totalDelivered: 0,
+        totalRead: 0,
+        totalReplied: 0,
+        totalButtonClicks: 0,
         totalFailed: 0
       },
       walletSpend30Days: {
@@ -142,6 +151,211 @@ router.get('/pipeline', async (req: Request, res: Response) => {
     ]);
 
     return res.status(200).json({ stages });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/analytics/agents : Per-Agent Performance Scorecards (FRT & ART) ──
+router.get('/agents', async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+  if (!mongoose.Types.ObjectId.isValid(tenantId)) {
+    return res.status(400).json({ error: 'Invalid tenantId.' });
+  }
+
+  try {
+    const tId = new mongoose.Types.ObjectId(tenantId);
+    const parsedDays = parseInt(String(req.query.days || '30'), 10);
+    const days = Math.max(1, Math.min(365, Number.isFinite(parsedDays) ? parsedDays : 30));
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+    const [users, customerStatsAgg, activeAssignedCustomers, resolvedCustomers, messageStatsAgg] =
+      await Promise.all([
+        User.find({ tenantId: tId, isActive: { $ne: false } })
+          .select('_id name displayName role isOnline')
+          .lean(),
+        Customer.aggregate([
+          {
+            $match: {
+              tenantId: tId,
+              isDeleted: { $ne: true },
+              assignedTo: { $ne: null },
+              $or: [
+                { lastInteraction: { $gte: since } },
+                { createdAt: { $gte: since } },
+                { updatedAt: { $gte: since } },
+              ],
+            },
+          },
+          {
+            $group: {
+              _id: '$assignedTo',
+              assignedChats: { $sum: 1 },
+              openChats: {
+                $sum: {
+                  $cond: [{ $in: ['$chatStatus', ['open', 'awaiting_reply']] }, 1, 0],
+                },
+              },
+              closedChats: {
+                $sum: { $cond: [{ $eq: ['$chatStatus', 'resolved'] }, 1, 0] },
+              },
+              pendingReplyCount: {
+                $sum: { $cond: [{ $eq: ['$needsReply', true] }, 1, 0] },
+              },
+              slaBreachCount: {
+                $sum: { $cond: [{ $eq: ['$slaBreached', true] }, 1, 0] },
+              },
+            },
+          },
+        ]),
+        Customer.find({
+          tenantId: tId,
+          isDeleted: { $ne: true },
+          assignedTo: { $ne: null },
+        })
+          .select('_id assignedTo')
+          .lean(),
+        Customer.find({
+          tenantId: tId,
+          isDeleted: { $ne: true },
+          assignedTo: { $ne: null },
+          chatStatus: 'resolved',
+          updatedAt: { $gte: since },
+        })
+          .select('_id assignedTo createdAt updatedAt')
+          .lean(),
+        Message.aggregate([
+          {
+            $match: {
+              tenantId: tId,
+              isDeleted: { $ne: true },
+              isInternalNote: { $ne: true },
+              createdAt: { $gte: since },
+              customerId: { $ne: null },
+            },
+          },
+          { $sort: { customerId: 1, createdAt: 1 } },
+          {
+            $group: {
+              _id: '$customerId',
+              firstInboundAt: {
+                $min: {
+                  $cond: [{ $eq: ['$direction', 'inbound'] }, '$createdAt', null],
+                },
+              },
+              outboundAgentMsgs: {
+                $push: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ['$direction', 'outbound'] },
+                        { $eq: ['$senderType', 'agent'] },
+                      ],
+                    },
+                    { createdAt: '$createdAt', senderId: '$senderId' },
+                    '$$REMOVE',
+                  ],
+                },
+              },
+            },
+          },
+        ]),
+      ]);
+
+    const customerStatsByAgent = new Map<string, any>();
+    for (const row of customerStatsAgg) {
+      if (row._id) customerStatsByAgent.set(String(row._id), row);
+    }
+
+    const customerAssignedMap = new Map<string, string>();
+    for (const cust of activeAssignedCustomers as any[]) {
+      if (cust._id && cust.assignedTo) {
+        customerAssignedMap.set(String(cust._id), String(cust.assignedTo));
+      }
+    }
+
+    const frtByAgent = new Map<string, number[]>();
+    const firstInboundByCustomer = new Map<string, number>();
+
+    for (const msgGroup of messageStatsAgg as any[]) {
+      const custId = String(msgGroup._id || '');
+      if (!custId || !msgGroup.firstInboundAt) continue;
+      const firstInboundMs = new Date(msgGroup.firstInboundAt).getTime();
+      if (!Number.isFinite(firstInboundMs)) continue;
+      firstInboundByCustomer.set(custId, firstInboundMs);
+
+      const replies: Array<{ createdAt: Date; senderId?: any }> = Array.isArray(msgGroup.outboundAgentMsgs)
+        ? msgGroup.outboundAgentMsgs
+        : [];
+      const firstReply = replies.find((r) => {
+        const ms = new Date(r.createdAt).getTime();
+        return Number.isFinite(ms) && ms >= firstInboundMs;
+      });
+      if (!firstReply) continue;
+
+      const agentId = firstReply.senderId
+        ? String(firstReply.senderId)
+        : customerAssignedMap.get(custId);
+      if (!agentId) continue;
+
+      const frtMins = Math.max(0, (new Date(firstReply.createdAt).getTime() - firstInboundMs) / 60000);
+      const bucket = frtByAgent.get(agentId) || [];
+      bucket.push(frtMins);
+      frtByAgent.set(agentId, bucket);
+    }
+
+    const artByAgent = new Map<string, number[]>();
+    for (const cust of resolvedCustomers as any[]) {
+      const agentId = cust.assignedTo ? String(cust.assignedTo) : '';
+      if (!agentId) continue;
+      const startMs =
+        firstInboundByCustomer.get(String(cust._id)) ??
+        (cust.createdAt ? new Date(cust.createdAt).getTime() : NaN);
+      const endMs = cust.updatedAt ? new Date(cust.updatedAt).getTime() : NaN;
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) continue;
+
+      const resMins = Math.max(0, (endMs - startMs) / 60000);
+      const bucket = artByAgent.get(agentId) || [];
+      bucket.push(resMins);
+      artByAgent.set(agentId, bucket);
+    }
+
+    const agents = (users as any[])
+      .map((u) => {
+        const uid = String(u._id);
+        const cStats = customerStatsByAgent.get(uid);
+        const frtSamples = frtByAgent.get(uid) || [];
+        const artSamples = artByAgent.get(uid) || [];
+        const avgFirstResponseMinutes =
+          frtSamples.length > 0
+            ? Number((frtSamples.reduce((sum, v) => sum + v, 0) / frtSamples.length).toFixed(1))
+            : 0;
+        const avgResolutionMinutes =
+          artSamples.length > 0
+            ? Number((artSamples.reduce((sum, v) => sum + v, 0) / artSamples.length).toFixed(1))
+            : 0;
+
+        return {
+          agentId: uid,
+          name: u.displayName || u.name,
+          role: u.role,
+          isOnline: Boolean(u.isOnline),
+          assignedChats: cStats?.assignedChats || 0,
+          openChats: cStats?.openChats || 0,
+          closedChats: cStats?.closedChats || 0,
+          pendingReplyCount: cStats?.pendingReplyCount || 0,
+          slaBreachCount: cStats?.slaBreachCount || 0,
+          avgFirstResponseMinutes,
+          avgResolutionMinutes,
+        };
+      })
+      .sort((a, b) => b.assignedChats - a.assignedChats || a.name.localeCompare(b.name));
+
+    return res.status(200).json({
+      days,
+      agents,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

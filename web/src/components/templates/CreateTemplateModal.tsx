@@ -23,8 +23,14 @@ import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
 export interface CreateTemplateModalProps {
   tenantSlug: string;
   templateToClone?: MetaTemplate | null;
+  templateToEdit?: MetaTemplate | null;
   onClose: () => void;
-  onSuccess: (result?: { categoryWarning?: string | null; categoryAutoAdjusted?: boolean }) => void;
+  onSuccess: (result?: {
+    categoryWarning?: string | null;
+    categoryAutoAdjusted?: boolean;
+    edited?: boolean;
+    liveMetaUpdated?: boolean;
+  }) => void;
 }
 
 type ButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
@@ -100,9 +106,11 @@ function classifyTemplateClientPreview(input: {
 export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   tenantSlug,
   templateToClone,
+  templateToEdit,
   onClose,
   onSuccess,
 }) => {
+  const isEditMode = Boolean(templateToEdit);
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical);
   const [name, setName] = useState('');
@@ -123,16 +131,22 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Pre-fill or reset fields cleanly when cloning vs creating new
+  // Pre-fill or reset fields cleanly when editing, cloning, or creating new
   useEffect(() => {
+    const sourceTemplate = templateToEdit || templateToClone;
     const timer = window.setTimeout(() => {
-      if (templateToClone) {
-        setName(`${templateToClone.name}_copy`);
-        setDisplayName(`${templateToClone.displayName || templateToClone.name} (Copy)`);
-        setCategory(templateToClone.category);
-        setLanguage(templateToClone.language || 'en');
+      if (sourceTemplate) {
+        if (templateToEdit) {
+          setName(sourceTemplate.name);
+          setDisplayName(sourceTemplate.displayName || sourceTemplate.name);
+        } else {
+          setName(`${sourceTemplate.name}_copy`);
+          setDisplayName(`${sourceTemplate.displayName || sourceTemplate.name} (Copy)`);
+        }
+        setCategory(sourceTemplate.category);
+        setLanguage(sourceTemplate.language || 'en');
 
-        const header = templateToClone.components?.find((c) => c.type === 'HEADER') as
+        const header = sourceTemplate.components?.find((c) => c.type === 'HEADER') as
           | {
               format?: HeaderFormatType;
               text?: string;
@@ -140,7 +154,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
             }
           | undefined;
         if (header) {
-          const resolvedFormat = (header.format || templateToClone.headerType || 'TEXT') as HeaderFormatType;
+          const resolvedFormat = (header.format || sourceTemplate.headerType || 'TEXT') as HeaderFormatType;
           setHeaderType(resolvedFormat);
           setHeaderText(header.text || '');
           const sampleHandle = header.example?.header_handle?.[0] || '';
@@ -151,13 +165,13 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
           setHeaderMediaUrl('');
         }
 
-        const body = templateToClone.components?.find((c) => c.type === 'BODY');
+        const body = sourceTemplate.components?.find((c) => c.type === 'BODY');
         setBodyText(body?.text || '');
 
-        const footer = templateToClone.components?.find((c) => c.type === 'FOOTER');
+        const footer = sourceTemplate.components?.find((c) => c.type === 'FOOTER');
         setFooterText(footer?.text || '');
 
-        const buttons = templateToClone.components?.find((c) => c.type === 'BUTTONS')?.buttons || [];
+        const buttons = sourceTemplate.components?.find((c) => c.type === 'BUTTONS')?.buttons || [];
         const toDraft = (idx: number): TemplateButtonDraft => {
           const b = buttons[idx];
           if (!b) return { ...EMPTY_BUTTON };
@@ -190,7 +204,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       setErrorMsg('');
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [templateToClone]);
+  }, [templateToClone, templateToEdit]);
 
   // Keyboard Escape listener (allows open SalonSelect dropdown to close first)
   useEffect(() => {
@@ -325,6 +339,59 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
 
     try {
       const trimmedMediaUrl = headerMediaUrl.trim();
+      if (isEditMode && templateToEdit) {
+        const components: Array<Record<string, unknown>> = [];
+        if (headerType === 'TEXT' && headerText.trim()) {
+          components.push({
+            type: 'HEADER',
+            format: 'TEXT',
+            text: headerText.trim(),
+          });
+        } else if (isMediaHeader) {
+          components.push({
+            type: 'HEADER',
+            format: headerType,
+            ...(trimmedMediaUrl ? { example: { header_handle: [trimmedMediaUrl] } } : {}),
+          });
+        }
+        components.push({
+          type: 'BODY',
+          text: bodyText.trim(),
+        });
+        if (footerText.trim()) {
+          components.push({
+            type: 'FOOTER',
+            text: footerText.trim(),
+          });
+        }
+        if (activeButtons.length > 0) {
+          components.push({
+            type: 'BUTTONS',
+            buttons: activeButtons,
+          });
+        }
+
+        const res = await apiClient<{
+          categoryWarning?: string | null;
+          categoryAutoAdjusted?: boolean;
+          liveMetaUpdated?: boolean;
+        }>(`/api/tenants/${tenantSlug}/templates/${templateToEdit._id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            components,
+            category,
+            displayName: displayName.trim() || templateToEdit.name,
+          }),
+        });
+        onSuccess({
+          categoryWarning: res?.categoryWarning,
+          categoryAutoAdjusted: res?.categoryAutoAdjusted,
+          edited: true,
+          liveMetaUpdated: res?.liveMetaUpdated,
+        });
+        return;
+      }
+
       const payload: Record<string, unknown> = {
         name: name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
         displayName: displayName.trim() || name.trim(),
@@ -354,7 +421,13 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         categoryAutoAdjusted: res?.categoryAutoAdjusted,
       });
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit template to Meta.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isEditMode
+          ? 'Failed to update template.'
+          : 'Failed to submit template to Meta.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -389,10 +462,16 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                   id="create-template-modal-title"
                   className="font-semibold text-base text-slate-900 dark:text-white leading-tight"
                 >
-                  {templateToClone ? 'Clone WhatsApp Template' : 'Create WhatsApp Template'}
+                  {isEditMode
+                    ? 'Edit WhatsApp Template'
+                    : templateToClone
+                    ? 'Clone WhatsApp Template'
+                    : 'Create WhatsApp Template'}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Author and submit a Meta WhatsApp Cloud message template with dual open-window preview
+                  {isEditMode
+                    ? 'Update template components, category, and display title directly on Meta WhatsApp Cloud'
+                    : 'Author and submit a Meta WhatsApp Cloud message template with dual open-window preview'}
                 </p>
               </div>
             </div>
@@ -461,10 +540,11 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                     id="tpl-identifier"
                     type="text"
                     required
+                    disabled={isEditMode}
                     value={name}
                     onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
                     placeholder="appointment_followup_v2"
-                    className={FIELD_CLASS}
+                    className={`${FIELD_CLASS} ${isEditMode ? 'opacity-65 cursor-not-allowed' : ''}`}
                   />
                 </div>
                 <div>
@@ -520,9 +600,10 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                     id="tpl-language"
                     aria-label="Template language"
                     hoverHighlightTone="default"
+                    disabled={isEditMode}
                     value={language}
                     onValueChange={setLanguage}
-                    className={SELECT_TRIGGER_CLASS}
+                    className={`${SELECT_TRIGGER_CLASS} ${isEditMode ? 'opacity-65 cursor-not-allowed' : ''}`}
                   >
                     <option value="en">English (en)</option>
                     <option value="en_US">English US (en_US)</option>
@@ -812,7 +893,15 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               className="h-8 px-4 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
             >
               {isSubmitting && <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0" />}
-              <span>{isSubmitting ? 'Submitting to Meta' : 'Save & Submit Template'}</span>
+              <span>
+                {isSubmitting
+                  ? isEditMode
+                    ? 'Saving Changes'
+                    : 'Submitting to Meta'
+                  : isEditMode
+                  ? 'Save Changes'
+                  : 'Save & Submit Template'}
+              </span>
             </button>
           </div>
         </motion.div>

@@ -53,19 +53,45 @@ interface ConnectorsViewProps {
 }
 
 type CategoryFilter = 'all' | 'payments' | 'marketing' | 'voice';
-type ConnectorId = 'razorpay' | 'stripe' | 'upi' | 'meta' | 'telephony';
+type ConnectorId = 'cashfree' | 'razorpay' | 'stripe' | 'upi' | 'meta' | 'telephony';
 type ConnectorStatusTone = 'connected' | 'disabled' | 'not_configured' | 'unavailable';
 type InspectorPanelKey =
+  | 'config-cashfree'
   | 'config-razorpay'
   | 'config-stripe'
   | 'config-upi'
   | 'config-meta'
   | 'config-telephony'
+  | 'test-cashfree'
   | 'test-razorpay'
   | 'test-stripe'
   | 'test-upi'
   | 'test-meta'
   | 'test-telephony';
+
+interface CashfreeGatewayStatus {
+  enabled: boolean;
+  configured?: boolean;
+  displayName?: string;
+  supportedCurrencies?: string[];
+  environment?: 'sandbox' | 'production';
+  appId?: string;
+  appIdMasked?: string;
+  hasSecretKey?: boolean;
+  hasWebhookSecret?: boolean;
+  whatsappPayConfigName?: string;
+}
+
+interface CashfreeTestResult {
+  linkId?: string;
+  cfLinkId?: string | number;
+  shortUrl?: string;
+  linkUrl?: string;
+  status?: string;
+  environment?: string;
+  eligibleMethods?: Array<{ entity_value?: string; eligibility?: boolean }>;
+  error?: string;
+}
 
 interface RazorpayGatewayStatus {
   enabled: boolean;
@@ -100,6 +126,7 @@ interface UpiDirectGatewayStatus {
 }
 
 interface GatewaysState {
+  cashfree?: CashfreeGatewayStatus;
   razorpay?: RazorpayGatewayStatus;
   stripe?: StripeGatewayStatus;
   upiDirect?: UpiDirectGatewayStatus;
@@ -332,6 +359,16 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const activeFormRef = useRef<HTMLFormElement | null>(null);
 
+  // Cashfree Configure state
+  const [cfEnabled, setCfEnabled] = useState(true);
+  const [cfEnvironment, setCfEnvironment] = useState<'sandbox' | 'production'>('sandbox');
+  const [cfAppId, setCfAppId] = useState('');
+  const [cfSecretKey, setCfSecretKey] = useState('');
+  const [cfWebhookSecret, setCfWebhookSecret] = useState('');
+  const [cfWaPayConfig, setCfWaPayConfig] = useState('');
+  const [showCfSecret, setShowCfSecret] = useState(false);
+  const [showCfWebhookSecret, setShowCfWebhookSecret] = useState(false);
+
   // Razorpay Configure state
   const [rzpEnabled, setRzpEnabled] = useState(true);
   const [rzpConfigKeyId, setRzpConfigKeyId] = useState('');
@@ -372,6 +409,13 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   const [twilioAuthToken, setTwilioAuthToken] = useState('');
   const [twilioPhoneNum, setTwilioPhoneNum] = useState('');
   const [showTwilioToken, setShowTwilioToken] = useState(false);
+
+  // Cashfree Test state
+  const [cfAmount, setCfAmount] = useState('1500');
+  const [cfDesc, setCfDesc] = useState('Service Payment');
+  const [cfPhone, setCfPhone] = useState('+919876543210');
+  const [cfLoading, setCfLoading] = useState(false);
+  const [cfResult, setCfResult] = useState<CashfreeTestResult | null>(null);
 
   // Razorpay Test state
   const [rzpAmount, setRzpAmount] = useState('1500');
@@ -523,7 +567,17 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
       setConfigError(null);
       setValidationError(null);
 
-      if (panel === 'config-razorpay') {
+      if (panel === 'config-cashfree') {
+        const cf = gatewayStatus?.cashfree;
+        setCfEnabled(cf?.configured ? Boolean(cf.enabled) : true);
+        setCfEnvironment(cf?.environment === 'production' ? 'production' : 'sandbox');
+        setCfAppId(cf?.appId || '');
+        setCfSecretKey('');
+        setCfWebhookSecret('');
+        setCfWaPayConfig(cf?.whatsappPayConfigName || '');
+        setShowCfSecret(false);
+        setShowCfWebhookSecret(false);
+      } else if (panel === 'config-razorpay') {
         const rzp = gatewayStatus?.razorpay;
         setRzpEnabled(rzp?.configured ? Boolean(rzp.enabled) : true);
         setRzpConfigKeyId(rzp?.keyId || '');
@@ -562,6 +616,8 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         setTwilioAuthToken('');
         setTwilioPhoneNum(telephonyStatus?.twilioPhoneNumber || '');
         setShowTwilioToken(false);
+      } else if (panel === 'test-cashfree') {
+        setCfResult(null);
       } else if (panel === 'test-razorpay') {
         setRzpResult(null);
       } else if (panel === 'test-stripe') {
@@ -612,6 +668,61 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   );
 
   // ── SAVE HANDLERS (explicit Save/Close, zero auto-close timers, live status re-fetch) ──
+
+  const handleSaveCashfreeConfig = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const hasVaultedSecret = Boolean(gatewayStatus?.cashfree?.hasSecretKey);
+
+    const isValid = validateForm(e.currentTarget, (form) => {
+      if (!cfEnabled) return null;
+      if (!cfAppId.trim()) {
+        return {
+          anchorEl: form.querySelector<HTMLElement>('[name="cfAppId"]'),
+          fieldLabel: 'Cashfree App ID',
+          message: 'Enter Cashfree App ID',
+        };
+      }
+      if (!cfSecretKey.trim() && !hasVaultedSecret) {
+        return {
+          anchorEl: form.querySelector<HTMLElement>('[name="cfSecretKey"]'),
+          fieldLabel: 'Cashfree Secret Key',
+          message: 'Enter Cashfree Secret Key',
+        };
+      }
+      return null;
+    });
+    if (!isValid) return;
+
+    setConfigSaving(true);
+    setConfigError(null);
+    try {
+      await apiClient('/api/payments/gateways/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          gateway: 'cashfree',
+          config: {
+            enabled: cfEnabled,
+            environment: cfEnvironment,
+            appId: cfAppId.trim(),
+            secretKey: cfSecretKey.trim(),
+            webhookSecret: cfWebhookSecret.trim(),
+            whatsappPayConfigName: cfWaPayConfig.trim(),
+          },
+        }),
+      });
+      setCfSecretKey('');
+      setCfWebhookSecret('');
+      await fetchStatuses(false);
+      showNotice(
+        cfEnabled ? 'Cashfree Payments configuration saved' : 'Cashfree Payments paused',
+        'success'
+      );
+    } catch (err: unknown) {
+      setConfigError(getErrorMessage(err, 'Failed to save Cashfree configuration'));
+    } finally {
+      setConfigSaving(false);
+    }
+  };
 
   const handleSaveRazorpayConfig = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -927,6 +1038,72 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
 
   // ── TEST RUNNERS ───────────────────────────────────────────────────────────
 
+  const handleGenerateCashfreeLink = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const isValid = validateForm(e.currentTarget, (form) => {
+      const amt = Number(cfAmount);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        return {
+          anchorEl: form.querySelector<HTMLElement>('[name="cfTestAmount"]'),
+          fieldLabel: 'Amount (INR)',
+          message: 'Enter an amount greater than 0',
+        };
+      }
+      return null;
+    });
+    if (!isValid) return;
+
+    setCfLoading(true);
+    setCfResult(null);
+    try {
+      const res = await apiClient<{
+        success?: boolean;
+        paymentLink?: CashfreeTestResult;
+        error?: string;
+      }>('/api/payments/cashfree/create-link', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: Number(cfAmount),
+          description: cfDesc.trim(),
+          customerPhone: cfPhone.trim() || undefined,
+          notifyViaWhatsApp: false,
+        }),
+      });
+      if (res?.error || !res?.paymentLink?.linkUrl) {
+        setCfResult({ error: res?.error || 'Could not generate Cashfree payment link' });
+      } else {
+        setCfResult(res.paymentLink);
+      }
+    } catch (err: unknown) {
+      setCfResult({ error: getErrorMessage(err, 'Could not generate Cashfree link') });
+    } finally {
+      setCfLoading(false);
+    }
+  };
+
+  const handleCheckCashfreeEligibility = async () => {
+    setCfLoading(true);
+    setCfResult(null);
+    try {
+      const res = await apiClient<{
+        environment?: string;
+        eligibleMethods?: Array<{ entity_value?: string; eligibility?: boolean }>;
+        error?: string;
+      }>('/api/payments/cashfree/eligible-methods', {
+        method: 'POST',
+        body: JSON.stringify({ amount: Math.max(1, Number(cfAmount) || 100) }),
+      });
+      setCfResult({
+        environment: res?.environment,
+        eligibleMethods: Array.isArray(res?.eligibleMethods) ? res.eligibleMethods : [],
+      });
+    } catch (err: unknown) {
+      setCfResult({ error: getErrorMessage(err, 'Could not fetch eligible Cashfree methods') });
+    } finally {
+      setCfLoading(false);
+    }
+  };
+
   const handleGenerateRazorpayLink = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const isValid = validateForm(e.currentTarget, (form) => {
@@ -1217,11 +1394,21 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   );
 
   const razorpayWebhookUrl = `${backendOrigin}/api/payments/razorpay/webhook`;
+  const cashfreeWebhookUrl = `${backendOrigin}/api/payments/cashfree/webhook`;
   const stripeWebhookUrl = `${backendOrigin}/api/payments/stripe/webhook`;
   const metaWebhookUrl = metaStatus?.webhookUrl || `${backendOrigin}/api/meta-ads/webhook`;
   const metaVerifyToken = metaStatus?.verifyToken || '';
 
   const connectors = useMemo<ConnectorCardItem[]>(() => {
+    const cf = gatewayStatus?.cashfree;
+    const cfStatus: ConnectorStatusTone = fetchErrors.gateways
+      ? 'unavailable'
+      : !cf?.configured && !cf?.appId && !cf?.appIdMasked
+      ? 'not_configured'
+      : cf?.enabled === false
+      ? 'disabled'
+      : 'connected';
+
     const rzp = gatewayStatus?.razorpay;
     const rzpStatus: ConnectorStatusTone = fetchErrors.gateways
       ? 'unavailable'
@@ -1280,6 +1467,25 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
 
     return [
       {
+        id: 'cashfree',
+        name: 'Cashfree Payments',
+        provider: 'Cashfree (India Primary)',
+        category: 'payments',
+        status: cfStatus,
+        statusDetail: cf?.appIdMasked
+          ? `${cf.environment === 'production' ? 'Prod' : 'Sandbox'} · ${cf.appIdMasked}`
+          : undefined,
+        icon: <CreditCard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />,
+        iconBg:
+          'bg-emerald-50/90 dark:bg-emerald-950/40 border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Collect UPI Intent, Cards, Netbanking & WhatsApp Pay via Cashfree v6 (2026-01-01) with auto-invoice & booking reconciliation.',
+        specs: ['API 2026-01-01', 'WhatsApp Pay', 'Auto-Reconcile'],
+        testLabel: 'Test Link',
+        configPanelKey: 'config-cashfree',
+        testPanelKey: 'test-cashfree',
+      },
+      {
         id: 'razorpay',
         name: 'Razorpay Gateway',
         provider: 'Razorpay',
@@ -1288,7 +1494,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         statusDetail: rzp?.keyIdMasked || undefined,
         icon: <CreditCard className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />,
         iconBg:
-          'bg-indigo-50/90 dark:bg-indigo-950/40 border border-slate-200/80 dark:border-white/10',
+          'bg-indigo-50/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10',
         tagline:
           'Collect domestic UPI Intent, Google Pay, PhonePe, and cards directly inside WhatsApp conversations.',
         specs: ['UPI Intent', 'T+1 Settlement', 'CAPI Sync'],
@@ -1305,7 +1511,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         statusDetail: stripe?.publishableKeyMasked || undefined,
         icon: <Globe className="w-5 h-5 text-purple-600 dark:text-purple-400" />,
         iconBg:
-          'bg-purple-50/90 dark:bg-purple-950/40 border border-slate-200/80 dark:border-white/10',
+          'bg-purple-50/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10',
         tagline:
           'Accept cross-border checkout sessions across 135+ currencies with Apple Pay and tokenized cards.',
         specs: ['135+ Currencies', 'Apple Pay', 'PCI-DSS Level 1'],
@@ -1394,12 +1600,23 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   // Active Inspector header & footer metadata
   const activePanelMeta = useMemo(() => {
     switch (activePanel) {
+      case 'config-cashfree':
+        return {
+          title: 'Configure Cashfree Payments',
+          subtitle: 'Connect Cashfree PG v6 (2026-01-01) credentials and HMAC webhook verification.',
+          icon: <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-cf-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Cashfree',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
       case 'config-razorpay':
         return {
           title: 'Configure Razorpay',
           subtitle: 'Connect your business Razorpay merchant keys and webhook secret.',
           icon: <CreditCard className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-          iconBg: 'bg-indigo-50/90 dark:bg-indigo-950/40 border-slate-200/80 dark:border-white/10',
+          iconBg: 'bg-indigo-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
           formId: 'connector-rzp-form',
           submitLabel: configSaving ? 'Saving' : 'Save Razorpay',
           submitBusy: configSaving,
@@ -1410,7 +1627,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
           title: 'Configure Stripe',
           subtitle: 'Connect international card checkout and Apple Pay keys.',
           icon: <Globe className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
-          iconBg: 'bg-purple-50/90 dark:bg-purple-950/40 border-slate-200/80 dark:border-white/10',
+          iconBg: 'bg-purple-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
           formId: 'connector-stripe-form',
           submitLabel: configSaving ? 'Saving' : 'Save Stripe',
           submitBusy: configSaving,
@@ -1453,12 +1670,23 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
           submitBusy: configSaving,
           submitIcon: <Lock className="w-3.5 h-3.5" />,
         };
+      case 'test-cashfree':
+        return {
+          title: 'Test Cashfree Payment Link',
+          subtitle: 'Create a Sandbox or Live Cashfree payment link and inspect eligible payment modes.',
+          icon: <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'test-cashfree-form',
+          submitLabel: cfLoading ? 'Generating' : 'Generate Payment Link',
+          submitBusy: cfLoading,
+          submitIcon: <Sparkles className="w-3.5 h-3.5" />,
+        };
       case 'test-razorpay':
         return {
           title: 'Test Razorpay Payment Link',
           subtitle: 'Generate a live payment link and verify gateway credentials.',
           icon: <CreditCard className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-          iconBg: 'bg-indigo-50/90 dark:bg-indigo-950/40 border-slate-200/80 dark:border-white/10',
+          iconBg: 'bg-indigo-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
           formId: 'test-razorpay-form',
           submitLabel: rzpLoading ? 'Generating' : 'Generate Payment Link',
           submitBusy: rzpLoading,
@@ -1469,7 +1697,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
           title: 'Test Stripe Checkout',
           subtitle: 'Create an international checkout session in any supported currency.',
           icon: <Globe className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
-          iconBg: 'bg-purple-50/90 dark:bg-purple-950/40 border-slate-200/80 dark:border-white/10',
+          iconBg: 'bg-purple-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
           formId: 'test-stripe-form',
           submitLabel: stripeLoading ? 'Creating' : 'Create Checkout Session',
           submitBusy: stripeLoading,
@@ -1514,6 +1742,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   }, [
     activePanel,
     capiLoading,
+    cfLoading,
     configSaving,
     rzpLoading,
     stripeLoading,
@@ -1832,6 +2061,213 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
 
                   {/* Scrollable Drawer Content */}
                   <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-3.5 space-y-3.5 text-xs">
+                    {/* ── CONFIG 0: CASHFREE PAYMENTS (2026-01-01) ── */}
+                    {activePanel === 'config-cashfree' && (
+                      <>
+                        <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                              Setup Guide (PG API v6 · 2026-01-01)
+                            </span>
+                            <a
+                              href="https://merchant.cashfree.com/auth/login/pg/developers/api-keys"
+                              target="_blank"
+                              rel="noreferrer"
+                              data-tahoe-tooltip="Open Cashfree API Keys in a new tab"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0f766e] dark:text-teal-400 hover:underline"
+                            >
+                              <span>Cashfree Dashboard</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                          <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
+                            <li>Open Cashfree Dashboard → Developers → API Keys (Sandbox or Production).</li>
+                            <li>Copy App ID and Secret Key below (also set env vars in production).</li>
+                            <li>
+                              Add webhook URL below (version <code className="font-mono">2025-01-01</code>) and subscribe to{' '}
+                              <code className="font-mono">PAYMENT_SUCCESS_WEBHOOK</code> &amp;{' '}
+                              <code className="font-mono">PAYMENT_LINK_EVENT</code>.
+                            </li>
+                          </ol>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className={FIELD_LABEL_CLASS}>Cashfree Webhook Endpoint</label>
+                          <div className="flex items-center gap-2">
+                            <div
+                              title={cashfreeWebhookUrl}
+                              data-tahoe-tooltip={cashfreeWebhookUrl}
+                              className="flex-1 min-w-0 px-2.5 py-2 rounded-xl salon-tahoe-inset-well font-mono text-[11px] text-slate-900 dark:text-zinc-100 truncate"
+                            >
+                              {cashfreeWebhookUrl}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyToClipboard(
+                                  cashfreeWebhookUrl,
+                                  'cf_webhook',
+                                  'Cashfree webhook URL copied'
+                                )
+                              }
+                              data-tahoe-tooltip="Copy Cashfree webhook URL"
+                              className={COPY_MINI_BTN}
+                            >
+                              {copiedKey === 'cf_webhook' ? (
+                                <Check className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                              <span>{copiedKey === 'cf_webhook' ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <form
+                          id="connector-cf-form"
+                          ref={activeFormRef}
+                          noValidate
+                          onSubmit={handleSaveCashfreeConfig}
+                          className="space-y-3"
+                        >
+                          <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                            <TahoeSwitchRow
+                              checked={cfEnabled}
+                              onChange={setCfEnabled}
+                              title="Enable Cashfree Payments"
+                              description="Primary India gateway for UPI, Cards, Netbanking & WhatsApp Pay"
+                              size="mini"
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-env" className={FIELD_LABEL_CLASS}>
+                              Environment
+                            </label>
+                            <SalonSelect
+                              id="cf-env"
+                              aria-label="Cashfree environment"
+                              value={cfEnvironment}
+                              onValueChange={(val) =>
+                                setCfEnvironment(val === 'production' ? 'production' : 'sandbox')
+                              }
+                              className={FIELD_INPUT_CLASS}
+                            >
+                              <option value="sandbox">Sandbox (sandbox.cashfree.com)</option>
+                              <option value="production">Production (api.cashfree.com)</option>
+                            </SalonSelect>
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-app-id" className={FIELD_LABEL_CLASS}>
+                              Cashfree App ID (x-client-id)
+                            </label>
+                            <input
+                              id="cf-app-id"
+                              name="cfAppId"
+                              type="text"
+                              data-field-label="Cashfree App ID"
+                              placeholder="Enter Cashfree App ID"
+                              value={cfAppId}
+                              onChange={(e) => setCfAppId(e.target.value)}
+                              className={`${FIELD_INPUT_CLASS} font-mono`}
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-secret-key" className={FIELD_LABEL_CLASS}>
+                              Cashfree Secret Key (x-client-secret)
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="cf-secret-key"
+                                name="cfSecretKey"
+                                type={showCfSecret ? 'text' : 'password'}
+                                autoComplete="off"
+                                data-field-label="Cashfree Secret Key"
+                                placeholder={
+                                  gatewayStatus?.cashfree?.hasSecretKey
+                                    ? 'Leave blank to keep vaulted secret'
+                                    : 'Enter Cashfree secret key'
+                                }
+                                value={cfSecretKey}
+                                onChange={(e) => setCfSecretKey(e.target.value)}
+                                className={`${FIELD_INPUT_CLASS} font-mono pr-9`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowCfSecret((v) => !v)}
+                                aria-label={showCfSecret ? 'Hide Cashfree secret key' : 'Show Cashfree secret key'}
+                                aria-pressed={showCfSecret}
+                                data-tahoe-tooltip={showCfSecret ? 'Hide secret' : 'Show secret'}
+                                className={SECRET_TOGGLE_BTN_CLASS}
+                              >
+                                {showCfSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-webhook-secret" className={FIELD_LABEL_CLASS}>
+                              Webhook Secret (Optional — defaults to Secret Key)
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="cf-webhook-secret"
+                                name="cfWebhookSecret"
+                                type={showCfWebhookSecret ? 'text' : 'password'}
+                                autoComplete="off"
+                                placeholder={
+                                  gatewayStatus?.cashfree?.hasWebhookSecret
+                                    ? 'Leave blank to keep vaulted secret'
+                                    : 'Defaults to Secret Key'
+                                }
+                                value={cfWebhookSecret}
+                                onChange={(e) => setCfWebhookSecret(e.target.value)}
+                                className={`${FIELD_INPUT_CLASS} font-mono pr-9`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowCfWebhookSecret((v) => !v)}
+                                aria-label={showCfWebhookSecret ? 'Hide webhook secret' : 'Show webhook secret'}
+                                aria-pressed={showCfWebhookSecret}
+                                data-tahoe-tooltip={showCfWebhookSecret ? 'Hide secret' : 'Show secret'}
+                                className={SECRET_TOGGLE_BTN_CLASS}
+                              >
+                                {showCfWebhookSecret ? (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-wa-pay" className={FIELD_LABEL_CLASS}>
+                              Meta WhatsApp Pay Config Name (Optional)
+                            </label>
+                            <input
+                              id="cf-wa-pay"
+                              name="cfWaPayConfig"
+                              type="text"
+                              placeholder="e.g. cashfree-prod-config"
+                              value={cfWaPayConfig}
+                              onChange={(e) => setCfWaPayConfig(e.target.value)}
+                              className={`${FIELD_INPUT_CLASS} font-mono`}
+                            />
+                          </div>
+
+                          {configError && (
+                            <div className={ERROR_BANNER_CLASS}>
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                              <span>{configError}</span>
+                            </div>
+                          )}
+                        </form>
+                      </>
+                    )}
+
                     {/* ── CONFIG 1: RAZORPAY ── */}
                     {activePanel === 'config-razorpay' && (
                       <>
@@ -2781,6 +3217,162 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                             </div>
                           )}
                         </form>
+                      </>
+                    )}
+
+                    {/* ── TEST 0: CASHFREE PAYMENT LINK & ELIGIBILITY ── */}
+                    {activePanel === 'test-cashfree' && (
+                      <>
+                        <form
+                          id="test-cashfree-form"
+                          ref={activeFormRef}
+                          noValidate
+                          onSubmit={handleGenerateCashfreeLink}
+                          className="space-y-3"
+                        >
+                          <div>
+                            <label htmlFor="cf-test-amount" className={FIELD_LABEL_CLASS}>
+                              Amount (INR ₹)
+                            </label>
+                            <input
+                              id="cf-test-amount"
+                              name="cfTestAmount"
+                              type="number"
+                              min={1}
+                              step="any"
+                              required
+                              data-field-label="Amount (INR)"
+                              value={cfAmount}
+                              onChange={(e) => setCfAmount(e.target.value)}
+                              className={`${FIELD_INPUT_CLASS} tabular-nums`}
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-test-desc" className={FIELD_LABEL_CLASS}>
+                              Payment Description
+                            </label>
+                            <input
+                              id="cf-test-desc"
+                              name="cfTestDesc"
+                              type="text"
+                              required
+                              data-field-label="Payment Description"
+                              placeholder="Service Payment"
+                              value={cfDesc}
+                              onChange={(e) => setCfDesc(e.target.value)}
+                              className={FIELD_INPUT_CLASS}
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="cf-test-phone" className={FIELD_LABEL_CLASS}>
+                              Customer Phone (Optional)
+                            </label>
+                            <input
+                              id="cf-test-phone"
+                              name="cfTestPhone"
+                              type="tel"
+                              data-field-label="Customer Phone"
+                              placeholder="+919876543210"
+                              value={cfPhone}
+                              onChange={(e) => setCfPhone(e.target.value)}
+                              className={`${FIELD_INPUT_CLASS} tabular-nums`}
+                            />
+                          </div>
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={cfLoading}
+                              onClick={() => void handleCheckCashfreeEligibility()}
+                              className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-white cursor-pointer disabled:opacity-50"
+                            >
+                              Check Eligible Payment Modes
+                            </button>
+                          </div>
+                        </form>
+
+                        {cfResult && (
+                          <div className="space-y-2">
+                            {cfResult.error ? (
+                              <div className={ERROR_BANNER_CLASS}>
+                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                                <span>{cfResult.error}</span>
+                              </div>
+                            ) : Array.isArray(cfResult.eligibleMethods) ? (
+                              <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
+                                <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+                                  <span>
+                                    Enabled Payment Modes ({cfResult.environment || 'sandbox'})
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {cfResult.eligibleMethods.length === 0 ? (
+                                    <span className="text-[11px] text-slate-500">
+                                      No eligible payment modes returned
+                                    </span>
+                                  ) : (
+                                    cfResult.eligibleMethods.map((m, i) => (
+                                      <span
+                                        key={`${m.entity_value || i}`}
+                                        className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-[#14161c] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-800 dark:text-zinc-200"
+                                      >
+                                        {m.entity_value}
+                                      </span>
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+                                    <span>Cashfree Link Ready</span>
+                                  </span>
+                                  {cfResult.linkUrl && (
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void copyToClipboard(
+                                            cfResult.linkUrl || '',
+                                            'cf_link',
+                                            'Cashfree link copied'
+                                          )
+                                        }
+                                        className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-400 inline-flex items-center gap-1 cursor-pointer hover:underline"
+                                      >
+                                        {copiedKey === 'cf_link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                        <span>{copiedKey === 'cf_link' ? 'Copied' : 'Copy'}</span>
+                                      </button>
+                                      <a
+                                        href={cfResult.linkUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white inline-flex items-center"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </a>
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="px-2.5 py-2 rounded-lg bg-white/90 dark:bg-[#14161c] border border-slate-200/80 dark:border-white/10 font-mono text-[11px] truncate text-slate-900 dark:text-zinc-100">
+                                  {cfResult.linkUrl}
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-zinc-400 tabular-nums">
+                                  Status:{' '}
+                                  <span className="font-semibold text-[#0f766e] dark:text-teal-400">
+                                    {cfResult.status || 'ACTIVE'}
+                                  </span>
+                                  {cfResult.linkId ? ` · ID: ${cfResult.linkId}` : ''}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </>
                     )}
 

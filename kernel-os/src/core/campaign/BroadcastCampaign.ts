@@ -1,6 +1,15 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type CampaignStatus = 'draft' | 'scheduled' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
+export type CampaignStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'scheduled'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'rejected';
 
 export interface IBroadcastCampaign extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -13,6 +22,7 @@ export interface IBroadcastCampaign extends Document {
   // Template configuration
   templateName: string;
   templateLanguage: string;
+  templateCategory?: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
   templateParams: string[]; // Body variable values e.g. ['Dr. Sharma', 'Tuesday 10 AM']
   channelPhoneNumberId?: string; // Which number to send from (default: tenant default)
   senderMode?: 'single_channel' | 'assigned_agent_channel' | 'contact_last_channel';
@@ -29,7 +39,9 @@ export interface IBroadcastCampaign extends Document {
   };
 
   // Audience Segmentation Filters (MongoDB query conditions applied to Customer collection)
+  broadcastGroupId?: mongoose.Types.ObjectId;
   segmentFilters: {
+    broadcastGroupId?: string;
     customerIds?: string[];       // Optional explicit list of checked contact IDs
     tags?: string[];              // Include customers with ANY of these tags
     leadStages?: string[];        // Include customers in these pipeline stages
@@ -52,17 +64,24 @@ export interface IBroadcastCampaign extends Document {
   deliveredCount: number;
   readCount: number;
   repliedCount: number;
+  buttonClickCount: number;
+  buttonClickedCustomerIds: string[];
   failedCount: number;
   optOutCount: number;       // Customers skipped due to optOut
   retargetFromCampaignId?: mongoose.Types.ObjectId;
   retargetSegment?: string;
 
   // Pre-Flight Validation Results
-  estimatedCost: number;     // INR = totalRecipients × 0.85
+  estimatedCost: number;     // INR = totalRecipients × category rate
   walletBalanceAtCreation: number;
   walletSufficientAtCreation: boolean;
   
   // Errors & Audit
+  approvedBy?: mongoose.Types.ObjectId;
+  approvedAt?: Date;
+  rejectedBy?: mongoose.Types.ObjectId;
+  rejectedAt?: Date;
+  rejectedReason?: string;
   failureReason?: string;    // Why campaign failed (insufficient wallet, API error, etc.)
   startedAt?: Date;
   completedAt?: Date;
@@ -85,6 +104,7 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   
   templateName: { type: String, required: true },
   templateLanguage: { type: String, default: 'en' },
+  templateCategory: { type: String, enum: ['MARKETING', 'UTILITY', 'AUTHENTICATION'] },
   templateParams: [{ type: String }],
   channelPhoneNumberId: { type: String },
   senderMode: {
@@ -103,7 +123,9 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
     quietHoursEnabled: { type: Boolean, default: true }
   },
 
+  broadcastGroupId: { type: Schema.Types.ObjectId, ref: 'BroadcastGroup', index: true },
   segmentFilters: {
+    broadcastGroupId: { type: String },
     customerIds: [{ type: String }],
     tags: [{ type: String }],
     leadStages: [{ type: String }],
@@ -119,7 +141,7 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
 
   status: {
     type: String,
-    enum: ['draft', 'scheduled', 'running', 'paused', 'completed', 'failed', 'cancelled'],
+    enum: ['draft', 'pending_approval', 'scheduled', 'running', 'paused', 'completed', 'failed', 'cancelled', 'rejected'],
     default: 'draft',
     index: true
   },
@@ -129,6 +151,8 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   deliveredCount: { type: Number, default: 0 },
   readCount: { type: Number, default: 0 },
   repliedCount: { type: Number, default: 0 },
+  buttonClickCount: { type: Number, default: 0 },
+  buttonClickedCustomerIds: { type: [String], default: [] },
   failedCount: { type: Number, default: 0 },
   optOutCount: { type: Number, default: 0 },
   retargetFromCampaignId: { type: Schema.Types.ObjectId, ref: 'BroadcastCampaign' },
@@ -138,6 +162,11 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   walletBalanceAtCreation: { type: Number, default: 0 },
   walletSufficientAtCreation: { type: Boolean, default: false },
   
+  approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  approvedAt: { type: Date },
+  rejectedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  rejectedAt: { type: Date },
+  rejectedReason: { type: String },
   failureReason: { type: String },
   startedAt: { type: Date },
   completedAt: { type: Date }

@@ -15,6 +15,184 @@ export function isAdminRole(role?: string | null): boolean {
   return role === 'SUPER_ADMIN' || role === 'TENANT_ADMIN';
 }
 
+/**
+ * Resolves the reporting pod of a Team Lead via cycle-safe BFS traversal over `User.managerId`:
+ * [self, ...directAndIndirectReports].
+ * Admins and users without reports resolve to a single-entry (or empty) pod.
+ */
+export async function resolvePodUserIds(
+  user?: { _id: any; role?: string } | null,
+  tenantId?: mongoose.Types.ObjectId | string | null
+): Promise<mongoose.Types.ObjectId[]> {
+  if (!user || isAdminRole(user.role) || !tenantId) return [];
+  const selfId = typeof user._id === 'string' ? new mongoose.Types.ObjectId(user._id) : user._id;
+  try {
+    const visited = new Set<string>([selfId.toString()]);
+    const podIds: mongoose.Types.ObjectId[] = [selfId];
+    let frontier: mongoose.Types.ObjectId[] = [selfId];
+    const MAX_DEPTH = 25;
+
+    for (let depth = 0; depth < MAX_DEPTH && frontier.length > 0; depth++) {
+      const reports = await User.find({
+        tenantId,
+        managerId: { $in: frontier },
+        isActive: true,
+      })
+        .select('_id')
+        .lean();
+
+      const nextFrontier: mongoose.Types.ObjectId[] = [];
+      for (const r of reports) {
+        const rid = r._id as mongoose.Types.ObjectId;
+        const key = rid.toString();
+        if (!visited.has(key)) {
+          visited.add(key);
+          podIds.push(rid);
+          nextFrontier.push(rid);
+        }
+      }
+      frontier = nextFrontier;
+    }
+
+    return podIds;
+  } catch {
+    return [selfId];
+  }
+}
+
+const PII_CUSTOM_FIELD_KEYS = new Set([
+  'aadhaar',
+  'aadhaarnumber',
+  'pan',
+  'pannumber',
+  'passport',
+  'labreport',
+  'medicalhistory',
+]);
+
+function maskPhoneValue(phone?: string | null): string | undefined | null {
+  if (!phone) return phone;
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.length < 6) return '••••••';
+  const last4 = digits.slice(-4);
+  const prefix = digits.length > 10 ? `+${digits.slice(0, digits.length - 10)} ` : '';
+  return `${prefix}••••• ${last4}`;
+}
+
+function maskEmailValue(email?: string | null): string | undefined | null {
+  if (!email) return email;
+  const [local, domain] = String(email).split('@');
+  if (!domain) return '••••••';
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+const PII_TEXT_CONTEXT_REGEX = /\b(?:a\/c|acct|acc(?:ount)?|card|debit|credit|bank|ifsc|iban|account\s*(?:no|num|number))\b/i;
+const PHONE_TEXT_CONTEXT_REGEX = /(?:tel|phone|mobile|call|whatsapp|wa|ph|mob|contact)[:\s-]*$/i;
+
+/**
+ * Pure zero-AI regex redaction for Aadhaar, PAN, and 9-18 digit bank/card numbers
+ * while carefully preserving phone numbers and short codes (< 9 digits).
+ */
+export function redactSensitiveText(text: string): { redacted: string; maskedCount: number } {
+  if (!text || typeof text !== 'string') {
+    return { redacted: text || '', maskedCount: 0 };
+  }
+
+  let maskedCount = 0;
+  let result = text;
+
+  // 1. PAN (\b[A-Z]{5}\d{4}[A-Z]\b)
+  result = result.replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, (match) => {
+    maskedCount += 1;
+    return `•••••${match.slice(5)}`;
+  });
+
+  // 2. Grouped 13-19 digit card numbers before Aadhaar so 16-digit cards aren't split at 12 digits
+  result = result.replace(
+    /(?<![+\d])\b\d{4}(?:[\s-]\d{4}){2}[\s-]\d{1,4}(?:[\s-]\d{1,3})?\b(?![\s-]?\d)/g,
+    (match) => {
+      const digits = match.replace(/\D/g, '');
+      if (digits.length < 13 || digits.length > 19) return match;
+      maskedCount += 1;
+      return `•••• •••• •••• ${digits.slice(-4)}`;
+    }
+  );
+
+  // 3. Aadhaar (\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b)
+  result = result.replace(/(?<![+\d])\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b(?![\s-]?\d)/g, (match, offset, fullStr) => {
+    const digits = match.replace(/\D/g, '');
+    const before = fullStr.slice(Math.max(0, offset - 32), offset);
+    if (
+      /^91[6-9]\d{9}$/.test(digits) &&
+      PHONE_TEXT_CONTEXT_REGEX.test(before) &&
+      !PII_TEXT_CONTEXT_REGEX.test(before)
+    ) {
+      return match;
+    }
+    maskedCount += 1;
+    return `•••• •••• ${digits.slice(-4)}`;
+  });
+
+  // 4. Contiguous 9-18 digit bank/card numbers, preserving phone-like numbers & short codes
+  result = result.replace(/(?<![+\d])\b\d{9,18}\b(?!\d)/g, (match, offset, fullStr) => {
+    const before = fullStr.slice(Math.max(0, offset - 32), offset);
+    const hasBankContext = PII_TEXT_CONTEXT_REGEX.test(before);
+    const isLikelyPhone =
+      (match.length === 10 && /^[6-9]\d{9}$/.test(match)) ||
+      (match.length === 11 && /^0[6-9]\d{9}$/.test(match)) ||
+      (match.length === 12 && /^91[6-9]\d{9}$/.test(match) && PHONE_TEXT_CONTEXT_REGEX.test(before));
+
+    if (isLikelyPhone && !hasBankContext) {
+      return match;
+    }
+
+    maskedCount += 1;
+    return `${'•'.repeat(Math.max(5, match.length - 4))}${match.slice(-4)}`;
+  });
+
+  return { redacted: result, maskedCount };
+}
+
+/**
+ * Applies phone / email / PII masking to a customer object (plain object or lean doc)
+ * for non-admin users flagged with `maskPhoneNumbers` / `maskPiiFields`.
+ */
+export function applyCustomerPrivacyMask<T extends Record<string, any>>(
+  customer: T,
+  user?: Pick<IUser, 'role' | 'maskPhoneNumbers' | 'maskPiiFields'> | null
+): T {
+  if (!customer || !user || isAdminRole(user.role)) return customer;
+  if (!user.maskPhoneNumbers && !user.maskPiiFields) return customer;
+
+  const plain: Record<string, any> =
+    typeof (customer as any).toObject === 'function' ? (customer as any).toObject() : { ...customer };
+
+  if (user.maskPhoneNumbers) {
+    if (plain.phone) plain.phone = maskPhoneValue(plain.phone);
+    if (plain.email) plain.email = maskEmailValue(plain.email);
+    plain.isPhoneMasked = true;
+  }
+
+  if (user.maskPiiFields && plain.customFields) {
+    const cf = plain.customFields;
+    if (cf instanceof Map) {
+      const next: Record<string, any> = {};
+      cf.forEach((v: any, k: string) => {
+        next[k] = PII_CUSTOM_FIELD_KEYS.has(String(k).toLowerCase()) ? '••••••••' : v;
+      });
+      plain.customFields = next;
+    } else if (typeof cf === 'object') {
+      const next: Record<string, any> = {};
+      for (const [k, v] of Object.entries(cf)) {
+        next[k] = PII_CUSTOM_FIELD_KEYS.has(k.toLowerCase()) ? '••••••••' : v;
+      }
+      plain.customFields = next;
+    }
+  }
+
+  return plain as T;
+}
+
 export function resolveEffectiveVisibilityMode(
   user?: Pick<IUser, 'role' | 'chatVisibilityOverride'> | null,
   tenant?: Pick<ITenant, 'settings'> | null
@@ -57,9 +235,11 @@ export function resolveBoundPhoneNumberIdForUser(
 export function buildVisibilityFilterForUser({
   user,
   tenant,
+  podUserIds,
 }: {
   user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride'> & { _id: any }) | null;
   tenant?: Pick<ITenant, 'channels' | 'settings'> | null;
+  podUserIds?: mongoose.Types.ObjectId[];
 }): Record<string, any> {
   if (!user || isAdminRole(user.role)) {
     return {};
@@ -70,8 +250,11 @@ export function buildVisibilityFilterForUser({
     return {};
   }
 
-  const userObjectId =
+  const selfObjectId =
     typeof user._id === 'string' ? new mongoose.Types.ObjectId(user._id) : user._id;
+  // Team Leads see their whole reporting pod; everyone else sees only themselves
+  const userObjectId: any =
+    podUserIds && podUserIds.length > 1 ? { $in: podUserIds } : selfObjectId;
 
   if (mode === 'assigned_and_collaborating') {
     return {
@@ -116,27 +299,32 @@ export function canUserViewCustomer({
   user,
   tenant,
   customer,
+  podUserIds,
 }: {
   user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride' | 'assignedQueues'> & { _id: any }) | null;
   tenant?: Pick<ITenant, 'channels' | 'settings'> | null;
   customer: Pick<ICustomer, 'assignedTo' | 'collaborators' | 'lastChannelPhoneNumberId' | 'chatQueue'>;
+  podUserIds?: mongoose.Types.ObjectId[];
 }): boolean {
   if (!user || isAdminRole(user.role)) {
     return true;
   }
 
   const userIdStr = user._id?.toString();
+  const podIdStrs = new Set<string>(
+    (podUserIds && podUserIds.length > 0 ? podUserIds : []).map((p) => p.toString())
+  );
+  if (userIdStr) podIdStrs.add(userIdStr);
   const assignedToId = (customer.assignedTo as any)?._id
     ? (customer.assignedTo as any)._id.toString()
     : customer.assignedTo?.toString() || null;
 
-  const isAssignedToMe = Boolean(userIdStr && assignedToId === userIdStr);
+  const isAssignedToMe = Boolean(assignedToId && podIdStrs.has(assignedToId));
   const isCollaborator = Boolean(
-    userIdStr &&
-      Array.isArray(customer.collaborators) &&
+    Array.isArray(customer.collaborators) &&
       customer.collaborators.some((c: any) => {
         const cid = c?._id ? c._id.toString() : c?.toString();
-        return cid === userIdStr;
+        return Boolean(cid && podIdStrs.has(cid));
       })
   );
 
@@ -268,6 +456,32 @@ export async function autoAssignInboundLead({
       .lean();
   }
 
+  // 1b. Language / Project routing rules
+  if (!selectedAgent && leadAssignmentEnabled && Array.isArray(tenant.settings?.routingRules)) {
+    const cf: any = customer.customFields;
+    const readCf = (key: string): string =>
+      String((cf instanceof Map ? cf.get(key) : cf?.[key]) || '').trim().toLowerCase();
+    const lang = readCf('preferredLanguage') || readCf('language');
+    const project = readCf('project') || readCf('interestedProject');
+    const matchedRule = tenant.settings!.routingRules!.find((rule) => {
+      const ruleLang = String(rule.language || '').trim().toLowerCase();
+      const ruleProject = String(rule.project || '').trim().toLowerCase();
+      if (!ruleLang && !ruleProject) return false;
+      if (ruleLang && ruleLang !== lang) return false;
+      if (ruleProject && ruleProject !== project) return false;
+      return true;
+    });
+    if (matchedRule?.agentId) {
+      selectedAgent = await User.findOne({
+        _id: matchedRule.agentId,
+        tenantId: tenant._id,
+        isActive: true,
+      })
+        .select('_id name email avatarBadge assignedChannelId isOnline presenceStatus')
+        .lean();
+    }
+  }
+
   // 2. Tenant Auto-Assign Policy
   if (!selectedAgent && leadAssignmentEnabled) {
     const policy = tenant.settings?.autoAssignPolicy || 'round_robin';
@@ -389,5 +603,65 @@ export async function autoAssignInboundLead({
     },
   });
 
+  import('../automation/workflowEngine')
+    .then(({ triggerWorkflowsForEvent }) =>
+      triggerWorkflowsForEvent(tenant._id.toString(), 'conversation_assigned', customer, {
+        assignedTo: String(selectedAgent!._id),
+        chatQueue: customer.chatQueue || 'General',
+      })
+    )
+    .catch((err) =>
+      console.error('[Workflow Engine Auto-Assign Trigger Error]:', err?.message || err)
+    );
+
   return selectedAgent;
+}
+
+/**
+ * Selects the next active staff member via atomic tenant Round-Robin cursor
+ * for AI human handoff escalation.
+ */
+export async function pickRoundRobinHandoffAgent(
+  tenant: Pick<ITenant, '_id' | 'settings'>
+): Promise<{ _id: mongoose.Types.ObjectId; name: string } | null> {
+  let activeAgents = await User.find({
+    tenantId: tenant._id,
+    isActive: true,
+    role: { $in: ['TENANT_ADMIN', 'AGENT'] },
+  })
+    .sort({ createdAt: 1, _id: 1 })
+    .select('_id name isOnline')
+    .lean();
+
+  if (activeAgents.length === 0) {
+    activeAgents = await User.find({
+      tenantId: tenant._id,
+      isActive: true,
+      role: 'SUPER_ADMIN',
+    })
+      .sort({ createdAt: 1, _id: 1 })
+      .select('_id name isOnline')
+      .lean();
+  }
+
+  if (activeAgents.length === 0) return null;
+
+  let pool = activeAgents;
+  if (tenant.settings?.roundRobinOnlineOnly) {
+    const online = activeAgents.filter((a: any) => Boolean(a.isOnline));
+    if (online.length > 0) pool = online;
+  }
+
+  const updatedTenant = await Tenant.findOneAndUpdate(
+    { _id: tenant._id },
+    { $inc: { 'settings.leadRoundRobinCursor': 1 } },
+    { new: true }
+  )
+    .select('settings.leadRoundRobinCursor')
+    .lean();
+
+  const cursor = Math.max(0, (updatedTenant?.settings?.leadRoundRobinCursor || 1) - 1);
+  const picked = pool[cursor % pool.length];
+  if (!picked?._id) return null;
+  return { _id: picked._id as mongoose.Types.ObjectId, name: String(picked.name || 'Staff') };
 }

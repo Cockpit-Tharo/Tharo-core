@@ -19,6 +19,9 @@ export interface IWhatsAppGroup extends Document {
   description?: string;
   inviteLink?: string;
   segmentTag?: string;
+  joinApprovalMode?: 'auto_approve' | 'approval_required';
+  clientCustomGroupId?: string;
+  creationStatus?: 'PENDING' | 'SUCCESS' | 'FAILED';
   status: 'active' | 'archived' | 'closed';
   maxParticipants: number;
   participants: IWhatsAppGroupParticipant[];
@@ -48,6 +51,17 @@ const WhatsAppGroupSchema = new Schema<IWhatsAppGroup>(
     description: { type: String, trim: true, maxlength: 512 },
     inviteLink: { type: String, trim: true },
     segmentTag: { type: String, trim: true },
+    joinApprovalMode: {
+      type: String,
+      enum: ['auto_approve', 'approval_required'],
+      default: 'auto_approve',
+    },
+    clientCustomGroupId: { type: String, trim: true, index: true },
+    creationStatus: {
+      type: String,
+      enum: ['PENDING', 'SUCCESS', 'FAILED'],
+      default: 'SUCCESS',
+    },
     status: {
       type: String,
       enum: ['active', 'archived', 'closed'],

@@ -3,6 +3,12 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import {
+  SettingsSectionId,
+  buildSettingsCatalog,
+  buildSettingsSearchItems
+} from '@/config/settingsCatalog';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import {
   Search,
@@ -61,7 +67,10 @@ export interface CommandSearchModalProps {
   activeVertical?: string;
   onNavigateSubTab?: (verticalId: string, subTab: string) => void;
   onOpenProfile?: () => void;
-  onOpenSettings?: (section?: 'roles' | 'clinic' | 'integrations' | 'billing' | 'security' | null) => void;
+  onOpenSettings?: (
+    section?: SettingsSectionId | null,
+    options?: { anchorId?: string | null; focusSearch?: boolean }
+  ) => void;
   onOpenBilling?: () => void;
   externalQuery?: string;
   onExternalQueryChange?: (q: string) => void;
@@ -106,6 +115,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   hideInternalInput = false,
   anchorEl = null
 }) => {
+  const { terminology, verticalConfig } = useBranch();
   const [internalQuery, setInternalQuery] = useState('');
   const query = externalQuery !== undefined ? externalQuery : internalQuery;
   const setQuery = (val: string) => {
@@ -668,6 +678,20 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
     // ── System & Administrative Tools ──
     {
+      id: 'tool-search-settings',
+      category: 'System & Settings',
+      title: 'Search All Settings',
+      badge: '⌘,',
+      subtitle: 'Open Settings and search branches, team, AI keys, WhatsApp, GST & security',
+      icon: <Search className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-50/80 dark:bg-teal-950/50 border border-teal-200/60 dark:border-teal-800/60',
+      tags: ['settings', 'preferences', 'config', 'search settings'],
+      action: () => {
+        onClose();
+        onOpenSettings?.(null, { focusSearch: true });
+      }
+    },
+    {
       id: 'tool-personal-profile',
       category: 'System & Settings',
       title: 'Personal Profile Editor',
@@ -681,69 +705,63 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onOpenProfile?.();
       }
     },
-    {
-      id: 'tool-settings-roles',
-      category: 'System & Settings',
-      title: 'Roles & Staff Permissions',
-      badge: 'Security',
-      subtitle: 'Project Directors & Engineers directory, role editor & module access',
-      icon: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
-      iconContainerClass: 'bg-indigo-50/80 dark:bg-indigo-950/50 border border-indigo-200/60 dark:border-indigo-800/60',
-      tags: ['roles', 'permissions', 'staff', 'users', 'access', 'security', 'invite'],
+    ...buildSettingsCatalog(terminology, verticalConfig).map((mod) => ({
+      id: `tool-settings-${mod.id}`,
+      category: 'System & Settings' as const,
+      title: mod.title,
+      badge: 'Settings',
+      subtitle: mod.shortSubtitle,
+      icon:
+        mod.id === 'roles' ? (
+          <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+        ) : mod.id === 'clinic' ? (
+          <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+        ) : mod.id === 'operating_hours' ? (
+          <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+        ) : mod.id === 'ai_receptionist' ? (
+          <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+        ) : mod.id === 'ai_keys' ? (
+          <KeyRound className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+        ) : mod.id === 'integrations' ? (
+          <Plug className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+        ) : mod.id === 'payments_gst' ? (
+          <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+        ) : mod.id === 'billing' ? (
+          <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+        ) : (
+          <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+        ),
+      iconContainerClass: 'bg-slate-100/80 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60',
+      tags: mod.keywords,
       action: () => {
         onClose();
-        onOpenSettings?.('roles');
+        if (mod.id === 'billing' && onOpenBilling) {
+          onOpenBilling();
+        } else {
+          onOpenSettings?.(mod.id);
+        }
       }
-    },
-    {
-      id: 'tool-settings-clinic',
-      category: 'System & Settings',
-      title: 'Firm Infrastructure & Branches',
-      badge: 'Organization',
-      subtitle: 'Developer firm identity, multi-branch topology & branch manager creation',
-      icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
-      iconContainerClass: 'bg-sky-50/80 dark:bg-sky-950/50 border border-sky-200/60 dark:border-sky-800/60',
-      tags: ['branches', 'organization', 'infrastructure', 'firm', 'topology', 'office'],
+    })),
+    ...buildSettingsSearchItems(terminology, verticalConfig).map((entry) => ({
+      id: `tool-${entry.id}`,
+      category: 'System & Settings' as const,
+      title: entry.title,
+      badge: entry.sectionTitle,
+      subtitle: entry.subtitle,
+      icon: <Settings className="w-4 h-4 text-slate-600 dark:text-zinc-300" />,
+      iconContainerClass: 'bg-slate-100/80 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60',
+      tags: entry.keywords,
       action: () => {
         onClose();
-        onOpenSettings?.('clinic');
+        onOpenSettings?.(entry.sectionId, { anchorId: entry.anchorId });
       }
-    },
-    {
-      id: 'tool-settings-billing',
-      category: 'System & Settings',
-      title: 'Billing & Wallet Credits',
-      badge: 'Billing',
-      subtitle: 'Prepaid wallet balance, plan tiers (Basic, Pro, Ultra), invoices & usage',
-      icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-      iconContainerClass: 'bg-amber-50/80 dark:bg-amber-950/50 border border-amber-200/60 dark:border-amber-800/60',
-      tags: ['billing', 'subscription', 'wallet', 'credits', 'plans', 'invoices', 'payment'],
-      action: () => {
-        onClose();
-        if (onOpenBilling) onOpenBilling();
-        else onOpenSettings?.('billing');
-      }
-    },
-    {
-      id: 'tool-settings-security',
-      category: 'System & Settings',
-      title: 'Security & Active Sessions',
-      badge: 'Privacy',
-      subtitle: 'Two-factor authentication, active login sessions & audit logs',
-      icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
-      iconContainerClass: 'bg-rose-50/80 dark:bg-rose-950/50 border border-rose-200/60 dark:border-rose-800/60',
-      tags: ['security', 'privacy', '2fa', 'sessions', 'audit', 'passwords', 'encryption'],
-      action: () => {
-        onClose();
-        onOpenSettings?.('security');
-      }
-    },
+    })),
     {
       id: 'tool-action-seed-demo',
       category: 'System & Settings',
       title: 'Load / Reset Demo Data',
       badge: 'Developer',
-      subtitle: 'Seed realistic sample projects, leads, bookings & conversations',
+      subtitle: 'Seed realistic sample records, bookings & conversations',
       icon: <RotateCw className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
       iconContainerClass: 'bg-purple-50/80 dark:bg-purple-950/50 border border-purple-200/60 dark:border-purple-800/60',
       tags: ['seed', 'demo', 'test data', 'reset', 'sample'],
@@ -780,7 +798,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onClose();
       }
     }
-  ], [isDental, isBroker, dentalFeatures, brokerFeatures, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
+  ], [isDental, isBroker, dentalFeatures, brokerFeatures, terminology, verticalConfig, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
 
   // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS & Channel Partner OS)
   const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental || isBroker ? [] : [

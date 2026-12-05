@@ -8,7 +8,7 @@ export interface IScheduledMessage extends Document {
 
   campaignId?: mongoose.Types.ObjectId; // Optional link to broadcast campaign
 
-  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'custom';
+  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'one_to_one' | 'reminder' | 'custom';
   priority: number; // 1 = Highest (Transactional / OTP / Reminders), 10 = Lowest (Bulk Broadcast)
   scheduledAt: Date;
   status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
@@ -29,6 +29,9 @@ export interface IScheduledMessage extends Document {
     nextNodeId?: string;
     appointmentId?: string;
     menuContext?: any;
+    reminderText?: string;
+    createdByUserId?: string;
+    mentionedUserIds?: string[];
   };
 
   lockedAt?: Date;       // Timestamp when a ticker node claims the job
@@ -50,7 +53,7 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
 
   jobType: {
     type: String,
-    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'custom'],
+    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'one_to_one', 'reminder', 'custom'],
     required: true,
     index: true
   },
@@ -87,7 +90,10 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     workflowRunId: { type: String },
     nextNodeId: { type: String },
     appointmentId: { type: String },
-    menuContext: { type: Schema.Types.Mixed }
+    menuContext: { type: Schema.Types.Mixed },
+    reminderText: { type: String },
+    createdByUserId: { type: String },
+    mentionedUserIds: { type: [String], default: [] }
   },
 
   lockedAt: { type: Date },

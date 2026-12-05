@@ -193,7 +193,7 @@ export function validateWorkflowClient(
         code: 'MISSING_KEYWORDS',
         message: `Keyword trigger "${n.label}" requires at least one keyword phrase.`
       });
-    } else if (n.type === 'add_tag' && !String(cfg.tagName || cfg.tags || '').trim()) {
+    } else if ((n.type === 'add_tag' || n.type === 'remove_tag') && !String(cfg.tagName || cfg.tags || '').trim()) {
       recordIssue({
         nodeId: n.id,
         nodeLabel: n.label,
@@ -201,6 +201,36 @@ export function validateWorkflowClient(
         code: 'MISSING_TAG_NAME',
         message: `Label step "${n.label}" needs a label name.`
       });
+    } else if (n.type === 'condition' && String(cfg.conditionRule || '').toLowerCase() === 'time_of_day') {
+      let startStr = String(cfg.startTime || '').trim();
+      let endStr = String(cfg.endTime || '').trim();
+      if ((!startStr || !endStr) && typeof cfg.value === 'string' && cfg.value.includes('-')) {
+        const parts = cfg.value.split('-').map((p: string) => p.trim());
+        if (parts.length === 2) {
+          startStr = parts[0];
+          endStr = parts[1];
+        }
+      }
+      if (!/^\d{1,2}:\d{2}$/.test(startStr) || !/^\d{1,2}:\d{2}$/.test(endStr)) {
+        recordIssue({
+          nodeId: n.id,
+          nodeLabel: n.label,
+          level: 'error',
+          code: 'INVALID_TIME_WINDOW',
+          message: `Time-of-day condition "${n.label}" requires valid Start and End times (HH:MM).`
+        });
+      }
+    } else if (n.type === 'assign_agent') {
+      const mode = String(cfg.assignMode || '').toLowerCase();
+      if (mode !== 'round_robin' && mode !== 'queue_only' && !String(cfg.assignedTo || '').trim() && !String(cfg.chatQueue || '').trim()) {
+        recordIssue({
+          nodeId: n.id,
+          nodeLabel: n.label,
+          level: 'error',
+          code: 'MISSING_ASSIGN_TARGET',
+          message: `Assign Agent step "${n.label}" needs Round Robin, a staff member, or a queue name.`
+        });
+      }
     }
   }
 

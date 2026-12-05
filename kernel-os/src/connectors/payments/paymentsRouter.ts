@@ -18,6 +18,14 @@ import {
   processStripeWebhook
 } from './stripeConnector';
 import { generateUPIPaymentLink } from './upiConnector';
+import {
+  getEligiblePaymentMethods,
+  createCashfreeOrder,
+  createCashfreePaymentLink,
+  verifyCashfreeOrderStatus,
+  verifyCashfreeWebhookSignature,
+  processCashfreeWebhook,
+} from './cashfreeConnector';
 
 const router = Router();
 const UPI_VPA_REGEX = /^[\w.-]{2,256}@[a-zA-Z]{2,64}$/;
@@ -31,9 +39,14 @@ router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
     const tenantId = req.user!.tenantId;
     const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
 
+    const cfConfig = tenant?.paymentGateways?.cashfree;
     const rzpConfig = tenant?.paymentGateways?.razorpay;
     const stripeConfig = tenant?.paymentGateways?.stripe;
     const upiConfig = tenant?.paymentGateways?.upiDirect;
+
+    const cfConfigured = Boolean(cfConfig?.appId || process.env.CASHFREE_APP_ID);
+    const cfEnabled = typeof cfConfig?.enabled === 'boolean' ? cfConfig.enabled : cfConfigured;
+    const cfAppId = cfConfig?.appId || '';
 
     const rzpConfigured = Boolean(
       rzpConfig?.keyId || process.env.RAZORPAY_KEY_ID
@@ -54,6 +67,22 @@ router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
     return res.json({
       success: true,
       gateways: {
+        cashfree: {
+          enabled: cfEnabled,
+          configured: cfConfigured,
+          displayName: 'Cashfree Payments (India Primary · v6 2026-01-01)',
+          supportedCurrencies: ['INR'],
+          environment: cfConfig?.environment || (process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox'),
+          appId: cfAppId,
+          appIdMasked: cfAppId
+            ? `${cfAppId.slice(0, 8)}••••`
+            : process.env.CASHFREE_APP_ID
+            ? 'Configured (Env)'
+            : '',
+          hasSecretKey: Boolean(cfConfig?.secretKey || process.env.CASHFREE_SECRET_KEY),
+          hasWebhookSecret: Boolean(cfConfig?.webhookSecret || process.env.CASHFREE_WEBHOOK_SECRET || cfConfig?.secretKey || process.env.CASHFREE_SECRET_KEY),
+          whatsappPayConfigName: cfConfig?.whatsappPayConfigName || ''
+        },
         razorpay: {
           enabled: rzpEnabled,
           configured: rzpConfigured,
@@ -117,7 +146,7 @@ router.put(
       if (!gateway || !config || typeof config !== 'object') {
         return res.status(400).json({ error: 'gateway and config are required.' });
       }
-      if (!['razorpay', 'stripe', 'upiDirect'].includes(String(gateway))) {
+      if (!['cashfree', 'razorpay', 'stripe', 'upiDirect'].includes(String(gateway))) {
         return res.status(400).json({ error: `Unsupported gateway "${gateway}".` });
       }
 
@@ -131,7 +160,31 @@ router.put(
       let syncedUpiVpa: string | undefined;
       let syncedUpiPayeeName: string | undefined;
 
-      if (gateway === 'razorpay') {
+      if (gateway === 'cashfree') {
+        const prev = tenant.paymentGateways.cashfree || { enabled: false };
+        const incomingSecret = typeof config.secretKey === 'string' ? config.secretKey.trim() : '';
+        const incomingWebhookSecret = typeof config.webhookSecret === 'string' ? config.webhookSecret.trim() : '';
+        const nextSecretKey =
+          incomingSecret && !incomingSecret.startsWith('••')
+            ? encryptSecret(incomingSecret)
+            : prev.secretKey;
+        const nextWebhookSecret =
+          incomingWebhookSecret && !incomingWebhookSecret.startsWith('••')
+            ? encryptSecret(incomingWebhookSecret)
+            : prev.webhookSecret;
+
+        tenant.paymentGateways.cashfree = {
+          enabled: config.enabled !== false,
+          environment: config.environment === 'production' ? 'production' : 'sandbox',
+          appId: config.appId !== undefined ? String(config.appId).trim() : prev.appId,
+          secretKey: nextSecretKey,
+          webhookSecret: nextWebhookSecret,
+          whatsappPayConfigName:
+            config.whatsappPayConfigName !== undefined
+              ? String(config.whatsappPayConfigName).trim()
+              : prev.whatsappPayConfigName,
+        };
+      } else if (gateway === 'razorpay') {
         const prev = tenant.paymentGateways.razorpay || { enabled: false };
         const incomingKeySecret = typeof config.keySecret === 'string' ? config.keySecret.trim() : '';
         const incomingWebhookSecret = typeof config.webhookSecret === 'string' ? config.webhookSecret.trim() : '';
@@ -551,6 +604,233 @@ router.post('/upi/create-qr', requireAuth, async (req: Request, res: Response) =
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// CASHFREE PAYMENTS v6 (2026-01-01) ROUTES & WEBHOOKS
+// ═════════════════════════════════════════════════════════════════════════════
+
+/**
+ * POST /api/payments/cashfree/eligible-methods
+ * Step 0 pre-flight check for activated payment modes on merchant account
+ */
+router.post('/cashfree/eligible-methods', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const result = await getEligiblePaymentMethods({
+      tenantId,
+      amount: req.body?.amount ? Number(req.body.amount) : 100,
+    });
+    return res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(err.response?.status || 400).json({
+      error: err.response?.data?.message || err.message,
+    });
+  }
+});
+
+/**
+ * POST /api/payments/cashfree/create-order
+ * Creates a Cashfree PG Order and returns payment_session_id for Cashfree.js v3 checkout
+ */
+router.post('/cashfree/create-order', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const {
+      amount,
+      currency,
+      description,
+      customerId,
+      customerName,
+      customerPhone,
+      customerEmail,
+      referenceId,
+      invoiceId,
+      bookingId,
+      bookingType,
+      returnUrl,
+    } = req.body || {};
+
+    if (!amount && !invoiceId) return res.status(400).json({ error: 'amount or invoiceId is required.' });
+
+    const order = await createCashfreeOrder({
+      tenantId,
+      customerId,
+      amount: amount ? Number(amount) : 0,
+      currency: currency || 'INR',
+      description,
+      customerName,
+      customerPhone,
+      customerEmail,
+      referenceId,
+      invoiceId,
+      bookingId,
+      bookingType,
+      returnUrl,
+    });
+
+    return res.status(201).json({ success: true, order });
+  } catch (err: any) {
+    return res.status(err.response?.status || 500).json({
+      error: err.response?.data?.message || err.message,
+    });
+  }
+});
+
+/**
+ * POST /api/payments/cashfree/create-link
+ * Creates a Cashfree Hosted Payment Link (+ optional WhatsApp Pay interactive dispatch)
+ */
+router.post('/cashfree/create-link', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const {
+      amount,
+      description,
+      customerId,
+      customerName,
+      customerPhone,
+      customerEmail,
+      referenceId,
+      invoiceId,
+      bookingId,
+      bookingType,
+      expireInHours,
+      notifyViaWhatsApp,
+      useWhatsAppPay,
+    } = req.body || {};
+
+    if ((!amount && !invoiceId) || !description) {
+      return res.status(400).json({ error: 'amount (or invoiceId) and description are required.' });
+    }
+
+    const paymentLink = await createCashfreePaymentLink({
+      tenantId,
+      customerId,
+      amount: amount ? Number(amount) : 0,
+      description,
+      customerName,
+      customerPhone,
+      customerEmail,
+      referenceId,
+      invoiceId,
+      bookingId,
+      bookingType,
+      expireInHours: expireInHours ? Number(expireInHours) : 48,
+      notifyViaWhatsApp: notifyViaWhatsApp !== false,
+      useWhatsAppPay: Boolean(useWhatsAppPay),
+    });
+
+    return res.status(201).json({ success: true, paymentLink });
+  } catch (err: any) {
+    return res.status(err.response?.status || 500).json({
+      error: err.response?.data?.message || err.message,
+    });
+  }
+});
+
+/**
+ * GET /api/payments/cashfree/verify/:orderId
+ * Authoritative server-side order verification + invoice/booking reconciliation
+ */
+router.get('/cashfree/verify/:orderId', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+
+    const result = await verifyCashfreeOrderStatus({
+      tenantId,
+      orderId: req.params.orderId,
+      reconcileIfPaid: req.query.reconcile !== 'false',
+    });
+
+    return res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(err.response?.status || 500).json({
+      error: err.response?.data?.message || err.message,
+    });
+  }
+});
+
+/**
+ * POST /api/payments/cashfree/webhook
+ * Raw-body HMAC-SHA256 verification (x-webhook-timestamp + rawBody) & async reconciliation
+ */
+router.post('/cashfree/webhook', async (req: Request, res: Response) => {
+  try {
+    const signature = String(req.headers['x-webhook-signature'] || '').trim();
+    const timestamp = String(req.headers['x-webhook-timestamp'] || '').trim();
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim() || undefined;
+
+    if (!signature || !timestamp) {
+      return res.status(401).json({ error: 'Missing x-webhook-signature or x-webhook-timestamp.' });
+    }
+
+    const data = req.body?.data || {};
+    const queryTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+    const tagTenantRaw = data.order?.order_tags?.tenantId || data.link_notes?.tenantId;
+    const tagTenantId = tagTenantRaw ? String(tagTenantRaw).trim() : '';
+    if (queryTenantId && tagTenantId && queryTenantId !== tagTenantId) {
+      return res.status(401).json({ error: 'Tenant webhook context mismatch.' });
+    }
+    const candidateTenantId: string | undefined = queryTenantId || tagTenantId || undefined;
+
+    let tenantSecret = '';
+    if (candidateTenantId) {
+      if (!mongoose.Types.ObjectId.isValid(candidateTenantId)) {
+        return res.status(401).json({ error: 'Invalid tenant webhook context.' });
+      }
+      const tenant = await Tenant.findById(candidateTenantId)
+        .select('paymentGateways.cashfree.webhookSecret paymentGateways.cashfree.secretKey')
+        .lean();
+      if (!tenant) {
+        return res.status(401).json({ error: 'Unknown tenant webhook context.' });
+      }
+      tenantSecret =
+        decryptSecret(tenant?.paymentGateways?.cashfree?.webhookSecret) ||
+        decryptSecret(tenant?.paymentGateways?.cashfree?.secretKey);
+      if (!tenantSecret && !(process.env.CASHFREE_WEBHOOK_SECRET || process.env.CASHFREE_SECRET_KEY)) {
+        return res.status(401).json({ error: 'Cashfree webhook secret not configured for tenant.' });
+      }
+    }
+
+    const secret = tenantSecret || process.env.CASHFREE_WEBHOOK_SECRET || process.env.CASHFREE_SECRET_KEY || '';
+    if (!secret) {
+      return res.status(401).json({ error: 'Cashfree webhook secret not configured.' });
+    }
+
+    const rawBody = (req as any).rawBody;
+    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+      return res.status(400).json({ error: 'Raw webhook payload missing.' });
+    }
+    const isValid = verifyCashfreeWebhookSignature({
+      rawBody,
+      signature,
+      timestamp,
+      secret,
+    });
+
+    if (!isValid) {
+      return res.status(401).json({ error: 'Invalid Cashfree webhook signature.' });
+    }
+
+    // Acknowledge immediately per Cashfree webhook contract, then process asynchronously
+    res.status(200).send('OK');
+    void processCashfreeWebhook(req.body, {
+      verifiedTenantId: candidateTenantId,
+      idempotencyKey,
+    }).catch((err: any) => {
+      console.error('[Cashfree Webhook Async Error]:', err.message);
+    });
+  } catch (err: any) {
+    console.error('[Cashfree Webhook Error]:', err.message);
+    if (!res.headersSent) {
+      return res.status(500).json({ error: err.message });
+    }
   }
 });
 

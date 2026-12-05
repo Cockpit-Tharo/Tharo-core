@@ -24,6 +24,17 @@ export interface IWhatsAppChannel {
   assignedAgentId?: mongoose.Types.ObjectId;
   throughputMps?: number;
   coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+  whatsappCallingEligible?: boolean;
+  businessProfile?: {
+    about?: string;
+    address?: string;
+    description?: string;
+    email?: string;
+    vertical?: string;
+    websites?: string[];
+    profilePictureUrl?: string;
+    updatedAt?: Date;
+  };
 }
 
 export type DemoDatasetSize = 'no_data' | 'medium' | 'large';
@@ -37,6 +48,28 @@ export function normalizeDemoSize(raw: unknown, fallback: DemoDatasetSize = 'med
   }
   if (v === 'large' || v === 'full') return 'large';
   return 'medium';
+}
+
+export type WebhookHttpMethod = 'POST' | 'GET' | 'PUT' | 'PATCH' | 'DELETE';
+export type WebhookPayloadFormat = 'JSON' | 'FORM_DATA';
+
+export interface IWebhookEndpoint {
+  id: string;
+  name: string;
+  url: string;
+  secret: string;
+  events: string[];
+  enabled: boolean;
+  httpMethod: WebhookHttpMethod;
+  payloadFormat: WebhookPayloadFormat;
+  customHeaders?: Record<string, string>;
+  queryParams?: Record<string, string>;
+  lastStatusCode?: number;
+  lastTriggeredAt?: Date;
+  lastError?: string;
+  failureCount?: number;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export interface ITenant extends Document {
@@ -86,6 +119,13 @@ export interface ITenant extends Document {
     multiNumberEnabled?: boolean;
     leadAssignmentEnabled?: boolean;
     chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
+    slaAutoReassignEnabled?: boolean;
+    slaReassignMinutes?: number;
+    routingRules?: Array<{ language?: string; project?: string; agentId: mongoose.Types.ObjectId }>;
+    missedCallWhatsappFallbackEnabled?: boolean;
+    missedCallFallbackDelaySec?: number;
+    quickReplyPresets?: Array<{ id: string; title: string; tone?: string; text: string }>;
+    whatsappCallingEligible?: boolean;
     humanTakeoverMuteMinutes: number; // Default 45 mins on physical phone reply
     afterHoursAutoReplyEnabled?: boolean;
     afterHoursMessage?: string;
@@ -101,11 +141,20 @@ export interface ITenant extends Document {
     defaultCapacityCount?: number;
     twoFactorEnabled?: boolean;
     supportAccessAllowed?: boolean;
+    campaignRequireApproval?: boolean;
     businessHours: {
       start: string; // "09:00"
       end: string;   // "20:00"
       timezone: string;
     };
+  };
+
+  // Website Chat Widget configuration
+  widgetConfig?: {
+    enabled: boolean;
+    accentColor?: string;
+    welcomeText?: string;
+    position?: 'bottom-right' | 'bottom-left';
   };
 
   // Tax & Invoicing Defaults
@@ -123,10 +172,13 @@ export interface ITenant extends Document {
   // Custom AI / Training & Model Configuration
   aiConfig?: {
     enabled: boolean;
-    provider: 'gemini' | 'groq' | 'openai' | 'custom';
+    keyMode?: 'default_pipo' | 'byok';
+    provider: 'gemini' | 'openai' | 'anthropic' | 'groq' | 'custom';
     model: string;
     customEndpoint?: string;
     customApiKey?: string;
+    autoReplyMaxPerConversation?: number;
+    handoffAgentId?: string;
     systemPromptOverride?: string;
     knowledgeBaseText?: string;
     temperature: number;
@@ -148,8 +200,16 @@ export interface ITenant extends Document {
     }>;
   };
 
-  // Integrated Payment Gateways (Razorpay & Stripe for customer collections)
+  // Integrated Payment Gateways (Cashfree India Primary, Razorpay, Stripe & Direct UPI)
   paymentGateways?: {
+    cashfree?: {
+      enabled: boolean;
+      environment?: 'sandbox' | 'production';
+      appId?: string;
+      secretKey?: string;
+      webhookSecret?: string;
+      whatsappPayConfigName?: string;
+    };
     razorpay?: {
       enabled: boolean;
       keyId?: string;
@@ -229,6 +289,9 @@ export interface ITenant extends Document {
     lastWebhookAt?: Date;
   };
 
+  // Outbound Webhook Endpoints (DoubleTick §8.15 configurable delivery rules)
+  webhookEndpoints?: IWebhookEndpoint[];
+
   // Modular integrations (Meta Ads CAPI, Telephony/Plivo/Twilio)
   integrations?: {
     metaAds?: {
@@ -285,7 +348,18 @@ const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
   connectionMode: { type: String, enum: ['cloud_api', 'coex'], default: 'cloud_api' },
   assignedAgentId: { type: Schema.Types.ObjectId, ref: 'User' },
   throughputMps: { type: Number, default: 80 },
-  coexStatus: { type: String, enum: ['active', 'pending_qr', 'disconnected'], default: 'active' }
+  coexStatus: { type: String, enum: ['active', 'pending_qr', 'disconnected'], default: 'active' },
+  whatsappCallingEligible: { type: Boolean, default: false },
+  businessProfile: {
+    about: { type: String, trim: true, maxlength: 139 },
+    address: { type: String, trim: true, maxlength: 256 },
+    description: { type: String, trim: true, maxlength: 512 },
+    email: { type: String, trim: true, maxlength: 128 },
+    vertical: { type: String, trim: true },
+    websites: [{ type: String, trim: true }],
+    profilePictureUrl: { type: String, trim: true },
+    updatedAt: { type: Date }
+  }
 }, { _id: false });
 
 const TenantSchema = new Schema<ITenant>({
@@ -343,6 +417,28 @@ const TenantSchema = new Schema<ITenant>({
       enum: ['all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'],
       default: 'all_team'
     },
+    slaAutoReassignEnabled: { type: Boolean, default: false },
+    slaReassignMinutes: { type: Number, default: 5, min: 1, max: 240 },
+    routingRules: [
+      {
+        language: { type: String, trim: true },
+        project: { type: String, trim: true },
+        agentId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        _id: false
+      }
+    ],
+    missedCallWhatsappFallbackEnabled: { type: Boolean, default: true },
+    missedCallFallbackDelaySec: { type: Number, default: 10, min: 0, max: 600 },
+    quickReplyPresets: [
+      {
+        id: { type: String, required: true, trim: true },
+        title: { type: String, required: true, trim: true },
+        tone: { type: String, trim: true, default: 'Custom' },
+        text: { type: String, required: true, trim: true },
+        _id: false
+      }
+    ],
+    whatsappCallingEligible: { type: Boolean, default: false },
     humanTakeoverMuteMinutes: { type: Number, default: 45 },
     afterHoursAutoReplyEnabled: { type: Boolean, default: false },
     afterHoursMessage: { type: String, trim: true, default: '' },
@@ -361,11 +457,18 @@ const TenantSchema = new Schema<ITenant>({
     defaultCapacityCount: { type: Number, default: 3 },
     twoFactorEnabled: { type: Boolean, default: true },
     supportAccessAllowed: { type: Boolean, default: false },
+    campaignRequireApproval: { type: Boolean, default: false },
     businessHours: {
       start: { type: String, default: '09:00' },
       end: { type: String, default: '20:00' },
       timezone: { type: String, default: 'Asia/Kolkata' }
     }
+  },
+  widgetConfig: {
+    enabled: { type: Boolean, default: false },
+    accentColor: { type: String, trim: true, default: '#25D366' },
+    welcomeText: { type: String, trim: true, maxlength: 300, default: 'Hi! Chat with us on WhatsApp.' },
+    position: { type: String, enum: ['bottom-right', 'bottom-left'], default: 'bottom-right' }
   },
   invoicing: {
     gstin: { type: String, trim: true, default: '' },
@@ -379,10 +482,13 @@ const TenantSchema = new Schema<ITenant>({
   },
   aiConfig: {
     enabled: { type: Boolean, default: true },
-    provider: { type: String, enum: ['gemini', 'groq', 'openai', 'custom'], default: 'gemini' },
+    keyMode: { type: String, enum: ['default_pipo', 'byok'], default: 'default_pipo' },
+    provider: { type: String, enum: ['gemini', 'openai', 'anthropic', 'groq', 'custom'], default: 'gemini' },
     model: { type: String, default: 'gemini-3.1-flash-lite' },
     customEndpoint: { type: String },
     customApiKey: { type: String },
+    autoReplyMaxPerConversation: { type: Number, default: 0, min: 0 },
+    handoffAgentId: { type: String, trim: true },
     systemPromptOverride: { type: String },
     knowledgeBaseText: { type: String },
     temperature: { type: Number, default: 0.2 },
@@ -418,6 +524,14 @@ const TenantSchema = new Schema<ITenant>({
     ]
   },
   paymentGateways: {
+    cashfree: {
+      enabled: { type: Boolean, default: false },
+      environment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },
+      appId: { type: String, trim: true },
+      secretKey: { type: String, trim: true },
+      webhookSecret: { type: String, trim: true },
+      whatsappPayConfigName: { type: String, trim: true }
+    },
     razorpay: {
       enabled: { type: Boolean, default: false },
       keyId: { type: String, trim: true },
@@ -495,6 +609,35 @@ const TenantSchema = new Schema<ITenant>({
     lastSyncedAt: { type: Date },
     lastWebhookAt: { type: Date }
   },
+  webhookEndpoints: [
+    {
+      id: { type: String, required: true, trim: true },
+      name: { type: String, required: true, trim: true, maxlength: 100 },
+      url: { type: String, required: true, trim: true, maxlength: 500 },
+      secret: { type: String, required: true, trim: true },
+      events: [{ type: String, trim: true }],
+      enabled: { type: Boolean, default: true },
+      httpMethod: {
+        type: String,
+        enum: ['POST', 'GET', 'PUT', 'PATCH', 'DELETE'],
+        default: 'POST'
+      },
+      payloadFormat: {
+        type: String,
+        enum: ['JSON', 'FORM_DATA'],
+        default: 'JSON'
+      },
+      customHeaders: { type: Schema.Types.Mixed, default: {} },
+      queryParams: { type: Schema.Types.Mixed, default: {} },
+      lastStatusCode: { type: Number },
+      lastTriggeredAt: { type: Date },
+      lastError: { type: String },
+      failureCount: { type: Number, default: 0 },
+      createdAt: { type: Date, default: Date.now },
+      updatedAt: { type: Date, default: Date.now },
+      _id: false
+    }
+  ],
   integrations: {
     metaAds: {
       enabled: { type: Boolean, default: false },

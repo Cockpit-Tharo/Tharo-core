@@ -8,6 +8,7 @@ import { useBranch } from '@/context/BranchContext';
 import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
 import { CallRecord } from '@/types/realEstate';
 import { CallWorkflowModal } from '../real_estate/clients/CallWorkflowModal';
+import { CallCustomerModal } from './CallCustomerModal';
 import {
   formatCallDuration,
   formatSentimentLabel,
@@ -28,10 +29,14 @@ import {
   Megaphone,
   ChevronDown,
   ChevronUp,
-  Volume2
+  Volume2,
+  Sparkles,
+  Loader2,
+  Eye
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 import { SalonSelect } from '../salon/shared/SalonSelect';
+import { TahoeAnchoredPopover } from '../shared/TahoeAnchoredPopover';
 import {
   getAgentInitials,
   resolveAssigneeObject,
@@ -48,6 +53,121 @@ interface CustomerDrawerProps {
   teamAgents?: TeamAgentOption[];
   onAssignAgent?: (agentId: string | null, chatQueue?: string) => Promise<void>;
   onUpdateCollaborators?: (collaboratorIds: string[]) => Promise<void>;
+}
+
+type PaymentGatewayId = 'cashfree' | 'razorpay' | 'stripe';
+
+interface GatewayInfo {
+  enabled?: boolean;
+  configured?: boolean;
+  displayName?: string;
+}
+
+interface DossierAnalytics {
+  ltv?: number;
+  ltvFormatted?: string;
+  appointments?: {
+    total?: number;
+    upcoming?: number;
+  };
+  billing?: {
+    paidCount?: number;
+    totalPaidAmount?: number;
+    pendingDueAmount?: number;
+  };
+  loyaltyAndProfile?: {
+    totalVisits?: number;
+    membershipTier?: string;
+    loyaltyPoints?: number;
+    walletBalance?: number;
+    activePackages?: string[];
+    preferredStaff?: string;
+  };
+}
+
+interface CustomerAiSummary {
+  overview: string;
+  keyTopics: string[];
+  sentiment: 'positive' | 'neutral' | 'negative' | 'urgent';
+  nextActions: string[];
+  creditsUsed?: number;
+  messageCount?: number;
+  generatedAt?: string;
+}
+
+interface UnmaskedPiiState {
+  phone?: string;
+  email?: string | null;
+  customFields?: Record<string, string>;
+  auditLogId?: string;
+}
+
+function isMaskedValue(val: unknown): boolean {
+  return typeof val === 'string' && (val.includes('••••') || val.includes('[MASKED'));
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return fallback;
+}
+
+function isCreditExhaustedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const typed = err as { status?: number; code?: string };
+  return typed.status === 402 || typed.code === 'PIPO_CREDITS_EXHAUSTED';
+}
+
+function getCareWindowStatus(lastMessageReceivedAt?: string): {
+  isOpen: boolean;
+  label: string;
+} {
+  if (!lastMessageReceivedAt) {
+    return { isOpen: false, label: 'Closed (Template Required)' };
+  }
+  const lastTs = new Date(lastMessageReceivedAt).getTime();
+  if (Number.isNaN(lastTs)) {
+    return { isOpen: false, label: 'Closed (Template Required)' };
+  }
+  const elapsedMs = Date.now() - lastTs;
+  const windowMs = 24 * 60 * 60 * 1000;
+  if (elapsedMs >= windowMs) {
+    return { isOpen: false, label: 'Closed (Template Required)' };
+  }
+  const remainingMs = Math.max(0, windowMs - Math.max(0, elapsedMs));
+  const totalMins = Math.floor(remainingMs / 60000);
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  const timeLeft = hours > 0 ? `${hours}h ${mins}m left` : `${mins}m left`;
+  return { isOpen: true, label: `Open (${timeLeft})` };
+}
+
+function deriveInitialCapiValue(
+  customer: Customer,
+  liveAnalytics: DossierAnalytics | null
+): string {
+  const candidates: Array<unknown> = [
+    liveAnalytics?.billing?.totalPaidAmount,
+    liveAnalytics?.ltv,
+    liveAnalytics?.ltvFormatted,
+    customer.customFields?.dealValue,
+    customer.customFields?.budgetRange,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      return String(Math.round(raw));
+    }
+    if (typeof raw === 'string' && raw.trim()) {
+      const cleaned = raw.replace(/,/g, '');
+      const match = cleaned.match(/\d+(?:\.\d+)?/);
+      if (match) {
+        const parsed = Number(match[0]);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return String(Math.round(parsed));
+        }
+      }
+    }
+  }
+  return '1000';
 }
 
 export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
@@ -74,7 +194,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   }, []);
 
   const [newTag, setNewTag] = useState('');
-  const [currentStatus, setCurrentStatus] = useState(customer.chatStatus || 'open');
+  const [statusOverride, setStatusOverride] = useState<{
+    customerId: string;
+    status: Customer['chatStatus'];
+  } | null>(null);
+  const currentStatus: Customer['chatStatus'] =
+    statusOverride?.customerId === customer._id
+      ? statusOverride.status
+      : customer.chatStatus || 'open';
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [quickPaymentNotice, setQuickPaymentNotice] = useState<string | null>(null);
   const [isQuickActionLoading, setIsQuickActionLoading] = useState(false);
@@ -84,12 +211,87 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [campaignHistory, setCampaignHistory] = useState<Array<{ id: string; campaignName: string; templateName: string; status: string; executedAt: string }>>([]);
   const [isEnrollingWorkflow, setIsEnrollingWorkflow] = useState(false);
   const [callHistory, setCallHistory] = useState<CallRecord[]>([]);
-  const [liveAnalytics, setLiveAnalytics] = useState<any>(null);
+  const [liveAnalytics, setLiveAnalytics] = useState<DossierAnalytics | null>(null);
   const [expandedCallIds, setExpandedCallIds] = useState<Record<string, boolean>>({});
   const [callModalState, setCallModalState] = useState<{ open: boolean; mode: 'twilio' | 'manual' }>({
     open: false,
     mode: 'twilio'
   });
+  const [isWaCallingModalOpen, setIsWaCallingModalOpen] = useState(false);
+  const [fastActionState, setFastActionState] = useState<{
+    customerId: string;
+    panel: 'payment' | 'capi' | null;
+  }>({ customerId: customer._id, panel: null });
+  const activeFastActionPanel =
+    fastActionState.customerId === customer._id ? fastActionState.panel : null;
+  const setActiveFastActionPanel = (
+    updater:
+      | 'payment'
+      | 'capi'
+      | null
+      | ((prev: 'payment' | 'capi' | null) => 'payment' | 'capi' | null)
+  ) => {
+    setFastActionState((prev) => {
+      const currentPanel = prev.customerId === customer._id ? prev.panel : null;
+      const nextPanel = typeof updater === 'function' ? updater(currentPanel) : updater;
+      return { customerId: customer._id, panel: nextPanel };
+    });
+  };
+  const [paymentGateways, setPaymentGateways] = useState<Partial<Record<PaymentGatewayId, GatewayInfo>>>({});
+  const [selectedGateway, setSelectedGateway] = useState<PaymentGatewayId>('cashfree');
+  const [paymentAmount, setPaymentAmount] = useState('500');
+  const [paymentDescription, setPaymentDescription] = useState('Consultation & Service Deposit');
+  const [capiEventName, setCapiEventName] = useState('QualifiedLead');
+  const [capiValueState, setCapiValueState] = useState<{
+    customerId: string;
+    touched: boolean;
+    value: string;
+  }>({
+    customerId: customer._id,
+    touched: false,
+    value: '',
+  });
+  const capiValue =
+    capiValueState.customerId === customer._id && capiValueState.touched
+      ? capiValueState.value
+      : deriveInitialCapiValue(customer, liveAnalytics);
+
+  // On-demand Pipo AI thread summary (1 credit per explicit click)
+  const [aiSummaryState, setAiSummaryState] = useState<{
+    customerId: string;
+    summary: CustomerAiSummary | null;
+    error: string | null;
+    isCreditExhausted: boolean;
+  }>({
+    customerId: customer._id,
+    summary: null,
+    error: null,
+    isCreditExhausted: false,
+  });
+  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
+
+  // Audited PII Unmask Reveal (active session state keyed by customerId)
+  const [unmaskedByCustomer, setUnmaskedByCustomer] = useState<Record<string, UnmaskedPiiState>>({});
+  const [revealPopoverAnchorEl, setRevealPopoverAnchorEl] = useState<HTMLElement | null>(null);
+  const [isRevealPopoverOpen, setIsRevealPopoverOpen] = useState(false);
+  const [revealReason, setRevealReason] = useState('');
+  const [isUnmaskingPii, setIsUnmaskingPii] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
+
+  const activeUnmasked = unmaskedByCustomer[customer._id];
+  const displayedPhone = activeUnmasked?.phone ?? customer.phone;
+  const displayedEmail =
+    activeUnmasked?.email !== undefined ? activeUnmasked.email || '' : customer.email || '';
+  const displayedCustomFields = activeUnmasked?.customFields ?? customer.customFields;
+  const hasMaskedPii =
+    isMaskedValue(displayedPhone) ||
+    isMaskedValue(displayedEmail) ||
+    Object.values(displayedCustomFields || {}).some((val) => isMaskedValue(val));
+
+  const activeAiSummary = aiSummaryState.customerId === customer._id ? aiSummaryState.summary : null;
+  const activeSummaryError = aiSummaryState.customerId === customer._id ? aiSummaryState.error : null;
+  const activeSummaryCreditExhausted =
+    aiSummaryState.customerId === customer._id ? aiSummaryState.isCreditExhausted : false;
 
   const fetchCallHistory = React.useCallback(() => {
     if (!customer._id) return;
@@ -113,7 +315,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       const qs = tenant?.id
         ? `?tenantId=${encodeURIComponent(tenant.id)}&format=json`
         : '?format=json';
-      apiClient<{ analytics?: any }>(`/api/customers/${customer._id}/export${qs}`)
+      apiClient<{ analytics?: DossierAnalytics }>(`/api/customers/${customer._id}/export${qs}`)
         .then((res) => {
           if (active && res?.analytics) setLiveAnalytics(res.analytics);
         })
@@ -153,11 +355,114 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       })
       .catch(() => {});
 
+    apiClient<{ gateways?: Partial<Record<PaymentGatewayId, GatewayInfo>> }>('/api/payments/gateways')
+      .then((res) => {
+        if (!active || !res?.gateways) return;
+        const g = res.gateways;
+        setPaymentGateways(g);
+        const order: PaymentGatewayId[] = ['cashfree', 'razorpay', 'stripe'];
+        const preferredEnabled = order.find((id) => g[id]?.enabled && g[id]?.configured);
+        const preferredConfigured = order.find((id) => g[id]?.configured);
+        const preferred = preferredEnabled || preferredConfigured || 'cashfree';
+        setSelectedGateway(preferred);
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
       window.removeEventListener('tharo:metadata_updated', onMetaUpdate);
     };
-  }, [customer._id, fetchCallHistory]);
+  }, [customer._id, tenant?.id, fetchCallHistory]);
+
+  const handleGenerateAiSummary = async () => {
+    if (!customer._id || isGeneratingSummary) return;
+    setIsGeneratingSummary(true);
+    setAiSummaryState((prev) => ({
+      customerId: customer._id,
+      summary: prev.customerId === customer._id ? prev.summary : null,
+      error: null,
+      isCreditExhausted: false,
+    }));
+    try {
+      const qs = tenant?.id ? `?tenantId=${encodeURIComponent(tenant.id)}` : '';
+      const res = await apiClient<CustomerAiSummary>(
+        `/api/customers/${customer._id}/ai-summary${qs}`
+      );
+      setAiSummaryState({
+        customerId: customer._id,
+        summary: {
+          overview: res.overview || '',
+          keyTopics: Array.isArray(res.keyTopics) ? res.keyTopics : [],
+          sentiment: res.sentiment || 'neutral',
+          nextActions: Array.isArray(res.nextActions) ? res.nextActions : [],
+          creditsUsed: res.creditsUsed,
+          messageCount: res.messageCount,
+          generatedAt: res.generatedAt,
+        },
+        error: null,
+        isCreditExhausted: false,
+      });
+    } catch (err: unknown) {
+      const exhausted = isCreditExhaustedError(err);
+      setAiSummaryState({
+        customerId: customer._id,
+        summary: null,
+        error: exhausted
+          ? getErrorMessage(
+              err,
+              'Pipo AI credits are exhausted. Top up credits in Billing to generate chat summaries.'
+            )
+          : getErrorMessage(err, 'Could not generate AI chat summary.'),
+        isCreditExhausted: exhausted,
+      });
+    } finally {
+      setIsGeneratingSummary(false);
+    }
+  };
+
+  const handleRevealPii = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!customer._id || isUnmaskingPii) return;
+    setIsUnmaskingPii(true);
+    setRevealError(null);
+    try {
+      const qs = tenant?.id ? `?tenantId=${encodeURIComponent(tenant.id)}` : '';
+      const res = await apiClient<{
+        success?: boolean;
+        auditLogId?: string;
+        unmasked?: {
+          phone?: string;
+          email?: string | null;
+          customFields?: Record<string, string>;
+        };
+      }>(`/api/customers/${customer._id}/unmask${qs}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          fieldType: 'all',
+          ...(revealReason.trim() ? { reason: revealReason.trim() } : {}),
+        }),
+      });
+      if (res?.unmasked) {
+        setUnmaskedByCustomer((prev) => ({
+          ...prev,
+          [customer._id]: {
+            phone: res.unmasked?.phone,
+            email: res.unmasked?.email ?? null,
+            customFields: res.unmasked?.customFields,
+            auditLogId: res.auditLogId,
+          },
+        }));
+      }
+      setIsRevealPopoverOpen(false);
+      setRevealReason('');
+      setQuickPaymentNotice('PII revealed for this session (logged to audit trail)');
+      setTimeout(() => setQuickPaymentNotice(null), 3500);
+    } catch (err: unknown) {
+      setRevealError(getErrorMessage(err, 'Unable to reveal masked PII'));
+    } finally {
+      setIsUnmaskingPii(false);
+    }
+  };
 
   const handleRunWorkflowForCustomer = async () => {
     if (!selectedWorkflowId) return;
@@ -180,49 +485,102 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     }
   };
 
-  const handleSendPaymentLink = async () => {
+  const resolvedAgentName =
+    (typeof window !== 'undefined' ? window.localStorage.getItem('tharo_user_name') : null)?.trim() ||
+    customer.customFields?.assignedStaffName ||
+    'Support Agent';
+
+  const handleSendPaymentLink = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const numericAmount = Number(paymentAmount);
+    const trimmedDesc = paymentDescription.trim();
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setQuickPaymentNotice('Enter a valid payment amount greater than 0');
+      return;
+    }
+    if (!trimmedDesc) {
+      setQuickPaymentNotice('Enter a payment description');
+      return;
+    }
+
     setIsQuickActionLoading(true);
     setQuickPaymentNotice(null);
     try {
-      await apiClient('/api/payments/razorpay/create-link', {
-        method: 'POST',
-        body: JSON.stringify({
-          customerId: customer._id,
-          amount: 500,
-          description: 'Consultation & Service Deposit',
-          customerPhone: customer.phone,
-          customerName: customer.name,
-          notifyViaWhatsApp: true
-        })
-      });
-      setQuickPaymentNotice('Payment link sent via WhatsApp!');
+      if (selectedGateway === 'stripe') {
+        await apiClient('/api/payments/stripe/create-link', {
+          method: 'POST',
+          body: JSON.stringify({
+            customerId: customer._id,
+            amount: numericAmount,
+            currency: 'inr',
+            title: trimmedDesc,
+            customerPhone: customer.phone,
+            customerName: customer.name,
+            customerEmail: customer.email,
+            notifyViaWhatsApp: true
+          })
+        });
+      } else {
+        const endpoint =
+          selectedGateway === 'cashfree'
+            ? '/api/payments/cashfree/create-link'
+            : '/api/payments/razorpay/create-link';
+        await apiClient(endpoint, {
+          method: 'POST',
+          body: JSON.stringify({
+            customerId: customer._id,
+            amount: numericAmount,
+            description: trimmedDesc,
+            customerPhone: customer.phone,
+            customerName: customer.name,
+            customerEmail: customer.email,
+            notifyViaWhatsApp: true
+          })
+        });
+      }
+      const gatewayLabel =
+        selectedGateway === 'cashfree'
+          ? 'Cashfree'
+          : selectedGateway === 'razorpay'
+            ? 'Razorpay'
+            : 'Stripe';
+      setQuickPaymentNotice(`${gatewayLabel} link (₹${numericAmount.toLocaleString('en-IN')}) sent via WhatsApp`);
+      setActiveFastActionPanel(null);
       setTimeout(() => setQuickPaymentNotice(null), 4000);
-    } catch (err: any) {
-      setQuickPaymentNotice(err.message || 'Payment link creation failed');
+    } catch (err: unknown) {
+      setQuickPaymentNotice(getErrorMessage(err, 'Payment link creation failed'));
       setTimeout(() => setQuickPaymentNotice(null), 4000);
     } finally {
       setIsQuickActionLoading(false);
     }
   };
 
-  const handleSyncMetaCAPI = async () => {
+  const handleSyncMetaCAPI = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const numericValue = Number(capiValue);
+    if (!Number.isFinite(numericValue) || numericValue <= 0) {
+      setQuickPaymentNotice('Enter a valid conversion value greater than 0');
+      return;
+    }
+
     setIsQuickActionLoading(true);
     setQuickPaymentNotice(null);
     try {
       await apiClient('/api/meta-ads/capi/event', {
         method: 'POST',
         body: JSON.stringify({
-          eventName: 'QualifiedLead',
+          eventName: capiEventName || 'QualifiedLead',
           customerId: customer._id,
           userPhone: customer.phone,
-          value: 1000,
+          value: numericValue,
           currency: 'INR'
         })
       });
-      setQuickPaymentNotice('Synced Qualified Lead with Meta CAPI!');
+      setQuickPaymentNotice(`Synced ${capiEventName || 'QualifiedLead'} (₹${numericValue.toLocaleString('en-IN')}) with Meta CAPI`);
+      setActiveFastActionPanel(null);
       setTimeout(() => setQuickPaymentNotice(null), 4000);
-    } catch (err: any) {
-      setQuickPaymentNotice(err.message || 'CAPI sync failed');
+    } catch (err: unknown) {
+      setQuickPaymentNotice(getErrorMessage(err, 'CAPI sync failed'));
       setTimeout(() => setQuickPaymentNotice(null), 4000);
     } finally {
       setIsQuickActionLoading(false);
@@ -237,15 +595,17 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         method: 'POST',
         body: JSON.stringify({
           tenantId: tenant?.id,
+          customerId: customer._id,
           toPhone: customer.phone,
-          agentName: 'Customer Support Lead',
+          customerName: customer.name,
+          agentName: resolvedAgentName,
           slotText: 'now or in next 15 minutes'
         })
       });
-      setQuickPaymentNotice('Call invitation button sent on WhatsApp!');
+      setQuickPaymentNotice('Call invitation button sent on WhatsApp');
       setTimeout(() => setQuickPaymentNotice(null), 4000);
-    } catch (err: any) {
-      setQuickPaymentNotice(err.message || 'Call invite failed');
+    } catch (err: unknown) {
+      setQuickPaymentNotice(getErrorMessage(err, 'Call invite failed'));
       setTimeout(() => setQuickPaymentNotice(null), 4000);
     } finally {
       setIsQuickActionLoading(false);
@@ -257,8 +617,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     setQuickPaymentNotice(null);
     try {
       const qs = tenant?.id ? `?tenantId=${encodeURIComponent(tenant.id)}` : '';
-      const res = await apiClient<string>(`/api/customers/${customer._id}/export${qs}`);
-      const csvContent = typeof res === 'string' ? res : (res as any)?.csvContent || '';
+      const res = await apiClient<string | { csvContent?: string }>(`/api/customers/${customer._id}/export${qs}`);
+      const csvContent = typeof res === 'string' ? res : res?.csvContent || '';
       const safeName = (customer.name || customer.phone || 'client').replace(/[^a-z0-9_-]+/gi, '_');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
       const url = window.URL.createObjectURL(blob);
@@ -269,8 +629,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       window.URL.revokeObjectURL(url);
       setQuickPaymentNotice('Full client profile, summary & chat exported.');
       setTimeout(() => setQuickPaymentNotice(null), 3000);
-    } catch (err: any) {
-      setQuickPaymentNotice(err.message || 'Client Export failed');
+    } catch (err: unknown) {
+      setQuickPaymentNotice(getErrorMessage(err, 'Client Export failed'));
       setTimeout(() => setQuickPaymentNotice(null), 3000);
     } finally {
       setIsQuickActionLoading(false);
@@ -290,8 +650,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       });
       setNewTag('');
       onCustomerUpdated(res.customer || { ...customer, tags: res.tags || customer.tags });
-    } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to add label');
+    } catch (err: unknown) {
+      setErrorNotice(getErrorMessage(err, 'Failed to add label'));
     }
   };
 
@@ -303,13 +663,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         : `/api/customers/${customer._id}/tags/${encodeURIComponent(tagToRemove)}`;
       const res = await apiClient(url, { method: 'DELETE' });
       onCustomerUpdated(res.customer || { ...customer, tags: res.tags || customer.tags.filter(t => t !== tagToRemove) });
-    } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to remove label');
+    } catch (err: unknown) {
+      setErrorNotice(getErrorMessage(err, 'Failed to remove label'));
     }
   };
 
   const handleStatusChange = async (status: string) => {
-    setCurrentStatus(status as any);
+    const nextStatus = status as Customer['chatStatus'];
+    setStatusOverride({ customerId: customer._id, status: nextStatus });
     try {
       setErrorNotice(null);
       const url = tenant ? `/api/customers/${customer._id}/status?tenantId=${tenant.id}` : `/api/customers/${customer._id}/status`;
@@ -318,8 +679,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         body: JSON.stringify({ chatStatus: status, tenantId: tenant?.id }),
       });
       onCustomerUpdated(res.customer);
-    } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to update conversation status');
+    } catch (err: unknown) {
+      setErrorNotice(getErrorMessage(err, 'Failed to update conversation status'));
     }
   };
 
@@ -332,8 +693,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         body: JSON.stringify({ optOut: !customer.optOut, tenantId: tenant?.id }),
       });
       onCustomerUpdated(res.customer);
-    } catch (err: any) {
-      setErrorNotice(err.message || 'Failed to update opt-out state');
+    } catch (err: unknown) {
+      setErrorNotice(getErrorMessage(err, 'Failed to update opt-out state'));
     }
   };
 
@@ -390,19 +751,215 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           <div className="w-14 h-14 rounded-2xl bg-[#008069] text-white flex items-center justify-center text-lg font-semibold mb-2.5 shadow-sm">
             {(customer.name || customer.phone || 'C').charAt(0).toUpperCase()}
           </div>
-          <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{customer.name || customer.phone}</h3>
+          <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{customer.name || displayedPhone}</h3>
           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             <Phone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-            <span className="tabular-nums font-medium">{customer.phone}</span>
+            <span className="tabular-nums font-medium">{displayedPhone}</span>
           </div>
+          {displayedEmail && (
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-all">
+              {displayedEmail}
+            </div>
+          )}
           {customer.whatsappName && (
             <div className="text-[11px] text-slate-400 mt-0.5">
               WhatsApp Verified: {customer.whatsappName}
             </div>
           )}
+          {hasMaskedPii ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                setRevealPopoverAnchorEl(e.currentTarget);
+                setRevealError(null);
+                setIsRevealPopoverOpen((prev) => !prev);
+              }}
+              className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-amber-300/80 dark:border-amber-600/45 bg-amber-50/90 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-[11px] font-semibold hover:bg-amber-100/90 dark:hover:bg-amber-900/50 transition cursor-pointer"
+            >
+              <Eye className="w-3 h-3" />
+              <span>Reveal PII (Logged)</span>
+            </button>
+          ) : activeUnmasked ? (
+            <span className="mt-2 inline-flex items-center gap-1 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+              <Eye className="w-3 h-3" />
+              <span>PII Revealed (Audited)</span>
+            </span>
+          ) : null}
           <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400">
             Verified WhatsApp Contact
           </span>
+        </div>
+
+        <TahoeAnchoredPopover
+          open={isRevealPopoverOpen}
+          anchorEl={revealPopoverAnchorEl}
+          onClose={() => setIsRevealPopoverOpen(false)}
+          preferredPlacement="bottom-end"
+          width={300}
+          mobileMode="sheet"
+          ariaLabel="Reveal masked PII"
+        >
+          <form onSubmit={handleRevealPii} className="p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Reveal PII (Logged)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRevealPopoverOpen(false)}
+                aria-label="Close reveal dialog"
+                className="w-6 h-6 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              Unmasked contact fields are revealed for this session and recorded in the compliance audit log.
+            </p>
+            <div>
+              <label className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                Audit Reason (Optional)
+              </label>
+              <input
+                type="text"
+                value={revealReason}
+                onChange={(e) => setRevealReason(e.target.value)}
+                placeholder="e.g. Support verification callback"
+                maxLength={500}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/15 rounded-xl bg-white/85 dark:bg-white/5 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+              />
+            </div>
+            {revealError && (
+              <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+                {revealError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => setIsRevealPopoverOpen(false)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isUnmaskingPii}
+                className="px-3 py-1 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                {isUnmaskingPii && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{isUnmaskingPii ? 'Revealing' : 'Reveal Now'}</span>
+              </button>
+            </div>
+          </form>
+        </TahoeAnchoredPopover>
+
+        {/* On-Demand Pipo AI Thread Summary (1 Credit per click, never auto-runs) */}
+        <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+              <span>Pipo AI Chat Summary</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleGenerateAiSummary}
+              disabled={isGeneratingSummary}
+              className="px-2.5 py-1 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 transition cursor-pointer shrink-0"
+            >
+              {isGeneratingSummary ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3" />
+              )}
+              <span>
+                {isGeneratingSummary
+                  ? 'Summarizing'
+                  : activeAiSummary
+                  ? 'Refresh (1 Credit)'
+                  : 'Summarize Chat (1 Credit)'}
+              </span>
+            </button>
+          </div>
+
+          {activeSummaryError && (
+            <div
+              className={`p-2.5 rounded-xl border text-[11px] leading-relaxed ${
+                activeSummaryCreditExhausted
+                  ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              {activeSummaryCreditExhausted
+                ? `${activeSummaryError} Top up Pipo AI credits in Billing to continue.`
+                : activeSummaryError}
+            </div>
+          )}
+
+          {activeAiSummary ? (
+            <div className="space-y-2.5 pt-1 border-t border-slate-200/60 dark:border-white/10">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold capitalize ${
+                    activeAiSummary.sentiment === 'positive'
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : activeAiSummary.sentiment === 'urgent'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : activeAiSummary.sentiment === 'negative'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  Sentiment: {activeAiSummary.sentiment}
+                </span>
+                <span className="text-[10.5px] text-slate-400 tabular-nums">
+                  {activeAiSummary.creditsUsed ?? 1} credit used
+                </span>
+              </div>
+
+              <p className="text-[11.5px] text-slate-800 dark:text-slate-200 leading-relaxed whitespace-normal break-words">
+                {activeAiSummary.overview}
+              </p>
+
+              {activeAiSummary.keyTopics.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                    Key Topics
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {activeAiSummary.keyTopics.map((topic, idx) => (
+                      <span
+                        key={`${topic}-${idx}`}
+                        className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.08] text-[10.5px] font-medium text-slate-700 dark:text-slate-200 whitespace-normal break-words"
+                      >
+                        {topic}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeAiSummary.nextActions.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                    Next Actions
+                  </div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 dark:text-slate-300">
+                    {activeAiSummary.nextActions.map((action, idx) => (
+                      <li key={idx} className="whitespace-normal break-words">
+                        {action}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : !activeSummaryError ? (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Generate an on-demand thread overview, sentiment, key topics, and recommended next actions.
+            </p>
+          ) : null}
         </div>
 
         {/* CRM Intelligence & History */}
@@ -437,7 +994,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                   <span className="font-medium text-slate-900 dark:text-white tabular-nums">
                     {liveAnalytics.billing?.paidCount ?? 0} paid (₹{Number(liveAnalytics.billing?.totalPaidAmount || 0).toLocaleString('en-IN')})
                     {Number(liveAnalytics.billing?.pendingDueAmount || 0) > 0
-                      ? ` · ₹${Number(liveAnalytics.billing.pendingDueAmount).toLocaleString('en-IN')} due`
+                      ? ` · ₹${Number(liveAnalytics.billing?.pendingDueAmount || 0).toLocaleString('en-IN')} due`
                       : ''}
                   </span>
                 </div>
@@ -447,7 +1004,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                   <span className="font-medium text-slate-900 dark:text-white tabular-nums">
                     {liveAnalytics.loyaltyAndProfile?.membershipTier || 'None'} · {liveAnalytics.loyaltyAndProfile?.loyaltyPoints ?? 0} pts
                     {Number(liveAnalytics.loyaltyAndProfile?.walletBalance || 0) > 0
-                      ? ` · ₹${Number(liveAnalytics.loyaltyAndProfile.walletBalance).toLocaleString('en-IN')} wallet`
+                      ? ` · ₹${Number(liveAnalytics.loyaltyAndProfile?.walletBalance || 0).toLocaleString('en-IN')} wallet`
                       : ''}
                   </span>
                 </div>
@@ -501,35 +1058,53 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               </div>
             )}
 
-            <div className="flex justify-between py-1">
-              <span className="text-slate-500 dark:text-slate-400">24h Care Window:</span>
-              <span className="font-semibold text-[#008069] dark:text-emerald-400">
-                Active (Free Text)
-              </span>
-            </div>
+            {(() => {
+              const careWindow = getCareWindowStatus(customer.lastMessageReceivedAt);
+              return (
+                <div className="flex justify-between items-center gap-2 py-1">
+                  <span className="text-slate-500 dark:text-slate-400">24h Care Window:</span>
+                  <span
+                    className={`font-semibold tabular-nums text-right ${
+                      careWindow.isOpen
+                        ? 'text-[#008069] dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {careWindow.label}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
         {/* Calls & Transcript Summaries (Synced with Developer Clients) */}
         <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 pb-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200/60 dark:border-white/10 pb-2">
             <span className="text-xs font-semibold text-slate-900 dark:text-white">
               Calls &amp; Summaries ({callHistory.length})
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setIsWaCallingModalOpen(true)}
+                className="px-2 py-1 rounded-lg bg-[#008069] text-white text-[10.5px] font-semibold hover:bg-[#00725c] cursor-pointer"
+              >
+                WA / Voice
+              </button>
               <button
                 type="button"
                 onClick={() => setCallModalState({ open: true, mode: 'twilio' })}
-                className="px-2 py-1 rounded-lg bg-[#008069] text-white text-[10.5px] font-semibold hover:bg-[#00725c] cursor-pointer"
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-[10.5px] font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
               >
-                Twilio Call
+                Twilio Log
               </button>
               <button
                 type="button"
                 onClick={() => setCallModalState({ open: true, mode: 'manual' })}
                 className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-[10.5px] font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
               >
-                Manual Log
+                Manual
               </button>
             </div>
           </div>
@@ -689,16 +1264,17 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
             Conversation Status
           </label>
-          <select
+          <SalonSelect
+            aria-label="Conversation Status"
             value={currentStatus}
-            onChange={(e) => handleStatusChange(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white focus:outline-none focus:border-[#008069]"
+            onValueChange={handleStatusChange}
+            className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white"
           >
             <option value="open">Open (In Progress)</option>
             <option value="awaiting_reply">Awaiting Customer Reply</option>
             <option value="resolved">Resolved</option>
             <option value="expired">Expired</option>
-          </select>
+          </SalonSelect>
         </div>
 
         {/* Connected Quick Actions (Payments, Calling, CAPI) */}
@@ -713,12 +1289,16 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             <button
               type="button"
-              onClick={handleSendPaymentLink}
+              onClick={() =>
+                setActiveFastActionPanel((prev) => (prev === 'payment' ? null : 'payment'))
+              }
               disabled={isQuickActionLoading}
               className={`p-2 rounded-xl text-center transition flex flex-col items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                isDark ? styles.specularPillDark : styles.specularPillLight
-              }`}
-              title="Generate & send Razorpay link on WhatsApp"
+                activeFastActionPanel === 'payment'
+                  ? 'ring-1 ring-[#008069] dark:ring-emerald-400 '
+                  : ''
+              }${isDark ? styles.specularPillDark : styles.specularPillLight}`}
+              title="Configure & send Payment Link on WhatsApp"
             >
               <CreditCard className="w-3.5 h-3.5 text-indigo-500" />
               <span className="text-[10px] font-semibold text-slate-900 dark:text-white">Pay Link</span>
@@ -739,11 +1319,15 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
             <button
               type="button"
-              onClick={handleSyncMetaCAPI}
+              onClick={() =>
+                setActiveFastActionPanel((prev) => (prev === 'capi' ? null : 'capi'))
+              }
               disabled={isQuickActionLoading}
               className={`p-2 rounded-xl text-center transition flex flex-col items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                isDark ? styles.specularPillDark : styles.specularPillLight
-              }`}
+                activeFastActionPanel === 'capi'
+                  ? 'ring-1 ring-[#008069] dark:ring-emerald-400 '
+                  : ''
+              }${isDark ? styles.specularPillDark : styles.specularPillLight}`}
               title="Send Qualified Lead milestone to Meta CAPI"
             >
               <Target className="w-3.5 h-3.5 text-sky-500" />
@@ -766,6 +1350,141 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             </RoleGuard>
           </div>
 
+          {activeFastActionPanel === 'payment' && (
+            <form
+              onSubmit={handleSendPaymentLink}
+              className="p-2.5 rounded-xl bg-white/90 dark:bg-black/30 border border-slate-200/75 dark:border-white/10 space-y-2 text-[11px]"
+            >
+              <div>
+                <label className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Payment Gateway
+                </label>
+                <SalonSelect
+                  aria-label="Payment Gateway"
+                  value={selectedGateway}
+                  onValueChange={(val) => setSelectedGateway(val as PaymentGatewayId)}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white"
+                >
+                  <option value="cashfree">
+                    Cashfree {paymentGateways.cashfree?.configured ? '(Configured)' : '(Setup Required)'}
+                  </option>
+                  <option value="razorpay">
+                    Razorpay {paymentGateways.razorpay?.configured ? '(Configured)' : '(Setup Required)'}
+                  </option>
+                  <option value="stripe">
+                    Stripe {paymentGateways.stripe?.configured ? '(Configured)' : '(Setup Required)'}
+                  </option>
+                </SalonSelect>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Amount (INR)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    placeholder="500"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentDescription}
+                    onChange={(e) => setPaymentDescription(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    placeholder="Consultation deposit"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveFastActionPanel(null)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isQuickActionLoading}
+                  className="px-2.5 py-1 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                >
+                  Send Link
+                </button>
+              </div>
+            </form>
+          )}
+
+          {activeFastActionPanel === 'capi' && (
+            <form
+              onSubmit={handleSyncMetaCAPI}
+              className="p-2.5 rounded-xl bg-white/90 dark:bg-black/30 border border-slate-200/75 dark:border-white/10 space-y-2 text-[11px]"
+            >
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    CAPI Event
+                  </label>
+                  <SalonSelect
+                    aria-label="Meta CAPI Event"
+                    value={capiEventName}
+                    onValueChange={setCapiEventName}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white"
+                  >
+                    <option value="QualifiedLead">QualifiedLead</option>
+                    <option value="Lead">Lead</option>
+                    <option value="Schedule">Schedule</option>
+                    <option value="Purchase">Purchase</option>
+                  </SalonSelect>
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Value (INR)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={capiValue}
+                    onChange={(e) => {
+                      setCapiValueState({
+                        customerId: customer._id,
+                        touched: true,
+                        value: e.target.value,
+                      });
+                    }}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    placeholder="1000"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveFastActionPanel(null)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isQuickActionLoading}
+                  className="px-2.5 py-1 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                >
+                  Sync Event
+                </button>
+              </div>
+            </form>
+          )}
+
           {quickPaymentNotice && (
             <div className="text-[11px] text-[#008069] dark:text-emerald-300 font-semibold text-center bg-white/90 dark:bg-black/40 p-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
               {quickPaymentNotice}
@@ -783,7 +1502,10 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               <span className="text-xs text-slate-400">No labels assigned</span>
             ) : (
               customer.tags.map((rawTag, idx) => {
-                const tag = typeof rawTag === 'string' ? rawTag : (rawTag as any)?.name || String(rawTag);
+                const tag =
+                  typeof rawTag === 'string'
+                    ? rawTag
+                    : (rawTag as { name?: string })?.name || String(rawTag);
                 return (
                   <span
                     key={`${tag}-${idx}`}
@@ -825,24 +1547,26 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             Automations
           </label>
           {availableWorkflows.length > 0 ? (
-            <div className="flex gap-1.5">
-              <select
-                value={selectedWorkflowId}
-                onChange={(e) => setSelectedWorkflowId(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl outline-none"
-                aria-label="Choose workflow to run"
-              >
-                {availableWorkflows.map((wf) => (
-                  <option key={wf._id} value={wf._id}>
-                    {wf.name}
-                  </option>
-                ))}
-              </select>
+            <div className="flex gap-1.5 items-center">
+              <div className="flex-1 min-w-0">
+                <SalonSelect
+                  aria-label="Choose workflow to run"
+                  value={selectedWorkflowId}
+                  onValueChange={setSelectedWorkflowId}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl"
+                >
+                  {availableWorkflows.map((wf) => (
+                    <option key={wf._id} value={wf._id}>
+                      {wf.name}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
               <button
                 type="button"
                 disabled={isEnrollingWorkflow || !selectedWorkflowId}
                 onClick={handleRunWorkflowForCustomer}
-                className="px-2.5 py-1.5 bg-[#008069] text-white text-xs rounded-xl hover:bg-[#00725c] transition font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1.5 bg-[#008069] text-white text-xs rounded-xl hover:bg-[#00725c] transition font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
               >
                 <Play className="w-3 h-3" />
                 <span>{isEnrollingWorkflow ? 'Running' : 'Run'}</span>
@@ -935,8 +1659,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         </div>
 
         {/* Custom Fields */}
-        {customer.customFields &&
-          Object.entries(customer.customFields).filter(
+        {displayedCustomFields &&
+          Object.entries(displayedCustomFields).filter(
             ([k]) =>
               ![
                 'leadId',
@@ -958,7 +1682,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               Custom Attributes
             </label>
             <div className="space-y-1.5 text-xs">
-              {Object.entries(customer.customFields)
+              {Object.entries(displayedCustomFields)
                 .filter(
                   ([k]) =>
                     ![
@@ -995,12 +1719,22 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       phone={customer.phone}
       contactName={customer.name}
       project={customer.customFields?.interestedProject}
-      agentName={customer.customFields?.assignedStaffName}
+      agentName={resolvedAgentName}
       onClose={() => setCallModalState((prev) => ({ ...prev, open: false }))}
       onCallSaved={() => {
         fetchCallHistory();
       }}
     />
+    {isWaCallingModalOpen && (
+      <CallCustomerModal
+        tenant={tenant}
+        customer={customer}
+        onClose={() => setIsWaCallingModalOpen(false)}
+        onSuccess={() => {
+          fetchCallHistory();
+        }}
+      />
+    )}
   </>
 );
 };

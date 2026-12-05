@@ -1209,3 +1209,125 @@ export async function getTenantTemplatesList(
     rejectedCount
   };
 }
+
+/**
+ * Edits an existing Meta template's components and/or category on Meta Graph API
+ * (`POST https://graph.facebook.com/v22.0/{metaTemplateId}`) when a live Meta template ID exists,
+ * falling back gracefully to a local DB update in sandbox/mock mode.
+ */
+export async function editTemplateOnMeta(params: {
+  tenantId: string;
+  templateId: string;
+  components?: ITemplateComponent[];
+  category?: TemplateCategory;
+  displayName?: string;
+}): Promise<{
+  template: IMetaTemplate;
+  liveMetaUpdated: boolean;
+}> {
+  const { tenantId, templateId, components, category, displayName } = params;
+  const tenant = await Tenant.findById(tenantId);
+  if (!tenant) {
+    throw Object.assign(new Error('Tenant not found.'), { status: 404 });
+  }
+
+  const filter: Record<string, any> = { tenantId: tenant._id };
+  if (mongoose.Types.ObjectId.isValid(templateId)) {
+    filter.$or = [{ _id: new mongoose.Types.ObjectId(templateId) }, { name: templateId }];
+  } else {
+    filter.name = templateId;
+  }
+
+  const template = await MetaTemplate.findOne(filter);
+  if (!template) {
+    throw Object.assign(new Error('Template not found.'), { status: 404 });
+  }
+
+  const nextCategory = (category || template.category) as TemplateCategory;
+  const nextComponents =
+    Array.isArray(components) && components.length > 0 ? components : template.components || [];
+  const derived = computeTemplateDerivedFields(nextComponents, nextCategory);
+
+  const liveChannel =
+    tenant.channels?.find((c) => c.wabaId === template.wabaId && isLiveMetaChannel(c)) ||
+    tenant.channels?.find((c) => isLiveMetaChannel(c));
+
+  const hasRemoteMetaId = Boolean(
+    template.metaTemplateId &&
+      !template.metaTemplateId.startsWith('meta_tpl_') &&
+      !template.metaTemplateId.startsWith('meta_lib_') &&
+      !/^meta_\d+$/.test(template.metaTemplateId)
+  );
+
+  let liveMetaUpdated = false;
+  let metaReturnedStatus: IMetaTemplate['status'] | undefined;
+
+  if (template.metaTemplateId && liveChannel && hasRemoteMetaId) {
+    try {
+      const response = await executeWithMetaBackoff(() =>
+        axios.post(
+          `${GRAPH_URL}/${encodeURIComponent(template.metaTemplateId)}`,
+          {
+            ...(category ? { category: nextCategory } : {}),
+            components: derived.components,
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${liveChannel.accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            timeout: 12000,
+          }
+        )
+      );
+      liveMetaUpdated = true;
+      const respStatus = response?.data?.status;
+      if (respStatus && ['APPROVED', 'PENDING', 'REJECTED', 'PAUSED', 'DISABLED'].includes(respStatus)) {
+        metaReturnedStatus = respStatus as IMetaTemplate['status'];
+      } else {
+        metaReturnedStatus = 'PENDING';
+      }
+    } catch (err: any) {
+      const errData = err?.response?.data?.error;
+      const errMsg =
+        errData?.error_user_msg ||
+        errData?.message ||
+        err.message ||
+        'Failed to update template on Meta Graph API.';
+      throw Object.assign(new Error(errMsg), { status: err?.response?.status || 400 });
+    }
+  }
+
+  template.components = derived.components;
+  template.category = nextCategory;
+  if (category) {
+    template.requestedCategory = nextCategory;
+  }
+  if (displayName !== undefined && String(displayName).trim()) {
+    template.displayName = String(displayName).trim();
+  }
+  template.bodyVariableCount = derived.bodyVariableCount;
+  template.headerType = derived.headerType;
+  template.hasButtons = derived.hasButtons;
+  template.plainTextBody = derived.plainTextBody;
+  template.plainTextMenuPreview = derived.plainTextMenuPreview;
+  template.interactiveOptions = derived.interactiveOptions;
+  template.detectedIntentCategory = derived.intentAnalysis.recommendedCategory;
+  template.categoryWarning = derived.intentAnalysis.warningMessage || undefined;
+  template.syncedAt = new Date();
+  if (metaReturnedStatus) {
+    template.status = metaReturnedStatus;
+    template.metaSubmissionStatus = metaReturnedStatus === 'APPROVED' ? 'approved' : 'submitted';
+  }
+  await template.save();
+
+  await upsertDualSnippetFromTemplate({
+    tenantId: tenant._id,
+    name: template.name,
+    title: template.displayName || template.name,
+    content: derived.plainTextMenuPreview || derived.plainTextBody || template.name,
+    category: template.category,
+  });
+
+  return { template, liveMetaUpdated };
+}

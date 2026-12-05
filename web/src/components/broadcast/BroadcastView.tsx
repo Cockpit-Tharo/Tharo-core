@@ -8,10 +8,11 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { MotionConfig } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCheck,
   ChevronDown,
   ChevronLeft,
@@ -22,6 +23,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Filter,
   LayoutGrid,
   List,
   ListChecks,
@@ -33,15 +35,20 @@ import {
   Search,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
   UploadCloud,
+  UserCheck,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { MetaTemplate, TabType, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import { TahoeSwitch, TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
@@ -97,12 +104,73 @@ type CampaignStatusNormalized =
   | 'completed'
   | 'failed'
   | 'cancelled'
-  | 'draft';
+  | 'draft'
+  | 'pending_approval'
+  | 'rejected';
 
-type PipelineStatusFilter = 'all' | 'running' | 'scheduled' | 'paused' | 'completed' | 'failed';
+type PipelineStatusFilter =
+  | 'all'
+  | 'pending_approval'
+  | 'running'
+  | 'scheduled'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'rejected';
 type AuditStatusFilter = 'all' | 'delivered' | 'read' | 'failed' | 'pending';
 
+type BroadcastGroupType = 'static' | 'dynamic';
+type DynamicRuleMatch = 'all' | 'any';
+type DynamicRuleOperator = 'equals' | 'contains' | 'in' | 'exists';
+
+interface DynamicRuleCondition {
+  field: string;
+  operator: DynamicRuleOperator;
+  value?: string;
+}
+
+interface BroadcastGroupItem {
+  _id: string;
+  name: string;
+  description?: string;
+  type: BroadcastGroupType;
+  customerIds: string[];
+  dynamicRules: {
+    match: DynamicRuleMatch;
+    conditions: DynamicRuleCondition[];
+  };
+  allowedUserIds: string[];
+  restrictedToTeams: boolean;
+  memberCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface TeamMemberOption {
+  _id: string;
+  name: string;
+  email?: string;
+  role?: string;
+}
+
+interface GroupContactOption {
+  _id: string;
+  name: string;
+  phone: string;
+  tags?: string[];
+  leadStage?: string;
+}
+
+interface RetargetSegmentItem {
+  key: string;
+  label: string;
+  description: string;
+  count: number;
+  customerIds: string[];
+}
+
 interface CampaignSegmentFilters {
+  broadcastGroupId?: string;
   customerIds?: string[];
   tags?: string[];
   leadStages?: string[];
@@ -161,6 +229,8 @@ interface BroadcastCampaignItem {
     industry?: string;
     filters?: CampaignDomainFilters;
   };
+  broadcastGroupId?: string;
+  rejectedReason?: string;
   segmentFilters?: CampaignSegmentFilters;
   liveStats?: CampaignLiveStats;
 }
@@ -269,6 +339,25 @@ function getKpiWidgetsSnapshot(): boolean {
   return true;
 }
 
+const DYNAMIC_RULE_FIELD_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'tags', label: 'Contact Label / Tag' },
+  { value: 'leadStage', label: 'Lead Stage' },
+  { value: 'chatStatus', label: 'Chat Status' },
+  { value: 'sourceChannel', label: 'Source Channel' },
+  { value: 'channelLabel', label: 'WhatsApp Line Label' },
+  { value: 'city', label: 'City' },
+  { value: 'name', label: 'Contact Name' },
+  { value: 'phone', label: 'Phone Number' },
+  { value: 'email', label: 'Email Address' },
+];
+
+const DYNAMIC_RULE_OPERATOR_OPTIONS: Array<{ value: DynamicRuleOperator; label: string }> = [
+  { value: 'equals', label: 'Equals' },
+  { value: 'contains', label: 'Contains' },
+  { value: 'in', label: 'In List (comma-separated)' },
+  { value: 'exists', label: 'Exists (true / false)' },
+];
+
 function normalizeCampaignStatus(status?: string | null): CampaignStatusNormalized {
   const normalized = String(status || 'draft').trim().toLowerCase();
   if (
@@ -278,7 +367,9 @@ function normalizeCampaignStatus(status?: string | null): CampaignStatusNormaliz
     normalized === 'completed' ||
     normalized === 'failed' ||
     normalized === 'cancelled' ||
-    normalized === 'draft'
+    normalized === 'draft' ||
+    normalized === 'pending_approval' ||
+    normalized === 'rejected'
   ) {
     return normalized;
   }
@@ -289,6 +380,12 @@ const CAMPAIGN_STATUS_META: Record<
   CampaignStatusNormalized,
   { label: string; badgeClass: string; dotClass: string }
 > = {
+  pending_approval: {
+    label: 'Pending Approval',
+    badgeClass:
+      'bg-amber-500/12 text-amber-700 border-amber-500/25 dark:bg-amber-400/12 dark:text-amber-300 dark:border-amber-400/25',
+    dotClass: 'bg-amber-500 dark:bg-amber-400 animate-pulse',
+  },
   completed: {
     label: 'Completed',
     badgeClass:
@@ -317,6 +414,12 @@ const CAMPAIGN_STATUS_META: Record<
     label: 'Failed',
     badgeClass:
       'bg-rose-500/12 text-rose-700 border-rose-500/20 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
+    dotClass: 'bg-rose-500 dark:bg-rose-400',
+  },
+  rejected: {
+    label: 'Rejected',
+    badgeClass:
+      'bg-rose-500/12 text-rose-700 border-rose-500/25 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
     dotClass: 'bg-rose-500 dark:bg-rose-400',
   },
   cancelled: {
@@ -672,15 +775,53 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [auditStatusFilter, setAuditStatusFilter] = useState<AuditStatusFilter>('all');
   const [auditPage, setAuditPage] = useState(1);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
-  const [retargetSegments, setRetargetSegments] = useState<Array<{
-    key: string;
-    label: string;
-    description: string;
-    count: number;
-    customerIds: string[];
-  }>>([]);
+  const [retargetSegments, setRetargetSegments] = useState<RetargetSegmentItem[]>([]);
   const [isLoadingRetarget, setIsLoadingRetarget] = useState(false);
   const [retargetMeta, setRetargetMeta] = useState<{ campaignId: string; campaignName: string; segmentKey: string; segmentLabel: string } | null>(null);
+
+  // Maker-Checker Campaign Approval state
+  const [campaignRequireApproval, setCampaignRequireApproval] = useState<boolean>(() =>
+    Boolean(
+      (tenant?.settings as (Tenant['settings'] & { campaignRequireApproval?: boolean }) | undefined)
+        ?.campaignRequireApproval
+    )
+  );
+  const [isUpdatingApprovalSetting, setIsUpdatingApprovalSetting] = useState(false);
+  const [rejectPopoverState, setRejectPopoverState] = useState<{
+    campaign: BroadcastCampaignItem;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [isRejecting, setIsRejecting] = useState(false);
+
+  // Broadcast Recipient Groups & Dynamic Saved Segments state
+  const [broadcastGroups, setBroadcastGroups] = useState<BroadcastGroupItem[]>([]);
+  const [selectedBroadcastGroupId, setSelectedBroadcastGroupId] = useState<string>('');
+  const [isGroupsModalOpen, setIsGroupsModalOpen] = useState(false);
+  const [isLoadingGroups, setIsLoadingGroups] = useState(false);
+  const [activeGroupId, setActiveGroupId] = useState<string>('__new__');
+  const [groupName, setGroupName] = useState('');
+  const [groupDescription, setGroupDescription] = useState('');
+  const [groupType, setGroupType] = useState<BroadcastGroupType>('static');
+  const [groupRuleMatch, setGroupRuleMatch] = useState<DynamicRuleMatch>('all');
+  const [groupRuleConditions, setGroupRuleConditions] = useState<DynamicRuleCondition[]>([
+    { field: 'tags', operator: 'equals', value: '' },
+  ]);
+  const [groupCustomerIds, setGroupCustomerIds] = useState<string[]>([]);
+  const [groupRestrictedToTeams, setGroupRestrictedToTeams] = useState(false);
+  const [groupAllowedUserIds, setGroupAllowedUserIds] = useState<string[]>([]);
+  const [isSavingGroup, setIsSavingGroup] = useState(false);
+  const [isMutatingGroupMember, setIsMutatingGroupMember] = useState(false);
+  const [isSavingGroupAccess, setIsSavingGroupAccess] = useState(false);
+  const [isDeletingGroup, setIsDeletingGroup] = useState(false);
+  const [deleteGroupConfirm, setDeleteGroupConfirm] = useState<{
+    group: BroadcastGroupItem;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberOption[]>([]);
+  const [groupContacts, setGroupContacts] = useState<GroupContactOption[]>([]);
+  const [groupContactSearch, setGroupContactSearch] = useState('');
+  const [isLoadingGroupContacts, setIsLoadingGroupContacts] = useState(false);
 
   // Anchored Tahoe confirmation popover for destructive campaign cancel
   const [cancelConfirmState, setCancelConfirmState] = useState<{
@@ -816,6 +957,73 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
   }, [tenant]);
 
+  const fetchBroadcastGroups = useCallback(async () => {
+    if (!tenant) return;
+    setIsLoadingGroups(true);
+    try {
+      const res = await apiClient<{ groups?: BroadcastGroupItem[] }>(
+        `/api/broadcast-groups?tenantId=${tenant.id}`
+      );
+      setBroadcastGroups(Array.isArray(res.groups) ? res.groups : []);
+    } catch {
+      setBroadcastGroups([]);
+    } finally {
+      setIsLoadingGroups(false);
+    }
+  }, [tenant]);
+
+  const fetchTenantApprovalSetting = useCallback(async () => {
+    if (!tenant?.slug) return;
+    try {
+      const res = await apiClient<{
+        settings?: { campaignRequireApproval?: boolean };
+      }>(`/api/tenants/${encodeURIComponent(tenant.slug)}/settings`);
+      if (res?.settings && res.settings.campaignRequireApproval !== undefined) {
+        setCampaignRequireApproval(Boolean(res.settings.campaignRequireApproval));
+      }
+    } catch {
+      // Keep prop-initialized fallback if settings endpoint is unavailable
+    }
+  }, [tenant]);
+
+  const fetchGroupContacts = useCallback(
+    async (searchText: string) => {
+      if (!tenant) return;
+      setIsLoadingGroupContacts(true);
+      try {
+        const res = await apiClient<{ customers?: GroupContactOption[] }>(
+          '/api/customers/contacts-query',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              tenantId: tenant.id,
+              search: searchText.trim() || undefined,
+              optOutMode: 'active_only',
+              page: 1,
+              limit: 60,
+            }),
+          }
+        );
+        setGroupContacts(Array.isArray(res?.customers) ? res.customers : []);
+      } catch {
+        setGroupContacts([]);
+      } finally {
+        setIsLoadingGroupContacts(false);
+      }
+    },
+    [tenant]
+  );
+
+  const fetchTeamMembers = useCallback(async () => {
+    if (!tenant) return;
+    try {
+      const res = await apiClient<{ agents?: TeamMemberOption[] }>('/api/agents');
+      setTeamMembers(Array.isArray(res?.agents) ? res.agents : []);
+    } catch {
+      setTeamMembers([]);
+    }
+  }, [tenant]);
+
   useEffect(() => {
     if (!tenant) return;
     let active = true;
@@ -824,12 +1032,15 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       void fetchCampaigns();
       void fetchTemplates();
       void fetchTags();
+      void fetchBroadcastGroups();
+      void fetchTenantApprovalSetting();
     });
 
     const handleMetadataSync = () => {
       void fetchTemplates();
       void fetchTags();
       void fetchCampaigns();
+      void fetchBroadcastGroups();
     };
     window.addEventListener('tharo:metadata_updated', handleMetadataSync);
     window.addEventListener('tharo:vertical_changed', handleMetadataSync);
@@ -839,7 +1050,35 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
       window.removeEventListener('tharo:vertical_changed', handleMetadataSync);
     };
-  }, [tenant, fetchCampaigns, fetchTemplates, fetchTags]);
+  }, [
+    tenant,
+    fetchCampaigns,
+    fetchTemplates,
+    fetchTags,
+    fetchBroadcastGroups,
+    fetchTenantApprovalSetting,
+  ]);
+
+  // Debounced contact search inside Broadcast Groups modal
+  useEffect(() => {
+    if (!isGroupsModalOpen || !tenant) return;
+    const timer = window.setTimeout(() => {
+      void fetchGroupContacts(groupContactSearch);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [isGroupsModalOpen, tenant, groupContactSearch, fetchGroupContacts]);
+
+  // Escape handler for Broadcast Groups modal
+  useEffect(() => {
+    if (!isGroupsModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        setIsGroupsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isGroupsModalOpen]);
 
   // Initial segment rules passed from Contacts or Templates view
   useEffect(() => {
@@ -854,6 +1093,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       setTargetInactiveDays(
         initialSegmentRules.inactiveDays ? String(initialSegmentRules.inactiveDays) : ''
       );
+      setSelectedBroadcastGroupId('');
       setCsvRecipients([]);
       setCsvFileName(null);
       setCsvParseMeta(null);
@@ -911,14 +1151,25 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
         const payload: {
           tenantId: string;
+          templateName?: string;
+          templateLanguage?: string;
+          templateCategory?: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
+          broadcastGroupId?: string;
           segmentFilters: CampaignSegmentFilters;
           csvRecipients?: CsvRecipient[];
         } = {
           tenantId: tenant.id,
+          ...(selectedTemplateName ? { templateName: selectedTemplateName } : {}),
+          ...(currentTemplate?.language ? { templateLanguage: currentTemplate.language } : {}),
+          templateCategory: currentTemplate?.category || 'MARKETING',
+          ...(csvRecipients.length === 0 && selectedBroadcastGroupId
+            ? { broadcastGroupId: selectedBroadcastGroupId }
+            : {}),
           segmentFilters:
             csvRecipients.length > 0
               ? { excludeOptedOut: true }
               : {
+                  ...(selectedBroadcastGroupId ? { broadcastGroupId: selectedBroadcastGroupId } : {}),
                   customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
                   tags: targetTags.length > 0 ? targetTags : undefined,
                   leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
@@ -963,6 +1214,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   }, [
     viewMode,
     tenant,
+    selectedTemplateName,
+    currentTemplate,
+    selectedBroadcastGroupId,
     targetTags,
     targetLeadStages,
     targetInactiveDays,
@@ -988,7 +1242,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           apiClient<CampaignAuditResponse>(`/api/campaigns/${camp._id}/audit`),
           silent
             ? Promise.resolve(null)
-            : apiClient<{ segments?: any[] }>(`/api/campaigns/${camp._id}/retarget-segments`).catch(() => ({ segments: [] })),
+            : apiClient<{ segments?: RetargetSegmentItem[] }>(`/api/campaigns/${camp._id}/retarget-segments`).catch(() => ({ segments: [] })),
         ]);
         setCampaignAuditData(res);
         if (retargetRes && Array.isArray(retargetRes.segments)) {
@@ -1127,12 +1381,311 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
   };
 
+  // Maker-Checker Approval Toggle & Actions
+  const handleToggleRequireApproval = async (nextVal: boolean) => {
+    if (!tenant?.slug) return;
+    const prev = campaignRequireApproval;
+    setCampaignRequireApproval(nextVal);
+    setIsUpdatingApprovalSetting(true);
+    try {
+      await apiClient(`/api/tenants/${encodeURIComponent(tenant.slug)}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          settings: { campaignRequireApproval: nextVal },
+        }),
+      });
+      pushNotice(
+        nextVal
+          ? 'Agent campaigns now require admin approval before dispatch'
+          : 'Agent campaigns will schedule directly without approval',
+        'success'
+      );
+    } catch (err) {
+      setCampaignRequireApproval(prev);
+      pushNotice(extractErrorMessage(err, 'Unable to update approval setting'), 'error');
+    } finally {
+      setIsUpdatingApprovalSetting(false);
+    }
+  };
+
+  const handleApproveCampaign = async (camp: BroadcastCampaignItem) => {
+    setBusyActionId(camp._id);
+    try {
+      await apiClient(`/api/campaigns/${camp._id}/approve`, { method: 'POST' });
+      if (selectedCampaignForAnalytics?._id === camp._id) {
+        setSelectedCampaignForAnalytics((prev) =>
+          prev ? { ...prev, status: 'scheduled' } : prev
+        );
+      }
+      await fetchCampaigns();
+      pushNotice(`Approved and scheduled "${camp.name}"`, 'success');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to approve campaign'), 'error');
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleConfirmRejectCampaign = async () => {
+    if (!rejectPopoverState) return;
+    const target = rejectPopoverState.campaign;
+    const trimmedReason = rejectReason.trim() || 'Rejected by administrator';
+    setIsRejecting(true);
+    try {
+      await apiClient(`/api/campaigns/${target._id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: trimmedReason }),
+      });
+      setRejectPopoverState(null);
+      setRejectReason('');
+      if (selectedCampaignForAnalytics?._id === target._id) {
+        setSelectedCampaignForAnalytics((prev) =>
+          prev ? { ...prev, status: 'rejected', rejectedReason: trimmedReason } : prev
+        );
+      }
+      await fetchCampaigns();
+      pushNotice(`Rejected "${target.name}"`, 'info');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to reject campaign'), 'error');
+    } finally {
+      setIsRejecting(false);
+    }
+  };
+
+  // Broadcast Recipient Groups & Dynamic Saved Segments Handlers
+  const startNewGroupDraft = useCallback(() => {
+    setActiveGroupId('__new__');
+    setGroupName('');
+    setGroupDescription('');
+    setGroupType('static');
+    setGroupRuleMatch('all');
+    setGroupRuleConditions([{ field: 'tags', operator: 'equals', value: '' }]);
+    setGroupCustomerIds([]);
+    setGroupRestrictedToTeams(false);
+    setGroupAllowedUserIds([]);
+  }, []);
+
+  const selectGroupForEdit = useCallback((group: BroadcastGroupItem) => {
+    setActiveGroupId(group._id);
+    setGroupName(group.name || '');
+    setGroupDescription(group.description || '');
+    setGroupType(group.type === 'dynamic' ? 'dynamic' : 'static');
+    setGroupRuleMatch(group.dynamicRules?.match === 'any' ? 'any' : 'all');
+    setGroupRuleConditions(
+      Array.isArray(group.dynamicRules?.conditions) && group.dynamicRules.conditions.length > 0
+        ? group.dynamicRules.conditions.map((c) => ({
+            field: c.field || 'tags',
+            operator: c.operator || 'equals',
+            value: c.value !== undefined && c.value !== null ? String(c.value) : '',
+          }))
+        : [{ field: 'tags', operator: 'equals', value: '' }]
+    );
+    setGroupCustomerIds(Array.isArray(group.customerIds) ? group.customerIds.map(String) : []);
+    setGroupRestrictedToTeams(Boolean(group.restrictedToTeams));
+    setGroupAllowedUserIds(
+      Array.isArray(group.allowedUserIds) ? group.allowedUserIds.map(String) : []
+    );
+  }, []);
+
+  const openGroupsModal = useCallback(
+    (initialGroupId?: string) => {
+      setIsGroupsModalOpen(true);
+      void fetchBroadcastGroups();
+      void fetchTeamMembers();
+      if (initialGroupId) {
+        const found = broadcastGroups.find((g) => g._id === initialGroupId);
+        if (found) {
+          selectGroupForEdit(found);
+          return;
+        }
+      }
+      if (broadcastGroups.length > 0) {
+        selectGroupForEdit(broadcastGroups[0]);
+      } else {
+        startNewGroupDraft();
+      }
+    },
+    [broadcastGroups, fetchBroadcastGroups, fetchTeamMembers, selectGroupForEdit, startNewGroupDraft]
+  );
+
+  const handleSaveBroadcastGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant) return;
+    const trimmedName = groupName.trim();
+    if (!trimmedName) {
+      pushNotice('Group name is required', 'error');
+      return;
+    }
+
+    const cleanedConditions =
+      groupType === 'dynamic'
+        ? groupRuleConditions
+            .filter((c) => c.field.trim().length > 0)
+            .map((c) => ({
+              field: c.field.trim(),
+              operator: c.operator,
+              value:
+                c.operator === 'exists'
+                  ? String(c.value || 'true').toLowerCase() !== 'false'
+                  : c.value ?? '',
+            }))
+        : [];
+
+    setIsSavingGroup(true);
+    try {
+      const payload = {
+        tenantId: tenant.id,
+        name: trimmedName,
+        description: groupDescription.trim(),
+        type: groupType,
+        ...(groupType === 'static' ? { customerIds: groupCustomerIds } : {}),
+        dynamicRules: {
+          match: groupRuleMatch,
+          conditions: cleanedConditions,
+        },
+        restrictedToTeams: groupRestrictedToTeams,
+        allowedUserIds: groupAllowedUserIds,
+      };
+
+      const isCreating = activeGroupId === '__new__';
+      const res = await apiClient<{ group?: BroadcastGroupItem }>(
+        isCreating ? '/api/broadcast-groups' : `/api/broadcast-groups/${activeGroupId}`,
+        {
+          method: isCreating ? 'POST' : 'PUT',
+          body: JSON.stringify(payload),
+        }
+      );
+
+      await fetchBroadcastGroups();
+      if (res?.group?._id) {
+        selectGroupForEdit(res.group);
+      }
+      pushNotice(
+        isCreating
+          ? `Created "${trimmedName}"`
+          : `Updated "${trimmedName}"`,
+        'success'
+      );
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to save broadcast group'), 'error');
+    } finally {
+      setIsSavingGroup(false);
+    }
+  };
+
+  const handleConfirmDeleteGroup = async () => {
+    if (!deleteGroupConfirm) return;
+    const target = deleteGroupConfirm.group;
+    setIsDeletingGroup(true);
+    try {
+      await apiClient(`/api/broadcast-groups/${target._id}`, { method: 'DELETE' });
+      setDeleteGroupConfirm(null);
+      if (selectedBroadcastGroupId === target._id) {
+        setSelectedBroadcastGroupId('');
+      }
+      await fetchBroadcastGroups();
+      if (activeGroupId === target._id) {
+        startNewGroupDraft();
+      }
+      pushNotice(`Deleted "${target.name}"`, 'success');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to delete broadcast group'), 'error');
+    } finally {
+      setIsDeletingGroup(false);
+    }
+  };
+
+  const handleAddStaticMember = async (customerId: string) => {
+    if (activeGroupId === '__new__') {
+      setGroupCustomerIds((prev) => (prev.includes(customerId) ? prev : [...prev, customerId]));
+      return;
+    }
+    setIsMutatingGroupMember(true);
+    try {
+      const res = await apiClient<{ group?: BroadcastGroupItem }>(
+        `/api/broadcast-groups/${activeGroupId}/members`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ customerIds: [customerId] }),
+        }
+      );
+      if (res?.group) {
+        selectGroupForEdit(res.group);
+        setBroadcastGroups((prev) =>
+          prev.map((g) => (g._id === res.group!._id ? res.group! : g))
+        );
+      }
+      pushNotice('Added recipient to group', 'success');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to add recipient'), 'error');
+    } finally {
+      setIsMutatingGroupMember(false);
+    }
+  };
+
+  const handleRemoveStaticMember = async (customerId: string) => {
+    if (activeGroupId === '__new__') {
+      setGroupCustomerIds((prev) => prev.filter((id) => id !== customerId));
+      return;
+    }
+    setIsMutatingGroupMember(true);
+    try {
+      const res = await apiClient<{ group?: BroadcastGroupItem }>(
+        `/api/broadcast-groups/${activeGroupId}/members`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ customerIds: [customerId] }),
+        }
+      );
+      if (res?.group) {
+        selectGroupForEdit(res.group);
+        setBroadcastGroups((prev) =>
+          prev.map((g) => (g._id === res.group!._id ? res.group! : g))
+        );
+      }
+      pushNotice('Removed recipient from group', 'info');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to remove recipient'), 'error');
+    } finally {
+      setIsMutatingGroupMember(false);
+    }
+  };
+
+  const handleSaveGroupAccess = async () => {
+    if (activeGroupId === '__new__') return;
+    setIsSavingGroupAccess(true);
+    try {
+      const res = await apiClient<{ group?: BroadcastGroupItem }>(
+        `/api/broadcast-groups/${activeGroupId}/access`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            restrictedToTeams: groupRestrictedToTeams,
+            allowedUserIds: groupAllowedUserIds,
+          }),
+        }
+      );
+      if (res?.group) {
+        selectGroupForEdit(res.group);
+        setBroadcastGroups((prev) =>
+          prev.map((g) => (g._id === res.group!._id ? res.group! : g))
+        );
+      }
+      pushNotice('Updated team access controls', 'success');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to update team access'), 'error');
+    } finally {
+      setIsSavingGroupAccess(false);
+    }
+  };
+
   // Reset composer draft helper
   const resetComposerDraft = useCallback(() => {
     const slot = getDefaultScheduleSlot();
     setCampaignTitle(`Broadcast ${new Date().toLocaleDateString('en-IN')}`);
     setMediaHeaderUrl('');
     setParamMappings(DEFAULT_PARAM_MAPPINGS);
+    setSelectedBroadcastGroupId('');
     setTargetTags([]);
     setTargetLeadStages([]);
     setTargetCustomerIds([]);
@@ -1210,6 +1763,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
 
     const seg = full.segmentFilters;
+    setSelectedBroadcastGroupId(
+      full.broadcastGroupId || seg?.broadcastGroupId || ''
+    );
     setTargetTags(seg?.tags || full.tags || []);
     setTargetLeadStages(seg?.leadStages || []);
     setTargetCustomerIds(seg?.customerIds || []);
@@ -1352,13 +1908,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           ? senderSelection
           : undefined;
 
-      await apiClient('/api/campaigns', {
+      const res = await apiClient<{
+        message?: string;
+        campaign?: { status?: string };
+      }>('/api/campaigns', {
         method: 'POST',
         body: JSON.stringify({
           tenantId: tenant.id,
           name: finalName,
           templateName: selectedTemplateName,
           templateLanguage: currentTemplate?.language || 'en',
+          templateCategory: currentTemplate?.category || 'MARKETING',
           templateParams: paramsArray,
           senderMode: resolvedSenderMode,
           ...(resolvedChannelPhoneId ? { channelPhoneNumberId: resolvedChannelPhoneId } : {}),
@@ -1379,10 +1939,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             ratePerSecond: pacingRate,
             quietHoursEnabled,
           },
+          ...(csvRecipients.length === 0 && selectedBroadcastGroupId
+            ? { broadcastGroupId: selectedBroadcastGroupId }
+            : {}),
           segmentFilters:
             csvRecipients.length > 0
               ? { excludeOptedOut: true }
               : {
+                  ...(selectedBroadcastGroupId ? { broadcastGroupId: selectedBroadcastGroupId } : {}),
                   customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
                   tags: targetTags.length > 0 ? targetTags : undefined,
                   leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
@@ -1404,11 +1968,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       onRefreshWallet();
       await fetchCampaigns();
       emitWorkspaceAction('campaign_launched', { targetName: finalName });
+      const createdPendingApproval = res?.campaign?.status === 'pending_approval';
       pushNotice(
-        scheduleType === 'immediate'
-          ? `Broadcast "${finalName}" queued for dispatch`
-          : `Broadcast "${finalName}" scheduled`,
-        'success'
+        createdPendingApproval
+          ? `Broadcast "${finalName}" submitted for admin approval`
+          : scheduleType === 'immediate'
+            ? `Broadcast "${finalName}" queued for dispatch`
+            : `Broadcast "${finalName}" scheduled`,
+        createdPendingApproval ? 'info' : 'success'
       );
     } catch (err) {
       const msg = extractErrorMessage(err, 'Failed to queue broadcast campaign');
@@ -1444,11 +2011,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
   // ── Real Live Aggregates from DB Campaigns (zero mock data) ──
   const pipelineMetrics = useMemo(() => {
+    let pendingApprovalCount = 0;
     let runningCount = 0;
     let scheduledCount = 0;
     let pausedCount = 0;
     let completedCount = 0;
     let failedCampaignCount = 0;
+    let rejectedCount = 0;
     let totalRecipients = 0;
     let totalSent = 0;
     let totalDelivered = 0;
@@ -1458,11 +2027,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
     for (const c of campaigns) {
       const st = normalizeCampaignStatus(c.status);
-      if (st === 'running') runningCount += 1;
+      if (st === 'pending_approval') pendingApprovalCount += 1;
+      else if (st === 'running') runningCount += 1;
       else if (st === 'scheduled') scheduledCount += 1;
       else if (st === 'paused') pausedCount += 1;
       else if (st === 'completed') completedCount += 1;
       else if (st === 'failed') failedCampaignCount += 1;
+      else if (st === 'rejected') rejectedCount += 1;
 
       const recipients = Number(c.totalRecipients || 0);
       const delivered = Number(c.deliveredCount || 0);
@@ -1498,11 +2069,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
     return {
       totalCampaigns: campaigns.length,
+      pendingApprovalCount,
       runningCount,
       scheduledCount,
       pausedCount,
       completedCount,
       failedCampaignCount,
+      rejectedCount,
       totalRecipients,
       totalSent,
       totalDelivered,
@@ -1627,9 +2200,6 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     audienceCount !== null ? (audienceCount * metaCategoryRate * 1.05).toFixed(2) : null;
 
   // Live preview sample substitution
-  const currentPreviewSample =
-    verticalProfile.previewSamples[activePreviewSampleIndex] || verticalProfile.previewSamples[0];
-
   const previewBodyText = useMemo(() => {
     const sample =
       verticalProfile.previewSamples[activePreviewSampleIndex] || verticalProfile.previewSamples[0];
@@ -1705,6 +2275,85 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           }}
         />
 
+        {/* Anchored macOS Tahoe Confirmation Popover for Broadcast Group Deletion */}
+        <TahoeConfirmPopover
+          open={Boolean(deleteGroupConfirm)}
+          title="Delete Broadcast Group"
+          description={
+            deleteGroupConfirm
+              ? `Delete "${deleteGroupConfirm.group.name}"? Campaigns referencing past dispatches will remain in audit history`
+              : ''
+          }
+          confirmLabel="Delete Group"
+          cancelLabel="Keep Group"
+          tone="danger"
+          accentTheme="teal"
+          isBusy={isDeletingGroup}
+          anchorEl={deleteGroupConfirm?.anchorEl ?? null}
+          onConfirm={handleConfirmDeleteGroup}
+          onCancel={() => {
+            if (!isDeletingGroup) setDeleteGroupConfirm(null);
+          }}
+        />
+
+        {/* Anchored macOS Tahoe Reject Campaign Reason Popover */}
+        <TahoeAnchoredPopover
+          open={Boolean(rejectPopoverState)}
+          onClose={() => {
+            if (!isRejecting) {
+              setRejectPopoverState(null);
+              setRejectReason('');
+            }
+          }}
+          anchorEl={rejectPopoverState?.anchorEl ?? null}
+          preferredPlacement="auto"
+          width={336}
+          ariaLabel="Reject campaign with reason"
+          role="dialog"
+        >
+          {rejectPopoverState && (
+            <div className="p-4 space-y-3">
+              <div className="space-y-1">
+                <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-snug">
+                  Reject Campaign
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed break-words">
+                  Provide a reason for rejecting &ldquo;{rejectPopoverState.campaign.name}&rdquo;
+                </p>
+              </div>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Reason for rejection (e.g. Update template copy or narrow audience)"
+                aria-label="Rejection reason"
+                className="w-full px-3 py-2 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 resize-none"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={isRejecting}
+                  onClick={() => {
+                    setRejectPopoverState(null);
+                    setRejectReason('');
+                  }}
+                  className="h-8 px-3 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-45"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isRejecting}
+                  onClick={() => void handleConfirmRejectCampaign()}
+                  className="h-8 px-3.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer disabled:opacity-45"
+                >
+                  {isRejecting ? 'Rejecting' : 'Confirm Reject'}
+                </button>
+              </div>
+            </div>
+          )}
+        </TahoeAnchoredPopover>
+
         {/* ── CLASSIC NON-STICKY TOP ACTION HEADER ── */}
         <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0 flex items-center gap-2.5">
@@ -1733,7 +2382,41 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
           {/* Trailing Header Controls */}
           <div className="flex items-center flex-wrap gap-2 shrink-0">
+            <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+              <button
+                type="button"
+                onClick={() => openGroupsModal()}
+                data-tahoe-tooltip="Manage Broadcast Groups & Dynamic Segments"
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Groups &amp; Segments</span>
+                {broadcastGroups.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-900/[0.06] dark:bg-white/[0.1] text-slate-700 dark:text-zinc-200 tabular-nums">
+                    {broadcastGroups.length}
+                  </span>
+                )}
+              </button>
+            </RoleGuard>
+
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+              <div className="px-2.5 py-1 rounded-xl salon-tahoe-control-pill flex items-center gap-2 shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span className="text-[11.5px] font-medium text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                  Require Admin Approval for Agent Campaigns
+                </span>
+                <TahoeSwitch
+                  checked={campaignRequireApproval}
+                  disabled={isUpdatingApprovalSetting}
+                  onChange={(next) => void handleToggleRequireApproval(next)}
+                  label="Require Admin Approval for Agent Campaigns"
+                  size="mini"
+                  accent="teal"
+                />
+              </div>
+            </RoleGuard>
+
+            <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
               <SalonSegmentedControl<'pipeline' | 'composer'>
                 layoutId="broadcast-header-mode"
                 ariaLabel="Broadcast workspace mode"
@@ -1969,11 +2652,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       }}
                       options={[
                         { value: 'all', label: 'All' },
+                        { value: 'pending_approval', label: 'Pending Approval' },
                         { value: 'running', label: 'Running' },
                         { value: 'scheduled', label: 'Scheduled' },
                         { value: 'paused', label: 'Paused' },
                         { value: 'completed', label: 'Completed' },
                         { value: 'failed', label: 'Failed' },
+                        { value: 'rejected', label: 'Rejected' },
                       ]}
                     />
 
@@ -2040,7 +2725,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       }}
                     />
 
-                    <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                    <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                       <SalonToolbarPrimaryButton
                         icon={<Plus className="w-3.5 h-3.5" />}
                         label="New Broadcast"
@@ -2097,7 +2782,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             Reset Filters
                           </button>
                         ) : (
-                          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                             <button
                               type="button"
                               onClick={openFreshComposer}
@@ -2138,6 +2823,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               ? camp.estimatedCost
                               : 0;
                           const isSelected = selectedCampaignForAnalytics?._id === camp._id;
+                          const isPendingApproval = normStatus === 'pending_approval';
                           const canPause = normStatus === 'running' || normStatus === 'scheduled';
                           const canResume = normStatus === 'paused';
                           const canCancel =
@@ -2214,8 +2900,38 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
                                   {formatDateTimeShort(camp.scheduledAt)}
                                 </span>
-                                <div className="inline-flex items-center gap-1">
+                                <div className="inline-flex items-center gap-1 flex-wrap justify-end">
                                   <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                    {isPendingApproval && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={busyActionId === camp._id}
+                                          onClick={() => void handleApproveCampaign(camp)}
+                                          data-tahoe-tooltip="Approve & Send Campaign"
+                                          className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                        >
+                                          <Check className="w-3 h-3 shrink-0" />
+                                          <span>Approve &amp; Send</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busyActionId === camp._id}
+                                          onClick={(e) => {
+                                            setRejectReason('');
+                                            setRejectPopoverState({
+                                              campaign: camp,
+                                              anchorEl: e.currentTarget,
+                                            });
+                                          }}
+                                          data-tahoe-tooltip="Reject Campaign"
+                                          className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                        >
+                                          <X className="w-3 h-3 shrink-0" />
+                                          <span>Reject</span>
+                                        </button>
+                                      </>
+                                    )}
                                     {canPause && (
                                       <button
                                         type="button"
@@ -2349,6 +3065,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 : 0;
                             const tagList = camp.tags || camp.segmentFilters?.tags || [];
                             const isSelected = selectedCampaignForAnalytics?._id === camp._id;
+                            const isPendingApproval = normStatus === 'pending_approval';
                             const canPause =
                               normStatus === 'running' || normStatus === 'scheduled';
                             const canResume = normStatus === 'paused';
@@ -2380,6 +3097,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                   {normStatus === 'failed' && camp.failureReason && (
                                     <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
                                       {camp.failureReason}
+                                    </div>
+                                  )}
+                                  {normStatus === 'rejected' && camp.rejectedReason && (
+                                    <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
+                                      Rejected: {camp.rejectedReason}
                                     </div>
                                   )}
                                   <div className="mt-1 space-y-0.5 text-[10.5px] text-slate-500 dark:text-zinc-400">
@@ -2487,6 +3209,36 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 >
                                   <div className="inline-flex flex-nowrap items-center justify-center gap-1">
                                     <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                      {isPendingApproval && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={busyActionId === camp._id}
+                                            onClick={() => void handleApproveCampaign(camp)}
+                                            data-tahoe-tooltip="Approve & Send Campaign"
+                                            className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                          >
+                                            <Check className="w-3 h-3 shrink-0" />
+                                            <span>Approve &amp; Send</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busyActionId === camp._id}
+                                            onClick={(e) => {
+                                              setRejectReason('');
+                                              setRejectPopoverState({
+                                                campaign: camp,
+                                                anchorEl: e.currentTarget,
+                                              });
+                                            }}
+                                            data-tahoe-tooltip="Reject Campaign"
+                                            className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                          >
+                                            <X className="w-3 h-3 shrink-0" />
+                                            <span>Reject</span>
+                                          </button>
+                                        </>
+                                      )}
                                       {canPause && (
                                         <button
                                           type="button"
@@ -2612,7 +3364,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     <div
                       className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 ${styles.tahoeScrollbar}`}
                     >
-                      {/* Failure reason banner if failed */}
+                      {/* Failure or rejection reason banner */}
                       {selectedCampaignForAnalytics.failureReason && (
                         <div className="p-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
                           <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -2620,6 +3372,60 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             {selectedCampaignForAnalytics.failureReason}
                           </span>
                         </div>
+                      )}
+                      {selectedCampaignForAnalytics.rejectedReason && (
+                        <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                          <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                          <span className="break-words">
+                            Rejected: {selectedCampaignForAnalytics.rejectedReason}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Maker-Checker Admin Approval Controls */}
+                      {normalizeCampaignStatus(selectedCampaignForAnalytics.status) ===
+                        'pending_approval' && (
+                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <div className="p-3 rounded-xl bg-amber-50/85 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 space-y-2.5">
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
+                                <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                <span>Pending Admin Approval</span>
+                              </div>
+                              <p className="text-[11px] text-amber-800/90 dark:text-amber-200/85 leading-snug">
+                                Review audience size and template before dispatching this agent-created campaign
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={busyActionId === selectedCampaignForAnalytics._id}
+                                onClick={() =>
+                                  void handleApproveCampaign(selectedCampaignForAnalytics)
+                                }
+                                className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Approve &amp; Send</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyActionId === selectedCampaignForAnalytics._id}
+                                onClick={(e) => {
+                                  setRejectReason('');
+                                  setRejectPopoverState({
+                                    campaign: selectedCampaignForAnalytics,
+                                    anchorEl: e.currentTarget,
+                                  });
+                                }}
+                                className="h-8 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Reject</span>
+                              </button>
+                            </div>
+                          </div>
+                        </RoleGuard>
                       )}
 
                       {/* 1. Delivery & Engagement Funnel */}
@@ -2793,16 +3599,22 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           <div className="text-[11px] text-slate-400 py-1">No retargetable audience data yet</div>
                         ) : (
                           <div className="grid grid-cols-1 gap-1.5">
-                            {retargetSegments
-                              .filter((s) => s.key !== 'not_replied')
-                              .map((seg) => (
+                            {retargetSegments.map((seg) => {
+                              const displayLabel =
+                                seg.label ||
+                                (seg.key === 'button_clicked'
+                                  ? 'Button Clicked'
+                                  : seg.key === 'not_replied'
+                                    ? 'All Non-Repliers'
+                                    : seg.key);
+                              return (
                                 <div
                                   key={seg.key}
                                   className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
                                 >
                                   <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                                      <span>{seg.label}</span>
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                                      <span>{displayLabel}</span>
                                       <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md bg-white dark:bg-white/10 text-slate-700 dark:text-zinc-200 tabular-nums">
                                         {seg.count}
                                       </span>
@@ -2814,13 +3626,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                   <button
                                     type="button"
                                     disabled={seg.count === 0}
-                                    onClick={() => handleOpenRetargetComposer(seg)}
+                                    onClick={() => handleOpenRetargetComposer({ ...seg, label: displayLabel })}
                                     className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-[#0f766e] hover:bg-[#0d655e] disabled:opacity-40 disabled:cursor-not-allowed shrink-0 transition cursor-pointer"
                                   >
                                     Retarget
                                   </button>
                                 </div>
-                              ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -3503,6 +4316,68 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         {/* CRM Segment Controls (shown when no CSV overrides) */}
                         {csvRecipients.length === 0 && (
                           <>
+                            {/* Saved Broadcast Group / Dynamic Segment */}
+                            <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+                                  <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                  <span>Saved Broadcast Group / Dynamic Segment</span>
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openGroupsModal(selectedBroadcastGroupId || undefined)
+                                  }
+                                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+                                >
+                                  Manage Groups &amp; Segments
+                                </button>
+                              </div>
+                              <SalonSelect
+                                value={selectedBroadcastGroupId}
+                                onValueChange={(val) => setSelectedBroadcastGroupId(val)}
+                                hoverHighlightTone="default"
+                                aria-label="Select saved broadcast group or dynamic segment"
+                                className={SELECT_CLASS}
+                              >
+                                <option value="">
+                                  Custom CRM Filters (No Saved Group)
+                                </option>
+                                {broadcastGroups.map((grp) => (
+                                  <option key={grp._id} value={grp._id}>
+                                    {grp.name} ({grp.type === 'dynamic' ? 'Dynamic' : 'Static'} ·{' '}
+                                    {(grp.memberCount ?? grp.customerIds?.length ?? 0).toLocaleString(
+                                      'en-IN'
+                                    )}
+                                    )
+                                  </option>
+                                ))}
+                              </SalonSelect>
+                              {selectedBroadcastGroupId && (() => {
+                                const selectedGrp = broadcastGroups.find(
+                                  (g) => g._id === selectedBroadcastGroupId
+                                );
+                                if (!selectedGrp) return null;
+                                return (
+                                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                                    <span>
+                                      {selectedGrp.type === 'dynamic'
+                                        ? `Dynamic rule segment (${selectedGrp.dynamicRules?.conditions?.length || 0} rules, match ${selectedGrp.dynamicRules?.match || 'all'})`
+                                        : 'Static recipient list'}
+                                      {selectedGrp.restrictedToTeams ? ' · Team restricted' : ''}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedBroadcastGroupId('')}
+                                      className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
+                                    >
+                                      Clear
+                                    </button>
+                                  </div>
+                                );
+                              })()}
+                            </div>
+
                             {/* Contact Labels */}
                             <div>
                               <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1.5">
@@ -3989,6 +4864,530 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* ── BROADCAST RECIPIENT GROUPS & DYNAMIC SAVED SEGMENTS MODAL ── */}
+        <AnimatePresence>
+          {isGroupsModalOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.24] select-none"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsGroupsModalOpen(false);
+              }}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="broadcast-groups-modal-title"
+                initial={{ opacity: 0, scale: 0.985, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.985, y: 6 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="relative w-full max-w-[980px] h-[min(86dvh,720px)] flex flex-col rounded-[24px] salon-liquid-glass overflow-hidden"
+              >
+                {/* Modal Header */}
+                <div className="px-6 py-4 border-b border-slate-200/75 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <div className="min-w-0">
+                    <h3
+                      id="broadcast-groups-modal-title"
+                      className="font-semibold text-base text-slate-900 dark:text-white leading-tight flex items-center gap-2"
+                    >
+                      <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span>Broadcast Groups &amp; Dynamic Segments</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                      Build static recipient lists or rule-based dynamic segments with optional team access controls
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={startNewGroupDraft}
+                      className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Group</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsGroupsModalOpen(false)}
+                      aria-label="Close Broadcast Groups"
+                      data-tahoe-tooltip="Close"
+                      className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Split Modal Body: Left List + Right Editor */}
+                <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[300px_1fr] overflow-hidden">
+                  {/* Left: Saved Groups & Segments */}
+                  <div
+                    className={`border-b md:border-b-0 md:border-r border-slate-200/75 dark:border-white/10 p-3.5 overflow-y-auto overscroll-contain space-y-2 ${styles.tahoeScrollbar}`}
+                  >
+                    <div className="flex items-center justify-between px-1 pb-1">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                        Saved Groups ({broadcastGroups.length})
+                      </span>
+                      {isLoadingGroups && (
+                        <RotateCw className="w-3 h-3 animate-spin text-teal-600 dark:text-teal-400" />
+                      )}
+                    </div>
+
+                    {broadcastGroups.length === 0 ? (
+                      <div className="p-4 rounded-xl salon-tahoe-inset-well text-center text-xs text-slate-500 dark:text-zinc-400">
+                        No broadcast groups or dynamic segments yet
+                      </div>
+                    ) : (
+                      broadcastGroups.map((grp) => {
+                        const isSelected = activeGroupId === grp._id;
+                        const count = grp.memberCount ?? grp.customerIds?.length ?? 0;
+                        return (
+                          <div
+                            key={grp._id}
+                            onClick={() => selectGroupForEdit(grp)}
+                            className={`p-3 rounded-xl border transition cursor-pointer space-y-1.5 ${
+                              isSelected
+                                ? 'bg-teal-500/10 border-teal-600/35 dark:bg-teal-400/12 dark:border-teal-400/35'
+                                : 'bg-white/75 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-white/[0.07]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-slate-900 dark:text-white break-words leading-snug">
+                                  {grp.name}
+                                </div>
+                                {grp.description && (
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words">
+                                    {grp.description}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteGroupConfirm({
+                                    group: grp,
+                                    anchorEl: e.currentTarget,
+                                  });
+                                }}
+                                aria-label={`Delete ${grp.name}`}
+                                data-tahoe-tooltip="Delete group"
+                                className="relative w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold ${
+                                  grp.type === 'dynamic'
+                                    ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {grp.type === 'dynamic' ? (
+                                  <SlidersHorizontal className="w-2.5 h-2.5" />
+                                ) : (
+                                  <Users className="w-2.5 h-2.5" />
+                                )}
+                                <span>{grp.type === 'dynamic' ? 'Dynamic' : 'Static'}</span>
+                              </span>
+                              <span className="text-slate-500 dark:text-zinc-400 font-medium">
+                                {count.toLocaleString('en-IN')} contacts
+                                {grp.restrictedToTeams ? ' · Restricted' : ''}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Right: Create / Edit Group, Members & Team Access */}
+                  <div
+                    className={`p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-5 ${styles.tahoeScrollbar}`}
+                  >
+                    <form onSubmit={handleSaveBroadcastGroup} className="space-y-4">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          {activeGroupId === '__new__'
+                            ? 'Create Broadcast Group or Dynamic Segment'
+                            : `Edit "${groupName || 'Group'}"`}
+                        </h4>
+                        {activeGroupId !== '__new__' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedBroadcastGroupId(activeGroupId);
+                              setIsGroupsModalOpen(false);
+                              setViewMode('composer');
+                            }}
+                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-teal-500/12 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20 transition cursor-pointer"
+                          >
+                            Use in Composer
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                            Group / Segment Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={groupName}
+                            onChange={(e) => setGroupName(e.target.value)}
+                            placeholder="e.g. VIP Repeat Clients"
+                            className={INPUT_CLASS}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                            Audience Mode
+                          </label>
+                          <SalonSegmentedControl<BroadcastGroupType>
+                            layoutId="broadcast-group-type"
+                            ariaLabel="Broadcast group type"
+                            compact={false}
+                            equalWidth={true}
+                            className="w-full"
+                            value={groupType}
+                            onChange={setGroupType}
+                            options={[
+                              { value: 'static', label: 'Static List' },
+                              { value: 'dynamic', label: 'Dynamic Rules' },
+                            ]}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                          Description (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={groupDescription}
+                          onChange={(e) => setGroupDescription(e.target.value)}
+                          placeholder="Notes on who belongs in this audience"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+
+                      {/* Dynamic Rule Builder */}
+                      {groupType === 'dynamic' && (
+                        <div className="p-3.5 rounded-xl salon-tahoe-inset-well space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+                              <Filter className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                              <span>Dynamic Segment Rules</span>
+                            </span>
+                            <SalonSegmentedControl<DynamicRuleMatch>
+                              layoutId="broadcast-group-rule-match"
+                              ariaLabel="Rule match logic"
+                              compact={false}
+                              equalWidth={false}
+                              buttonClassName="px-2.5 text-[11px]"
+                              value={groupRuleMatch}
+                              onChange={setGroupRuleMatch}
+                              options={[
+                                { value: 'all', label: 'Match All (AND)' },
+                                { value: 'any', label: 'Match Any (OR)' },
+                              ]}
+                            />
+                          </div>
+
+                          <div className="space-y-2">
+                            {groupRuleConditions.map((cond, idx) => (
+                              <div
+                                key={idx}
+                                className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center"
+                              >
+                                <SalonSelect
+                                  value={
+                                    DYNAMIC_RULE_FIELD_OPTIONS.some((o) => o.value === cond.field)
+                                      ? cond.field
+                                      : 'tags'
+                                  }
+                                  onValueChange={(val) => {
+                                    setGroupRuleConditions((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, field: val } : item
+                                      )
+                                    );
+                                  }}
+                                  hoverHighlightTone="default"
+                                  aria-label={`Condition ${idx + 1} field`}
+                                  className={SELECT_CLASS}
+                                >
+                                  {DYNAMIC_RULE_FIELD_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </SalonSelect>
+
+                                <SalonSelect
+                                  value={cond.operator}
+                                  onValueChange={(val) => {
+                                    setGroupRuleConditions((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx
+                                          ? { ...item, operator: val as DynamicRuleOperator }
+                                          : item
+                                      )
+                                    );
+                                  }}
+                                  hoverHighlightTone="default"
+                                  aria-label={`Condition ${idx + 1} operator`}
+                                  className={SELECT_CLASS}
+                                >
+                                  {DYNAMIC_RULE_OPERATOR_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </SalonSelect>
+
+                                <input
+                                  type="text"
+                                  value={cond.value ?? ''}
+                                  onChange={(e) => {
+                                    const nextVal = e.target.value;
+                                    setGroupRuleConditions((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, value: nextVal } : item
+                                      )
+                                    );
+                                  }}
+                                  placeholder={
+                                    cond.operator === 'exists'
+                                      ? 'true or false'
+                                      : cond.operator === 'in'
+                                        ? 'vip, repeat'
+                                        : 'Value'
+                                  }
+                                  className={INPUT_CLASS}
+                                />
+
+                                <button
+                                  type="button"
+                                  disabled={groupRuleConditions.length <= 1}
+                                  onClick={() =>
+                                    setGroupRuleConditions((prev) =>
+                                      prev.filter((_, i) => i !== idx)
+                                    )
+                                  }
+                                  aria-label={`Remove rule ${idx + 1}`}
+                                  data-tahoe-tooltip="Remove condition"
+                                  className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer disabled:opacity-35"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGroupRuleConditions((prev) => [
+                                ...prev,
+                                { field: 'tags', operator: 'equals', value: '' },
+                              ])
+                            }
+                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 hover:bg-white dark:hover:bg-white/12 transition cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Condition</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Save Group Button */}
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="submit"
+                          disabled={isSavingGroup || !groupName.trim()}
+                          className="h-8 px-4 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition cursor-pointer disabled:opacity-45"
+                        >
+                          {isSavingGroup
+                            ? 'Saving'
+                            : activeGroupId === '__new__'
+                              ? 'Create Group'
+                              : 'Save Changes'}
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* Static Members Manager */}
+                    {groupType === 'static' && (
+                      <div className="p-3.5 rounded-xl salon-tahoe-inset-well space-y-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5 tabular-nums">
+                            <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                            <span>
+                              Static Members ({groupCustomerIds.length.toLocaleString('en-IN')})
+                            </span>
+                          </span>
+                          {isMutatingGroupMember && (
+                            <span className="text-[11px] text-teal-700 dark:text-teal-300">
+                              Updating members
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative flex items-center h-8 rounded-xl salon-tahoe-search-well">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 dark:text-zinc-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={groupContactSearch}
+                            onChange={(e) => setGroupContactSearch(e.target.value)}
+                            placeholder="Search contacts by name or phone to add/remove"
+                            aria-label="Search contacts for group"
+                            className="w-full h-full pl-8 pr-7 bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                          />
+                          {groupContactSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setGroupContactSearch('')}
+                              aria-label="Clear contact search"
+                              data-tahoe-tooltip="Clear search"
+                              className="absolute right-1.5 w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="max-h-48 overflow-y-auto rounded-xl bg-white/85 dark:bg-[#14161c] border border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
+                          {isLoadingGroupContacts ? (
+                            <div className="p-4 text-center text-xs text-slate-400 dark:text-zinc-500">
+                              Loading contacts
+                            </div>
+                          ) : groupContacts.length === 0 ? (
+                            <div className="p-4 text-center text-xs text-slate-400 dark:text-zinc-500">
+                              No matching active contacts found
+                            </div>
+                          ) : (
+                            groupContacts.map((contact) => {
+                              const isMember = groupCustomerIds.includes(contact._id);
+                              return (
+                                <div
+                                  key={contact._id}
+                                  className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-medium text-slate-900 dark:text-zinc-100 truncate">
+                                      {contact.name || contact.phone}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                      {contact.phone}
+                                      {contact.leadStage ? ` · ${contact.leadStage}` : ''}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isMutatingGroupMember}
+                                    onClick={() =>
+                                      void (isMember
+                                        ? handleRemoveStaticMember(contact._id)
+                                        : handleAddStaticMember(contact._id))
+                                    }
+                                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 disabled:opacity-45 ${
+                                      isMember
+                                        ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20'
+                                        : 'bg-teal-500/12 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20'
+                                    }`}
+                                  >
+                                    {isMember ? 'Remove' : 'Add'}
+                                  </button>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Team Access Controls */}
+                    <div className="p-3.5 rounded-xl salon-tahoe-inset-well space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+                          <UserCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <span>Team Access Controls</span>
+                        </span>
+                        {activeGroupId !== '__new__' && (
+                          <button
+                            type="button"
+                            disabled={isSavingGroupAccess}
+                            onClick={() => void handleSaveGroupAccess()}
+                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/12 text-slate-800 dark:text-zinc-100 hover:bg-white dark:hover:bg-white/14 transition cursor-pointer disabled:opacity-45"
+                          >
+                            {isSavingGroupAccess ? 'Saving' : 'Save Team Access'}
+                          </button>
+                        )}
+                      </div>
+
+                      <TahoeSwitchRow
+                        checked={groupRestrictedToTeams}
+                        onChange={setGroupRestrictedToTeams}
+                        title="Restrict to Specific Team Members"
+                        description="When enabled, only selected team members and workspace admins can target this group"
+                        size="mini"
+                        accent="teal"
+                      />
+
+                      {groupRestrictedToTeams && (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                            Allowed Team Members ({groupAllowedUserIds.length} selected)
+                          </div>
+                          {teamMembers.length === 0 ? (
+                            <p className="text-xs text-slate-400 dark:text-zinc-500">
+                              No active team members found
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                              {teamMembers.map((member) => {
+                                const isAllowed = groupAllowedUserIds.includes(member._id);
+                                return (
+                                  <button
+                                    key={member._id}
+                                    type="button"
+                                    onClick={() =>
+                                      setGroupAllowedUserIds((prev) =>
+                                        isAllowed
+                                          ? prev.filter((id) => id !== member._id)
+                                          : [...prev, member._id]
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer ${
+                                      isAllowed
+                                        ? 'bg-teal-700 border-teal-700 dark:bg-teal-600 dark:border-teal-600 text-white font-semibold'
+                                        : 'bg-white/90 dark:bg-[#14161c] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/25'
+                                    }`}
+                                  >
+                                    {member.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
       </div>
     </MotionConfig>
   );

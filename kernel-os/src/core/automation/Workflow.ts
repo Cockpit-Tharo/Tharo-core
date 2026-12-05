@@ -19,6 +19,16 @@ export interface IWorkflowEdge {
   label?: string;
 }
 
+export interface IWorkflowTriggerConfig {
+  weekdays?: number[];
+  timeHHMM?: string;
+  timezone?: string;
+  broadcastGroupId?: string;
+  tagFilter?: string;
+  lastWeeklyRunSlot?: string;
+  customEventKey?: string;
+}
+
 export interface IWorkflow extends Document {
   tenantId: mongoose.Types.ObjectId;
   vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os';
@@ -26,6 +36,7 @@ export interface IWorkflow extends Document {
   description?: string;
   enabled: boolean;
   triggerType: string;
+  triggerConfig?: IWorkflowTriggerConfig;
   nodes: IWorkflowNode[];
   edges: IWorkflowEdge[];
   executionStats: {
@@ -72,6 +83,15 @@ const WorkflowSchema = new Schema<IWorkflow>({
   description: { type: String, default: '' },
   enabled: { type: Boolean, default: true, index: true },
   triggerType: { type: String, default: 'ctwa_lead' },
+  triggerConfig: {
+    weekdays: { type: [Number], default: undefined },
+    timeHHMM: { type: String, trim: true },
+    timezone: { type: String, trim: true },
+    broadcastGroupId: { type: String, trim: true },
+    tagFilter: { type: String, trim: true },
+    lastWeeklyRunSlot: { type: String, trim: true },
+    customEventKey: { type: String, trim: true }
+  },
   nodes: [WorkflowNodeSchema],
   edges: [WorkflowEdgeSchema],
   executionStats: {

@@ -16,6 +16,10 @@ export interface IUser extends Document {
   assignedQueues: string[]; // e.g. ['Support', 'Billing']
   assignedChannelId?: string;
   chatVisibilityOverride?: 'inherit' | 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
+  managerId?: mongoose.Types.ObjectId | null;
+  maskPhoneNumbers?: boolean;
+  maskPiiFields?: boolean;
+  canExportCsv?: boolean;
   
   // Status
   isActive: boolean;
@@ -68,6 +72,10 @@ const UserSchema = new Schema<IUser>({
     enum: ['inherit', 'all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'],
     default: 'inherit'
   },
+  managerId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+  maskPhoneNumbers: { type: Boolean, default: false },
+  maskPiiFields: { type: Boolean, default: false },
+  canExportCsv: { type: Boolean, default: true },
   
   isActive: { type: Boolean, default: true },
   isOnline: { type: Boolean, default: false },

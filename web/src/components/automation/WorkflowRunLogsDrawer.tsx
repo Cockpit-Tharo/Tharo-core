@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { apiClient } from '@/lib/api';
-import { WorkflowRunRecord } from './AutomationTypes';
+import { WorkflowFunnelStep, WorkflowRunRecord } from './AutomationTypes';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import { X, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
@@ -51,6 +51,11 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
 }) => {
   const [runs, setRuns] = useState<WorkflowRunRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewTab, setViewTab] = useState<'runs' | 'funnel'>('runs');
+  const [funnelTotalRuns, setFunnelTotalRuns] = useState(0);
+  const [funnelSteps, setFunnelSteps] = useState<WorkflowFunnelStep[]>([]);
+  const [funnelLoading, setFunnelLoading] = useState(false);
+  const [funnelError, setFunnelError] = useState<string | null>(null);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(initialRunId);
   const [showVarsRunId, setShowVarsRunId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<RunStatusFilter>(initialStatusFilter);
@@ -85,8 +90,37 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
     };
   }, [workflowId, refreshNonce]);
 
+  useEffect(() => {
+    if (viewTab !== 'funnel') return;
+    let active = true;
+    apiClient<{ totalRuns?: number; funnel?: WorkflowFunnelStep[] }>(
+      `/api/workflows/${workflowId}/funnel`
+    )
+      .then((res) => {
+        if (!active) return;
+        setFunnelTotalRuns(Number(res.totalRuns || 0));
+        setFunnelSteps(Array.isArray(res.funnel) ? res.funnel : []);
+        setFunnelError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setFunnelSteps([]);
+        setFunnelError(err instanceof Error ? err.message : 'Could not load funnel analytics');
+      })
+      .finally(() => {
+        if (active) setFunnelLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workflowId, viewTab, refreshNonce]);
+
   const loadRuns = () => {
-    setLoading(true);
+    if (viewTab === 'funnel') {
+      setFunnelLoading(true);
+    } else {
+      setLoading(true);
+    }
     setRefreshNonce((n) => n + 1);
   };
 
@@ -150,7 +184,7 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
             aria-label="Refresh execution logs"
             className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || funnelLoading ? 'animate-spin' : ''}`} />
           </button>
           <button
             type="button"
@@ -164,29 +198,173 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
         </div>
       </div>
 
-      <div className="px-4 pb-3 overflow-x-auto scrollbar-none">
+      <div className="px-4 pb-2.5">
         <SalonSegmentedControl
-          layoutId="automation-run-logs-filter"
-          ariaLabel="Filter execution runs by status"
+          layoutId="automation-run-logs-mode"
+          ariaLabel="Execution history view"
           compact={false}
-          equalWidth={false}
-          className="w-fit"
-          buttonClassName="px-2.5"
-          value={statusFilter}
-          onChange={setStatusFilter}
+          equalWidth
+          className="w-full"
+          value={viewTab}
+          onChange={(tab) => {
+            if (tab === 'funnel') setFunnelLoading(true);
+            setViewTab(tab);
+          }}
           options={[
-            { value: 'all', label: 'All' },
-            { value: 'running', label: 'Running' },
-            { value: 'completed', label: 'Done' },
-            { value: 'waiting_reply', label: 'Waiting' },
-            { value: 'scheduled_delay', label: 'Delayed' },
-            { value: 'failed', label: 'Failed' },
-            { value: 'cancelled', label: 'Cancelled' }
+            { value: 'runs', label: 'Runs' },
+            { value: 'funnel', label: 'Funnel Drop-Off' }
           ]}
         />
       </div>
 
+      {viewTab === 'runs' && (
+        <div className="px-4 pb-3 overflow-x-auto scrollbar-none">
+          <SalonSegmentedControl
+            layoutId="automation-run-logs-filter"
+            ariaLabel="Filter execution runs by status"
+            compact={false}
+            equalWidth={false}
+            className="w-fit"
+            buttonClassName="px-2.5"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'running', label: 'Running' },
+              { value: 'completed', label: 'Done' },
+              { value: 'waiting_reply', label: 'Waiting' },
+              { value: 'scheduled_delay', label: 'Delayed' },
+              { value: 'failed', label: 'Failed' },
+              { value: 'cancelled', label: 'Cancelled' }
+            ]}
+          />
+        </div>
+      )}
+
       <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-2.5 ${styles.customScroll}`}>
+        {viewTab === 'funnel' ? (
+          <>
+            {funnelError && (
+              <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11.5px]">
+                {funnelError}
+              </div>
+            )}
+            {funnelLoading ? (
+              <div className="py-12 text-center text-[12px] text-slate-500 dark:text-zinc-400">
+                Loading funnel analytics
+              </div>
+            ) : (
+              <>
+                <div className="p-3 rounded-2xl bg-white/90 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                      Total Workflow Runs
+                    </div>
+                    <div className="text-[17px] font-bold text-slate-900 dark:text-white tabular-nums">
+                      {funnelTotalRuns}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                      Steps Tracked
+                    </div>
+                    <div className="text-[17px] font-bold text-slate-900 dark:text-white tabular-nums">
+                      {funnelSteps.length}
+                    </div>
+                  </div>
+                </div>
+
+                {funnelSteps.length === 0 ? (
+                  <div className="py-10 text-center px-4 text-[12.5px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                    No step telemetry recorded yet for this workflow
+                  </div>
+                ) : (
+                  funnelSteps.map((step, idx) => {
+                    const completionPct =
+                      step.enteredCount > 0
+                        ? Math.min(100, Math.round((step.completedCount / step.enteredCount) * 100))
+                        : 0;
+                    const dropTone =
+                      step.dropOffRate >= 25
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : step.dropOffRate > 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-700 dark:text-emerald-400';
+
+                    return (
+                      <button
+                        key={step.nodeId}
+                        type="button"
+                        onClick={() => onFocusNode?.(step.nodeId)}
+                        className={`w-full text-left p-3.5 rounded-2xl bg-white/90 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] space-y-2.5 ${
+                          onFocusNode
+                            ? 'cursor-pointer hover:border-[#008069]/50 transition-colors'
+                            : 'cursor-default'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words tabular-nums">
+                              {idx + 1}. {step.nodeLabel}
+                            </div>
+                            <div className="text-[10.5px] font-mono text-slate-500 dark:text-zinc-400">
+                              {step.nodeType}
+                            </div>
+                          </div>
+                          <span className={`text-[11.5px] font-semibold shrink-0 tabular-nums ${dropTone}`}>
+                            {step.dropOffRate}% drop-off
+                          </span>
+                        </div>
+
+                        <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#008069] dark:bg-emerald-500 transition-all"
+                            style={{ width: `${completionPct}%` }}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-1.5 text-center pt-0.5">
+                          <div className="p-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.04]">
+                            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Entered</div>
+                            <div className="text-[12px] font-semibold text-slate-900 dark:text-white tabular-nums">
+                              {step.enteredCount}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.04]">
+                            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Done</div>
+                            <div className="text-[12px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                              {step.completedCount}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.04]">
+                            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Failed</div>
+                            <div className="text-[12px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                              {step.failedCount}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.04]">
+                            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Waiting</div>
+                            <div className="text-[12px] font-semibold text-sky-700 dark:text-sky-400 tabular-nums">
+                              {step.waitingCount}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center justify-between tabular-nums">
+                          <span>Avg Step Latency</span>
+                          <span className="font-semibold text-slate-700 dark:text-zinc-200">
+                            {step.avgDurationMs} ms
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </>
+            )}
+          </>
+        ) : (
+          <>
         {actionError && (
           <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11.5px]">
             {actionError}
@@ -342,6 +520,8 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
               </div>
             );
           })
+        )}
+          </>
         )}
       </div>
 

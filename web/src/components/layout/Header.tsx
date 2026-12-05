@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
+import { SettingsSectionId } from '@/config/settingsCatalog';
 import { CommandSearchModal } from './CommandSearchModal';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { PipoAIIcon } from '@/components/pipo/PipoAIIcon';
@@ -36,7 +37,10 @@ interface HeaderProps {
   onOpenNotifications?: () => void;
   unreadNotificationCount?: number;
   onOpenProfile?: () => void;
-  onOpenSettings?: (section?: 'roles' | 'clinic' | 'integrations' | 'billing' | 'security' | null) => void;
+  onOpenSettings?: (
+    section?: SettingsSectionId | null,
+    options?: { anchorId?: string | null; focusSearch?: boolean }
+  ) => void;
   onOpenBilling?: () => void;
   onHomeClick?: () => void;
   onBack?: () => void;
@@ -667,7 +671,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setSearchQuery(e.target.value);
                   if (!isSearchOpen) setIsSearchOpen(true);
                 }}
-                placeholder="Search workspace... (⌘K)"
+                placeholder="Search workspace (⌘K)"
                 aria-label="Search workspace"
                 className="flex-1 min-w-0 bg-transparent text-[12px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
               />

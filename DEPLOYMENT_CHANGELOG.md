@@ -4357,6 +4357,56 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 160. Cashfree Payments Gateway Integration & Security Hardening + DoubleTick Parity Suite (Calling, Groups, Omnichannel, Maker-Checker Campaigns, PII Redaction & Copilot Split)
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch
+* **Date**: 04 December 2026
+* **What was added / modified**:
+  * **Cashfree Payments PG API v6 Integration & Security Hardening (`kernel-os/src/connectors/payments/cashfreeConnector.ts`, `paymentsRouter.ts`, `web/src/components/connectors/ConnectorsView.tsx`, `docs/CASHFREE_INTEGRATION.md`, `docs/CASHFREE_SECURITY_HARDENING.md`)**:
+    * Integrated Cashfree Payment Gateway API (`2026-01-01`) with AES-256-GCM encrypted credential storage (`encryptSecret`), live credential verification, payment order & hosted link creation (`POST /api/payments/cashfree/*`), strict raw-body HMAC webhook signature verification, and server-side payment status re-verification.
+    * Added unified gateway selector tabs inside `ConnectorsView.tsx` alongside Razorpay, Stripe, and Direct UPI, and documented sandbox-to-production go-live and security checks.
+  * **WhatsApp Business Calling & Omnichannel Ingestion (`kernel-os/src/core/messaging/whatsappCallingRouter.ts`, `kernel-os/src/core/webhook/omnichannelRouter.ts`, `callProcessor.ts`, `telephonyRouter.ts`, `CallRecord.ts`, `web/src/components/chats/CallCustomerModal.tsx`)**:
+    * Mounted `/api/whatsapp-calling` (`whatsappCallingRouter`) and `/api/webhook` + `/api/omnichannel` (`omnichannelRouter`, supporting Instagram DM webhooks & `dispatchInstagramReply`), plus missed-call WhatsApp fallback configuration (`missedCallWhatsappFallbackEnabled`) and calling permission/call modal controls in `CallCustomerModal.tsx`.
+  * **WhatsApp Groups, Snippets, Saved Inbox Views & Zero-AI PII Redaction (`WhatsAppGroup.ts`, `groupRouter.ts`, `SavedInboxView.ts`, `UnmaskAuditLog.ts`, `Snippet.ts`, `mediaAndTypingHelper.ts`, `customerRouter.ts`, `ChatsView.tsx`, `CustomerDrawer.tsx`, `CreateGroupModal.tsx`, `SnippetsModal.tsx`, `CreateTemplateModal.tsx`, `TemplatesView.tsx`)**:
+    * Added `/api/groups` CRUD/participants + `CreateGroupModal.tsx`, scoped team/personal message snippets (`/api/tenants/:slug/snippets/:id`), `SavedInboxView` shared inbox filter presets, Geo-Location validation (`validateLocationPayload`), WhatsApp media upload helpers (`uploadWhatsAppMedia`), and zero-AI regex PII redaction (Aadhaar, PAN, bank account numbers) backed by immutable `UnmaskAuditLog` records.
+  * **Broadcast Groups, Maker-Checker Approval & Category Pricing (`BroadcastGroup.ts`, `BroadcastCampaign.ts`, `campaignRouter.ts`, `broadcastService.ts`, `metaBillingService.ts`, `ScheduledMessage.ts`, `dispatchEngine.ts`, `BroadcastView.tsx`)**:
+    * Added `/api/broadcast-groups` (`BroadcastGroup` static + rule-based dynamic cohorts), Maker-Checker campaign gating (`campaignRequireApproval` placing agent campaigns into `pending_approval` until admin approve/reject), and Meta category rate enforcement (Utility `₹0.40` vs Marketing `₹0.85`).
+  * **Extended Workflow Actions, Custom Events & Webhook Flexibility (`CustomEvent.ts`, `workflowRouter.ts`, `workflowEngine.ts`, `outboundWebhookService.ts`, `developerApiRouter.ts`, `analyticsRouter.ts`, `WorkflowRunLogsDrawer.tsx`)**:
+    * Added `/api/custom-events` (`fireCustomEvent`), new workflow steps (`remove_tag`, `update_custom_field`, `add_to_broadcast_group`, `close_conversation`), downstream variable interpolation on `webhook_http`, multi-method/form-data outbound webhooks (`IWebhookEndpoint`), and public `/api/v1` Developer API endpoints.
+  * **Zero-Credit Default Pipo Magic Replies & On-Demand Credit Copilot (`aiCopilotService.ts`, `aiReplyEngine.ts`)**:
+    * Separated zero-credit `generateMagicReplies` from explicit Pipo-credit-debited `generateChatAiSummary` and `polishAgentDraft` actions with `CreditExhaustedError` (`402`) enforcement when wallet credits hit `0`.
+* **Verification**:
+  * `cd kernel-os && npx ts-node src/scripts/testDoubleTickSyncFeatures.ts` -> **passed (`24 passed, 0 failed`)**.
+
+---
+
+### 161. BYOK AI Keys & Agent Studio, Automate Trigger/Routing Upgrades, Phone Flow Builder & Searchable Split-View Settings
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch
+* **Date**: 05 December 2026
+* **What was added / modified**:
+  * **BYOK AI Agents Studio, Multi-Provider Engine & Round-Robin Handoff (`AiUsageLog.ts`, `aiAgentsRouter.ts`, `geminiService.ts`, `Tenant.ts`, `leadRoutingService.ts`, `server.ts`, `AiAgentsSettingsSection.tsx`)**:
+    * Mounted `/api/ai` (`GET/POST/DELETE /config`, `POST /test`, `POST /playground`, `GET /usage`) restricted to `TENANT_ADMIN` / `SUPER_ADMIN` for configuration/usage telemetry, supporting encrypted custom API keys across **OpenAI**, **Anthropic**, **Gemini**, and **OpenAI-Compatible** endpoints with SSRF protection (`validateCustomAiEndpoint`) while preserving default Pipo credits out of the box (without surfacing internal model IDs in UI).
+    * Added `[[HANDOFF]]` sentinel detection and atomic tenant **Round-Robin** escalation (`handoffAgentId: 'round_robin'` via `pickRoundRobinHandoffAgent`, including graceful `SUPER_ADMIN` fallback when no non-admin staff exist in single-owner workspaces), slug/`tharo-demo` tenant resolution fallback, multi-turn Playground chat, and 7d/30d/90d usage breakdown charts.
+  * **Automate Studio Upgrades, Pre-Flight Gate & Mobile Vertical Flow Builder (`workflowValidator.ts`, `workflowRouter.ts`, `workflowEngine.ts`, `webhookRouter.ts`, `customerRouter.ts`, `AutomationTypes.ts`, `AutomationValidator.ts`, `AutomationView.tsx`, `NodeInspectorPanel.tsx`, `NodeIconBadge.tsx`, `MobileVerticalFlowCanvas.tsx`)**:
+    * Added 3 triggers (`trigger_interactive_reply`, `trigger_new_contact`, `trigger_conversation_assigned`), boundary-safe whole-word keyword matching (`matchMode: 'word'`), `assign_agent` Round-Robin/Queue routing, `time_of_day` overnight/timezone conditions (`Asia/Kolkata`), and `POST /api/workflows` pre-flight validation gate (`enabled: true`).
+    * Created phone-only `MobileVerticalFlowCanvas.tsx` (`block md:hidden`, leaving desktop `WorkflowCanvas` untouched) with fixed top-to-bottom step cards, inline quick-configs (`time_delay`, `trigger_conversation_assigned`, `condition`, `assign_agent` Round Robin/Specific/Queue), and a swipeable `+` step-picker sheet.
+    * Fixed audit findings across desktop/mobile builders: persisted `time_of_day` and comparison operator defaults on rule selection, aligned mobile suggested/summary palette IDs (`ai_response`, `time_delay`, `send_interactive`), mapped new triggers in `inferTriggerType`, surfaced validation Diagnostics on failed enabled saves, and improved simulator `time_of_day` trace labels.
+  * **Searchable Apple-HIG Split-View Settings, De-Cluttered Gear Menu & `⌘K`/`⌘,` Sync (`settingsCatalog.ts`, `UtilitySidePanels.tsx`, `UserProfileModal.tsx`, `CommandSearchModal.tsx`, `Header.tsx`, `FloatingNavRail.tsx`, `page.tsx`)**:
+    * Created shared `settingsCatalog.ts` grouping all 9 `SettingsSectionId` modules under **Team & Locations**, **AI & Messaging**, and **Billing, Tax & Security** plus 17 deep sub-setting jump anchors (`data-settings-anchor`).
+    * Added **`Search Settings (⌘,)`** and restored **`AI Provider & Keys` (`ai_keys`)** to the Gear popover (`UtilitySidePanels.tsx`), simplified labels, and raised caption contrast (`>= 4.5:1` AA) and profile corner badge typography (`text-[10px]`).
+    * Upgraded `SettingsModal` (`UserProfileModal.tsx`) to a persistent desktop split-view sidebar with `.salon-tahoe-search-well`, `/` focus + `Escape` handling, smooth-scroll + temporary highlight ring to deep cards, full `⌘K` indexing across all verticals (`CommandSearchModal.tsx`), global **`⌘,` / `Ctrl+,`** shortcut (`page.tsx`), and mobile **`Search Settings`** quick action (`FloatingNavRail.tsx`).
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build` -> **passed (`0` errors)**.
+  * `kernel-os` test suites -> `testDoubleTickSyncFeatures.ts` (**24 passed, 0 failed**), `testByokAiAgents.ts` (**34 passed, 0 failed**), `testAutomationUpgrades.ts` (**12 passed, 0 failed**).
+  * `cd web && npx eslint ... && npx tsc --noEmit && npm run build` (Next.js `16.4.6` Turbopack) -> **0 ESLint errors, 0 TypeScript errors, `10/10` static pages built (`exit 0`)**.
+* **Why it was added**:
+  * Enables enterprise customers to plug in their own AI keys cleanly, gives both desktop and mobile operators intuitive workflow automation with Round-Robin routing, enforces pre-activation workflow validation and Cashfree security hardening, and eliminates Settings navigation friction via instant deep search.
+* **Decision Rationale**:
+  * Unifying Settings taxonomy in `settingsCatalog.ts` guarantees permanent consistency across the Gear menu, Split Settings Sidebar, `⌘K`, and mobile drawer without duplicate config lists, while isolating the linear vertical flow builder strictly to phone viewports (`block md:hidden`) preserves the full desktop node-graph canvas.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

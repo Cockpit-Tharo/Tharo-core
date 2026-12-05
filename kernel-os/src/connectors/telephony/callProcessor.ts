@@ -1,6 +1,7 @@
 import axios from 'axios';
 import mongoose from 'mongoose';
 import Tenant from '../../core/tenant/Tenant';
+import ScheduledMessage from '../../core/queue/ScheduledMessage';
 import CallRecord, { CallSentiment, ICallRecord } from '../../models/telephony/CallRecord';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import { debitCallingCredits, debitTenantWallet } from '../../core/wallet/walletService';
@@ -358,7 +359,12 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     lead = await RealEstateLead.findOne({ _id: resolvedLeadId, tenantId: tenant._id.toString() });
   }
 
-  const callMode = channel === 'PLIVO_WEBRTC' || channel === 'PLIVO_SIM_BRIDGE' ? 'plivo' : 'twilio';
+  const callMode =
+    channel === 'WHATSAPP_CALLING'
+      ? 'whatsapp_voip'
+      : channel === 'PLIVO_WEBRTC' || channel === 'PLIVO_SIM_BRIDGE'
+      ? 'plivo'
+      : 'twilio';
   const callRecord: ICallRecord =
     existingRecord ||
     new CallRecord({
@@ -511,6 +517,50 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     applyStage: analysis.suggestedLeadStage,
     addSegments: analysis.suggestedSegments
   });
+
+  // Phase H: Unanswered Outbound Voice -> Automated WhatsApp Follow-Up (10s delay, 2h dedupe)
+  if (
+    isUnanswered &&
+    direction === 'outbound' &&
+    syncRes.customer &&
+    !(syncRes.customer as any).optOut &&
+    tenant.settings?.missedCallWhatsappFallbackEnabled !== false
+  ) {
+    try {
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      const recentFallback = await ScheduledMessage.findOne({
+        tenantId: tenant._id,
+        customerId: syncRes.customer._id,
+        createdAt: { $gte: twoHoursAgo },
+        'payload.menuContext.kind': 'missed_call_fallback',
+      })
+        .select('_id')
+        .lean();
+
+      if (!recentFallback) {
+        const delaySec = Math.max(5, Math.min(300, Number(tenant.settings?.missedCallFallbackDelaySec ?? 10)));
+        const firstName = String((syncRes.customer as any).name || 'there').trim().split(' ')[0] || 'there';
+        const fallbackText = `Hi ${firstName}, we just tried calling you from ${tenant.name} regarding your inquiry. Feel free to reply right here with a good time to connect or any questions!`;
+
+        await ScheduledMessage.create({
+          tenantId: tenant._id,
+          customerId: syncRes.customer._id,
+          channelPhoneNumberId: (syncRes.customer as any).lastChannelPhoneNumberId,
+          recipientPhone: (syncRes.customer as any).phone,
+          jobType: 'one_to_one',
+          priority: 2,
+          scheduledAt: new Date(Date.now() + delaySec * 1000),
+          status: 'pending',
+          payload: {
+            customText: fallbackText,
+            menuContext: { kind: 'missed_call_fallback', callSid },
+          },
+        });
+      }
+    } catch (fbErr: any) {
+      console.warn('[Missed-Call WA Fallback Warning]', fbErr.message);
+    }
+  }
 
   return {
     callRecord,

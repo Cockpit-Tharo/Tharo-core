@@ -3,9 +3,11 @@ import mongoose from 'mongoose';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
 import Workflow from './Workflow';
 import WorkflowRun from './WorkflowRun';
+import CustomEvent from './CustomEvent';
 import Tenant, { isSmallSeedMode } from '../tenant/Tenant';
 import {
   enrollContactsInWorkflow,
+  fireCustomEvent,
   retryFailedWorkflowRun,
   simulateWorkflowGraph
 } from './workflowEngine';
@@ -302,6 +304,150 @@ router.get('/runs/customer/:customerId', async (req: Request, res: Response) => 
 });
 
 /**
+ * GET /api/workflows/:id/funnel
+ * Aggregates WorkflowRun stepLogs/steps per nodeId for step-level drop-off & latency analytics.
+ */
+router.get('/:id/funnel', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ error: 'Workflow not found.' });
+    }
+
+    const tId = new mongoose.Types.ObjectId(tenantId);
+    const wfId = new mongoose.Types.ObjectId(req.params.id);
+
+    const [workflow, totalRuns, aggregated] = await Promise.all([
+      Workflow.findOne({ _id: wfId, tenantId: tId }).select('name nodes executionStats').lean(),
+      WorkflowRun.countDocuments({ tenantId: tId, workflowId: wfId }),
+      WorkflowRun.aggregate([
+        { $match: { tenantId: tId, workflowId: wfId } },
+        {
+          $project: {
+            runId: '$_id',
+            entries: { $ifNull: ['$steps', '$stepLogs'] }
+          }
+        },
+        { $unwind: '$entries' },
+        {
+          $group: {
+            _id: '$entries.nodeId',
+            nodeLabel: { $last: '$entries.nodeLabel' },
+            nodeType: { $last: '$entries.nodeType' },
+            enteredRuns: { $addToSet: '$runId' },
+            completedCount: {
+              $sum: { $cond: [{ $eq: ['$entries.status', 'executed'] }, 1, 0] }
+            },
+            failedCount: {
+              $sum: { $cond: [{ $eq: ['$entries.status', 'failed'] }, 1, 0] }
+            },
+            waitingCount: {
+              $sum: {
+                $cond: [{ $in: ['$entries.status', ['waiting', 'scheduled']] }, 1, 0]
+              }
+            },
+            durationSamples: {
+              $push: {
+                $cond: [
+                  { $gte: ['$entries.durationMs', 0] },
+                  '$entries.durationMs',
+                  '$$REMOVE'
+                ]
+              }
+            }
+          }
+        },
+        {
+          $project: {
+            _id: 0,
+            nodeId: '$_id',
+            nodeLabel: 1,
+            nodeType: 1,
+            enteredCount: { $size: '$enteredRuns' },
+            completedCount: 1,
+            failedCount: 1,
+            waitingCount: 1,
+            avgDurationMs: {
+              $cond: [
+                { $gt: [{ $size: '$durationSamples' }, 0] },
+                { $round: [{ $avg: '$durationSamples' }, 1] },
+                0
+              ]
+            }
+          }
+        }
+      ])
+    ]);
+
+    if (!workflow) {
+      return res.status(404).json({ error: 'Workflow not found.' });
+    }
+
+    const statsByNode = new Map<string, any>();
+    for (const row of aggregated) {
+      statsByNode.set(String(row.nodeId), row);
+    }
+
+    const seen = new Set<string>();
+    const funnel: any[] = [];
+
+    for (const node of workflow.nodes || []) {
+      seen.add(node.id);
+      const stat = statsByNode.get(node.id);
+      const enteredCount = stat?.enteredCount || 0;
+      const completedCount = stat?.completedCount || 0;
+      const failedCount = stat?.failedCount || 0;
+      const waitingCount = stat?.waitingCount || 0;
+      const dropOffCount = Math.max(0, enteredCount - completedCount);
+      const dropOffRate =
+        enteredCount > 0 ? Number(((dropOffCount / enteredCount) * 100).toFixed(2)) : 0;
+      funnel.push({
+        nodeId: node.id,
+        nodeLabel: node.label || stat?.nodeLabel || node.id,
+        nodeType: node.type || stat?.nodeType || 'unknown',
+        enteredCount,
+        completedCount,
+        failedCount,
+        waitingCount,
+        dropOffRate,
+        avgDurationMs: stat?.avgDurationMs || 0
+      });
+    }
+
+    for (const row of aggregated) {
+      const id = String(row.nodeId);
+      if (seen.has(id)) continue;
+      const enteredCount = row.enteredCount || 0;
+      const completedCount = row.completedCount || 0;
+      const dropOffCount = Math.max(0, enteredCount - completedCount);
+      funnel.push({
+        nodeId: id,
+        nodeLabel: row.nodeLabel || id,
+        nodeType: row.nodeType || 'unknown',
+        enteredCount,
+        completedCount,
+        failedCount: row.failedCount || 0,
+        waitingCount: row.waitingCount || 0,
+        dropOffRate:
+          enteredCount > 0 ? Number(((dropOffCount / enteredCount) * 100).toFixed(2)) : 0,
+        avgDurationMs: row.avgDurationMs || 0
+      });
+    }
+
+    return res.json({
+      success: true,
+      workflowId: req.params.id,
+      workflowName: workflow.name,
+      totalRuns,
+      funnel
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * POST /api/workflows/runs/:runId/retry
  * Retries a failed workflow run from the exact step that failed.
  */
@@ -414,27 +560,46 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-    const { name, description, triggerType, nodes, edges, enabled } = req.body;
+    const { name, description, triggerType, triggerConfig, nodes, edges, enabled } = req.body;
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'Workflow name is required.' });
     }
 
     const vertical = resolveActiveVertical(req);
     const sanitizedNodes = normalizeIncomingNodes(nodes);
+    const sanitizedEdges = Array.isArray(edges) ? edges : [];
+    const shouldEnable = enabled !== undefined ? Boolean(enabled) : true;
+    if (shouldEnable) {
+      const validation = validateWorkflowGraph(sanitizedNodes, sanitizedEdges);
+      if (!validation.valid) {
+        return res.status(400).json({
+          error: validation.errors[0]?.message || 'Fix workflow configuration errors before activating.',
+          validation
+        });
+      }
+    }
+    const triggerNode = sanitizedNodes.find((n: any) => n.category === 'trigger');
     const inferredTrigger =
       triggerType ||
-      sanitizedNodes.find((n: any) => n.category === 'trigger')?.type ||
+      triggerNode?.type ||
       'ctwa_lead';
+    const resolvedTriggerConfig =
+      triggerConfig && typeof triggerConfig === 'object'
+        ? triggerConfig
+        : triggerNode?.config && typeof triggerNode.config === 'object'
+        ? triggerNode.config
+        : undefined;
 
     const workflow = await Workflow.create({
       tenantId: new mongoose.Types.ObjectId(tenantId),
       ...(vertical ? { vertical } : {}),
       name: String(name).trim(),
       description: description || '',
-      enabled: enabled !== undefined ? Boolean(enabled) : true,
+      enabled: shouldEnable,
       triggerType: inferredTrigger,
+      ...(resolvedTriggerConfig ? { triggerConfig: resolvedTriggerConfig } : {}),
       nodes: sanitizedNodes,
-      edges: edges || [],
+      edges: sanitizedEdges,
       executionStats: { totalRuns: 0, successfulRuns: 0, failedRuns: 0 }
     });
 
@@ -455,11 +620,18 @@ router.put('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Reque
       return res.status(404).json({ error: 'Workflow not found.' });
     }
 
-    const { name, description, enabled, triggerType, nodes, edges } = req.body;
+    const { name, description, enabled, triggerType, triggerConfig, nodes, edges } = req.body;
     const sanitizedNodes = Array.isArray(nodes) ? normalizeIncomingNodes(nodes) : undefined;
+    const triggerNode = sanitizedNodes?.find((n: any) => n.category === 'trigger');
     const inferredTrigger =
       triggerType ||
-      sanitizedNodes?.find((n: any) => n.category === 'trigger')?.type;
+      triggerNode?.type;
+    const resolvedTriggerConfig =
+      triggerConfig && typeof triggerConfig === 'object'
+        ? triggerConfig
+        : triggerNode?.config && typeof triggerNode.config === 'object'
+        ? triggerNode.config
+        : undefined;
 
     if (enabled === true) {
       const existing = await Workflow.findOne({
@@ -486,6 +658,7 @@ router.put('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Reque
           ...(description !== undefined && { description }),
           ...(enabled !== undefined && { enabled: Boolean(enabled) }),
           ...(inferredTrigger && { triggerType: inferredTrigger }),
+          ...(resolvedTriggerConfig && { triggerConfig: resolvedTriggerConfig }),
           ...(sanitizedNodes && { nodes: sanitizedNodes }),
           ...(edges && { edges })
         }
@@ -701,3 +874,131 @@ router.post('/:id/simulate', async (req: Request, res: Response) => {
 });
 
 export default router;
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CUSTOM EVENTS REGISTRY & FIRE ENGINE ROUTER (/api/custom-events)
+// ═══════════════════════════════════════════════════════════════════════════════
+export async function listTenantCustomEvents(tenantId: string) {
+  return CustomEvent.find({ tenantId: new mongoose.Types.ObjectId(tenantId) })
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
+export async function createTenantCustomEvent(tenantId: string, body: any) {
+  const name = String(body?.name || '').trim();
+  const rawKey = String(body?.key || name).trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_');
+  if (!name || !rawKey) {
+    throw Object.assign(new Error('Custom event name and key are required.'), { status: 400 });
+  }
+  try {
+    const doc = await CustomEvent.create({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      name: name.slice(0, 140),
+      key: rawKey.slice(0, 120),
+      description: String(body?.description || '').trim().slice(0, 500),
+      propertiesSchema: body?.propertiesSchema ?? {},
+    });
+    return doc;
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      throw Object.assign(new Error(`Custom event with key "${rawKey}" already exists.`), { status: 409 });
+    }
+    throw err;
+  }
+}
+
+export const customEventsRouter = Router();
+customEventsRouter.use(requireAuth);
+
+customEventsRouter.get('/', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const events = await listTenantCustomEvents(tenantId);
+    return res.json({ success: true, events });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+customEventsRouter.post('/', blockViewer, async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const event = await createTenantCustomEvent(tenantId, req.body);
+    return res.status(201).json({ success: true, event });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+customEventsRouter.put('/:id', blockViewer, async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ error: 'Custom event not found.' });
+    }
+    const patch: Record<string, any> = {};
+    if (req.body?.name !== undefined) patch.name = String(req.body.name).trim().slice(0, 140);
+    if (req.body?.key !== undefined) {
+      const k = String(req.body.key).trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_');
+      if (!k) return res.status(400).json({ error: 'Custom event key cannot be empty.' });
+      patch.key = k.slice(0, 120);
+    }
+    if (req.body?.description !== undefined) {
+      patch.description = String(req.body.description || '').trim().slice(0, 500);
+    }
+    if (req.body?.propertiesSchema !== undefined) {
+      patch.propertiesSchema = req.body.propertiesSchema;
+    }
+    const event = await CustomEvent.findOneAndUpdate(
+      { _id: req.params.id, tenantId: new mongoose.Types.ObjectId(tenantId) },
+      { $set: patch },
+      { new: true }
+    );
+    if (!event) return res.status(404).json({ error: 'Custom event not found.' });
+    return res.json({ success: true, event });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: 'A custom event with this key already exists.' });
+    }
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+customEventsRouter.delete('/:id', blockViewer, async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ error: 'Custom event not found.' });
+    }
+    const deleted = await CustomEvent.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+    });
+    if (!deleted) return res.status(404).json({ error: 'Custom event not found.' });
+    return res.json({ success: true, message: 'Custom event deleted.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+customEventsRouter.post('/fire', blockViewer, async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const eventKey = String(req.body?.eventKey || req.body?.key || '').trim();
+    const result = await fireCustomEvent(tenantId, eventKey, {
+      customerId: req.body?.customerId ? String(req.body.customerId) : undefined,
+      phone: req.body?.phone ? String(req.body.phone) : undefined,
+      customerName: req.body?.customerName ? String(req.body.customerName) : undefined,
+      properties: req.body?.properties,
+      vertical: resolveActiveVertical(req),
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});

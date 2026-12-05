@@ -11,11 +11,14 @@ import {
   InteractiveButtonConfig,
   ListRowConfig,
   SwitchRouteConfig,
+  CustomEventDefinition,
   CATEGORY_SINGULAR,
+  PALETTE_NODES,
   getPaletteDef
 } from './AutomationTypes';
+import { WorkflowDiagnosticIssue } from './AutomationValidator';
 import { NodeIconBadge } from './NodeIconBadge';
-import { X, Copy, Trash2, Plus } from 'lucide-react';
+import { AlertCircle, X, Copy, Trash2, Plus } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -34,12 +37,22 @@ export interface WorkspaceAgentOption {
   role?: string;
 }
 
+export interface BroadcastGroupOption {
+  _id: string;
+  name: string;
+  type?: string;
+  memberCount?: number;
+}
+
 interface NodeInspectorPanelProps {
   node: WorkflowNodeData;
   tenant: Tenant | null;
+  nodeDiagnostic?: WorkflowDiagnosticIssue;
   templates?: ApprovedTemplateOption[];
   tenantTags?: string[];
   tenantAgents?: WorkspaceAgentOption[];
+  broadcastGroups?: BroadcastGroupOption[];
+  customEvents?: CustomEventDefinition[];
   onChangeNode: (updated: WorkflowNodeData) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -51,9 +64,12 @@ const INSPECTOR_SPRING = { type: 'spring' as const, stiffness: 440, damping: 38,
 export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
   tenant,
+  nodeDiagnostic,
   templates: templatesProp,
   tenantTags: tenantTagsProp,
   tenantAgents: tenantAgentsProp,
+  broadcastGroups: broadcastGroupsProp,
+  customEvents: customEventsProp,
   onChangeNode,
   onDuplicateNode,
   onDeleteNode,
@@ -62,17 +78,23 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   const [fetchedTemplates, setFetchedTemplates] = useState<ApprovedTemplateOption[]>([]);
   const [fetchedTags, setFetchedTags] = useState<string[]>([]);
   const [fetchedAgents, setFetchedAgents] = useState<WorkspaceAgentOption[]>([]);
+  const [fetchedBroadcastGroups, setFetchedBroadcastGroups] = useState<BroadcastGroupOption[]>([]);
+  const [fetchedCustomEvents, setFetchedCustomEvents] = useState<CustomEventDefinition[]>([]);
 
   const templates = templatesProp ?? fetchedTemplates;
   const tenantTags = tenantTagsProp ?? fetchedTags;
   const tenantAgents = tenantAgentsProp ?? fetchedAgents;
+  const broadcastGroups = broadcastGroupsProp ?? fetchedBroadcastGroups;
+  const customEvents = customEventsProp ?? fetchedCustomEvents;
 
   useEffect(() => {
     if (!tenant) return;
     const needsTemplates = templatesProp === undefined;
     const needsTags = tenantTagsProp === undefined;
     const needsAgents = tenantAgentsProp === undefined;
-    if (!needsTemplates && !needsTags && !needsAgents) return;
+    const needsGroups = broadcastGroupsProp === undefined;
+    const needsEvents = customEventsProp === undefined;
+    if (!needsTemplates && !needsTags && !needsAgents && !needsGroups && !needsEvents) return;
 
     let active = true;
 
@@ -134,10 +156,43 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         });
     }
 
+    if (needsGroups) {
+      apiClient('/api/broadcast-groups')
+        .then((res) => {
+          if (!active) return;
+          const raw: Array<{ _id?: string; name?: string; type?: string; memberCount?: number }> =
+            Array.isArray(res.groups) ? res.groups : [];
+          setFetchedBroadcastGroups(
+            raw
+              .filter((g) => g._id && g.name)
+              .map((g) => ({
+                _id: String(g._id),
+                name: String(g.name),
+                type: g.type,
+                memberCount: g.memberCount
+              }))
+          );
+        })
+        .catch(() => {
+          if (active) setFetchedBroadcastGroups([]);
+        });
+    }
+
+    if (needsEvents) {
+      apiClient('/api/custom-events')
+        .then((res) => {
+          if (!active) return;
+          setFetchedCustomEvents(Array.isArray(res.events) ? res.events : []);
+        })
+        .catch(() => {
+          if (active) setFetchedCustomEvents([]);
+        });
+    }
+
     return () => {
       active = false;
     };
-  }, [tenant, templatesProp, tenantTagsProp, tenantAgentsProp]);
+  }, [tenant, templatesProp, tenantTagsProp, tenantAgentsProp, broadcastGroupsProp, customEventsProp]);
 
   const setConfig = (patch: Partial<WorkflowNodeConfig>) => {
     onChangeNode({
@@ -215,6 +270,41 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
       {/* Scrollable Body */}
       <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-4 ${styles.customScroll}`}>
+        {nodeDiagnostic && (
+          <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-medium leading-snug flex items-start gap-2">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <span>{nodeDiagnostic.message}</span>
+          </div>
+        )}
+
+        {node.category === 'trigger' && (
+          <div>
+            <label className={labelCls}>Trigger Type</label>
+            <SalonSelect
+              hoverHighlightTone="default"
+              aria-label="Trigger Type"
+              value={node.type}
+              onValueChange={(nextType) => {
+                const nextDef = getPaletteDef(nextType);
+                onChangeNode({
+                  ...node,
+                  type: nextDef.type,
+                  category: 'trigger',
+                  label: nextDef.label,
+                  config: JSON.parse(JSON.stringify(nextDef.defaultConfig)),
+                });
+              }}
+              className={inputCls}
+            >
+              {PALETTE_NODES.filter((p) => p.category === 'trigger').map((tDef) => (
+                <option key={tDef.type} value={tDef.type}>
+                  {tDef.label}
+                </option>
+              ))}
+            </SalonSelect>
+          </div>
+        )}
+
         <div>
           <label className={labelCls}>Step Name</label>
           <input
@@ -309,6 +399,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 className={inputCls}
               >
                 <option value="contains">Contains Phrase</option>
+                <option value="word">Whole Word Match</option>
                 <option value="starts_with">Starts With Phrase</option>
                 <option value="exact">Exact Match</option>
               </SalonSelect>
@@ -355,7 +446,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             <SalonSegmentedControl
               layoutId="automate-inspector-trigger-scope"
               ariaLabel="Trigger scope"
-              compact
+              compact={false}
               equalWidth
               className="w-full"
               value={cfg.onlyFirstMessage === false ? 'every' : 'first'}
@@ -365,6 +456,75 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 { value: 'every', label: 'Every Message' }
               ]}
             />
+          </div>
+        )}
+
+        {node.type === 'trigger_interactive_reply' && (
+          <div>
+            <label className={labelCls}>Expected Button / List IDs (comma-separated)</label>
+            <input
+              type="text"
+              value={cfg.replyIds || ''}
+              onChange={(e) => setConfig({ replyIds: e.target.value })}
+              placeholder="btn_book, btn_pricing (blank for any interactive reply)"
+              className={inputCls}
+            />
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+              Matches button IDs, list row IDs, or exact button labels tapped by the customer.
+            </p>
+          </div>
+        )}
+
+        {node.type === 'trigger_new_contact' && (
+          <div>
+            <label className={labelCls}>Contact Creation Source</label>
+            <SalonSelect
+              hoverHighlightTone="default"
+              aria-label="Contact Creation Source"
+              value={cfg.sourceChannel || 'all'}
+              onValueChange={(val) => setConfig({ sourceChannel: val })}
+              className={inputCls}
+            >
+              <option value="all">All Sources</option>
+              <option value="whatsapp">WhatsApp First Inbound</option>
+              <option value="manual">Manual CRM Creation</option>
+              <option value="web">Website Chat Widget</option>
+              <option value="csv">CSV Import</option>
+            </SalonSelect>
+          </div>
+        )}
+
+        {node.type === 'trigger_conversation_assigned' && (
+          <div className="space-y-3">
+            {tenantAgents.length > 0 && (
+              <div>
+                <label className={labelCls}>Filter Assigned Teammate (Optional)</label>
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  aria-label="Filter Assigned Teammate"
+                  value={cfg.assignedTo || ''}
+                  onValueChange={(val) => setConfig({ assignedTo: val })}
+                  className={inputCls}
+                >
+                  <option value="">Any Teammate</option>
+                  {tenantAgents.map((agent) => (
+                    <option key={agent._id} value={agent._id}>
+                      {agent.name}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Filter Team Queue (Optional)</label>
+              <input
+                type="text"
+                value={cfg.chatQueue || ''}
+                onChange={(e) => setConfig({ chatQueue: e.target.value })}
+                placeholder="Blank for any queue (e.g. sales_desk)"
+                className={inputCls}
+              />
+            </div>
           </div>
         )}
 
@@ -411,6 +571,196 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         {node.type === 'trigger_manual' && (
           <div className="p-3 rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] text-[12px] text-slate-600 dark:text-zinc-300 leading-relaxed">
             Runs whenever a team member launches this workflow from the Contacts bulk bar or directly inside a customer Chats sidebar.
+          </div>
+        )}
+
+        {(node.type === 'trigger_repeat_weekly' || node.type === 'repeat_weekly') && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Weekdays</label>
+              <div className="grid grid-cols-7 gap-1">
+                {[
+                  { d: 0, lbl: 'Sun' },
+                  { d: 1, lbl: 'Mon' },
+                  { d: 2, lbl: 'Tue' },
+                  { d: 3, lbl: 'Wed' },
+                  { d: 4, lbl: 'Thu' },
+                  { d: 5, lbl: 'Fri' },
+                  { d: 6, lbl: 'Sat' }
+                ].map((item) => {
+                  const activeDays = Array.isArray(cfg.weekdays) ? cfg.weekdays : [1, 3, 5];
+                  const isOn = activeDays.includes(item.d);
+                  return (
+                    <button
+                      key={item.d}
+                      type="button"
+                      onClick={() => {
+                        const next = isOn
+                          ? activeDays.filter((x) => x !== item.d)
+                          : [...activeDays, item.d].sort((a, b) => a - b);
+                        setConfig({ weekdays: next });
+                      }}
+                      className={`h-7 rounded-lg text-[10.5px] font-semibold cursor-pointer transition ${
+                        isOn
+                          ? 'bg-[#008069] text-white'
+                          : 'bg-black/5 dark:bg-white/10 text-slate-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {item.lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Run Time</label>
+                <SalonTimePicker
+                  value={cfg.timeHHMM || '10:00'}
+                  onChange={(e) => setConfig({ timeHHMM: e.target.value })}
+                  className={inputCls}
+                  aria-label="Weekly schedule time"
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Timezone</label>
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  value={cfg.timezone || 'Asia/Kolkata'}
+                  onChange={(e) => setConfig({ timezone: e.target.value })}
+                  className={inputCls}
+                >
+                  {[
+                    'Asia/Kolkata',
+                    'Asia/Dubai',
+                    'Asia/Singapore',
+                    'Europe/London',
+                    'America/New_York',
+                    'America/Los_Angeles',
+                    'UTC',
+                    ...(cfg.timezone &&
+                    ![
+                      'Asia/Kolkata',
+                      'Asia/Dubai',
+                      'Asia/Singapore',
+                      'Europe/London',
+                      'America/New_York',
+                      'America/Los_Angeles',
+                      'UTC'
+                    ].includes(cfg.timezone)
+                      ? [cfg.timezone]
+                      : [])
+                  ].map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls}>Broadcast Group Filter (optional)</label>
+              {broadcastGroups.length > 0 ? (
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  value={cfg.broadcastGroupId || ''}
+                  onChange={(e) => setConfig({ broadcastGroupId: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="">All Matching Contacts</option>
+                  {broadcastGroups.map((g) => (
+                    <option key={g._id} value={g._id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </SalonSelect>
+              ) : (
+                <input
+                  type="text"
+                  value={cfg.broadcastGroupId || ''}
+                  onChange={(e) => setConfig({ broadcastGroupId: e.target.value })}
+                  placeholder="Optional Broadcast Group ID"
+                  className={inputCls}
+                />
+              )}
+            </div>
+
+            <div>
+              <label className={labelCls}>Tag Filter (optional, comma-separated)</label>
+              <input
+                type="text"
+                value={cfg.tagFilter || ''}
+                onChange={(e) => setConfig({ tagFilter: e.target.value })}
+                placeholder="e.g. vip, follow-up"
+                className={inputCls}
+              />
+              {tenantTags.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {tenantTags.slice(0, 8).map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => {
+                        const existing = String(cfg.tagFilter || '')
+                          .split(',')
+                          .map((t) => t.trim())
+                          .filter(Boolean);
+                        if (!existing.includes(tag)) {
+                          setConfig({ tagFilter: [...existing, tag].join(', ') });
+                        }
+                      }}
+                      className="px-2 py-1 text-[11px] font-medium rounded-lg bg-black/5 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-[#008069]/15 cursor-pointer"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {(node.type === 'trigger_custom_event' || node.type === 'custom_event') && (
+          <div className="space-y-3">
+            {customEvents.length > 0 && (
+              <div>
+                <label className={labelCls}>Registered Custom Event</label>
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  value={
+                    customEvents.some((ev) => ev.key === cfg.customEventKey)
+                      ? cfg.customEventKey || ''
+                      : ''
+                  }
+                  onChange={(e) => {
+                    if (e.target.value) setConfig({ customEventKey: e.target.value });
+                  }}
+                  className={inputCls}
+                >
+                  <option value="">Choose from registry</option>
+                  {customEvents.map((ev) => (
+                    <option key={ev._id} value={ev.key}>
+                      {ev.name} ({ev.key})
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Custom Event Key</label>
+              <input
+                type="text"
+                value={cfg.customEventKey || ''}
+                onChange={(e) => setConfig({ customEventKey: e.target.value })}
+                placeholder="e.g. consultation_completed"
+                className={`${inputCls} font-mono`}
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                Starts automatically whenever this key is fired via API, Custom Events Registry, or another workflow.
+              </p>
+            </div>
           </div>
         )}
 
@@ -994,7 +1344,23 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               <label className={labelCls}>Evaluation Rule</label>
               <SalonSelect hoverHighlightTone="default"
                 value={cfg.conditionRule || 'advance_paid'}
-                onChange={(e) => setConfig({ conditionRule: e.target.value })}
+                onChange={(e) => {
+                  const nextRule = e.target.value;
+                  if (nextRule === 'time_of_day') {
+                    setConfig({
+                      conditionRule: 'time_of_day',
+                      startTime: cfg.startTime || '18:00',
+                      endTime: cfg.endTime || '09:00',
+                      timezone: cfg.timezone || 'Asia/Kolkata',
+                      value: `${cfg.startTime || '18:00'}-${cfg.endTime || '09:00'}`
+                    });
+                  } else {
+                    setConfig({
+                      conditionRule: nextRule,
+                      ...(cfg.operator ? {} : { operator: 'equals' })
+                    });
+                  }
+                }}
                 className={inputCls}
               >
                 <option value="advance_paid">Advance / Razorpay Paid</option>
@@ -1004,10 +1370,67 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="leadStage">CRM Lead Stage</option>
                 <option value="chatStatus">Chat Ticket Status</option>
                 <option value="chatQueue">Assigned Team Queue</option>
+                <option value="time_of_day">Time of Day Window</option>
                 <option value="inactive_hours">Inactive Hours Threshold</option>
                 <option value="customField">Contact Custom Field</option>
               </SalonSelect>
             </div>
+            {cfg.conditionRule === 'time_of_day' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={labelCls}>Start Time (24h)</label>
+                    <input
+                      type="text"
+                      value={cfg.startTime || '18:00'}
+                      onChange={(e) =>
+                        setConfig({
+                          startTime: e.target.value,
+                          value: `${e.target.value}-${cfg.endTime || '09:00'}`
+                        })
+                      }
+                      placeholder="18:00"
+                      className={`${inputCls} tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>End Time (24h)</label>
+                    <input
+                      type="text"
+                      value={cfg.endTime || '09:00'}
+                      onChange={(e) =>
+                        setConfig({
+                          endTime: e.target.value,
+                          value: `${cfg.startTime || '18:00'}-${e.target.value}`
+                        })
+                      }
+                      placeholder="09:00"
+                      className={`${inputCls} tabular-nums`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>Timezone (IANA)</label>
+                  <SalonSelect
+                    hoverHighlightTone="default"
+                    aria-label="Timezone"
+                    value={cfg.timezone || 'Asia/Kolkata'}
+                    onValueChange={(tz) => setConfig({ timezone: tz })}
+                    className={inputCls}
+                  >
+                    <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                    <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                    <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+                    <option value="Europe/London">Europe/London (GMT/BST)</option>
+                    <option value="America/New_York">America/New_York (ET)</option>
+                    <option value="UTC">UTC</option>
+                  </SalonSelect>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Supports overnight windows such as 18:00 to 09:00 for out-of-hours replies.
+                </p>
+              </div>
+            )}
             {cfg.conditionRule === 'has_tag' && (
               <div>
                 <label className={labelCls}>Label Name</label>
@@ -1043,7 +1466,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   <div>
                     <label className={labelCls}>Operator</label>
                     <SalonSelect hoverHighlightTone="default"
-                      value={cfg.operator || 'contains'}
+                      value={cfg.operator || 'equals'}
                       onChange={(e) => setConfig({ operator: e.target.value })}
                       className={inputCls}
                     >
@@ -1325,7 +1748,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               <SalonSegmentedControl
                 layoutId="automate-inspector-tag-op"
                 ariaLabel="Label operation"
-                compact
+                compact={false}
                 equalWidth
                 className="w-full"
                 value={cfg.action === 'remove' ? 'remove' : 'add'}
@@ -1361,6 +1784,190 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               )}
             </div>
           </>
+        )}
+
+        {node.type === 'remove_tag' && (
+          <div>
+            <label className={labelCls}>Label(s) to Remove (comma-separated)</label>
+            <input
+              type="text"
+              value={cfg.tagName || ''}
+              onChange={(e) => setConfig({ tagName: e.target.value })}
+              placeholder="e.g. cold-lead, pending-followup"
+              className={inputCls}
+            />
+            {tenantTags.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {tenantTags.slice(0, 8).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setConfig({ tagName: tag })}
+                    className="px-2 py-1 text-[11px] font-medium rounded-lg bg-black/5 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-[#008069]/15 cursor-pointer"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {node.type === 'update_custom_field' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Custom Field Key</label>
+              <input
+                type="text"
+                value={cfg.customFieldKey || ''}
+                onChange={(e) => setConfig({ customFieldKey: e.target.value })}
+                placeholder="e.g. followupStatus, preferred_branch"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Field Value</label>
+              <input
+                type="text"
+                value={cfg.customFieldValue || ''}
+                onChange={(e) => setConfig({ customFieldValue: e.target.value })}
+                placeholder="e.g. Mumbai or {{incomingText}}"
+                className={inputCls}
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {['{{name}}', '{{first_name}}', '{{incomingText}}'].map((tok) => (
+                  <button
+                    key={tok}
+                    type="button"
+                    onClick={() => insertVariable('customFieldValue', tok)}
+                    className="px-2 py-1 text-[11px] font-medium rounded-lg bg-black/5 dark:bg-white/10 text-slate-700 dark:text-zinc-300 hover:bg-[#008069]/15 cursor-pointer"
+                  >
+                    {tok}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {node.type === 'add_to_broadcast_group' && (
+          <div>
+            <label className={labelCls}>Target Broadcast Group</label>
+            {broadcastGroups.length > 0 ? (
+              <SalonSelect
+                hoverHighlightTone="default"
+                value={cfg.broadcastGroupId || ''}
+                onChange={(e) => setConfig({ broadcastGroupId: e.target.value })}
+                className={inputCls}
+              >
+                <option value="">Select broadcast group</option>
+                {broadcastGroups.map((g) => (
+                  <option key={g._id} value={g._id}>
+                    {g.name}
+                    {typeof g.memberCount === 'number' ? ` (${g.memberCount})` : ''}
+                  </option>
+                ))}
+              </SalonSelect>
+            ) : (
+              <input
+                type="text"
+                value={cfg.broadcastGroupId || ''}
+                onChange={(e) => setConfig({ broadcastGroupId: e.target.value })}
+                placeholder="Broadcast Group ID"
+                className={`${inputCls} font-mono`}
+              />
+            )}
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+              Adds the contact into the selected static broadcast list without duplicates.
+            </p>
+          </div>
+        )}
+
+        {node.type === 'close_conversation' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Update Lead Stage (optional)</label>
+              <SalonSelect
+                hoverHighlightTone="default"
+                value={cfg.leadStage || ''}
+                onChange={(e) => setConfig({ leadStage: e.target.value })}
+                className={inputCls}
+              >
+                <option value="">Keep Unchanged</option>
+                <option value="new_lead">New Lead</option>
+                <option value="qualified">Qualified</option>
+                <option value="consultation_booked">Consultation Booked</option>
+                <option value="proposal_sent">Proposal Sent</option>
+                <option value="won">Won / Converted</option>
+                <option value="lost">Lost</option>
+              </SalonSelect>
+            </div>
+            <div>
+              <label className={labelCls}>Resolution Internal Note (optional)</label>
+              <textarea
+                rows={3}
+                value={cfg.resolutionNote || ''}
+                onChange={(e) => setConfig({ resolutionNote: e.target.value })}
+                placeholder="Optional internal team note logged when resolving conversation"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'fire_custom_event' && (
+          <div className="space-y-3">
+            {customEvents.length > 0 && (
+              <div>
+                <label className={labelCls}>Registered Custom Event</label>
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  value={
+                    customEvents.some((ev) => ev.key === cfg.customEventKey)
+                      ? cfg.customEventKey || ''
+                      : ''
+                  }
+                  onChange={(e) => {
+                    if (e.target.value) setConfig({ customEventKey: e.target.value });
+                  }}
+                  className={inputCls}
+                >
+                  <option value="">Choose from registry</option>
+                  {customEvents.map((ev) => (
+                    <option key={ev._id} value={ev.key}>
+                      {ev.name} ({ev.key})
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Custom Event Key</label>
+              <input
+                type="text"
+                value={cfg.customEventKey || ''}
+                onChange={(e) => setConfig({ customEventKey: e.target.value })}
+                placeholder="e.g. lead_qualified"
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Event Properties JSON (optional)</label>
+              <textarea
+                rows={3}
+                value={
+                  typeof cfg.properties === 'string'
+                    ? cfg.properties
+                    : cfg.properties
+                    ? JSON.stringify(cfg.properties, null, 2)
+                    : ''
+                }
+                onChange={(e) => setConfig({ properties: e.target.value })}
+                placeholder='{"tier": "vip", "amount": 2500}'
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+          </div>
         )}
 
         {(node.type === 'update_status' || node.type === 'update_stage') && (
@@ -1435,7 +2042,40 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
         {node.type === 'assign_agent' && (
           <>
-            {tenantAgents.length > 0 && (
+            <div>
+              <label className={labelCls}>Assignment Mode</label>
+              <SalonSegmentedControl
+                layoutId="automate-inspector-assign-mode"
+                ariaLabel="Assignment Mode"
+                compact={false}
+                equalWidth
+                className="w-full"
+                value={
+                  cfg.assignMode === 'round_robin' || cfg.assignMode === 'queue_only'
+                    ? cfg.assignMode
+                    : 'specific'
+                }
+                onChange={(val) =>
+                  setConfig({
+                    assignMode: val as 'specific' | 'round_robin' | 'queue_only',
+                    ...(val === 'round_robin' ? { assignedTo: '' } : {})
+                  })
+                }
+                options={[
+                  { value: 'round_robin', label: 'Round Robin' },
+                  { value: 'specific', label: 'Specific' },
+                  { value: 'queue_only', label: 'Queue' }
+                ]}
+              />
+            </div>
+
+            {cfg.assignMode === 'round_robin' && (
+              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                Automatically rotates new assignments evenly across active workspace staff via Round Robin.
+              </div>
+            )}
+
+            {(!cfg.assignMode || cfg.assignMode === 'specific') && tenantAgents.length > 0 && (
               <div>
                 <label className={labelCls}>Assign Specific Staff Member</label>
                 <SalonSelect hoverHighlightTone="default"
@@ -1443,7 +2083,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   onChange={(e) => setConfig({ assignedTo: e.target.value })}
                   className={inputCls}
                 >
-                  <option value="">Queue Routing Only</option>
+                  <option value="">Select staff member</option>
                   {tenantAgents.map((agent) => (
                     <option key={agent._id} value={agent._id}>
                       {agent.name}
@@ -1658,12 +2298,17 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className={labelCls}>Save Response Var (optional)</label>
+                <label className={labelCls}>Response Variable (optional)</label>
                 <input
                   type="text"
-                  value={cfg.saveResponseAs || ''}
-                  onChange={(e) => setConfig({ saveResponseAs: e.target.value })}
-                  placeholder="crm_response"
+                  value={String(cfg.responseVariable ?? cfg.saveResponseAs ?? '')}
+                  onChange={(e) =>
+                    setConfig({
+                      responseVariable: e.target.value,
+                      saveResponseAs: e.target.value
+                    })
+                  }
+                  placeholder="crmApi"
                   className={inputCls}
                 />
               </div>
@@ -1680,6 +2325,9 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 </SalonSelect>
               </div>
             </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Use <span className="font-mono">{`{{vars.${String(cfg.responseVariable || cfg.saveResponseAs || '<name>').trim() || '<name>'}}}`}</span> in downstream steps (syntax: <span className="font-mono">{'{{vars.<name>}}'}</span>).
+            </p>
           </>
         )}
       </div>

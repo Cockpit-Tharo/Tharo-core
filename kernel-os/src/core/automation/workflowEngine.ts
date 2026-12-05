@@ -2,15 +2,19 @@ import axios from 'axios';
 import mongoose from 'mongoose';
 import Workflow, { IWorkflow, IWorkflowEdge, IWorkflowNode } from './Workflow';
 import WorkflowRun, { IWorkflowRun } from './WorkflowRun';
+import CustomEvent from './CustomEvent';
+import BroadcastGroup from '../campaign/BroadcastGroup';
 import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant, { ITenant } from '../tenant/Tenant';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
 import { sendMetaCAPIEvent } from '../../connectors/meta-ads/capiConnector';
 import { handleAIAutoReply } from '../ai/aiReplyEngine';
+import { pickRoundRobinHandoffAgent } from '../messaging/leadRoutingService';
 import { decryptSecret } from '../security/secretCrypto';
 import {
   assertSafeWebhookDns,
@@ -25,6 +29,9 @@ export type WorkflowTriggerEvent =
   | 'ctwa_lead'
   | 'first_message'
   | 'keyword_match'
+  | 'interactive_reply'
+  | 'new_contact_created'
+  | 'conversation_assigned'
   | 'tag_added'
   | 'payment_received'
   | 'appointment_booked'
@@ -32,6 +39,8 @@ export type WorkflowTriggerEvent =
   | 'appointment_completed'
   | 'low_stock'
   | 'claim_overdue'
+  | 'custom_event'
+  | 'repeat_weekly'
   | 'manual';
 
 export interface WorkflowEventContext {
@@ -46,20 +55,86 @@ export interface WorkflowEventContext {
   [key: string]: any;
 }
 
-function interpolateText(template: string, customer: Partial<ICustomer>, vars: Record<string, any>): string {
-  if (!template || typeof template !== 'string') return '';
+function resolveNestedValue(source: any, rawPath: string): unknown {
+  if (!source || typeof source !== 'object' || !rawPath) return undefined;
+  const parts = rawPath.split('.').filter(Boolean);
+  let cursor: any = source;
+  for (const part of parts) {
+    if (cursor === null || cursor === undefined) return undefined;
+    if (cursor instanceof Map) {
+      cursor = cursor.get(part);
+    } else if (typeof cursor === 'object') {
+      cursor = cursor[part];
+    } else {
+      return undefined;
+    }
+  }
+  return cursor;
+}
+
+function resolveVariableExpression(
+  rawExpr: string,
+  customer: Partial<ICustomer>,
+  vars: Record<string, any>
+): unknown {
+  const key = String(rawExpr || '').replace(/^\{\{\s*|\s*\}\}$/g, '').trim();
+  if (!key) return undefined;
+  const k = key.toLowerCase();
   const fullName = (customer.name || 'Customer').trim();
   const firstName = fullName.split(/\s+/)[0] || fullName;
 
+  if (k === 'name') return fullName;
+  if (k === 'first_name') return firstName;
+  if (k === 'phone') return customer.phone || '';
+  if (k === 'email') return customer.email || '';
+
+  if (key.startsWith('customer.')) {
+    const sub = key.slice('customer.'.length);
+    if (sub.startsWith('customFields.')) {
+      const cfKey = sub.slice('customFields.'.length);
+      return customer.customFields instanceof Map
+        ? customer.customFields.get(cfKey)
+        : (customer.customFields as any)?.[cfKey];
+    }
+    return resolveNestedValue(customer, sub);
+  }
+
+  if (key.startsWith('customFields.')) {
+    const cfKey = key.slice('customFields.'.length);
+    return customer.customFields instanceof Map
+      ? customer.customFields.get(cfKey)
+      : (customer.customFields as any)?.[cfKey];
+  }
+
+  if (vars[key] !== undefined) return vars[key];
+  if (vars[k] !== undefined) return vars[k];
+
+  const nested = resolveNestedValue(vars, key);
+  if (nested !== undefined) return nested;
+
+  if (key.startsWith('vars.')) {
+    const stripped = key.slice('vars.'.length);
+    const strippedVal = resolveNestedValue(vars, stripped);
+    if (strippedVal !== undefined) return strippedVal;
+  }
+
+  return undefined;
+}
+
+function interpolateText(template: string, customer: Partial<ICustomer>, vars: Record<string, any>): string {
+  if (!template || typeof template !== 'string') return '';
+
   return template.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, key: string) => {
-    const k = key.toLowerCase();
-    if (k === 'name') return fullName;
-    if (k === 'first_name') return firstName;
-    if (k === 'phone') return customer.phone || '';
-    if (k === 'email') return customer.email || '';
-    if (vars[key] !== undefined) return String(vars[key]);
-    if (vars[k] !== undefined) return String(vars[k]);
-    return `{{${key}}}`;
+    const resolved = resolveVariableExpression(key, customer, vars);
+    if (resolved === undefined || resolved === null) return `{{${key}}}`;
+    if (typeof resolved === 'object' && !(resolved instanceof Date)) {
+      try {
+        return JSON.stringify(resolved);
+      } catch {
+        return String(resolved);
+      }
+    }
+    return String(resolved);
   });
 }
 
@@ -110,7 +185,8 @@ function evaluateCondition(
   const cfg = node.config || {};
   const rule = String(cfg.conditionRule || cfg.field || '').toLowerCase();
   const op = String(cfg.operator || 'equals').toLowerCase();
-  const expected = String(cfg.value || '').toLowerCase();
+  const expectedRaw = interpolateText(String(cfg.value ?? ''), customer, vars);
+  const expected = expectedRaw.toLowerCase();
 
   if (rule === 'window_24h' || rule === 'session_open') {
     const lastInbound = customer.lastMessageReceivedAt
@@ -164,22 +240,85 @@ function evaluateCondition(
     return Date.now() - lastMs >= hrs * 60 * 60 * 1000;
   }
 
-  const fieldKey = String(cfg.field || cfg.customFieldKey || rule);
+  if (rule === 'time_of_day') {
+    const tz = String(cfg.timezone || 'Asia/Kolkata').trim() || 'Asia/Kolkata';
+    let startStr = String(cfg.startTime || '').trim();
+    let endStr = String(cfg.endTime || '').trim();
+    if ((!startStr || !endStr) && typeof cfg.value === 'string' && cfg.value.includes('-')) {
+      const parts = cfg.value.split('-').map((p) => p.trim());
+      if (parts.length === 2) {
+        startStr = parts[0];
+        endStr = parts[1];
+      }
+    }
+    if (!/^\d{1,2}:\d{2}$/.test(startStr) || !/^\d{1,2}:\d{2}$/.test(endStr)) {
+      return false;
+    }
+    const padHHMM = (raw: string) => {
+      const [h, m] = raw.split(':');
+      return `${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
+    };
+    const startNorm = padHHMM(startStr);
+    const endNorm = padHHMM(endStr);
+    try {
+      const current = new Intl.DateTimeFormat('en-GB', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).format(new Date());
+      // Support overnight ranges such as 18:00-09:00
+      if (startNorm <= endNorm) {
+        return current >= startNorm && current <= endNorm;
+      }
+      return current >= startNorm || current <= endNorm;
+    } catch {
+      return false;
+    }
+  }
+
+  const rawField = String(cfg.field || cfg.variablePath || cfg.customFieldKey || cfg.conditionRule || '').trim();
+  const fieldKey = rawField.replace(/^\{\{\s*|\s*\}\}$/g, '').trim();
+  const resolvedVar = resolveVariableExpression(fieldKey, customer, vars);
   const customVal = customer.customFields?.get?.(fieldKey);
-  const actualVal = String(vars[fieldKey] ?? customVal ?? '').toLowerCase();
+  const actualRaw = resolvedVar !== undefined ? resolvedVar : customVal;
+  const actualVal = actualRaw !== undefined && actualRaw !== null ? String(actualRaw).toLowerCase() : '';
 
   if (op === 'contains') return actualVal.includes(expected);
   if (op === 'not_contains') return !actualVal.includes(expected);
   if (op === 'not_equals') return actualVal !== expected;
-  if (op === 'exists') return Boolean(actualVal);
+  if (op === 'exists') return actualRaw !== undefined && actualRaw !== null && actualVal !== '';
+  if (op === 'in') {
+    const list = expected.split(',').map((s) => s.trim()).filter(Boolean);
+    return list.includes(actualVal);
+  }
+  if (op === 'gt' || op === '>') return Number(actualRaw) > Number(expectedRaw);
+  if (op === 'gte' || op === '>=') return Number(actualRaw) >= Number(expectedRaw);
+  if (op === 'lt' || op === '<') return Number(actualRaw) < Number(expectedRaw);
+  if (op === 'lte' || op === '<=') return Number(actualRaw) <= Number(expectedRaw);
   return expected ? actualVal === expected : Boolean(actualVal);
 }
 
-function evaluateSwitchRoute(node: IWorkflowNode, incomingText: string, interactiveId?: string): string {
+function evaluateSwitchRoute(
+  node: IWorkflowNode,
+  incomingText: string,
+  interactiveId?: string,
+  customer?: Partial<ICustomer>,
+  vars?: Record<string, any>
+): string {
   const routes: Array<{ id?: string; keyword?: string; label?: string }> = Array.isArray(node.config?.routes)
     ? node.config.routes
     : [];
-  const textLower = (incomingText || '').trim().toLowerCase();
+  const sourceExpr = String(
+    node.config?.sourceVariable || node.config?.variable || node.config?.field || node.config?.expression || ''
+  ).trim();
+  let evaluatedSubject = incomingText || '';
+  if (sourceExpr && vars) {
+    const resolved = resolveVariableExpression(sourceExpr, customer || {}, vars);
+    evaluatedSubject = resolved !== undefined && resolved !== null ? String(resolved) : '';
+  }
+
+  const textLower = evaluatedSubject.trim().toLowerCase();
   const idLower = (interactiveId || '').trim().toLowerCase();
 
   for (let idx = 0; idx < routes.length; idx++) {
@@ -249,11 +388,29 @@ function computeDelayDate(node: IWorkflowNode): Date {
 function matchesTriggerNode(
   node: IWorkflowNode,
   eventType: WorkflowTriggerEvent,
-  context: WorkflowEventContext
+  context: WorkflowEventContext,
+  workflow?: IWorkflow
 ): boolean {
   if (node.category !== 'trigger') return false;
 
   if (eventType === 'manual') return true;
+
+  if (
+    eventType === 'custom_event' &&
+    (node.type === 'trigger_custom_event' || node.type === 'custom_event')
+  ) {
+    const configuredKey = String(
+      node.config?.customEventKey ||
+        node.config?.eventKey ||
+        workflow?.triggerConfig?.customEventKey ||
+        ''
+    )
+      .trim()
+      .toLowerCase();
+    const firedKey = String(context.customEventKey || context.eventKey || '').trim().toLowerCase();
+    if (!configuredKey) return Boolean(firedKey);
+    return configuredKey === firedKey;
+  }
 
   if (node.type === 'trigger_ctwa' && eventType === 'ctwa_lead') {
     const adFilter = String(node.config?.adId || '').trim();
@@ -286,8 +443,40 @@ function matchesTriggerNode(
     return list.some((kw) => {
       if (mode === 'exact') return text === kw;
       if (mode === 'starts_with') return text.startsWith(kw);
+      if (mode === 'word') {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|\\W)${escaped}(?:$|\\W)`, caseSensitive ? '' : 'i').test(rawText);
+      }
       return text.includes(kw);
     });
+  }
+
+  if (node.type === 'trigger_interactive_reply' && eventType === 'interactive_reply') {
+    const rawIds = String(node.config?.replyIds || '').trim();
+    if (!rawIds) return Boolean(context.interactiveId || context.interactiveTitle);
+    const allowed = rawIds
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const actualId = String(context.interactiveId || '').trim().toLowerCase();
+    const actualTitle = String(context.interactiveTitle || '').trim().toLowerCase();
+    return allowed.some((target) => target === actualId || target === actualTitle);
+  }
+
+  if (node.type === 'trigger_new_contact' && eventType === 'new_contact_created') {
+    const filterChannel = String(node.config?.sourceChannel || 'all').trim().toLowerCase();
+    if (!filterChannel || filterChannel === 'all') return true;
+    return String(context.sourceChannel || '').trim().toLowerCase() === filterChannel;
+  }
+
+  if (node.type === 'trigger_conversation_assigned' && eventType === 'conversation_assigned') {
+    const targetAgent = String(node.config?.assignedTo || '').trim();
+    if (targetAgent && String(context.assignedTo || '').trim() !== targetAgent) return false;
+    const targetQueue = String(node.config?.chatQueue || '').trim().toLowerCase();
+    if (targetQueue && String(context.chatQueue || '').trim().toLowerCase() !== targetQueue) {
+      return false;
+    }
+    return true;
   }
 
   if (node.type === 'trigger_message') {
@@ -381,10 +570,17 @@ async function advanceWorkflowRun(
         case 'trigger_ctwa':
         case 'trigger_keyword':
         case 'trigger_message':
+        case 'trigger_interactive_reply':
+        case 'trigger_new_contact':
+        case 'trigger_conversation_assigned':
         case 'trigger_tag_added':
         case 'trigger_payment':
         case 'trigger_inactive':
         case 'trigger_manual':
+        case 'trigger_custom_event':
+        case 'custom_event':
+        case 'trigger_repeat_weekly':
+        case 'repeat_weekly':
         case 'trigger_appointment_booked':
         case 'trigger_appointment_noshow':
         case 'trigger_appointment_completed':
@@ -676,7 +872,9 @@ async function advanceWorkflowRun(
           const routeId = evaluateSwitchRoute(
             currentNode,
             String(run.variables.incomingText || ''),
-            run.variables.interactiveId
+            run.variables.interactiveId,
+            customer,
+            run.variables
           );
           preferredHandle = routeId;
           stepDetail = `Matched switch route "${routeId}"`;
@@ -766,7 +964,11 @@ async function advanceWorkflowRun(
 
         case 'add_tag': {
           const mode = currentNode.config?.action === 'remove' ? 'remove' : 'add';
-          const rawTags = String(currentNode.config?.tagName || currentNode.config?.tags || '');
+          const rawTags = interpolateText(
+            String(currentNode.config?.tagName || currentNode.config?.tags || ''),
+            customer,
+            run.variables
+          );
           const tagList = rawTags.split(/[,;]/).map(normalizeTag).filter(Boolean);
           if (tagList.length > 0) {
             const existing = new Set((customer.tags || []).map((t) => t.toLowerCase()));
@@ -786,6 +988,147 @@ async function advanceWorkflowRun(
           } else {
             stepDetail = 'No label specified';
           }
+          break;
+        }
+
+        case 'remove_tag': {
+          const rawTags = interpolateText(
+            String(currentNode.config?.tagName || currentNode.config?.tags || currentNode.config?.tag || ''),
+            customer,
+            run.variables
+          );
+          const tagList = rawTags.split(/[,;]/).map(normalizeTag).filter(Boolean);
+          if (tagList.length > 0) {
+            const removeSet = new Set(tagList);
+            customer.tags = (customer.tags || []).filter((t) => !removeSet.has(t.toLowerCase()));
+            await customer.save();
+            await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+              customerId: customer._id,
+              customer
+            });
+            stepDetail = `Removed label(s): ${tagList.join(', ')}`;
+          } else {
+            stepDetail = 'No label specified';
+          }
+          break;
+        }
+
+        case 'update_custom_field': {
+          const cfKey = String(
+            currentNode.config?.customFieldKey || currentNode.config?.fieldKey || currentNode.config?.key || ''
+          ).trim();
+          if (!cfKey) {
+            stepDetail = 'Custom field key missing';
+            break;
+          }
+          const rawVal =
+            currentNode.config?.customFieldValue ??
+            currentNode.config?.fieldValue ??
+            currentNode.config?.value ??
+            '';
+          const cfVal = typeof rawVal === 'string' ? interpolateText(rawVal, customer, run.variables) : rawVal;
+          if (!customer.customFields) customer.customFields = new Map();
+          customer.customFields.set(cfKey, cfVal);
+          customer.markModified('customFields');
+          await customer.save();
+          run.variables = {
+            ...(run.variables || {}),
+            [cfKey]: cfVal,
+          };
+          run.markModified('variables');
+          await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+            customerId: customer._id,
+            customer
+          });
+          stepDetail = `Updated custom field ${cfKey}=${cfVal}`;
+          break;
+        }
+
+        case 'add_to_broadcast_group': {
+          const groupId = String(currentNode.config?.broadcastGroupId || currentNode.config?.groupId || '').trim();
+          if (!groupId || !mongoose.Types.ObjectId.isValid(groupId)) {
+            throw new Error('Add to Broadcast Group step requires a valid broadcastGroupId.');
+          }
+          const updatedGroup = await BroadcastGroup.findOneAndUpdate(
+            { _id: new mongoose.Types.ObjectId(groupId), tenantId: tenant._id },
+            { $addToSet: { customerIds: customer._id } },
+            { new: true }
+          );
+          if (!updatedGroup) {
+            throw new Error(`Broadcast group ${groupId} not found.`);
+          }
+          stepDetail = `Added contact to broadcast group "${updatedGroup.name}"`;
+          break;
+        }
+
+        case 'close_conversation': {
+          customer.chatStatus = 'resolved';
+          customer.needsReply = false;
+          customer.slaBreached = false;
+          const nextLeadStage = String(currentNode.config?.leadStage || '').trim();
+          if (nextLeadStage) customer.leadStage = nextLeadStage;
+          await customer.save();
+
+          const resolutionNote = String(currentNode.config?.resolutionNote || currentNode.config?.note || '').trim();
+          if (resolutionNote) {
+            await Message.create({
+              tenantId: tenant._id,
+              customerId: customer._id,
+              senderType: 'system',
+              senderName: 'Automation Studio',
+              direction: 'outbound',
+              isInternalNote: true,
+              messageType: 'text',
+              status: 'sent',
+              content: interpolateText(resolutionNote, customer, run.variables)
+            });
+          }
+          await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+            customerId: customer._id,
+            customer
+          });
+          stepDetail = 'Closed conversation (status=resolved)';
+          break;
+        }
+
+        case 'fire_custom_event': {
+          const eventKey = interpolateText(
+            String(currentNode.config?.customEventKey || currentNode.config?.eventKey || ''),
+            customer,
+            run.variables
+          )
+            .trim()
+            .toLowerCase();
+          if (!eventKey) {
+            throw new Error('Fire Custom Event step requires an eventKey.');
+          }
+          const depth = Number(run.variables?._customEventDepth || 0);
+          if (depth >= 3) {
+            stepDetail = `Skipped firing "${eventKey}" (max nested custom event depth reached)`;
+            break;
+          }
+
+          let eventProps: Record<string, any> = {};
+          const rawProps = currentNode.config?.properties;
+          if (rawProps && typeof rawProps === 'object' && !Array.isArray(rawProps)) {
+            eventProps = { ...rawProps };
+          } else if (typeof rawProps === 'string' && rawProps.trim()) {
+            try {
+              const parsed = JSON.parse(interpolateText(rawProps, customer, run.variables));
+              if (parsed && typeof parsed === 'object') eventProps = parsed;
+            } catch {
+              // ignore malformed optional JSON properties
+            }
+          }
+
+          const fireRes = await fireCustomEvent(tenant._id.toString(), eventKey, {
+            customerId: customer._id.toString(),
+            phone: customer.phone,
+            properties: eventProps,
+            vertical: workflow.vertical,
+            _customEventDepth: depth + 1,
+          });
+          stepDetail = `Fired custom event "${eventKey}" (triggered ${fireRes.workflowsTriggered} workflow(s))`;
           break;
         }
 
@@ -830,6 +1173,7 @@ async function advanceWorkflowRun(
 
         case 'assign_agent': {
           const queueName = String(currentNode.config?.chatQueue || '').trim();
+          const assignMode = String(currentNode.config?.assignMode || '').trim().toLowerCase();
           const agentId = String(currentNode.config?.assignedTo || '').trim();
           const muteMins = Number(currentNode.config?.botMuteMinutes || 0);
           const notes: string[] = [];
@@ -838,7 +1182,15 @@ async function advanceWorkflowRun(
             customer.chatQueue = queueName;
             notes.push(`queue "${queueName}"`);
           }
-          if (agentId && mongoose.Types.ObjectId.isValid(agentId)) {
+          if (assignMode === 'round_robin') {
+            const rrAgent = await pickRoundRobinHandoffAgent(tenant);
+            if (rrAgent) {
+              customer.assignedTo = rrAgent._id;
+              notes.push(`round-robin (${rrAgent.name})`);
+            } else {
+              notes.push('round-robin (no active staff found)');
+            }
+          } else if (assignMode !== 'queue_only' && agentId && mongoose.Types.ObjectId.isValid(agentId)) {
             customer.assignedTo = new mongoose.Types.ObjectId(agentId);
             notes.push(`agent ${agentId}`);
           }
@@ -1029,29 +1381,62 @@ async function advanceWorkflowRun(
             throw lastErr;
           }
 
-          const saveResponseAs = String(currentNode.config?.saveResponseAs || '').trim();
-          if (saveResponseAs && /^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(saveResponseAs)) {
-            const rawData = response?.data;
-            let storedValue: unknown = rawData;
-            if (typeof rawData === 'string') {
-              storedValue = rawData.slice(0, 2000);
-            } else if (rawData !== undefined && rawData !== null) {
+          const rawData = response?.data;
+          let parsedResponse: any = rawData;
+          if (typeof rawData === 'string') {
+            const trimmedRaw = rawData.trim();
+            if (
+              (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')) ||
+              (trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']'))
+            ) {
               try {
-                const serialized = JSON.stringify(rawData);
-                storedValue = serialized.length > 8192 ? serialized.slice(0, 2000) : rawData;
+                parsedResponse = JSON.parse(trimmedRaw);
               } catch {
-                storedValue = String(rawData).slice(0, 2000);
+                parsedResponse = rawData.slice(0, 4000);
               }
+            } else {
+              parsedResponse = rawData.slice(0, 4000);
             }
-            run.variables = {
-              ...(run.variables || {}),
-              [saveResponseAs]: storedValue
-            };
-            run.markModified('variables');
+          } else if (rawData !== undefined && rawData !== null) {
+            try {
+              const serialized = JSON.stringify(rawData);
+              if (serialized.length > 16384) {
+                parsedResponse = serialized.slice(0, 4000);
+              }
+            } catch {
+              parsedResponse = String(rawData).slice(0, 4000);
+            }
           }
 
+          const rawResponseVar = String(
+            (currentNode as any).data?.responseVariable ||
+              currentNode.config?.responseVariable ||
+              currentNode.config?.saveResponseAs ||
+              'webhook'
+          ).trim();
+          const responseVarKey = /^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(rawResponseVar)
+            ? rawResponseVar
+            : 'webhook';
+          const existingVarsMap =
+            run.variables?.vars && typeof run.variables.vars === 'object' ? run.variables.vars : {};
+          const legacySaveAs = String(currentNode.config?.saveResponseAs || '').trim();
+          const validLegacySaveAs = /^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(legacySaveAs)
+            ? legacySaveAs
+            : '';
+
+          run.variables = {
+            ...(run.variables || {}),
+            lastWebhookResponse: parsedResponse,
+            vars: {
+              ...existingVarsMap,
+              [responseVarKey]: parsedResponse,
+            },
+            ...(validLegacySaveAs ? { [validLegacySaveAs]: parsedResponse } : {}),
+          };
+          run.markModified('variables');
+
           const retryNote = maxRetries > 0 ? ` (retries capped ${maxRetries})` : '';
-          stepDetail = `${method} webhook delivered to ${validatedUrl.hostname}${saveResponseAs ? ` -> saved {{${saveResponseAs}}}` : ''}${retryNote}`;
+          stepDetail = `${method} webhook delivered to ${validatedUrl.hostname} -> saved {{vars.${responseVarKey}}}${retryNote}`;
           break;
         }
 
@@ -1217,7 +1602,20 @@ export async function triggerWorkflowsForEvent(
 
   let triggered = 0;
   for (const wf of workflows) {
-    const matchingTriggers = wf.nodes.filter((n) => matchesTriggerNode(n, eventType, resolvedCtx));
+    let matchingTriggers = wf.nodes.filter((n) => matchesTriggerNode(n, eventType, resolvedCtx, wf));
+    if (
+      matchingTriggers.length === 0 &&
+      eventType === 'custom_event' &&
+      wf.triggerType === 'custom_event' &&
+      wf.nodes.length > 0
+    ) {
+      const topKey = String(wf.triggerConfig?.customEventKey || '').trim().toLowerCase();
+      const firedKey = String(resolvedCtx.customEventKey || resolvedCtx.eventKey || '').trim().toLowerCase();
+      if (topKey && topKey === firedKey) {
+        const startNode = wf.nodes.find((n) => n.category === 'trigger') || wf.nodes[0];
+        if (startNode) matchingTriggers = [startNode];
+      }
+    }
     if (matchingTriggers.length === 0) continue;
 
     // Respect optional re-entry guard when customer already has an active run for this workflow
@@ -1384,7 +1782,8 @@ export async function resumeDelayedWorkflowStep(
 export async function enrollContactsInWorkflow(
   tenantId: string,
   workflowId: string,
-  customerIds: string[]
+  customerIds: string[],
+  options?: { triggerEvent?: string; variables?: Record<string, any> }
 ): Promise<{ enrolledCount: number; skippedCount: number }> {
   const [wf, tenant] = await Promise.all([
     Workflow.findOne({ _id: workflowId, tenantId: new mongoose.Types.ObjectId(tenantId) }),
@@ -1404,6 +1803,7 @@ export async function enrollContactsInWorkflow(
 
   let enrolledCount = 0;
   let skippedCount = 0;
+  const triggerEvent = options?.triggerEvent || 'manual';
 
   for (const customer of customers) {
     if (customer.optOut) {
@@ -1418,10 +1818,14 @@ export async function enrollContactsInWorkflow(
       customerId: customer._id,
       customerName: customer.name,
       customerPhone: customer.phone,
-      triggerEvent: 'manual',
+      triggerEvent,
       status: 'running',
       currentNodeId: startNode.id,
-      variables: { incomingText: 'Manual enrollment', paymentStatus: 'unpaid' },
+      variables: {
+        incomingText: triggerEvent === 'repeat_weekly' ? 'Weekly scheduled run' : 'Manual enrollment',
+        paymentStatus: 'unpaid',
+        ...(options?.variables || {}),
+      },
       steps: []
     });
 
@@ -1430,6 +1834,103 @@ export async function enrollContactsInWorkflow(
   }
 
   return { enrolledCount, skippedCount };
+}
+
+export async function fireCustomEvent(
+  tenantId: string,
+  eventKey: string,
+  payload: {
+    customerId?: string;
+    phone?: string;
+    customerName?: string;
+    properties?: Record<string, any>;
+    vertical?: string;
+    _customEventDepth?: number;
+  } = {}
+): Promise<{
+  eventKey: string;
+  customEventId?: string;
+  customerId?: string;
+  workflowsTriggered: number;
+}> {
+  if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+    throw Object.assign(new Error('Valid tenantId is required.'), { status: 400 });
+  }
+  const normalizedKey = String(eventKey || '').trim().toLowerCase();
+  if (!normalizedKey) {
+    throw Object.assign(new Error('eventKey is required.'), { status: 400 });
+  }
+
+  const tId = new mongoose.Types.ObjectId(tenantId);
+  const now = new Date();
+
+  const customEventDoc = await CustomEvent.findOneAndUpdate(
+    { tenantId: tId, key: normalizedKey },
+    {
+      $inc: { triggerCount: 1 },
+      $set: { lastFiredAt: now },
+    },
+    { new: true }
+  );
+
+  let customer: ICustomer | null = null;
+  if (payload.customerId && mongoose.Types.ObjectId.isValid(payload.customerId)) {
+    customer = await Customer.findOne({
+      _id: new mongoose.Types.ObjectId(payload.customerId),
+      tenantId: tId,
+      isDeleted: { $ne: true },
+    });
+  } else if (payload.phone) {
+    const clean = String(payload.phone).trim().replace(/[^0-9+]/g, '');
+    const digits = clean.replace(/[^0-9]/g, '');
+    if (digits.length >= 8) {
+      const normPhone = clean.startsWith('+')
+        ? `+${digits}`
+        : digits.length === 10
+        ? `+91${digits}`
+        : `+${digits}`;
+      const candidates = Array.from(new Set([normPhone, digits, clean]));
+      customer = await Customer.findOne({ tenantId: tId, phone: { $in: candidates }, isDeleted: { $ne: true } });
+      if (!customer) {
+        customer = await Customer.create({
+          tenantId: tId,
+          phone: normPhone,
+          name: String(payload.customerName || normPhone).trim(),
+          chatStatus: 'open',
+          leadStage: 'new_lead',
+          lastInteraction: now,
+        });
+      }
+    }
+  }
+
+  const properties = payload.properties && typeof payload.properties === 'object' ? payload.properties : {};
+  const workflowsTriggered = await triggerWorkflowsForEvent(tenantId, 'custom_event', customer, {
+    customEventKey: normalizedKey,
+    eventKey: normalizedKey,
+    properties,
+    ...properties,
+    phone: customer?.phone || payload.phone,
+    vertical: payload.vertical,
+    _customEventDepth: payload._customEventDepth ?? 0,
+  });
+
+  await dispatchOutboundWebhook(tenantId, 'CUSTOM_EVENT_FIRED', {
+    eventKey: normalizedKey,
+    customEventId: customEventDoc?._id?.toString(),
+    customerId: customer?._id?.toString(),
+    phone: customer?.phone || payload.phone,
+    properties,
+    workflowsTriggered,
+    firedAt: now.toISOString(),
+  }).catch(() => {});
+
+  return {
+    eventKey: normalizedKey,
+    customEventId: customEventDoc?._id?.toString(),
+    customerId: customer?._id?.toString(),
+    workflowsTriggered,
+  };
 }
 
 /**
@@ -1582,7 +2083,7 @@ export function simulateWorkflowGraph(
     }
 
     if (current.type === 'send_text') {
-      const msg = interpolateText(current.config?.message || 'Hello {{name}}', sampleCustomer, vars);
+      const msg = interpolateText(current.config?.message || current.config?.text || 'Hello {{name}}', sampleCustomer, vars);
       chatPreview.push({ direction: 'outbound', sender: 'Bot', text: msg, nodeId: current.id });
       note = msg;
     } else if (current.type === 'send_media') {
@@ -1645,11 +2146,15 @@ export function simulateWorkflowGraph(
     } else if (current.type === 'condition') {
       const truthy = options.conditionResult ?? false;
       preferredHandle = truthy ? 'true' : 'false';
-      note = `Evaluated to ${truthy ? 'TRUE' : 'FALSE'}`;
+      const isTimeWindow = String(current.config?.conditionRule || '').toLowerCase() === 'time_of_day';
+      const windowLabel = isTimeWindow
+        ? ` (${String(current.config?.startTime || '18:00')}–${String(current.config?.endTime || '09:00')})`
+        : '';
+      note = `Evaluated${windowLabel} to ${truthy ? 'TRUE' : 'FALSE'}`;
       chatPreview.push({
         direction: 'system',
         sender: 'Engine',
-        text: `${current.label}: ${truthy ? 'TRUE branch' : 'FALSE branch'}`,
+        text: `${current.label}${windowLabel}: ${truthy ? 'TRUE branch' : 'FALSE branch'}`,
         nodeId: current.id
       });
     } else if (current.type === 'working_hours') {
@@ -1663,7 +2168,7 @@ export function simulateWorkflowGraph(
         nodeId: current.id
       });
     } else if (current.type === 'multi_switch') {
-      preferredHandle = evaluateSwitchRoute(current, vars.incomingText);
+      preferredHandle = evaluateSwitchRoute(current, vars.incomingText, undefined, sampleCustomer, vars);
       note = `Matched route "${preferredHandle}"`;
       chatPreview.push({ direction: 'system', sender: 'Engine', text: note, nodeId: current.id });
     } else if (current.type === 'time_delay' || current.type === 'delay') {
@@ -1677,8 +2182,31 @@ export function simulateWorkflowGraph(
     } else if (current.type === 'add_tag') {
       note = `${current.config?.action === 'remove' ? 'Removed' : 'Applied'} label: ${current.config?.tagName || 'tag'}`;
       chatPreview.push({ direction: 'system', sender: 'CRM', text: note, nodeId: current.id });
+    } else if (current.type === 'remove_tag') {
+      note = `Removed label: ${current.config?.tagName || current.config?.tags || current.config?.tag || 'tag'}`;
+      chatPreview.push({ direction: 'system', sender: 'CRM', text: note, nodeId: current.id });
+    } else if (current.type === 'update_custom_field') {
+      const cfKey = String(current.config?.customFieldKey || current.config?.fieldKey || current.config?.key || 'field').trim();
+      const cfVal = interpolateText(String(current.config?.customFieldValue ?? current.config?.fieldValue ?? current.config?.value ?? ''), sampleCustomer, vars);
+      vars[cfKey] = cfVal;
+      note = `Updated ${cfKey} = ${cfVal}`;
+      chatPreview.push({ direction: 'system', sender: 'CRM', text: note, nodeId: current.id });
+    } else if (current.type === 'add_to_broadcast_group') {
+      note = `Added contact to broadcast group (${current.config?.broadcastGroupId || current.config?.groupId || 'group'})`;
+      chatPreview.push({ direction: 'system', sender: 'CRM', text: note, nodeId: current.id });
+    } else if (current.type === 'close_conversation') {
+      note = 'Closed conversation (status = resolved)';
+      chatPreview.push({ direction: 'system', sender: 'CRM', text: note, nodeId: current.id });
+    } else if (current.type === 'fire_custom_event') {
+      const evKey = String(current.config?.customEventKey || current.config?.eventKey || 'event').trim();
+      note = `Fired custom event "${evKey}"`;
+      chatPreview.push({ direction: 'system', sender: 'Event', text: note, nodeId: current.id });
     } else if (current.type === 'assign_agent') {
-      note = `Assigned (${current.config?.chatQueue || 'staff member'})${current.config?.botMuteMinutes ? `, bot muted ${current.config.botMuteMinutes}m` : ''}`;
+      const targetDesc =
+        current.config?.assignMode === 'round_robin'
+          ? `Round Robin${current.config?.chatQueue ? ` · ${current.config.chatQueue}` : ''}`
+          : current.config?.chatQueue || 'staff member';
+      note = `Assigned (${targetDesc})${current.config?.botMuteMinutes ? `, bot muted ${current.config.botMuteMinutes}m` : ''}`;
       chatPreview.push({ direction: 'system', sender: 'Routing', text: note, nodeId: current.id });
     } else if (current.type === 'capi_milestone' || current.type === 'capi_event') {
       note = `Meta CAPI ${current.config?.eventName || 'Lead'} (${current.config?.currency || 'INR'} ${current.config?.value || 0})`;
@@ -1716,11 +2244,20 @@ export function simulateWorkflowGraph(
       const renderedBody = current.config?.customBodyJson
         ? interpolateText(String(current.config.customBodyJson), sampleCustomer, vars)
         : undefined;
-      const saveKey = String(current.config?.saveResponseAs || '').trim();
-      if (saveKey) {
-        vars[saveKey] = { simulated: true, ok: true };
+      const rawVarKey = String(
+        (current as any).data?.responseVariable ||
+          current.config?.responseVariable ||
+          current.config?.saveResponseAs ||
+          'webhook'
+      ).trim();
+      const saveKey = /^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(rawVarKey) ? rawVarKey : 'webhook';
+      const simPayload = { simulated: true, ok: true, status: 'ok' };
+      vars.lastWebhookResponse = simPayload;
+      vars.vars = { ...(vars.vars || {}), [saveKey]: simPayload };
+      if (current.config?.saveResponseAs) {
+        vars[String(current.config.saveResponseAs).trim()] = simPayload;
       }
-      note = `${current.config?.method || 'POST'} ${current.config?.url}${renderedBody ? ' with custom payload' : ''}${saveKey ? ` -> {{${saveKey}}}` : ''}`;
+      note = `${current.config?.method || 'POST'} ${current.config?.url}${renderedBody ? ' with custom payload' : ''} -> {{vars.${saveKey}}}`;
       chatPreview.push({ direction: 'system', sender: 'Webhook', text: note, nodeId: current.id });
     } else if (current.type === 'payment_razorpay' || current.type === 'payment_link') {
       const amt = current.config?.amount || '1500';

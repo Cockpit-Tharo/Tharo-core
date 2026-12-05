@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Search, Users, X, Sparkles, AlertCircle } from 'lucide-react';
 import { Customer, Tenant, WhatsAppGroup } from '@/types';
 import { apiClient } from '@/lib/api';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 
 interface CreateGroupModalProps {
   isOpen: boolean;
@@ -41,6 +42,7 @@ export function CreateGroupModal({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [sendInvitesNow, setSendInvitesNow] = useState(true);
+  const [joinApprovalMode, setJoinApprovalMode] = useState<'auto_approve' | 'approval_required'>('auto_approve');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -106,6 +108,7 @@ export function CreateGroupModal({
               description: description.trim() || undefined,
               customerIds: selectedIds,
               sendInvitesNow,
+              joinApprovalMode,
             }
           : {
               tenantId: tenant.id,
@@ -113,6 +116,7 @@ export function CreateGroupModal({
               description: description.trim() || undefined,
               segmentTag: selectedSegment,
               sendInvitesNow,
+              joinApprovalMode,
             };
 
       const res = await apiClient<{
@@ -125,8 +129,8 @@ export function CreateGroupModal({
 
       onCreated(res.group, res.invitedCount || 0);
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to create WhatsApp group.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Failed to create WhatsApp group.');
     } finally {
       setIsSubmitting(false);
     }
@@ -162,6 +166,7 @@ export function CreateGroupModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
+            data-tahoe-tooltip="Close"
             className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -257,15 +262,26 @@ export function CreateGroupModal({
 
             {mode === 'contacts' ? (
               <div className="rounded-2xl border border-slate-200/80 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] p-2.5 space-y-2">
-                <div className="salon-tahoe-search-well h-8 rounded-xl px-2.5 flex items-center gap-2">
+                <div className="relative salon-tahoe-search-well h-8 rounded-xl px-2.5 flex items-center gap-2">
                   <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search contacts..."
-                    className="w-full bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                    placeholder="Search contacts"
+                    className={`w-full bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none ${searchQuery ? 'pr-5' : ''}`}
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      data-tahoe-tooltip="Clear search"
+                      className="w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-2.5 h-2.5 stroke-[2.5]" />
+                    </button>
+                  )}
                 </div>
                 <div className="max-h-[168px] overflow-y-auto space-y-1 pr-0.5">
                   {filteredCustomers.map((c) => {
@@ -340,6 +356,32 @@ export function CreateGroupModal({
                 )}
               </div>
             )}
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[11.5px] font-medium text-slate-700 dark:text-zinc-300">
+                Member Join Approval
+              </label>
+              <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                {joinApprovalMode === 'approval_required'
+                  ? 'Admin approves link requests'
+                  : 'Invitees join immediately'}
+              </span>
+            </div>
+            <SalonSegmentedControl
+              layoutId="create-group-join-approval"
+              ariaLabel="Join approval mode"
+              compact={false}
+              equalWidth={true}
+              className="w-full"
+              value={joinApprovalMode}
+              onChange={(val) => setJoinApprovalMode(val)}
+              options={[
+                { value: 'auto_approve', label: 'Auto Approve' },
+                { value: 'approval_required', label: 'Approval Required' },
+              ]}
+            />
           </div>
 
           <label className="flex items-center gap-2 text-[11.5px] text-slate-700 dark:text-zinc-300 cursor-pointer pt-0.5">

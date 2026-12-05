@@ -7,7 +7,7 @@ export type CallSentiment =
   | 'HIGH_BUYING_INTENT'
   | 'URGENT_ESCALATION';
 
-export type CallMode = 'twilio' | 'plivo' | 'manual';
+export type CallMode = 'twilio' | 'plivo' | 'manual' | 'whatsapp_voip';
 export type CallChannel = 'TWILIO_PSTN' | 'PLIVO_WEBRTC' | 'PLIVO_SIM_BRIDGE' | 'WHATSAPP_CALLING' | 'MANUAL_PHONE' | 'MANUAL_UPLOAD';
 export type CallTranscriptionStatus = 'none' | 'pending' | 'processing' | 'completed' | 'failed';
 export type CallOutcome =
@@ -74,7 +74,7 @@ const CallRecordSchema = new Schema<ICallRecord>(
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', index: true },
     phone: { type: String, required: true, trim: true, index: true },
     contactName: { type: String, trim: true },
-    mode: { type: String, enum: ['twilio', 'plivo', 'manual'], required: true, index: true },
+    mode: { type: String, enum: ['twilio', 'plivo', 'manual', 'whatsapp_voip'], required: true, index: true },
     channel: {
       type: String,
       enum: ['TWILIO_PSTN', 'PLIVO_WEBRTC', 'PLIVO_SIM_BRIDGE', 'WHATSAPP_CALLING', 'MANUAL_PHONE', 'MANUAL_UPLOAD'],

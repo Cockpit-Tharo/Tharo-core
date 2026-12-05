@@ -101,6 +101,17 @@ export interface WorkflowNodeConfig {
   serviceCategory?: string;
   thresholdDays?: number;
   minStockRatio?: number;
+  weekdays?: number[];
+  timeHHMM?: string;
+  broadcastGroupId?: string;
+  tagFilter?: string;
+  customEventKey?: string;
+  responseVariable?: string;
+  resolutionNote?: string;
+  properties?: string | Record<string, unknown>;
+  assignMode?: 'specific' | 'round_robin' | 'queue_only';
+  replyIds?: string;
+  sourceChannel?: string;
   [key: string]: unknown;
 }
 
@@ -200,6 +211,7 @@ export interface WorkflowDocument {
   name: string;
   description?: string;
   triggerType: string;
+  triggerConfig?: Record<string, unknown>;
   enabled: boolean;
   nodes: WorkflowNodeData[];
   edges: WorkflowEdgeData[];
@@ -211,6 +223,29 @@ export interface WorkflowDocument {
   };
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface CustomEventDefinition {
+  _id: string;
+  name: string;
+  key: string;
+  description?: string;
+  propertiesSchema?: Record<string, unknown>;
+  triggerCount?: number;
+  lastFiredAt?: string;
+  createdAt?: string;
+}
+
+export interface WorkflowFunnelStep {
+  nodeId: string;
+  nodeLabel: string;
+  nodeType: string;
+  enteredCount: number;
+  completedCount: number;
+  failedCount: number;
+  waitingCount: number;
+  dropOffRate: number;
+  avgDurationMs: number;
 }
 
 export interface WorkflowRunStep {
@@ -331,7 +366,31 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     label: 'Inbound Message',
     subtitle: 'Runs on new customer message or first touch',
     accentBg: 'bg-emerald-600',
-    defaultConfig: { onlyFirstMessage: true }
+    defaultConfig: { onlyFirstMessage: false }
+  },
+  {
+    type: 'trigger_interactive_reply',
+    category: 'trigger',
+    label: 'Button / List Reply',
+    subtitle: 'Runs when customer taps a WhatsApp button or list option',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { replyIds: '' }
+  },
+  {
+    type: 'trigger_new_contact',
+    category: 'trigger',
+    label: 'New Contact Created',
+    subtitle: 'Fires when a new lead or contact is added to CRM',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { sourceChannel: 'all' }
+  },
+  {
+    type: 'trigger_conversation_assigned',
+    category: 'trigger',
+    label: 'Conversation Assigned',
+    subtitle: 'Fires when a chat is assigned to an agent or queue',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { assignedTo: '', chatQueue: '' }
   },
   {
     type: 'trigger_tag_added',
@@ -356,6 +415,28 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     subtitle: 'Run on demand from Contacts or Chats drawer',
     accentBg: 'bg-emerald-600',
     defaultConfig: { allowManualEnrollment: true }
+  },
+  {
+    type: 'trigger_repeat_weekly',
+    category: 'trigger',
+    label: 'Repeat Weekly Schedule',
+    subtitle: 'Runs automatically on selected weekdays and time',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {
+      weekdays: [1, 3, 5],
+      timeHHMM: '10:00',
+      timezone: 'Asia/Kolkata',
+      broadcastGroupId: '',
+      tagFilter: ''
+    }
+  },
+  {
+    type: 'trigger_custom_event',
+    category: 'trigger',
+    label: 'Custom Event Trigger',
+    subtitle: 'Fires when a registered custom event is emitted',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { customEventKey: '' }
   },
   {
     type: 'appointment_booked',
@@ -542,6 +623,46 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     defaultConfig: { action: 'add', tagName: 'qualified-lead' }
   },
   {
+    type: 'remove_tag',
+    category: 'crm',
+    label: 'Remove Label',
+    subtitle: 'Strip specific CRM labels from the contact profile',
+    accentBg: 'bg-rose-600',
+    defaultConfig: { tagName: '' }
+  },
+  {
+    type: 'update_custom_field',
+    category: 'crm',
+    label: 'Update Custom Field',
+    subtitle: 'Set a custom contact profile field and workflow variable',
+    accentBg: 'bg-rose-600',
+    defaultConfig: { customFieldKey: '', customFieldValue: '' }
+  },
+  {
+    type: 'add_to_broadcast_group',
+    category: 'crm',
+    label: 'Add to Broadcast Group',
+    subtitle: 'Enroll contact into a static broadcast recipient group',
+    accentBg: 'bg-rose-600',
+    defaultConfig: { broadcastGroupId: '' }
+  },
+  {
+    type: 'close_conversation',
+    category: 'crm',
+    label: 'Close Conversation',
+    subtitle: 'Resolve chat, clear SLA alert, and log optional note',
+    accentBg: 'bg-rose-600',
+    defaultConfig: { leadStage: '', resolutionNote: '' }
+  },
+  {
+    type: 'fire_custom_event',
+    category: 'crm',
+    label: 'Fire Custom Event',
+    subtitle: 'Emit a custom event to trigger downstream workflows',
+    accentBg: 'bg-rose-600',
+    defaultConfig: { customEventKey: '', properties: '' }
+  },
+  {
     type: 'update_status',
     category: 'crm',
     label: 'Update Chat Status',
@@ -552,10 +673,10 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
   {
     type: 'assign_agent',
     category: 'crm',
-    label: 'Route to Team Queue',
-    subtitle: 'Assign conversation to Billing, Sales, or Triage queue',
+    label: 'Assign Agent / Team Queue',
+    subtitle: 'Route via Round Robin, specific teammate, or desk queue',
     accentBg: 'bg-rose-600',
-    defaultConfig: { chatQueue: 'sales_desk' }
+    defaultConfig: { assignMode: 'round_robin', chatQueue: 'sales_desk' }
   },
   {
     type: 'internal_note',
@@ -603,7 +724,14 @@ export function getPaletteDef(type: string): PaletteNodeDef {
     trigger_appointment_noshow: 'appointment_noshow',
     trigger_appointment_completed: 'appointment_completed',
     trigger_low_stock: 'low_stock',
-    trigger_claim_overdue: 'claim_overdue'
+    trigger_claim_overdue: 'claim_overdue',
+    repeat_weekly: 'trigger_repeat_weekly',
+    custom_event: 'trigger_custom_event',
+    interactive_reply: 'trigger_interactive_reply',
+    new_contact_created: 'trigger_new_contact',
+    conversation_assigned: 'trigger_conversation_assigned',
+    first_inbound_message: 'trigger_message',
+    new_message_received: 'trigger_message'
   };
   const resolved = aliasMap[type] || type;
   return (
@@ -685,6 +813,18 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
       return cfg.keywords ? `Matches: ${cfg.keywords}` : 'No keywords configured';
     case 'trigger_message':
       return cfg.onlyFirstMessage ? 'First inbound message only' : 'Every inbound message';
+    case 'trigger_interactive_reply':
+      return cfg.replyIds ? `Button / List IDs: ${cfg.replyIds}` : 'Any button or list reply';
+    case 'trigger_new_contact':
+      return cfg.sourceChannel && cfg.sourceChannel !== 'all'
+        ? `Source: ${cfg.sourceChannel}`
+        : 'When any new contact is created';
+    case 'trigger_conversation_assigned':
+      return cfg.chatQueue
+        ? `Assigned to queue: ${cfg.chatQueue}`
+        : cfg.assignedTo
+        ? 'Assigned to selected staff'
+        : 'When assigned to any teammate';
     case 'trigger_tag_added':
       return cfg.tagName ? `When labeled: ${cfg.tagName}` : 'Any newly applied label';
     case 'trigger_payment':
@@ -695,6 +835,18 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
       return `After ${cfg.inactiveHours || 24}h of inactivity`;
     case 'trigger_manual':
       return 'Launchable from Contacts & Chats';
+    case 'trigger_repeat_weekly':
+    case 'repeat_weekly': {
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const days =
+        Array.isArray(cfg.weekdays) && cfg.weekdays.length > 0
+          ? cfg.weekdays.map((d) => dayNames[Number(d)] ?? String(d)).join(', ')
+          : 'No days selected';
+      return `${days} at ${cfg.timeHHMM || '10:00'} (${cfg.timezone || 'Asia/Kolkata'})`;
+    }
+    case 'trigger_custom_event':
+    case 'custom_event':
+      return cfg.customEventKey ? `Event: ${cfg.customEventKey}` : 'Select custom event key';
     case 'appointment_booked':
       return cfg.doctorName ? `Booked with ${cfg.doctorName}` : 'On new dental appointment booking';
     case 'appointment_noshow':
@@ -726,6 +878,8 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
         ? `Check contact has label "${cfg.tagName || cfg.value || ''}"`
         : cfg.conditionRule === 'advance_paid'
         ? 'Check advance deposit paid'
+        : cfg.conditionRule === 'time_of_day'
+        ? `Time window ${cfg.startTime || cfg.value || '18:00-09:00'} (${cfg.timezone || 'Asia/Kolkata'})`
         : `Rule: ${cfg.conditionRule || 'custom'} ${cfg.operator || 'equals'} ${cfg.value || ''}`;
     case 'multi_switch': {
       const count = Array.isArray(cfg.routes) ? cfg.routes.length : 0;
@@ -748,17 +902,32 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
       return 'Ends branch execution cleanly';
     case 'add_tag':
       return `${cfg.action === 'remove' ? 'Remove' : 'Add'} label: ${cfg.tagName || 'unconfigured'}`;
+    case 'remove_tag':
+      return cfg.tagName || cfg.tags ? `Remove label: ${cfg.tagName || cfg.tags}` : 'Configure label to remove';
+    case 'update_custom_field':
+      return cfg.customFieldKey
+        ? `${cfg.customFieldKey} = ${cfg.customFieldValue ?? ''}`
+        : 'Set custom field key and value';
+    case 'add_to_broadcast_group':
+      return cfg.broadcastGroupId ? `Group: ${cfg.broadcastGroupId}` : 'Select broadcast group';
+    case 'close_conversation':
+      return cfg.leadStage ? `Resolve chat · Stage: ${cfg.leadStage}` : 'Resolve chat and clear SLA';
+    case 'fire_custom_event':
+      return cfg.customEventKey ? `Fire: ${cfg.customEventKey}` : 'Configure custom event key';
     case 'update_status':
     case 'update_stage':
       return cfg.leadStage
         ? `Stage: ${cfg.leadStage}${cfg.chatStatus ? ` · ${cfg.chatStatus}` : ''}`
         : `Set chat status: ${cfg.chatStatus || 'resolved'}`;
     case 'assign_agent':
+      if (cfg.assignMode === 'round_robin') {
+        return `Round Robin${cfg.chatQueue ? ` · ${cfg.chatQueue}` : ''}`;
+      }
       return cfg.chatQueue
         ? `Assign: ${cfg.chatQueue}${cfg.botMuteMinutes ? ` (mute ${cfg.botMuteMinutes}m)` : ''}`
         : cfg.assignedTo
         ? 'Assign to staff member'
-        : 'Select target team queue';
+        : 'Select target agent or Round Robin';
     case 'internal_note':
       return cfg.note || 'Internal team timeline alert';
     case 'payment_razorpay':
@@ -1607,6 +1776,93 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     edges: [
       { id: 'e_co1', source: 'n_co_tr', target: 'n_co_assign', sourceHandle: 'default' },
       { id: 'e_co2', source: 'n_co_assign', target: 'n_co_note', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_welcome_first_touch',
+    name: 'Welcome First-Touch & Auto-Tag',
+    category: 'Acquisition',
+    description: 'Greets first-time inbound WhatsApp contacts automatically and tags them as a new inquiry.',
+    triggerType: 'first_message',
+    nodes: [
+      {
+        id: 'n_wf_tr',
+        type: 'trigger_message',
+        category: 'trigger',
+        label: 'Inbound Message',
+        position: { x: 80, y: 180 },
+        config: { onlyFirstMessage: true }
+      },
+      {
+        id: 'n_wf_msg',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Welcome Reply',
+        position: { x: 400, y: 180 },
+        config: {
+          message: 'Hi {{first_name}}! Welcome to our desk — how can we help you today?'
+        }
+      },
+      {
+        id: 'n_wf_tag',
+        type: 'add_tag',
+        category: 'crm',
+        label: 'Add New Inquiry Label',
+        position: { x: 720, y: 180 },
+        config: { tagName: 'new-inquiry' }
+      }
+    ],
+    edges: [
+      { id: 'e_wf1', source: 'n_wf_tr', target: 'n_wf_msg', sourceHandle: 'default' },
+      { id: 'e_wf2', source: 'n_wf_msg', target: 'n_wf_tag', sourceHandle: 'default' }
+    ]
+  },
+  {
+    id: 'starter_lead_qualifier_rr',
+    name: 'Lead Qualifier & Round-Robin Assign',
+    category: 'CRM & Support',
+    description: 'Detects pricing/booking keywords (whole-word), acknowledges the lead, waits 10 min, and assigns active staff via Round Robin.',
+    triggerType: 'keyword_match',
+    nodes: [
+      {
+        id: 'n_lq_tr',
+        type: 'trigger_keyword',
+        category: 'trigger',
+        label: 'Keyword Intent Match',
+        position: { x: 80, y: 180 },
+        config: { keywords: 'price, pricing, quote, book', matchMode: 'word' }
+      },
+      {
+        id: 'n_lq_msg',
+        type: 'send_text',
+        category: 'messaging',
+        label: 'Send Quick Acknowledgement',
+        position: { x: 380, y: 180 },
+        config: {
+          message: 'Thanks {{first_name}}! Sharing our confirmed options and connecting a specialist right away.'
+        }
+      },
+      {
+        id: 'n_lq_wait',
+        type: 'time_delay',
+        category: 'logic',
+        label: 'Wait 10 Minutes',
+        position: { x: 680, y: 180 },
+        config: { duration: 10, unit: 'minutes' }
+      },
+      {
+        id: 'n_lq_assign',
+        type: 'assign_agent',
+        category: 'crm',
+        label: 'Round-Robin Specialist Assign',
+        position: { x: 980, y: 180 },
+        config: { assignMode: 'round_robin', chatQueue: 'sales_desk' }
+      }
+    ],
+    edges: [
+      { id: 'e_lq1', source: 'n_lq_tr', target: 'n_lq_msg', sourceHandle: 'default' },
+      { id: 'e_lq2', source: 'n_lq_msg', target: 'n_lq_wait', sourceHandle: 'default' },
+      { id: 'e_lq3', source: 'n_lq_wait', target: 'n_lq_assign', sourceHandle: 'default' }
     ]
   }
 ];

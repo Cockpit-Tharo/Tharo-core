@@ -53,7 +53,7 @@ interface FloatingNavRailProps {
   onOpenSystemLogs?: () => void;
   onOpenEditWidgets?: () => void;
   onOpenProfile?: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (options?: { focusSearch?: boolean }) => void;
 }
 
 export interface OSDefinition {
@@ -783,13 +783,30 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             <button
               type="button"
               onClick={() => {
+                onOpenSettings?.({ focusSearch: true });
+                onCloseMobile();
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+            >
+              <Search className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+              <span className="text-[13px] font-medium">Search Settings</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 onOpenSettings?.();
                 onCloseMobile();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+              className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
             >
-              <Settings className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-              <span className="text-[13px] font-medium">Settings & Branches ({branches.length})</span>
+              <span className="flex items-center gap-2.5">
+                <Settings className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                <span className="text-[13px] font-medium">Settings</span>
+              </span>
+              <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
+                {branches.length} {branches.length === 1 ? 'location' : 'locations'}
+              </span>
             </button>
 
             <button

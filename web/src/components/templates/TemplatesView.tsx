@@ -31,6 +31,7 @@ import {
   ListChecks,
   PanelLeftClose,
   BookOpen,
+  Pencil,
 } from 'lucide-react';
 import { MetaTemplate, Tenant, Customer, TabType } from '@/types';
 import { apiClient } from '@/lib/api';
@@ -261,7 +262,9 @@ const subscribeAuthRole = (callback: () => void) => {
 };
 
 function getTemplateEstimatedFee(category?: MetaTemplate['category']): string {
-  return category === 'MARKETING' ? '₹0.85' : '₹0.15';
+  if (category === 'MARKETING') return '₹0.85';
+  if (category === 'UTILITY') return '₹0.40';
+  return '₹0.15';
 }
 
 function getStatusBadgeMeta(status?: MetaTemplate['status']): {
@@ -382,6 +385,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
   const [templateToClone, setTemplateToClone] = useState<MetaTemplate | null>(null);
+  const [templateToEdit, setTemplateToEdit] = useState<MetaTemplate | null>(null);
   const [templateNotice, setTemplateNotice] = useState<TemplateNoticeState | null>(null);
 
   // Two-Step Destructive Morph Delete State
@@ -823,7 +827,19 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       showNotice('Workspace is still loading. Try again in a moment.', 'warning');
       return;
     }
+    setTemplateToEdit(null);
     setTemplateToClone(tpl);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleEditTemplate = (tpl: MetaTemplate, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!tenant?.slug) {
+      showNotice('Workspace is still loading. Try again in a moment.', 'warning');
+      return;
+    }
+    setTemplateToClone(null);
+    setTemplateToEdit(tpl);
     setIsCreateModalOpen(true);
   };
 
@@ -1233,6 +1249,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     disabled={!tenant?.slug}
                     onClick={() => {
                       setTemplateToClone(null);
+                      setTemplateToEdit(null);
                       setIsCreateModalOpen(true);
                     }}
                   />
@@ -1275,6 +1292,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       disabled={!tenant?.slug}
                       onClick={() => {
                         setTemplateToClone(null);
+                        setTemplateToEdit(null);
                         setIsCreateModalOpen(true);
                       }}
                       className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
@@ -1435,6 +1453,15 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   </button>
 
                                   <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleEditTemplate(tpl, e)}
+                                      aria-label={`Edit ${tpl.displayName || tpl.name}`}
+                                      data-tahoe-tooltip="Edit template"
+                                      className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
                                     {isPendingDelete ? (
                                       <div
                                         data-delete-confirm-group="true"
@@ -1646,6 +1673,19 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               )}
+                            </RoleGuard>
+
+                            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                              <button
+                                type="button"
+                                onClick={(e) => handleEditTemplate(tpl, e)}
+                                aria-label={`Edit ${tpl.displayName || tpl.name}`}
+                                data-tahoe-tooltip="Edit template"
+                                className="h-7 px-2 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 bg-slate-900/[0.06] dark:bg-white/[0.09] text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.1] dark:hover:bg-white/[0.15] transition cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3 shrink-0" />
+                                <span>Edit</span>
+                              </button>
                             </RoleGuard>
 
                             <button
@@ -2020,25 +2060,37 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           />
         </div>
 
-        {/* Create / Clone Template Tahoe Floating Glass Sheet */}
+        {/* Create / Clone / Edit Template Tahoe Floating Glass Sheet */}
         {isCreateModalOpen && tenant?.slug && (
           <CreateTemplateModal
             tenantSlug={tenant.slug}
             templateToClone={templateToClone}
+            templateToEdit={templateToEdit}
             onClose={() => {
               setIsCreateModalOpen(false);
               setTemplateToClone(null);
+              setTemplateToEdit(null);
             }}
             onSuccess={async (result) => {
               setIsCreateModalOpen(false);
               setTemplateToClone(null);
+              setTemplateToEdit(null);
               await fetchTemplates();
               if (result?.categoryWarning) {
                 showNotice(result.categoryWarning, 'warning');
+              } else if (result?.edited) {
+                showNotice(
+                  result.liveMetaUpdated
+                    ? 'Template updated and synced with Meta.'
+                    : 'Template updated.',
+                  'success'
+                );
               } else {
                 showNotice('Template saved and submitted to Meta.', 'success');
               }
-              emitWorkspaceAction('template_created');
+              if (!result?.edited) {
+                emitWorkspaceAction('template_created');
+              }
               window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
             }}
           />
