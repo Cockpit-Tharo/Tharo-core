@@ -469,6 +469,35 @@ select:focus-visible,
     inset 0 -1px 0 rgba(255, 255, 255, 0.05);
 }
 
+/* macOS 26 Tahoe / Golden Gate Optical Liquid Glass Mobile Floating Dock */
+.tahoe-golden-gate-dock {
+  background-color: rgba(248, 250, 252, 0.93);
+  backdrop-filter: blur(40px) saturate(165%);
+  -webkit-backdrop-filter: blur(40px) saturate(165%);
+  transform: translateZ(0);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow:
+    0 16px 40px -10px rgba(15, 23, 42, 0.24),
+    0 2px 8px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 1px 0 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+}
+
+.dark .tahoe-golden-gate-dock {
+  background-color: rgba(14, 15, 20, 0.93);
+  backdrop-filter: blur(40px) saturate(165%);
+  -webkit-backdrop-filter: blur(40px) saturate(165%);
+  transform: translateZ(0);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 18px 44px -8px rgba(0, 0, 0, 0.74),
+    0 2px 8px rgba(0, 0, 0, 0.38),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.26),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
 /* macOS 26 Tahoe Layer-4 Optical Liquid Glass Segmented Control */
 .salon-tahoe-track {
   background-color: rgba(15, 23, 42, 0.06);
@@ -919,11 +948,13 @@ select:focus-visible,
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .salon-liquid-glass {
+  .salon-liquid-glass,
+  .tahoe-golden-gate-dock {
     background-color: rgba(255, 255, 255, 0.97);
   }
 
-  .dark .salon-liquid-glass {
+  .dark .salon-liquid-glass,
+  .dark .tahoe-golden-gate-dock {
     background-color: rgba(28, 28, 34, 0.97);
   }
 
@@ -982,14 +1013,16 @@ select:focus-visible,
 
 @media (prefers-reduced-transparency: reduce),
 (prefers-contrast: more) {
-  .salon-liquid-glass {
+  .salon-liquid-glass,
+  .tahoe-golden-gate-dock {
     background-color: #ffffff;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     border-color: rgba(15, 23, 42, 0.22);
   }
 
-  .dark .salon-liquid-glass {
+  .dark .salon-liquid-glass,
+  .dark .tahoe-golden-gate-dock {
     background-color: #1c1c20;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;

@@ -23,8 +23,7 @@ import {
   MessageSquare,
   Users,
   FileText,
-  Megaphone,
-  Check
+  Megaphone
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -50,15 +49,16 @@ interface HeaderProps {
   onHomeClick?: () => void;
   onBack?: () => void;
   onNavigateSubTab?: (verticalId: string, subTab: string) => void;
+  isNotificationOpen?: boolean;
   isPipoOpen?: boolean;
   onTogglePipo?: () => void;
 }
 
 const WHATSAPP_TABS: { id: TabType; label: string }[] = [
   { id: 'chats', label: 'Chats' },
+  { id: 'broadcast', label: 'Broadcast' },
   { id: 'contacts', label: 'Contacts' },
-  { id: 'templates', label: 'Templates' },
-  { id: 'broadcast', label: 'Broadcast' }
+  { id: 'templates', label: 'Templates' }
 ];
 
 const TahoeWhatsAppAppIcon: React.FC<{ isDarkMode?: boolean; className?: string }> = ({
@@ -149,6 +149,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
   onOpenBilling,
   onNavigateSubTab,
+  isNotificationOpen = false,
   isPipoOpen = false,
   onTogglePipo
 }) => {
@@ -189,8 +190,6 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [searchAnchorEl, setSearchAnchorEl] = useState<HTMLDivElement | null>(null);
   const [walletAnchorEl, setWalletAnchorEl] = useState<HTMLButtonElement | null>(null);
-  const [waButtonAnchorEl, setWaButtonAnchorEl] = useState<HTMLButtonElement | null>(null);
-  const [isMobileWaMenuOpen, setIsMobileWaMenuOpen] = useState(false);
   const inlineSearchInputRef = useRef<HTMLInputElement>(null);
 
   const { activeVertical } = useBranch();
@@ -286,10 +285,6 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const toggleWhatsAppPill = () => {
-    if (!isDesktopSearchBar) {
-      setIsMobileWaMenuOpen((prev) => !prev);
-      return;
-    }
     setIsWhatsAppExpanded((prev) => !prev);
   };
 
@@ -346,109 +341,44 @@ export const Header: React.FC<HeaderProps> = ({
     <header
       aria-label="Platform Toolbar"
       data-testid="platform-top-bar"
-      className={`w-full h-[46px] px-2.5 sm:px-3.5 flex items-center justify-between gap-2 shrink-0 select-none z-30 ${
+      className={`w-full h-[54px] sm:h-[46px] px-2.5 sm:px-3.5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 select-none z-30 ${
         isDarkMode ? styles.topBarDark : styles.topBarLight
       }`}
     >
       {/* Leading Group: Mobile Trigger + WhatsApp Collapsible Pill + Partition + Automate / Connectors */}
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
         {/* Mobile & Tablet Features Drawer Trigger */}
         <button
           type="button"
           onClick={() => setIsWorkspaceOpen(true)}
-          className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="lg:hidden w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           title="Open Navigation"
           aria-label="Open Navigation"
         >
-          <Menu className="w-4 h-4" />
+          <Menu className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
         </button>
 
         {/* WhatsApp Toggle Icon + Inline Collapsible Segmented Capsule */}
-        <div className="flex items-center gap-1.5 shrink-0 pr-0.5">
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
-            ref={setWaButtonAnchorEl}
             type="button"
             onClick={toggleWhatsAppPill}
-            aria-expanded={!isDesktopSearchBar ? isMobileWaMenuOpen : isWhatsAppExpanded}
-            aria-label={
-              !isDesktopSearchBar
-                ? 'Open WhatsApp Suite'
-                : isWhatsAppExpanded
-                ? 'Collapse WhatsApp suite'
-                : 'Expand WhatsApp suite'
-            }
-            title={
-              !isDesktopSearchBar
-                ? 'WhatsApp Suite (Chats, Contacts, Templates, Broadcast)'
-                : isWhatsAppExpanded
-                ? 'Collapse WhatsApp tools'
-                : 'Expand WhatsApp tools'
-            }
+            aria-expanded={isWhatsAppExpanded}
+            aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
+            title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
             data-testid="whatsapp-pill-toggle"
-            className={`w-[30px] h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
+            className={`w-[34px] h-[34px] sm:w-[30px] sm:h-[30px] rounded-[9.5px] sm:rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
               isDarkMode
                 ? 'shadow-[0_3px_10px_-2px_rgba(0,0,0,0.68)]'
                 : 'shadow-[0_2px_7px_-1px_rgba(20,182,78,0.36)]'
             } ${
-              isWhatsAppExpanded || isWhatsAppTabActive || isMobileWaMenuOpen
+              isWhatsAppExpanded || isWhatsAppTabActive
                 ? 'opacity-100'
                 : 'opacity-90 hover:opacity-100'
             }`}
           >
-            <TahoeWhatsAppAppIcon isDarkMode={isDarkMode} className="w-[30px] h-[30px]" />
+            <TahoeWhatsAppAppIcon isDarkMode={isDarkMode} className="w-full h-full" />
           </button>
-
-          {/* Phone (< 640px) WhatsApp Suite Popover Menu */}
-          <TahoeAnchoredPopover
-            open={isMobileWaMenuOpen && !isDesktopSearchBar}
-            onClose={() => setIsMobileWaMenuOpen(false)}
-            anchorEl={waButtonAnchorEl}
-            preferredPlacement="bottom-start"
-            width={232}
-            mobileMode="popover"
-            showArrow
-            zIndex={265}
-            role="menu"
-            ariaLabel="WhatsApp Suite"
-            className="p-2 space-y-1"
-          >
-            <div className="px-2 pt-0.5 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-              WhatsApp Suite
-            </div>
-            {WHATSAPP_TABS.map((tab) => {
-              const isActive = activeTab === tab.id;
-              const IconComp =
-                tab.id === 'chats'
-                  ? MessageSquare
-                  : tab.id === 'contacts'
-                  ? Users
-                  : tab.id === 'templates'
-                  ? FileText
-                  : Megaphone;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onTabChange(tab.id);
-                    setIsMobileWaMenuOpen(false);
-                  }}
-                  className={`w-full min-h-[40px] px-2.5 rounded-xl flex items-center justify-between gap-2.5 text-[12.5px] transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-[#25D366]/14 text-[#008069] dark:text-[#25D366] font-semibold'
-                      : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] font-medium'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <IconComp className="w-4 h-4 shrink-0" />
-                    <span>{tab.label}</span>
-                  </span>
-                  {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
-                </button>
-              );
-            })}
-          </TahoeAnchoredPopover>
 
           <AnimatePresence initial={false}>
             {isWhatsAppExpanded && (
@@ -458,7 +388,7 @@ export const Header: React.FC<HeaderProps> = ({
                 animate={{ width: 'auto', opacity: 1 }}
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="overflow-hidden shrink-0 hidden sm:flex"
+                className="overflow-hidden min-w-0 shrink-0 flex"
                 data-testid="whatsapp-segmented-pill"
               >
                 <div
@@ -470,15 +400,25 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   {WHATSAPP_TABS.map((tab) => {
                     const isActive = activeTab === tab.id;
+                    const IconComp =
+                      tab.id === 'chats'
+                        ? MessageSquare
+                        : tab.id === 'contacts'
+                        ? Users
+                        : tab.id === 'templates'
+                        ? FileText
+                        : Megaphone;
                     return (
                       <button
                         key={tab.id}
                         type="button"
                         role="tab"
                         aria-selected={isActive}
+                        aria-label={tab.label}
+                        data-tahoe-tooltip={tab.label}
                         onClick={() => onTabChange(tab.id)}
                         data-testid={`top-tab-${tab.id}`}
-                        className={`relative px-2.5 lg:px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                        className={`relative w-9 h-8 sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                           isActive
                             ? isDarkMode
                               ? 'text-white font-semibold'
@@ -497,7 +437,14 @@ export const Header: React.FC<HeaderProps> = ({
                             }`}
                           />
                         )}
-                        <span className="relative z-10">{tab.label}</span>
+                        <span className="relative z-10 flex items-center justify-center">
+                          <IconComp
+                            className={`w-4 h-4 sm:hidden ${
+                              isActive ? 'text-[#008069] dark:text-[#25D366]' : ''
+                            }`}
+                          />
+                          <span className="hidden sm:inline">{tab.label}</span>
+                        </span>
                       </button>
                     );
                   })}
@@ -556,8 +503,8 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Trailing Group (Exact Order): Wallet -> Suggestions -> Search -> Pipo AI -> Notifications */}
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-        {/* 1. Wallet (Hover-expanding credit readout + Connected Anchored Popover) */}
+      <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+        {/* 1. Wallet (Desktop/Tablet only; phones access Wallet cleanly inside Instagram-style Profile menu) */}
         <button
           ref={setWalletAnchorEl}
           type="button"
@@ -566,7 +513,7 @@ export const Header: React.FC<HeaderProps> = ({
           aria-haspopup="dialog"
           aria-label="Wallet and Credits"
           data-testid="topbar-wallet-btn"
-          className={`${actionPillClass(isWalletOpen)} px-2 group`}
+          className={`${actionPillClass(isWalletOpen)} hidden sm:flex px-2 group`}
         >
           <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 sm:group-hover:max-w-[110px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5">
@@ -723,13 +670,13 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </TahoeAnchoredPopover>
 
-        {/* 2. Suggestions (Hover-expanding pill) */}
+        {/* 2. Suggestions (Desktop/Tablet only; phones show Suggestions in the fixed bottom dock) */}
         <button
           type="button"
           onClick={() => onTabChange('suggestions')}
           aria-label="Suggestions"
           data-testid="topbar-suggestions-btn"
-          className={`${actionPillClass(activeTab === 'suggestions')} px-2 group`}
+          className={`${actionPillClass(activeTab === 'suggestions')} hidden sm:flex px-2 group`}
         >
           <Sparkles className="w-4 h-4 shrink-0" />
           <span
@@ -789,9 +736,9 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Search workspace (⌘K)"
               aria-expanded={isSearchOpen}
               data-testid="topbar-search-btn"
-              className={`${actionPillClass(isSearchOpen)} px-2 group`}
+              className={`${actionPillClass(isSearchOpen)} w-9 h-9 sm:w-auto sm:h-8 px-0 sm:px-2 justify-center group`}
             >
-              <Search className="w-4 h-4 shrink-0" />
+              <Search className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
               <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 sm:group-hover:max-w-[76px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5">
                 Search
               </span>
@@ -828,21 +775,25 @@ export const Header: React.FC<HeaderProps> = ({
           aria-label="Toggle Pipo AI Assistant"
           title="Pipo AI Copilot (Alt+V)"
           data-testid="topbar-pipo-btn"
-          className={`${actionPillClass(isPipoOpen)} w-8 justify-center`}
+          className={`${actionPillClass(isPipoOpen)} w-9 h-9 sm:w-8 sm:h-8 justify-center`}
         >
-          <PipoAIIcon isRotated={isPipoOpen} className="w-4 h-4 shrink-0" />
+          <PipoAIIcon isRotated={isPipoOpen} className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
         </button>
 
-        {/* 5. Notifications Bell */}
+        {/* 5. Notifications Bell (yields cleanly while NotificationDrawer overlays this exact spot) */}
         <button
           type="button"
           onClick={onOpenNotifications}
           aria-label="Notifications"
+          aria-hidden={isNotificationOpen || undefined}
+          tabIndex={isNotificationOpen ? -1 : undefined}
           title="Notification Centre"
           data-testid="topbar-notifications-btn"
-          className={`${actionPillClass(false)} w-8 justify-center relative`}
+          className={`${actionPillClass(false)} w-9 h-9 sm:w-8 sm:h-8 justify-center relative transition-opacity duration-100 ${
+            isNotificationOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
         >
-          <Bell className="w-4 h-4 shrink-0" />
+          <Bell className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
           {unreadNotificationCount > 0 && (
             <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[9.5px] font-semibold rounded-full flex items-center justify-center tabular-nums">
               {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}

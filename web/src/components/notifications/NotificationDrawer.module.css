@@ -235,6 +235,114 @@
   }
 }
 
+/*
+ * Mobile & Coarse-Touch GPU Fast Path:
+ * Desktop keeps the full 5-layer optical backdrop-filter + 2-axis intersection feather.
+ * On phones/coarse touch, compositing 20+ nested 36px card blurs inside an animating
+ * drawer stalls Safari/Chrome WebKit. Switching to crisp elevated solid-tinted surfaces
+ * with layout/style containment keeps drawer open, swipe, and scroll locked at 60/120fps.
+ */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .trayGlassDark,
+  .trayGlassLight {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+    -webkit-mask-composite: initial;
+    mask-composite: add;
+    border-radius: 28px;
+  }
+
+  .trayGlassDark {
+    background-color: rgba(16, 17, 22, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 22px 54px -10px rgba(0, 0, 0, 0.72);
+  }
+
+  .trayGlassLight {
+    background-color: rgba(244, 246, 250, 0.96);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow: 0 22px 54px -12px rgba(15, 23, 42, 0.22);
+  }
+
+  .cardGlassDarkUnread,
+  .cardGlassDarkRead,
+  .cardGlassLightUnread,
+  .cardGlassLightRead,
+  .pillGlassDark,
+  .pillGlassLight,
+  .segmentedTrackDark,
+  .segmentedTrackLight {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    contain: layout style;
+  }
+
+  .cardGlassDarkUnread {
+    background-color: rgba(34, 35, 42, 0.98);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+      0 6px 16px rgba(0, 0, 0, 0.24);
+  }
+
+  .cardGlassDarkRead {
+    background-color: rgba(27, 28, 34, 0.95);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
+      0 4px 12px rgba(0, 0, 0, 0.18);
+  }
+
+  .cardGlassLightUnread {
+    background-color: rgba(255, 255, 255, 0.99);
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.07),
+      0 5px 14px rgba(15, 23, 42, 0.07);
+  }
+
+  .cardGlassLightRead {
+    background-color: rgba(255, 255, 255, 0.88);
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.06),
+      0 3px 10px rgba(15, 23, 42, 0.045);
+  }
+
+  .pillGlassDark {
+    background-color: rgba(48, 50, 60, 0.96);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+
+  .pillGlassLight {
+    background-color: rgba(255, 255, 255, 0.98);
+    border-color: rgba(15, 23, 42, 0.1);
+  }
+
+  .segmentedTrackDark {
+    background-color: rgba(255, 255, 255, 0.09);
+  }
+
+  .segmentedTrackLight {
+    background-color: rgba(15, 23, 42, 0.06);
+  }
+
+  .scrollViewport,
+  .scrollViewport[data-scroll-top='true'][data-scroll-bottom='false'],
+  .scrollViewport[data-scroll-top='false'][data-scroll-bottom='true'],
+  .scrollViewport[data-scroll-top='true'][data-scroll-bottom='true'] {
+    -webkit-mask-image: none;
+    mask-image: none;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Phones (< 640px): remove top-left corner [X] button in favor of horizontal swipe-to-dismiss */
+@media (max-width: 639px) {
+  .cardWrapper::before,
+  .cornerDismiss {
+    display: none !important;
+  }
+}
+
 /* Accessibility & Compositor Fallbacks */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .trayGlassDark { background-color: rgba(20, 20, 24, 0.88); }

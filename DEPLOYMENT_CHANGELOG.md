@@ -4408,6 +4408,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 162. Mobile Navigation Architecture, Golden Gate Floating Dock, Full-Page Profile & Notification Center Mobile Polish
+* **Author / Contributor**: Himank Lalani
+* **Date**: 05 December 2026
+* **What was added**:
+  * **Phone Top Bar & WhatsApp Capsule (`web/src/components/layout/Header.tsx`, `web/src/app/page.tsx`)**:
+    * Sized phone (`< 640px`) upper bar cleanly to `h-[54px]` (`px-2.5`) with unclipped `w-[34px] h-[34px]` WhatsApp toggle, icon-only WhatsApp segmented capsule (`Chats · Broadcast · Contacts · Templates`, `w-9 h-8`, `16px` SVGs) using `overflow-hidden` to eliminate toggle animation flash, and compact `w-9 h-9` Search / Pipo AI / Notification Bell triggers.
+    * Passed `isNotificationOpen` from `page.tsx` to `Header` so the top-bar Bell yields cleanly (`opacity-0 pointer-events-none`) while the Notification Center is open.
+  * **Full-Page Mobile Profile (`web/src/components/layout/MobileProfileView.tsx`, `web/src/types/index.ts`)**:
+    * Added `'profile'` to `TabType` and built `MobileProfileView`—an Instagram-style full-page account hub featuring profile hero + online/offline status toggle, live `/api/pipo/quota` Wallet & Credits overview, 2×2 quick toggles (Appearance, OS Switcher, Pipo AI, Audit Logs), and searchable 9-category Settings explorer.
+  * **Golden Gate Optical Liquid Glass Floating Bottom Dock (`web/src/app/globals.css`, `web/src/app/page.tsx`, `web/src/components/layout/MobileProfileView.tsx`, `web/src/components/connectors/ConnectorsView.tsx`)**:
+    * Converted the 4-tab mobile dock (`Automate · Connect · Suggestions · Profile`) to a `fixed` floating overlay (`h-[62px] p-[5px] rounded-full`, `z-30`) over the full-bleed `<main>` canvas so workspace backgrounds flow seamlessly underneath and around the capsule, with added bottom scroll clearance (`pb-28` / `pb-24`) on mobile views.
+    * Styled `.tahoe-golden-gate-dock` with high-density frosted Regular Glass (`rgba(248, 250, 252, 0.93)` light / `rgba(14, 15, 20, 0.93)` dark, `blur(40px) saturate(165%)`), top-left specular bevels, accessibility fallbacks, and a continuous GPU-accelerated `grid-cols-4` sliding active pill (`x` spring).
+  * **Directional Mobile Swipe & Smooth Page Transitions (`web/src/app/page.tsx`)**:
+    * Added guarded touch-swipe navigation across `MOBILE_WA_SWIPE_ORDER` (`chats ↔ broadcast ↔ contacts ↔ templates`) and `MOBILE_DOCK_SWIPE_ORDER` (`automation ↔ connectors ↔ suggestions ↔ profile`), paired with GPU `translate3d` directional view transitions inside a persistently mounted `<main>`.
+  * **Notification Center & Alert Panels Mobile UX (`web/src/components/notifications/NotificationDrawer.tsx`, `NotificationDrawer.module.css`, `NextStepPopup.tsx`, `NextStepPopup.module.css`, `ClientResolutionAlertBanner.tsx`)**:
+    * Eliminated severe mobile GPU lag by scoping `@media (max-width: 767px), (hover: none) and (pointer: coarse)` elevated matte surfaces without stacked `backdrop-filter: blur(36px)` layers or 2-axis `mask-composite` on phones (preserving desktop 5-layer Liquid Glass 1:1).
+    * Added horizontal swipe-to-switch filter tabs (`All ↔ Chats ↔ SLA ↔ System`) and swipe-left/right-to-dismiss on individual cards (`!isStackSummary`) with live finger tracking and smooth slot collapse, while requiring stacks to be expanded first (with `28px` mobile `Show less` + `[×]` stack-clear controls).
+    * Removed top-left corner `[×]` badges on `< 640px` phones, removed the redundant phone top-right Bell (`hidden sm:flex`), balanced uniform `px-3.5 pt-3.5` header/list margins, swapped `<Sparkles />` (sample notification) left and `<X />` close right on phones, and upgraded open/close/stack-accordion/alert-banner transitions.
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npm run build` (Next.js `16.4.6` Turbopack) -> **0 TypeScript errors, `10/10` static pages built (`exit 0`)**.
+* **Why it was added**:
+  * Delivers native-feeling phone ergonomics, 60/120fps Notification Center performance, full-bleed Golden Gate dock aesthetics, and thumb-friendly swipe/dismiss gestures without compromising desktop macOS 26 Tahoe craft.
+* **Decision Rationale**:
+  * Isolating mobile GPU optimizations via media queries preserves the full 5-layer optical Liquid Glass on desktop, while using `position: fixed` for the dock and a persistent `grid-cols-4` GPU `translate3d` slider guarantees seamless background continuity and jitter-free pill motion.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

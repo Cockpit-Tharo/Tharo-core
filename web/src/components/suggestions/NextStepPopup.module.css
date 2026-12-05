@@ -117,6 +117,31 @@
   }
 }
 
+/* Mobile GPU fast path: crisp warm elevated surface without heavy animated backdrop blur */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .surfaceGlass,
+  .pillGlass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .surfaceGlass {
+    background-color: rgba(255, 250, 232, 0.98);
+  }
+
+  :global(.dark) .surfaceGlass {
+    background-color: rgba(36, 32, 24, 0.97);
+  }
+
+  .pillGlass {
+    background-color: rgba(255, 251, 236, 0.98);
+  }
+
+  :global(.dark) .pillGlass {
+    background-color: rgba(54, 47, 34, 0.98);
+  }
+}
+
 /* Fallback 1: Browsers without backdrop-filter support */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .surfaceGlass {

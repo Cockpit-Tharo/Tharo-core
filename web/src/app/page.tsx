@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { MotionConfig } from 'framer-motion';
+import { MotionConfig, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
@@ -41,6 +41,7 @@ import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
 import { EditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
 import { useDashboardWidgets } from '@/hooks/useDashboardWidgets';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
+import { MobileProfileView } from '@/components/layout/MobileProfileView';
 import { getVerticalConfig } from '@/config/verticals';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import {
@@ -68,6 +69,9 @@ function GlobalUpgradePlanModal() {
   return <UpgradePlanModal isOpen={isUpgradeModalOpen} onClose={closeUpgradeModal} />;
 }
 
+const MOBILE_WA_SWIPE_ORDER: TabType[] = ['chats', 'broadcast', 'contacts', 'templates'];
+const MOBILE_DOCK_SWIPE_ORDER: TabType[] = ['automation', 'connectors', 'suggestions', 'profile'];
+
 function HomeContent() {
   const {
     activeVertical,
@@ -81,9 +85,12 @@ function HomeContent() {
     canEditAuditLogs,
     activeDemoSize,
     setDemoSizeForOs,
-    applyBranchesAndStaffForSize
+    applyBranchesAndStaffForSize,
+    selectedPersona,
+    presenceStatus
   } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('chats');
+  const [tabSlideDir, setTabSlideDir] = useState<-1 | 0 | 1>(0);
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
   const [developerSubTab, setDeveloperSubTab] = useState<string>('dashboard');
@@ -106,6 +113,12 @@ function HomeContent() {
   const [isEditWidgetsOpen, setIsEditWidgetsOpen] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>(null);
   const [isPipoOpen, setIsPipoOpen] = useState(false);
+  const swipeGestureRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    blocked: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -268,12 +281,33 @@ function HomeContent() {
     });
   };
 
-  const handleNavigateTab = (newTab: TabType) => {
+  const handleNavigateTab = (newTab: TabType, explicitDir?: -1 | 0 | 1) => {
     if (newTab === 'suggestions') {
       suggestionsEngine.resetPopupSuppression();
       setIsNextStepDismissed(false);
     }
     if (newTab === activeTab) return;
+
+    let computedDir: -1 | 0 | 1 = 0;
+    if (explicitDir !== undefined) {
+      computedDir = explicitDir;
+    } else if (
+      MOBILE_WA_SWIPE_ORDER.includes(activeTab) &&
+      MOBILE_WA_SWIPE_ORDER.includes(newTab)
+    ) {
+      computedDir =
+        MOBILE_WA_SWIPE_ORDER.indexOf(newTab) > MOBILE_WA_SWIPE_ORDER.indexOf(activeTab) ? 1 : -1;
+    } else if (
+      MOBILE_DOCK_SWIPE_ORDER.includes(activeTab) &&
+      MOBILE_DOCK_SWIPE_ORDER.includes(newTab)
+    ) {
+      computedDir =
+        MOBILE_DOCK_SWIPE_ORDER.indexOf(newTab) > MOBILE_DOCK_SWIPE_ORDER.indexOf(activeTab)
+          ? 1
+          : -1;
+    }
+    setTabSlideDir(computedDir);
+
     const currentSub = getSubTabForVertical(activeVertical);
     pushNavState(activeVertical, activeTab, currentSub, activeCustomer);
     setActiveTab(newTab);
@@ -859,6 +893,7 @@ function HomeContent() {
           onToggleDarkMode={handleToggleTheme}
           isDarkMode={isDarkMode}
           onOpenNotifications={() => setIsNotificationOpen((prev) => !prev)}
+          isNotificationOpen={isNotificationOpen}
           unreadNotificationCount={notificationManager.unreadCount}
           onOpenProfile={() => setIsProfileOpen(true)}
           onOpenSettings={(section, opts) => {
@@ -928,10 +963,105 @@ function HomeContent() {
           <main
             id="tharo-bento-viewport"
             data-pipo-open={isPipoOpen ? 'true' : 'false'}
-            key={activeTab}
+            onTouchStart={(e) => {
+              if (typeof window === 'undefined' || window.innerWidth >= 1024 || e.touches.length !== 1) {
+                swipeGestureRef.current = null;
+                return;
+              }
+              const overlayOpen =
+                isSettingsOpen ||
+                isProfileOpen ||
+                isNotificationOpen ||
+                isSystemLogsOpen ||
+                isEditWidgetsOpen ||
+                isWorkspaceOpen ||
+                isPipoOpen ||
+                activeUtilityPanel !== null;
+              const insideChatThread = activeTab === 'chats' && activeCustomer !== null;
+              const inSwipeGroup =
+                MOBILE_WA_SWIPE_ORDER.includes(activeTab) ||
+                MOBILE_DOCK_SWIPE_ORDER.includes(activeTab);
+
+              if (overlayOpen || insideChatThread || !inSwipeGroup) {
+                swipeGestureRef.current = null;
+                return;
+              }
+
+              const touch = e.touches[0];
+              const edgeBlocked =
+                touch.clientX <= 24 || touch.clientX >= window.innerWidth - 24;
+
+              let targetEl = e.target as HTMLElement | null;
+              let ancestorBlocked = false;
+              while (targetEl && targetEl !== e.currentTarget) {
+                const tag = targetEl.tagName.toLowerCase();
+                if (
+                  tag === 'input' ||
+                  tag === 'textarea' ||
+                  tag === 'select' ||
+                  targetEl.isContentEditable ||
+                  targetEl.getAttribute('role') === 'slider' ||
+                  targetEl.getAttribute('data-no-tab-swipe') === 'true'
+                ) {
+                  ancestorBlocked = true;
+                  break;
+                }
+                const style = window.getComputedStyle(targetEl);
+                const ox = style.overflowX;
+                if (
+                  (ox === 'auto' || ox === 'scroll') &&
+                  targetEl.scrollWidth > targetEl.clientWidth + 6
+                ) {
+                  ancestorBlocked = true;
+                  break;
+                }
+                targetEl = targetEl.parentElement;
+              }
+
+              swipeGestureRef.current = {
+                startX: touch.clientX,
+                startY: touch.clientY,
+                startTime: Date.now(),
+                blocked: edgeBlocked || ancestorBlocked
+              };
+            }}
+            onTouchEnd={(e) => {
+              const g = swipeGestureRef.current;
+              swipeGestureRef.current = null;
+              if (!g || g.blocked || e.changedTouches.length === 0) return;
+
+              const touch = e.changedTouches[0];
+              const dx = touch.clientX - g.startX;
+              const dy = touch.clientY - g.startY;
+              const dt = Date.now() - g.startTime;
+
+              if (Math.abs(dx) < 68 || Math.abs(dx) <= Math.abs(dy) * 1.8 || dt > 750) {
+                return;
+              }
+
+              const group = MOBILE_WA_SWIPE_ORDER.includes(activeTab)
+                ? MOBILE_WA_SWIPE_ORDER
+                : MOBILE_DOCK_SWIPE_ORDER.includes(activeTab)
+                ? MOBILE_DOCK_SWIPE_ORDER
+                : null;
+              if (!group) return;
+
+              const idx = group.indexOf(activeTab);
+              const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+              if (nextIdx >= 0 && nextIdx < group.length) {
+                handleNavigateTab(group[nextIdx], dx < 0 ? 1 : -1);
+              }
+            }}
             className={`flex-1 flex min-w-0 overflow-hidden relative ${
               isDarkMode ? 'bg-[#0c0c0f]' : 'bg-white'
             } transition-colors duration-200`}
+          >
+          <motion.div
+            key={activeTab}
+            initial={tabSlideDir !== 0 ? { opacity: 0.72, x: tabSlideDir * 28 } : { opacity: 0.88 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden transform-gpu will-change-transform"
           >
           {activeTab === 'chats' && (
             <ChatsView
@@ -1030,6 +1160,23 @@ function HomeContent() {
             />
           )}
 
+          {activeTab === 'profile' && (
+            <MobileProfileView
+              isDarkMode={isDarkMode}
+              onToggleDarkMode={handleToggleTheme}
+              onOpenEditProfile={() => setIsProfileOpen(true)}
+              onOpenSettings={(section, opts) => {
+                setSettingsInitialSection(section || null);
+                setSettingsInitialAnchorId(opts?.anchorId || null);
+                setSettingsSearchFocus(Boolean(opts?.focusSearch));
+                setIsSettingsOpen(true);
+              }}
+              onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
+              onSelectVertical={handleSelectVertical}
+              canViewAuditLogs={canViewAuditLogs}
+            />
+          )}
+
           {activeTab === 'dental' && (
             <DentalHubView
               tenant={tenant}
@@ -1089,6 +1236,7 @@ function HomeContent() {
               onBack={handleGoBack}
             />
           )}
+          </motion.div>
         </main>
 
         {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style) */}
@@ -1106,71 +1254,102 @@ function HomeContent() {
         <TahoeDelegatedTooltips />
         </div>
 
-        {/* Mobile Navigation Dock: Physically Separated WhatsApp Suite Pill + Workspace Tools Pill (< lg) */}
-        {!(activeTab === 'chats' && activeCustomer !== null) && (
-          <nav
-            aria-label="Mobile Navigation"
-            className="lg:hidden mx-2.5 mb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shrink-0 z-30 select-none"
-          >
-            {/* 1. Dedicated WhatsApp Communication Suite Capsule */}
-            <div className="flex-1 min-w-0 h-14 px-1.5 rounded-full bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl border border-emerald-500/25 dark:border-emerald-400/20 shadow-lg flex items-center justify-around gap-0.5">
-              {(
-                [
-                  { id: 'chats', label: 'Chats', icon: MessageSquare },
-                  { id: 'contacts', label: 'Contacts', icon: Users },
-                  { id: 'templates', label: 'Templates', icon: FileText },
-                  { id: 'broadcast', label: 'Broadcast', icon: Megaphone }
-                ] as const
-              ).map((item) => {
-                const IconComp = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavigateTab(item.id)}
-                    className={`flex-1 min-w-0 min-h-[42px] px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
-                      isActive
-                        ? 'bg-[#008069] dark:bg-emerald-600 text-white font-semibold shadow-xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white font-medium'
-                    }`}
-                  >
-                    <IconComp className="w-4 h-4 shrink-0" />
-                    <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+        {/* Mobile Floating Fixed Dock (< lg): Golden Gate Optical Liquid Glass hovering over full-bleed canvas */}
+        {!(activeTab === 'chats' && activeCustomer !== null) && (() => {
+          const activeDockIdx = MOBILE_DOCK_SWIPE_ORDER.indexOf(activeTab);
+          const showDockPill = activeDockIdx !== -1;
+          return (
+            <nav
+              aria-label="Mobile Navigation"
+              className="fixed lg:hidden left-3 right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock z-30 select-none"
+            >
+              <div className="relative grid grid-cols-4 w-full h-full">
+                {showDockPill && (
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ opacity: 0, x: `${activeDockIdx * 100}%` }}
+                    animate={{ opacity: 1, x: `${activeDockIdx * 100}%` }}
+                    transition={{
+                      x: { type: 'spring', stiffness: 460, damping: 36, mass: 0.72 },
+                      opacity: { duration: 0.14, ease: 'easeOut' },
+                    }}
+                    className="pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full bg-slate-900 dark:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.35)] will-change-transform"
+                  />
+                )}
 
-            {/* 2. Separate Platform Tools Capsule (Automate & Connectors) */}
-            <div className="shrink-0 h-14 px-1.5 rounded-full bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/12 shadow-lg flex items-center gap-1">
-              {(
-                [
-                  { id: 'automation', label: 'Automate', icon: Workflow },
-                  { id: 'connectors', label: 'Connect', icon: Plug }
-                ] as const
-              ).map((item) => {
-                const IconComp = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavigateTab(item.id)}
-                    className={`min-w-[50px] min-h-[42px] px-2 rounded-full flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
-                      isActive
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold shadow-xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white font-medium'
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('automation')}
+                  data-testid="mobile-dock-automate"
+                  className={`relative z-10 h-full min-h-[44px] min-w-0 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                    activeTab === 'automation'
+                      ? 'text-white dark:text-slate-900 font-semibold'
+                      : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+                  }`}
+                >
+                  <Workflow className="w-[18px] h-[18px] shrink-0" />
+                  <span className="text-[10.5px] leading-[1.15]">Automate</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('connectors')}
+                  data-testid="mobile-dock-connect"
+                  className={`relative z-10 h-full min-h-[44px] min-w-0 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                    activeTab === 'connectors'
+                      ? 'text-white dark:text-slate-900 font-semibold'
+                      : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+                  }`}
+                >
+                  <Plug className="w-[18px] h-[18px] shrink-0" />
+                  <span className="text-[10.5px] leading-[1.15]">Connect</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('suggestions')}
+                  data-testid="mobile-dock-suggestions"
+                  className={`relative z-10 h-full min-h-[44px] min-w-0 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                    activeTab === 'suggestions'
+                      ? 'text-white dark:text-slate-900 font-semibold'
+                      : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+                  }`}
+                >
+                  <Sparkles className="w-[18px] h-[18px] shrink-0" />
+                  <span className="text-[10.5px] leading-[1.15]">Suggestions</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('profile')}
+                  aria-current={activeTab === 'profile' ? 'page' : undefined}
+                  aria-label="Profile, Wallet & Settings"
+                  data-testid="mobile-dock-profile"
+                  className={`relative z-10 h-full min-h-[44px] min-w-0 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                    activeTab === 'profile'
+                      ? 'text-white dark:text-slate-900 font-semibold'
+                      : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full bg-[#008069] text-white text-[9.5px] font-bold flex items-center justify-center shrink-0 ring-[1.5px] ${
+                      presenceStatus === 'online'
+                        ? 'ring-emerald-400/90'
+                        : presenceStatus === 'inclinic'
+                        ? 'ring-amber-400/90'
+                        : presenceStatus === 'offline'
+                        ? 'ring-rose-400/90'
+                        : 'ring-slate-400/75'
                     }`}
                   >
-                    <IconComp className="w-4 h-4 shrink-0" />
-                    <span className="text-[10px] leading-tight">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-        )}
+                    {selectedPersona.avatarInitials}
+                  </span>
+                  <span className="text-[10.5px] leading-[1.15]">Profile</span>
+                </button>
+              </div>
+            </nav>
+          );
+        })()}
       </div>
 
       {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
@@ -1180,6 +1359,7 @@ function HomeContent() {
           !suggestionsEngine.isPopupSuppressed &&
           !isNextStepDismissed &&
           activeTab !== 'suggestions' &&
+          activeTab !== 'profile' &&
           !isNotificationOpen &&
           !isProfileOpen &&
           !isSettingsOpen &&

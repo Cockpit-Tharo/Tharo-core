@@ -35,11 +35,6 @@ interface NextStepPopupProps {
   onSelectCustomer?: (customer: Customer | null) => void;
 }
 
-const POPUP_SLIDE_TRANSITION = {
-  duration: 0.26,
-  ease: [0.22, 1, 0.36, 1],
-} as const;
-
 function getAnchorVisuals(category: SuggestionCategory): {
   squircleClass: string;
   Icon: React.ComponentType<{ className?: string }>;
@@ -142,19 +137,36 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
         {shouldRender && activeItem && (
           <motion.aside
             key="next-step-popup"
-            initial={{ x: 'calc(100% + 28px)' }}
-            animate={{ x: 0 }}
-            exit={{ x: 'calc(100% + 28px)' }}
-            transition={POPUP_SLIDE_TRANSITION}
+            initial={{ x: '104%', opacity: 0.72, scale: 0.98 }}
+            animate={{
+              x: 0,
+              opacity: 1,
+              scale: 1,
+              transition: {
+                x: { type: 'spring', stiffness: 360, damping: 34, mass: 0.8 },
+                opacity: { duration: 0.18, ease: 'easeOut' },
+                scale: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+              },
+            }}
+            exit={{
+              x: '104%',
+              opacity: 0,
+              scale: 0.98,
+              transition: {
+                x: { duration: 0.2, ease: [0.32, 0.72, 0, 1] },
+                opacity: { duration: 0.15, ease: 'easeIn' },
+                scale: { duration: 0.18, ease: [0.32, 0.72, 0, 1] },
+              },
+            }}
             onKeyDown={handleKeyDown}
             role="complementary"
             aria-label="Next step guide"
             data-testid="next-step-popup"
-            className={`fixed z-30 w-[356px] max-w-[calc(100vw-2rem)] select-none transition-[right,bottom] duration-200 ${shouldYieldStudioPanel
+            className={`fixed z-30 w-[356px] max-w-[calc(100vw-2rem)] select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 ${shouldYieldStudioPanel
                 ? 'hidden xl:block xl:bottom-5 xl:right-[428px]'
                 : isMobileChat
                   ? 'hidden xl:block xl:bottom-5 xl:right-5'
-                  : 'bottom-20 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
+                  : 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
               }`}
           >
             <div className={styles.popupWrapper}>

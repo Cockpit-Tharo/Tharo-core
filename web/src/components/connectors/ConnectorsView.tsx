@@ -1829,7 +1829,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
               </SalonToolbarBar>
 
               {/* Scrollable Grid Canvas */}
-              <div className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-2 space-y-3">
+              <div className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-24 lg:pb-2 space-y-3">
                 {/* Honest Network Error Retry Banner */}
                 {!isLoading && hasAnyFetchError && (
                   <div className="p-3 rounded-2xl bg-white/85 dark:bg-white/[0.06] border border-amber-300/70 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
