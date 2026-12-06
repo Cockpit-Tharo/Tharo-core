@@ -71,6 +71,7 @@ import {
   UserPlus,
   MapPin,
   Bookmark,
+  Tag,
   ExternalLink,
   Eye,
   LocateFixed,
@@ -1028,7 +1029,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   // Message Interactive Features (Reactions, Reply, Multi-Select, Forward, Touch Swipe)
   const [bubbleMenuMessageId, setBubbleMenuMessageId] = useState<string | null>(null);
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
+  // Swipe-to-Reply State
   const [replyingToMessage, setReplyingToMessage] = useState<Message | null>(null);
+  const [isLabelsMenuOpen, setIsLabelsMenuOpen] = useState<boolean>(false);
+  const [labelsBtnEl, setLabelsBtnEl] = useState<HTMLButtonElement | null>(null);
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const [isContactSelectionMode, setIsContactSelectionMode] = useState<boolean>(false);
@@ -1059,10 +1063,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [expandedCallTranscriptIds, setExpandedCallTranscriptIds] = useState<Record<string, boolean>>({});
 
-  // Touch Swipe & Long-Press State (Mobile phone browser swipe-to-reply & touch-and-hold reaction)
-  const [swipingMessageId, setSwipingMessageId] = useState<string | null>(null);
-  const [swipeDistance, setSwipeDistance] = useState<number>(0);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  // Long-press timer ref for mobile touch-and-hold reaction trigger
   const longPressTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Close menus/pickers when clicking outside
@@ -1204,12 +1205,105 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     onSelectCustomer,
   ]);
 
+  const focusReplyComposer = () => {
+    window.requestAnimationFrame(() => {
+      if (isInternalNote && noteTextareaRef.current) {
+        noteTextareaRef.current.focus();
+      } else if (composerTextareaRef.current) {
+        composerTextareaRef.current.focus();
+      }
+    });
+  };
+
   const handleSetReply = (m: Message) => {
     setReplyingToMessage(m);
-    setTimeout(() => {
-      const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
-      if (textarea) textarea.focus();
-    }, 100);
+    focusReplyComposer();
+  };
+
+  // Native compositor scroll-snap swipe tracking: holds mid-pull while trackpad/touch fingers stay down
+  // and snaps back cleanly via OS physics when fingers lift.
+  const REPLY_SWIPE_THRESHOLD = 56;
+
+  const assistSnapBack = (el: HTMLDivElement) => {
+    if (el.dataset.snapAssisting === '1') return;
+    el.dataset.snapAssisting = '1';
+    const step = () => {
+      if (el.dataset.snapAssisting !== '1') return;
+      const rest = Math.max(0, el.scrollWidth - el.clientWidth);
+      const rem = rest - el.scrollLeft;
+      if (rem <= 1.5) {
+        el.scrollLeft = rest;
+        delete el.dataset.snapAssisting;
+        return;
+      }
+      el.scrollLeft += Math.max(rem * 0.48, 6);
+      window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
+  };
+
+  const handleTrackSwipeScroll = (e: React.UIEvent<HTMLDivElement>, m: Message) => {
+    const el = e.currentTarget;
+    if (el.dataset.snapInit !== '1' || isSelectionMode) return;
+    const restScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (restScroll <= 0) return;
+
+    const pullX = Math.max(0, restScroll - el.scrollLeft);
+    const prevPull = Number(el.dataset.prevPull || 0);
+    el.dataset.prevPull = String(pullX);
+
+    if (pullX > 6 && longPressTimeoutRef.current) {
+      clearTimeout(longPressTimeoutRef.current);
+      longPressTimeoutRef.current = null;
+    }
+
+    const badgeEl = el.parentElement?.querySelector('[data-swipe-reply-badge="true"]') as HTMLDivElement | null;
+    if (badgeEl) {
+      badgeEl.style.opacity = String(Math.min(pullX / 48, 1));
+      if (pullX >= REPLY_SWIPE_THRESHOLD) {
+        badgeEl.style.transform = 'scale(1.12)';
+        badgeEl.dataset.armed = 'true';
+      } else {
+        const progress = Math.min(pullX / REPLY_SWIPE_THRESHOLD, 1);
+        badgeEl.style.transform = `scale(${0.6 + 0.4 * progress})`;
+        delete badgeEl.dataset.armed;
+      }
+    }
+
+    if (pullX >= REPLY_SWIPE_THRESHOLD) {
+      if (el.dataset.swipeArmed !== '1') {
+        el.dataset.swipeArmed = '1';
+      }
+    }
+
+    // Show the composer reply highlight early during return, then focus once snap finishes so focus() doesn't abort the slide
+    if (pullX <= 36 && el.dataset.swipeArmed === '1') {
+      el.dataset.swipeArmed = '2';
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(15); } catch { }
+      }
+      setReplyingToMessage(m);
+    }
+
+    if (pullX <= 8 && el.dataset.swipeArmed === '2') {
+      delete el.dataset.swipeArmed;
+      delete el.dataset.snapAssisting;
+      focusReplyComposer();
+      return;
+    }
+
+    // Accelerate native scroll-snap return once fingers lift (no wait time)
+    if (
+      pullX > 4 &&
+      pullX < prevPull - 1.5 &&
+      el.dataset.touchActive !== '1' &&
+      el.dataset.snapAssisting !== '1'
+    ) {
+      const sinceWheel = e.timeStamp - Number(el.dataset.lastWheelTs || 0);
+      if (sinceWheel > 28 || prevPull - pullX >= 5) {
+        assistSnapBack(el);
+      }
+    }
   };
 
   const scrollToQuotedMessage = (messageId?: string) => {
@@ -1220,7 +1314,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setHighlightedMessageId(messageId);
       setTimeout(() => {
         setHighlightedMessageId(null);
-      }, 1800);
+      }, 850);
     } else {
       showToast('Original quoted message is further up in history.');
     }
@@ -1572,15 +1666,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
-  const handleTouchStart = (e: React.TouchEvent, msgId: string) => {
-    if (isSelectionMode) return;
+  const touchLongPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>, m: Message) => {
+    if (isSelectionMode || e.touches.length !== 1) return;
     const touch = e.touches[0];
-    touchStartRef.current = {
-      x: touch.clientX,
-      y: touch.clientY
-    };
-    setSwipingMessageId(msgId);
-    setSwipeDistance(0);
+    touchLongPressOriginRef.current = { x: touch.clientX, y: touch.clientY };
 
     // Long-press timer (420ms): native mobile WhatsApp gesture to react
     if (longPressTimeoutRef.current) clearTimeout(longPressTimeoutRef.current);
@@ -1588,63 +1679,28 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         try { navigator.vibrate(20); } catch { }
       }
-      setReactionPickerMessageId(msgId);
+      setReactionPickerMessageId(m._id);
       setBubbleMenuMessageId(null);
-      setSwipingMessageId(null);
-      setSwipeDistance(0);
     }, 420);
   };
 
-  const handleTouchMove = (e: React.TouchEvent, msgId: string, isOutbound: boolean) => {
-    if (!touchStartRef.current || swipingMessageId !== msgId || isSelectionMode) return;
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchLongPressOriginRef.current || e.touches.length !== 1) return;
     const touch = e.touches[0];
-    const deltaX = touch.clientX - touchStartRef.current.x;
-    const deltaY = touch.clientY - touchStartRef.current.y;
-
-    // Movement beyond small deadzone cancels long-press
-    if (Math.abs(deltaX) > 8 || Math.abs(deltaY) > 8) {
-      if (longPressTimeoutRef.current) {
-        clearTimeout(longPressTimeoutRef.current);
-        longPressTimeoutRef.current = null;
-      }
-    }
-
-    // Horizontal swipe-to-reply detection
-    if (Math.abs(deltaX) > Math.abs(deltaY)) {
-      // For inbound: swipe right (deltaX > 0). For outbound: swipe left (-deltaX > 0)
-      const effectiveDelta = isOutbound ? -deltaX : deltaX;
-      if (effectiveDelta > 0) {
-        const distance = Math.min(effectiveDelta * 0.75, 70);
-        setSwipeDistance(distance);
-      }
+    const dx = Math.abs(touch.clientX - touchLongPressOriginRef.current.x);
+    const dy = Math.abs(touch.clientY - touchLongPressOriginRef.current.y);
+    if ((dx > 8 || dy > 8) && longPressTimeoutRef.current) {
+      clearTimeout(longPressTimeoutRef.current);
+      longPressTimeoutRef.current = null;
     }
   };
 
-  const handleTouchEnd = (m: Message) => {
+  const handleTouchEnd = () => {
     if (longPressTimeoutRef.current) {
       clearTimeout(longPressTimeoutRef.current);
       longPressTimeoutRef.current = null;
     }
-    // 35px threshold for reliable swipe-to-reply on mobile touchscreens
-    if (swipeDistance > 35 && !isSelectionMode) {
-      if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        try { navigator.vibrate(15); } catch { }
-      }
-      handleSetReply(m);
-    }
-    setSwipingMessageId(null);
-    setSwipeDistance(0);
-    touchStartRef.current = null;
-  };
-
-  const handleTouchCancel = () => {
-    if (longPressTimeoutRef.current) {
-      clearTimeout(longPressTimeoutRef.current);
-      longPressTimeoutRef.current = null;
-    }
-    setSwipingMessageId(null);
-    setSwipeDistance(0);
-    touchStartRef.current = null;
+    touchLongPressOriginRef.current = null;
   };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -1717,6 +1773,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }, 60000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const el = composerTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 124)}px`;
+  }, [inputText, activeCustomer?._id, isInternalNote]);
 
   const handleInputChange = (val: string, caretPos?: number) => {
     setInputText(val);
@@ -3520,7 +3583,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
       {/* ── COLUMN 1: LIQUID GLASS QUEUES & CONVERSATION SIDEBAR ── */}
       <div
-        className={`relative z-10 w-full md:w-[320px] lg:w-[364px] flex flex-col h-full shrink-0 ${
+        className={`relative z-10 w-full md:w-[296px] xl:w-[348px] flex flex-col h-full shrink-0 ${
           isDark ? styles.sidebarGlassDark : styles.sidebarGlassLight
         } ${activeCustomer || activeGroup ? 'hidden md:flex' : 'flex'}`}
       >
@@ -3534,14 +3597,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 type="text"
                 placeholder={
                   searchMessagesEnabled
-                    ? `Search ${verticalProfile.contactNoun.toLowerCase()}s & msgs`
+                    ? 'Search...'
                     : `Search ${verticalProfile.contactNoun.toLowerCase()}s`
                 }
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 className={`w-full h-full pl-8 ${
-                  searchQuery ? 'pr-13' : 'pr-8'
-                } rounded-xl bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none`}
+                  searchQuery ? 'pr-14' : 'pr-9'
+                } rounded-xl bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none truncate`}
               />
               <div className="absolute right-1.5 flex items-center gap-1">
                 {searchQuery && (
@@ -3579,6 +3642,83 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             {!isContactSelectionMode && (
               <>
+                {selectedQueue !== 'groups' && availableLabels.length > 0 && (
+                  <>
+                    <button
+                      ref={setLabelsBtnEl}
+                      type="button"
+                      onClick={() => setIsLabelsMenuOpen((prev) => !prev)}
+                      data-tahoe-tooltip={
+                        selectedLabel === 'all' ? 'Filter by label' : `Label: ${selectedLabel}`
+                      }
+                      aria-label="Filter chats by label"
+                      aria-haspopup="menu"
+                      aria-expanded={isLabelsMenuOpen}
+                      className={`w-8 h-8 rounded-xl inline-flex items-center justify-center border cursor-pointer shrink-0 relative transition-colors ${
+                        isLabelsMenuOpen || selectedLabel !== 'all'
+                          ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
+                          : 'bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-600 dark:text-zinc-300 hover:text-[#008069] dark:hover:text-emerald-400'
+                      }`}
+                    >
+                      <Tag className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+
+                    <TahoeAnchoredPopover
+                      open={isLabelsMenuOpen}
+                      anchorEl={labelsBtnEl}
+                      onClose={() => setIsLabelsMenuOpen(false)}
+                      preferredPlacement="bottom-start"
+                      width={200}
+                      maxHeight={320}
+                      mobileMode="popover"
+                      showArrow={false}
+                      role="menu"
+                      ariaLabel="Filter chats by label"
+                      className="p-1.5"
+                    >
+                      <div className="space-y-0.5">
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selectedLabel === 'all'}
+                          onClick={() => {
+                            setSelectedLabel('all');
+                            setIsLabelsMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-left cursor-pointer transition-colors ${
+                            selectedLabel === 'all'
+                              ? 'bg-[#008069] text-white'
+                              : 'text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/10'
+                          }`}
+                        >
+                          <span>All Labels</span>
+                          {selectedLabel === 'all' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                        {availableLabels.map((lbl) => (
+                          <button
+                            key={lbl.name}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selectedLabel === lbl.name}
+                            onClick={() => {
+                              setSelectedLabel(lbl.name);
+                              setIsLabelsMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-left cursor-pointer transition-colors ${
+                              selectedLabel === lbl.name
+                                ? 'bg-[#008069] text-white'
+                                : 'text-slate-800 dark:text-zinc-100 hover:bg-slate-900/5 dark:hover:bg-white/10'
+                            }`}
+                          >
+                            <span className="truncate">{lbl.name}</span>
+                            {selectedLabel === lbl.name && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        ))}
+                      </div>
+                    </TahoeAnchoredPopover>
+                  </>
+                )}
+
                 <button
                   ref={setViewsBtnEl}
                   type="button"
@@ -3590,14 +3730,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   aria-label="Saved inbox views"
                   aria-haspopup="dialog"
                   aria-expanded={isViewsMenuOpen}
-                  className={`h-8 px-2.5 rounded-xl inline-flex items-center gap-1.5 border text-[11.5px] font-semibold cursor-pointer shrink-0 transition-colors ${
+                  className={`w-8 h-8 xl:w-auto xl:px-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 border text-[11.5px] font-semibold cursor-pointer shrink-0 transition-colors ${
                     isViewsMenuOpen
                       ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
                       : 'bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 hover:text-[#008069] dark:hover:text-emerald-400'
                   }`}
                 >
                   <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                  <span>Views</span>
+                  <span className="hidden xl:inline">Views</span>
                 </button>
 
                 <TahoeAnchoredPopover
@@ -3921,8 +4061,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 ariaLabel="Chat queues"
                 compact={false}
                 equalWidth={false}
-                className="max-w-full overflow-x-auto scrollbar-none"
-                buttonClassName="px-2 text-[11px]"
+                className="w-full max-w-full overflow-x-auto scrollbar-none"
+                buttonClassName="px-1.5 text-[10.5px]"
                 value={selectedQueue}
                 onChange={(val) => setSelectedQueue(val)}
                 options={[
@@ -3934,31 +4074,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   },
                   { value: 'urgent', label: 'Urgent' },
                   { value: 'sla', label: 'SLA' },
-                  { value: 'groups', label: `Groups (${groups.length})` },
+                  { value: 'groups', label: groups.length > 0 ? `Groups (${groups.length})` : 'Groups' },
                   { value: 'resolved', label: 'Resolved' },
                 ]}
               />
 
               {selectedQueue !== 'groups' &&
-                (availableLabels.length > 0 || leadAssignmentEnabled || multiNumberEnabled) && (
+                (leadAssignmentEnabled || multiNumberEnabled) && (
                 <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                  {availableLabels.length > 0 && (
-                    <div className="shrink-0 min-w-[108px] max-w-[140px]">
-                      <SalonSelect
-                        value={selectedLabel}
-                        onValueChange={(next) => setSelectedLabel(next)}
-                        aria-label="Filter chats by label"
-                        className="w-full min-h-[32px] h-8 px-2.5 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
-                      >
-                        <option value="all">All Labels</option>
-                        {availableLabels.map((lbl) => (
-                          <option key={lbl.name} value={lbl.name}>
-                            {lbl.name}
-                          </option>
-                        ))}
-                      </SalonSelect>
-                    </div>
-                  )}
                   {leadAssignmentEnabled && (
                     <SalonSegmentedControl
                       layoutId="chats-ownership-segment"
@@ -4346,7 +4469,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       {/* ── COLUMN 2: ACTIVE CONVERSATION THREAD ── */}
       {activeCustomer ? (
         <div
-          className={`flex-1 flex flex-col h-full relative min-w-0 z-10 overflow-hidden ${
+          className={`@container flex-1 flex flex-col h-full relative min-w-0 z-10 overflow-hidden overscroll-x-none ${
             isSalonChatWallpaper
               ? isDark
                 ? styles.chatCanvasSalonDark
@@ -4726,7 +4849,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               {m.interactiveData.summary}
                             </p>
                           ) : (
-                            <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                            <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                               {m.content}
                             </p>
                           )}
@@ -4784,7 +4907,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
                           {expandedCallTranscriptIds[m._id] &&
                             (m.interactiveData.transcript || m.transcription) && (
-                              <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed p-2.5 rounded-lg bg-slate-50 dark:bg-black/30 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-300">
+                              <pre className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-[11px] leading-relaxed p-2.5 rounded-lg bg-slate-50 dark:bg-black/30 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-300">
                                 {m.interactiveData.transcript || m.transcription}
                               </pre>
                             )}
@@ -4814,20 +4937,127 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </span>
                           </div>
-                          <p className="text-amber-950 dark:text-amber-100 whitespace-pre-wrap">{m.content}</p>
+                          <p className="text-amber-950 dark:text-amber-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.content}</p>
                         </div>
                       )
                     ) : (
                       <div
                         id={`msg-${m._id}`}
-                        className={`flex items-center gap-1.5 group relative transition-colors duration-150 ${
-                          isOutbound ? 'justify-end' : 'justify-start'
-                        } ${
+                        data-swipe-msg-id={m._id}
+                        className={`relative flex items-center group overscroll-x-none transition-colors duration-150 ${
                           selectedMessageIds.includes(m._id)
                             ? 'bg-[#008069]/10 dark:bg-emerald-500/15 -mx-4 px-4 py-1.5 rounded-xl'
                             : ''
                         }`}
                       >
+                        {/* Stationary Left Reply Badge (↩, 28x28) */}
+                        {!isSelectionMode && (
+                          <div
+                            aria-hidden="true"
+                            data-swipe-reply-badge="true"
+                            style={{ opacity: 0, transform: 'scale(0.6)' }}
+                            className="pointer-events-none absolute left-1 z-0 w-7 h-7 rounded-full flex items-center justify-center bg-white/95 dark:bg-[#24262c]/95 border border-slate-200/80 dark:border-white/15 shadow-[0_2px_8px_rgba(15,23,42,0.12)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.45)] text-slate-700 dark:text-zinc-200 data-[armed=true]:text-[#008069] dark:data-[armed=true]:text-emerald-400 transition-[color] duration-100 will-change-transform"
+                          >
+                            <CornerUpLeft className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+
+                        {/* Floating Specular Reaction Picker (outside horizontal scroll-snap track so never clipped) */}
+                        <AnimatePresence>
+                          {reactionPickerMessageId === m._id && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.94, y: 4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.94, y: 4 }}
+                              transition={{ duration: 0.14 }}
+                              className={`message-reaction-picker absolute z-50 rounded-full px-2 py-1 flex items-center gap-1 -top-11 select-none ${
+                                isDark ? styles.modalGlassDark : styles.modalGlassLight
+                              } ${isOutbound ? 'right-1' : 'left-1'}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  onClick={() => handleSendReaction(m._id, id)}
+                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                                    m.agentReaction === id ? 'bg-black/5 dark:bg-white/10 ring-2 ring-[#008069]' : ''
+                                  }`}
+                                  title={label}
+                                  aria-label={label}
+                                >
+                                  <Icon className={`w-4 h-4 ${color}`} />
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setReactionPickerMessageId(null)}
+                                className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 ml-0.5 cursor-pointer"
+                                title="Close"
+                                aria-label="Close"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Native Scroll-Snap Track: compositor holds pull mid-swipe while fingers stay on trackpad */}
+                        <div
+                          ref={(el) => {
+                            if (el && el.dataset.snapInit !== '1') {
+                              el.scrollLeft = 104;
+                              el.dataset.snapInit = '1';
+                              window.requestAnimationFrame(() => {
+                                if (el.scrollWidth > el.clientWidth && el.scrollLeft < 10) {
+                                  el.scrollLeft = el.scrollWidth - el.clientWidth;
+                                }
+                              });
+                            }
+                          }}
+                          onScroll={(e) => handleTrackSwipeScroll(e, m)}
+                          onWheelCapture={(e) => {
+                            e.currentTarget.dataset.lastWheelTs = String(e.timeStamp);
+                            if (e.deltaX < -2) {
+                              delete e.currentTarget.dataset.snapAssisting;
+                            }
+                          }}
+                          onTouchStartCapture={(e) => {
+                            e.currentTarget.dataset.touchActive = '1';
+                            delete e.currentTarget.dataset.snapAssisting;
+                          }}
+                          onTouchEndCapture={(e) => {
+                            const el = e.currentTarget;
+                            delete el.dataset.touchActive;
+                            const rest = Math.max(0, el.scrollWidth - el.clientWidth);
+                            if (rest - el.scrollLeft > 4) {
+                              assistSnapBack(el);
+                            }
+                          }}
+                          onTouchCancelCapture={(e) => {
+                            const el = e.currentTarget;
+                            delete el.dataset.touchActive;
+                            const rest = Math.max(0, el.scrollWidth - el.clientWidth);
+                            if (rest - el.scrollLeft > 4) {
+                              assistSnapBack(el);
+                            }
+                          }}
+                          className={`relative z-10 w-full flex items-center overscroll-x-none scrollbar-none ${
+                            isSelectionMode
+                              ? 'overflow-visible'
+                              : 'overflow-x-auto overflow-y-hidden snap-x snap-mandatory'
+                          } ${(m.agentReaction || m.customerReaction) ? 'pb-3 -mb-1' : ''}`}
+                        >
+                          {!isSelectionMode && (
+                            <div aria-hidden="true" className="shrink-0 w-[104px] h-1" />
+                          )}
+
+                          <div
+                            data-swipe-row="true"
+                            className={`shrink-0 w-full snap-end flex items-center gap-1.5 ${
+                              isOutbound ? 'justify-end' : 'justify-start'
+                            }`}
+                          >
                         {/* Selection Checkbox */}
                         {isSelectionMode && (
                           <div
@@ -4851,7 +5081,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           </div>
                         )}
 
-                        {/* Stationary Reaction Picker Trigger */}
+                        {/* Stationary Reaction Picker Trigger (Synced 120ms group-hover with chevron) */}
                         {!isSelectionMode && (
                           <div className={`relative flex items-center shrink-0 ${isOutbound ? 'order-first' : 'order-last'}`}>
                             <button
@@ -4861,7 +5091,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 setBubbleMenuMessageId(null);
                                 setReactionPickerMessageId(reactionPickerMessageId === m._id ? null : m._id);
                               }}
-                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer ${
+                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-opacity duration-[120ms] ease-out ${
                                 styles.stationaryAction
                               } ${isDark ? styles.specularPillDark : styles.specularPillLight} ${
                                 reactionPickerMessageId === m._id
@@ -4876,39 +5106,20 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           </div>
                         )}
 
-                        {/* Swipe Reply Gesture Visual Indicator */}
-                        {swipingMessageId === m._id && swipeDistance > 0 && (
-                          <div
-                            className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-30 ${
-                              isOutbound ? 'right-1' : 'left-1'
-                            }`}
-                            style={{
-                              opacity: Math.min(swipeDistance / 30, 1),
-                              transform: `translateY(-50%) scale(${Math.min(0.6 + swipeDistance / 60, 1)})`,
-                            }}
-                          >
-                            <CornerUpLeft className="w-4 h-4" />
-                          </div>
-                        )}
-
                         {/* Authentic WhatsApp for Mac Bubble */}
                         <div
+                          data-swipe-bubble="true"
                           onClick={(e) => {
                             if (isSelectionMode) {
                               e.stopPropagation();
                               toggleSelectMessage(m._id);
                             }
                           }}
-                          onTouchStart={(e) => handleTouchStart(e, m._id)}
-                          onTouchMove={(e) => handleTouchMove(e, m._id, isOutbound)}
-                          onTouchEnd={() => handleTouchEnd(m)}
-                          onTouchCancel={handleTouchCancel}
-                          style={
-                            swipingMessageId === m._id && swipeDistance > 0
-                              ? { transform: `translateX(${isOutbound ? -swipeDistance : swipeDistance}px)` }
-                              : undefined
-                          }
-                          className={`msg-selection-keep touch-pan-y max-w-[82%] sm:max-w-[70%] px-3 py-2.5 rounded-[18px] text-[12.5px] leading-relaxed relative group/bubble ${
+                          onTouchStart={(e) => handleTouchStart(e, m)}
+                          onTouchMove={handleTouchMove}
+                          onTouchEnd={handleTouchEnd}
+                          onTouchCancel={handleTouchEnd}
+                          className={`msg-selection-keep max-w-[82%] sm:max-w-[70%] px-3 py-2.5 rounded-[18px] text-[12.5px] leading-relaxed relative group/bubble ${
                             isSelectionMode ? 'cursor-pointer select-none' : 'select-text'
                           } ${
                             isOutbound
@@ -4916,45 +5127,6 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               : `rounded-tl-[4px] ${isDark ? styles.bubbleInboundDark : styles.bubbleInboundLight}`
                           } ${highlightedMessageId === m._id ? 'ring-2 ring-[#008069] ring-offset-2' : ''}`}
                         >
-                          {/* Floating Specular Reaction Picker */}
-                          <AnimatePresence>
-                            {reactionPickerMessageId === m._id && (
-                              <motion.div
-                                initial={{ opacity: 0, scale: 0.94, y: 4 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                exit={{ opacity: 0, scale: 0.94, y: 4 }}
-                                transition={{ duration: 0.14 }}
-                                className={`message-reaction-picker absolute z-50 rounded-full px-2 py-1 flex items-center gap-1 -top-11 select-none ${
-                                  isDark ? styles.modalGlassDark : styles.modalGlassLight
-                                } ${isOutbound ? 'right-0' : 'left-0'}`}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
-                                  <button
-                                    key={id}
-                                    type="button"
-                                    onClick={() => handleSendReaction(m._id, id)}
-                                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
-                                      m.agentReaction === id ? 'bg-black/5 dark:bg-white/10 ring-2 ring-[#008069]' : ''
-                                    }`}
-                                    title={label}
-                                    aria-label={label}
-                                  >
-                                    <Icon className={`w-4 h-4 ${color}`} />
-                                  </button>
-                                ))}
-                                <button
-                                  type="button"
-                                  onClick={() => setReactionPickerMessageId(null)}
-                                  className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 ml-0.5 cursor-pointer"
-                                  title="Close"
-                                  aria-label="Close"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
 
                           {/* Quoted Message Block */}
                           {m.replyTo && (
@@ -4993,12 +5165,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                   setBubbleMenuMessageId(m._id);
                                 }
                               }}
-                              className={`message-menu-trigger absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer z-20 ${
+                              className={`message-menu-trigger absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer z-20 transition-opacity duration-[120ms] ease-out ${
                                 styles.stationaryAction
                               } ${
                                 bubbleMenuMessageId === m._id
                                   ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
-                                  : 'opacity-70 md:opacity-0 md:group-hover/bubble:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
+                                  : 'opacity-70 md:opacity-0 md:group-hover:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
                               }`}
                               title="Message options"
                               aria-label="Message options"
@@ -5313,6 +5485,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               {m.agentReaction && renderReactionIcon(m.agentReaction, 'w-3 h-3')}
                             </div>
                           )}
+                        </div>
+                        </div>
                         </div>
                       </div>
                     )}
@@ -5831,7 +6005,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsInternalNote(true)}
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer ${
+                          className={`hidden @[540px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer ${
                             isDark ? styles.specularPillDark : styles.specularPillLight
                           }`}
                           title="Add private internal team note"
@@ -5841,32 +6015,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </button>
 
                         <button
-                          ref={setEmojiTriggerEl}
-                          type="button"
-                          onClick={() => {
-                            setShowQuickActions(false);
-                            setIsMagicReplyOpen(false);
-                            setIsScheduleSendOpen(false);
-                            setIsLocationPopoverOpen(false);
-                            setIsEmojiPickerOpen((prev) => !prev);
-                          }}
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                            isEmojiPickerOpen
-                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
-                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
-                          }`}
-                          title="Open emoji keyboard"
-                          aria-label="Open emoji keyboard"
-                        >
-                          <Smile className="w-4 h-4" />
-                        </button>
-
-                        <button
                           ref={setMagicReplyBtnEl}
                           type="button"
                           onClick={handleOpenMagicReplies}
                           data-tahoe-tooltip="Quick Reply Drafts"
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          className={`hidden @[540px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center shrink-0 transition cursor-pointer ${
                             isMagicReplyOpen
                               ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
                               : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
@@ -5889,7 +6042,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           }}
                           data-tahoe-tooltip="Send Location Pin"
                           aria-label="Send Location Pin"
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          className={`hidden @[540px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center shrink-0 transition cursor-pointer ${
                             isLocationPopoverOpen
                               ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
                               : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
@@ -5903,7 +6056,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           type="button"
                           onClick={handleOpenSchedulePopover}
                           data-tahoe-tooltip="Schedule 1:1 send"
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          className={`hidden @[540px]:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center shrink-0 transition cursor-pointer ${
                             isScheduleSendOpen
                               ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
                               : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
@@ -5913,7 +6066,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           <Clock className="w-4 h-4" />
                         </button>
 
-                        <div className="relative flex-1 min-w-[120px]">
+                        <div className="relative flex-1 min-w-0">
                           {slashTriggerState && (
                             <div
                               role="listbox"
@@ -6004,7 +6157,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             }}
                             placeholder="Type a message or / for snippets"
                             maxLength={1024}
-                            className="w-full px-2.5 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
+                            className="w-full min-h-[36px] max-h-[124px] px-2.5 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug overflow-y-auto"
                           />
                           {inputText.length > 800 && (
                             <span
@@ -6016,6 +6169,27 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             </span>
                           )}
                         </div>
+
+                        <button
+                          ref={setEmojiTriggerEl}
+                          type="button"
+                          onClick={() => {
+                            setShowQuickActions(false);
+                            setIsMagicReplyOpen(false);
+                            setIsScheduleSendOpen(false);
+                            setIsLocationPopoverOpen(false);
+                            setIsEmojiPickerOpen((prev) => !prev);
+                          }}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isEmojiPickerOpen
+                              ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                              : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                          }`}
+                          title="Open emoji keyboard"
+                          aria-label="Open emoji keyboard"
+                        >
+                          <Smile className="w-4 h-4" />
+                        </button>
 
                         {inputText.trim() || pendingMediaAttachment ? (
                           <button
@@ -6041,9 +6215,71 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         )}
                       </div>
 
-                      {/* Secondary Composer Tool Row: On-Demand Polish Draft + Tone + Multi-Number Send Via */}
+                      {/* Secondary Composer Tool Row: Compact Tools (< 540px pane) + Polish Draft + Tone + Multi-Number Send Via */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5">
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <div className="flex @[540px]:hidden items-center gap-1 shrink-0 mr-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setIsInternalNote(true)}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer ${
+                                isDark ? styles.specularPillDark : styles.specularPillLight
+                              }`}
+                              title="Add private internal team note"
+                              aria-label="Add private internal team note"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              ref={setMagicReplyBtnEl}
+                              type="button"
+                              onClick={handleOpenMagicReplies}
+                              data-tahoe-tooltip="Quick Reply Drafts"
+                              aria-label="Quick Reply Drafts"
+                              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                                isMagicReplyOpen
+                                  ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                                  : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                              }`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              ref={setLocationBtnEl}
+                              type="button"
+                              onClick={() => {
+                                setShowQuickActions(false);
+                                setIsMagicReplyOpen(false);
+                                setIsScheduleSendOpen(false);
+                                setIsEmojiPickerOpen(false);
+                                setLocationError(null);
+                                setIsLocationPopoverOpen((prev) => !prev);
+                              }}
+                              data-tahoe-tooltip="Send Location Pin"
+                              aria-label="Send Location Pin"
+                              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                                isLocationPopoverOpen
+                                  ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                                  : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                              }`}
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              ref={setScheduleSendBtnEl}
+                              type="button"
+                              onClick={handleOpenSchedulePopover}
+                              data-tahoe-tooltip="Schedule 1:1 send"
+                              aria-label="Schedule 1:1 message"
+                              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                                isScheduleSendOpen
+                                  ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                                  : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                              }`}
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                           <div className="w-[116px] shrink-0">
                             <SalonSelect
                               aria-label="Draft polish tone"
@@ -6533,7 +6769,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         </div>
       ) : activeGroup ? (
         <div
-          className={`flex-1 flex flex-col h-full relative min-w-0 z-10 overflow-hidden ${
+          className={`@container flex-1 flex flex-col h-full relative min-w-0 z-10 overflow-hidden overscroll-x-none ${
             isSalonChatWallpaper
               ? isDark
                 ? styles.chatCanvasSalonDark

@@ -4435,6 +4435,29 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 163. Native Scroll-Snap Swipe-to-Reply, Adaptive Chat Composer & 2-Row Sidebar Header (`ChatsView`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 06 December 2026
+* **What was added**:
+  * **Adaptive `@container` WhatsApp Composer (`web/src/components/chats/ChatsView.tsx`)**:
+    * Converted Column 2 to an `@container` (`@[540px]` breakpoint). When split panes or phone viewports narrow the chat thread below `540px`, secondary composer actions (**Internal Note `🔒`**, **Quick Replies `✨`**, **Location `📍`**, **Schedule `🕒`**) cleanly dock into the secondary toolbar row alongside **Polish Draft**, leaving **`+ · Type a message... · 😊 · 🎤/➤`** spacious on Row 1 without squishing the input.
+    * Added vertical auto-grow on `composerTextareaRef` (`min-h-[36px] max-h-[124px]`, `overflow-y-auto`) and `break-words [overflow-wrap:anywhere]` across message/call/internal-note text blocks to prevent unwanted horizontal panel widening on long messages.
+  * **Streamlined 2-Row Chat List Sidebar Header (`web/src/components/chats/ChatsView.tsx`)**:
+    * Adjusted left pane proportions (`md:w-[296px] xl:w-[348px]`) and search input right padding (`pr-9` / `pr-14`) so placeholders never overlap the message-search toggle.
+    * Moved **All Labels** into a compact `<Tag />` `TahoeAnchoredPopover` on Row 1 and compacted **Views** (`w-8 xl:w-auto xl:px-2.5`) and Row 2 queue tabs (`px-1.5 text-[10.5px]`, `Groups` without `(0)` when empty) so **`All · Reply · Urgent · SLA · Groups · Resolved`** fits cleanly in 2 rows with zero clipping.
+  * **Native Compositor Scroll-Snap Swipe-to-Reply & Synchronized Hover Actions (`web/src/components/chats/ChatsView.tsx`, `web/src/components/chats/ChatsView.module.css`)**:
+    * Replaced JS wheel-timer swipe tracking with a native CSS horizontal scroll-snap track (`w-[104px]` pull travel, `snap-x snap-mandatory`, `overscroll-x-none`, `scrollbar-none`) so two-finger trackpad pulls and touch drags hold mid-pull indefinitely until fingers lift, without triggering browser history back/forward navigation.
+    * Added direct DOM `↩` badge reveal (`28×28`, scaling up & arming at `56px`), rapid `requestAnimationFrame` snap-back return assist (`assistSnapBack`) upon finger release, early composer quote activation (`pullX <= 36`) followed by snap-completion textarea focus (`pullX <= 8`), faster `850ms` quoted-message highlight flash, and unclipped Reaction Picker placement outside the horizontal track.
+    * Synchronized both the top-right bubble chevron dropdown (`message-menu-trigger`) and trailing emoji reaction trigger (`message-reaction-trigger`) on shared row `group` hover (`duration-[120ms]`).
+* **Verification**:
+  * `cd web && npx eslint src/components/chats/ChatsView.tsx && npx tsc --noEmit && npm run build` (Next.js `16.4.6` Turbopack) -> **0 ESLint errors, 0 ESLint warnings, 0 TypeScript errors, `10/10` static pages built (`exit 0`)**.
+* **Why it was added**:
+  * Eliminates composer input crushing under multi-pane splits, prevents long messages from distorting inbox column widths, consolidates inbox filters into a clean 2-row header, and delivers native macOS WhatsApp Desktop swipe-to-reply ergonomics with true mid-pull hold and crisp snap-back.
+* **Decision Rationale**:
+  * Using CSS `scroll-snap-type: x mandatory` taps directly into Chromium/WebKit's native `NSEventPhase` trackpad tracking so holding motionless fingers never times out, while adding `assistSnapBack` and two-stage reply/focus prevents slow momentum tails or focus-scroll aborts.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
