@@ -4,10 +4,17 @@ import { hashWeddingSecret } from '../utils/cryptoUtils';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingUserModel from '../models/WeddingUser';
 
-const WEDDING_JWT_SECRET =
-  process.env.WEDDING_JWT_SECRET ||
-  process.env.JWT_ACCESS_SECRET ||
-  'tharo_wedding_os_dev_jwt_secret_change_me';
+function getWeddingJwtSecret(): string {
+  const configured =
+    process.env.WEDDING_JWT_SECRET ||
+    process.env.JWT_ACCESS_SECRET ||
+    process.env.JWT_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('WEDDING_JWT_SECRET must be configured in production.');
+  }
+  return 'tharo_wedding_os_dev_jwt_secret_change_me';
+}
 
 export const PLANNER_COOKIE_NAME = 'wed_planner_sid';
 export const HOST_COOKIE_NAME = 'wed_host_sid';
@@ -48,11 +55,11 @@ declare global {
 }
 
 export function signWeddingUserJwt(payload: WeddingUserJwtPayload): string {
-  return jwt.sign(payload, WEDDING_JWT_SECRET, { expiresIn: '14d' });
+  return jwt.sign(payload, getWeddingJwtSecret(), { expiresIn: '14d' });
 }
 
 export function verifyWeddingUserJwt(token: string): WeddingUserJwtPayload {
-  return jwt.verify(token, WEDDING_JWT_SECRET) as WeddingUserJwtPayload;
+  return jwt.verify(token, getWeddingJwtSecret()) as WeddingUserJwtPayload;
 }
 
 export function buildFirstPartyCookieOptions(expiresAt: Date) {

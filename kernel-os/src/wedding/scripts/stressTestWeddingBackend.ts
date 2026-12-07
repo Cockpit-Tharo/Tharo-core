@@ -1862,6 +1862,17 @@ async function main() {
       assert.equal(waba1Json.accessTokenMask, '••••XYZ9');
       assert.equal(waba1Json.accessToken, undefined, 'Raw accessToken must NEVER be leaked to frontend');
 
+      // Assert MongoDB stores AES-256-GCM ciphertext (`enc:v1:...`), NEVER plaintext token
+      const getAgencyModelMod = (await import('../models/Agency')).default;
+      const { decryptSecret, isEncryptedSecret } = await import('../../core/security/secretCrypto');
+      const storedAgency = (await getAgencyModelMod().findById(agencyId).lean()) as any;
+      assert.ok(
+        isEncryptedSecret(storedAgency?.wabaConfig?.accessToken),
+        'wabaConfig.accessToken must be AES-256-GCM encrypted in MongoDB'
+      );
+      assert.notEqual(storedAgency?.wabaConfig?.accessToken, 'EAAG_SECRET_TOKEN_XYZ9');
+      assert.equal(decryptSecret(storedAgency?.wabaConfig?.accessToken), 'EAAG_SECRET_TOKEN_XYZ9');
+
       // Toggling coExEnabled / brandName without accessToken must preserve existing token & mode
       const patchWaba2 = await fetch(`${baseUrl}/planner/waba-config`, {
         method: 'PATCH',
@@ -2011,6 +2022,116 @@ async function main() {
         metaMessagingAdapter.sendFreeForm = origSendFreeForm;
         process.env.WEDDING_FORCE_MOCK_MESSAGING = prevForceMock || 'true';
       }
+
+      // 13k. Entry 022 Verification: Extended WeddingTemplate Edit + Campaign Funnel Audit + Scheduled 1:1 Chat Send
+      const tplCreateRes = await fetch(`${baseUrl}/planner/templates`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `wed_planner_sid=${plannerAuth.token}`,
+        },
+        body: JSON.stringify({
+          name: 'entry022_auth_checkin',
+          title: 'Hotel Desk OTP Verification',
+          category: 'AUTHENTICATION',
+          language: 'hi',
+          headerType: 'TEXT',
+          headerText: 'Resort Check-In PIN',
+          body: 'Namaste {{salutation}} {{household_name}}! Your check-in PIN is 4821: {{portal_link}}',
+          footerText: 'Reply HELP for hospitality desk',
+          buttons: [{ type: 'QUICK_REPLY', text: 'Confirmed Check-In' }],
+        }),
+      });
+      assert.equal(tplCreateRes.status, 201);
+      const tplCreateJson = (await tplCreateRes.json()) as any;
+      assert.equal(tplCreateJson.template.category, 'AUTHENTICATION');
+      assert.equal(tplCreateJson.template.language, 'hi');
+      assert.equal(tplCreateJson.template.headerType, 'TEXT');
+      assert.equal(tplCreateJson.template.buttons.length, 1);
+
+      const tplEditRes = await fetch(`${baseUrl}/planner/templates`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `wed_planner_sid=${plannerAuth.token}`,
+        },
+        body: JSON.stringify({
+          id: String(tplCreateJson.template._id),
+          name: 'entry022_auth_checkin',
+          title: 'Hotel Desk OTP Verification v2',
+          category: 'AUTHENTICATION',
+          language: 'hi',
+          headerType: 'TEXT',
+          headerText: 'Resort Check-In PIN v2',
+          body: 'Namaste {{salutation}} {{household_name}}! Updated PIN: {{portal_link}}',
+          footerText: 'Tap button once inside resort lobby',
+          buttons: [{ type: 'QUICK_REPLY', text: 'At Lobby Now' }],
+        }),
+      });
+      assert.equal(tplEditRes.status, 201);
+      const tplEditJson = (await tplEditRes.json()) as any;
+      assert.equal(tplEditJson.template.title, 'Hotel Desk OTP Verification v2');
+
+      const auditCmpId = `cmp_entry022_${Date.now()}`;
+      const cmpSendRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/messages/custom/send`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `wed_planner_sid=${plannerAuth.token}`,
+          },
+          body: JSON.stringify({
+            campaignId: auditCmpId,
+            audienceMode: 'household',
+            householdIds: [String(recHousehold!._id)],
+            messageTemplate: 'Broadcast audit ping for {{household_name}}',
+          }),
+        }
+      );
+      assert.equal(cmpSendRes.status, 200);
+
+      const cmpDetailRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/campaigns/${auditCmpId}`,
+        {
+          headers: { Cookie: `wed_planner_sid=${plannerAuth.token}` },
+        }
+      );
+      assert.equal(cmpDetailRes.status, 200);
+      const cmpDetailJson = (await cmpDetailRes.json()) as any;
+      assert.equal(cmpDetailJson.campaignId, auditCmpId);
+      assert.ok(cmpDetailJson.funnel.targeted >= 1, 'Campaign funnel must report targeted count');
+      assert.ok(cmpDetailJson.jobs.length >= 1, 'Campaign detail must return recipient audit jobs');
+
+      const futureIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+      const schedChatRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/chats/send`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `wed_planner_sid=${plannerAuth.token}`,
+          },
+          body: JSON.stringify({
+            householdId: String(recHousehold!._id),
+            toPhoneE164: recHousehold!.primaryPhoneE164,
+            text: 'Scheduled airport transfer reminder for Shah Parivar',
+            scheduledFor: futureIso,
+          }),
+        }
+      );
+      assert.equal(schedChatRes.status, 200);
+      const schedJob = await MessageJob.findOne({
+        weddingId: realWedding._id,
+        resolvedBody: 'Scheduled airport transfer reminder for Shah Parivar',
+      }).lean();
+      assert.ok(schedJob, 'Scheduled 1:1 chat message must persist as MessageJob');
+      assert.equal(schedJob.status, 'queued');
+      assert.ok(
+        new Date(schedJob.scheduledFor).getTime() > Date.now() + 60 * 60 * 1000,
+        'Scheduled 1:1 chat job must preserve future scheduledFor timestamp'
+      );
+      console.log('✓ 13k. Entry 022 Template Edit + Campaign Funnel Audit + Scheduled 1:1 Chat verified');
     } finally {
       httpServer.close();
     }

@@ -112,7 +112,15 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
     if (activeItem.customer && onSelectCustomer) {
       onSelectCustomer(activeItem.customer);
     }
-    onNavigateTab(activeItem.targetTab);
+    if (activeItem.weddingSubTab && typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('tharo:wedding-navigate', {
+          detail: { tab: activeItem.targetTab, subTab: activeItem.weddingSubTab },
+        })
+      );
+    } else {
+      onNavigateTab(activeItem.targetTab);
+    }
     if (activeItem.studioCommand) {
       dispatchStudioCommand(activeItem.studioCommand);
     }

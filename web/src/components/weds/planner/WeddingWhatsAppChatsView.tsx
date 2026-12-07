@@ -4,12 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BedDouble,
+  CalendarClock,
   Car,
   Check,
   CheckCheck,
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   KeyRound,
@@ -36,6 +38,9 @@ import {
 import styles from '@/components/chats/ChatsView.module.css';
 import { WhatsAppEmojiPicker } from '@/components/chats/WhatsAppEmojiPicker';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import {
@@ -148,6 +153,7 @@ export function WeddingWhatsAppChatsView({
   const [search, setSearch] = useState('');
   const [sideFilter, setSideFilter] = useState<'all' | 'bride' | 'groom' | 'both' | 'unlinked'>('all');
   const [queueFilter, setQueueFilter] = useState<'all' | 'replies' | 'pending' | 'unlinked'>('all');
+  const [deskFilter, setDeskFilter] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobileOpenKey, setMobileOpenKey] = useState<string | null>(null);
@@ -161,6 +167,12 @@ export function WeddingWhatsAppChatsView({
   const [showQuickActions, setShowQuickActions] = useState(false);
   const [quickPanelTab, setQuickPanelTab] = useState<'snippets' | 'templates' | 'flows'>('snippets');
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
+  const [scheduleSendOpen, setScheduleSendOpen] = useState(false);
+  const [scheduleSendDate, setScheduleSendDate] = useState<string>(() => {
+    const tmr = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return tmr.toISOString().slice(0, 10);
+  });
+  const [scheduleSendTime, setScheduleSendTime] = useState<string>('10:00');
   const emojiTriggerRef = useRef<HTMLButtonElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const convoSearchInputRef = useRef<HTMLInputElement | null>(null);
@@ -208,7 +220,21 @@ export function WeddingWhatsAppChatsView({
   const [convertSide, setConvertSide] = useState<'bride' | 'groom' | 'both'>('bride');
 
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [noticeToast, setNoticeToast] = useState<{
+    id?: string;
+    message: string;
+    tone?: 'info' | 'success' | 'error';
+  } | null>(null);
+  const setNotice = (
+    msg: string | null,
+    tone: 'info' | 'success' | 'error' = 'info'
+  ) => {
+    if (!msg) {
+      setNoticeToast(null);
+      return;
+    }
+    setNoticeToast({ id: String(Date.now()), message: msg, tone });
+  };
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
   const weddingKey = String(wedding?._id || 'default');
@@ -249,7 +275,7 @@ export function WeddingWhatsAppChatsView({
 
   useEffect(() => {
     setPage(1);
-  }, [search, sideFilter, queueFilter]);
+  }, [search, sideFilter, queueFilter, deskFilter]);
 
   const replyMap = useMemo(() => {
     const m = new Map<string, any>();
@@ -394,6 +420,7 @@ export function WeddingWhatsAppChatsView({
             : reply?.textBody ||
               `Invite ${hh.inviteStatus || 'sent'} · Code ${hh.familyInviteCode || 'assigned'}`),
         replyText: reply?.textBody || null,
+        lastInboundAt: hh.lastInboundAt || reply?.receivedAt || null,
         lastMessageAt: latestServerMsg?.createdAt || hh.lastInboundAt || hh.updatedAt || '',
         replyVoiceMime: reply?.voiceMeta?.mimeType || null,
         replyId: reply?.replyId || reply?._id,
@@ -432,6 +459,7 @@ export function WeddingWhatsAppChatsView({
             ? 'Voice note from unlisted family contact'
             : u.textBody || 'Inbound WhatsApp message'),
         replyText: u.textBody || null,
+        lastInboundAt: u.receivedAt || null,
         lastMessageAt: u.receivedAt || '',
         replyVoiceMime: u.voiceMeta?.mimeType || null,
         replyId: String(u._id),
@@ -453,6 +481,17 @@ export function WeddingWhatsAppChatsView({
         if (queueFilter === 'replies' && !t.hasUnreviewedReply && !t.replyType) return false;
         if (queueFilter === 'pending' && t.rsvpStatus !== 'pending') return false;
         if (queueFilter === 'unlinked' && !t.isUnlinked) return false;
+        if (deskFilter !== 'ALL') {
+          const metaTag =
+            (t.householdId ? chatTimeline?.threadMeta?.[t.householdId]?.deskTag : undefined) ||
+            threadMetaByKey[t.key]?.deskTag ||
+            '';
+          if (deskFilter === 'UNASSIGNED') {
+            if (metaTag) return false;
+          } else if (metaTag !== deskFilter) {
+            return false;
+          }
+        }
         if (!q) return true;
         const memberHit = (t.members || []).some((m: any) =>
           String(m.fullName || m.name || '').toLowerCase().includes(q)
@@ -469,7 +508,18 @@ export function WeddingWhatsAppChatsView({
           msgHit
         );
       });
-  }, [households, replyMap, triage, timelineByKey, chatTimeline?.threadMeta, search, sideFilter, queueFilter]);
+  }, [
+    households,
+    replyMap,
+    triage,
+    timelineByKey,
+    chatTimeline?.threadMeta,
+    threadMetaByKey,
+    search,
+    sideFilter,
+    queueFilter,
+    deskFilter,
+  ]);
 
   const pageSize = 18;
   const { pagedItems: pagedThreads, safePage } = useMemo(
@@ -714,6 +764,16 @@ export function WeddingWhatsAppChatsView({
     if (!activeThread || !draftReply.trim()) return;
     const content = draftReply.trim();
 
+    let scheduledIso: string | undefined;
+    if (scheduleSendOpen && !isInternalNoteMode && mode === 'cloud_or_wa') {
+      const dt = new Date(`${scheduleSendDate}T${scheduleSendTime || '10:00'}:00`);
+      if (Number.isNaN(dt.getTime()) || dt.getTime() <= Date.now()) {
+        setNotice('Choose a future date and time to schedule this WhatsApp message', 'error');
+        return;
+      }
+      scheduledIso = dt.toISOString();
+    }
+
     if (mode === 'cloud_or_wa' && wedding?._id) {
       setBusy(true);
       setNotice(null);
@@ -727,24 +787,37 @@ export function WeddingWhatsAppChatsView({
               toPhoneE164: activeThread.phone || undefined,
               text: content,
               isInternalNote: isInternalNoteMode,
+              ...(scheduledIso ? { scheduledFor: scheduledIso } : {}),
             }),
           }
         );
         setDraftReply('');
         if (isInternalNoteMode) {
           setIsInternalNoteMode(false);
-          setNotice('Saved internal note synced across all planner devices');
+          setNotice('Saved internal note synced across all planner devices', 'success');
+        } else if (scheduledIso) {
+          setScheduleSendOpen(false);
+          setNotice(
+            `Scheduled WhatsApp message for ${scheduleSendDate} ${scheduleSendTime} to ${activeThread.title}`,
+            'success'
+          );
         } else if (res?.mode === 'simulated') {
-          setNotice(`Simulated WhatsApp reply logged for ${activeThread.title} (Demo mode — synced across devices)`);
+          setNotice(
+            `Simulated WhatsApp reply logged for ${activeThread.title} (Demo mode — synced across devices)`,
+            'success'
+          );
         } else if (res?.success) {
-          setNotice(`Sent via WhatsApp Cloud API to ${activeThread.title} (synced across devices)`);
+          setNotice(
+            `Sent via WhatsApp Cloud API to ${activeThread.title} (synced across devices)`,
+            'success'
+          );
         } else {
-          setNotice(res?.error || 'Dispatch logged with warning — check Cloud WABA config');
+          setNotice(res?.error || 'Dispatch logged with warning — check Cloud WABA config', 'info');
         }
         await silentReload();
         return;
       } catch (err: any) {
-        setNotice(err?.message || 'Cloud send failed — try Open in WhatsApp');
+        setNotice(err?.message || 'Cloud send failed — try Open in WhatsApp', 'error');
         return;
       } finally {
         setBusy(false);
@@ -806,6 +879,86 @@ export function WeddingWhatsAppChatsView({
     if (!q) return true;
     return (activeThread.replyText || activeThread.snippet || '').toLowerCase().includes(q);
   }, [activeThread, activeServerTimeline, convoSearch]);
+
+  const activeWindow24h = useMemo(() => {
+    if (!activeThread?.lastInboundAt) {
+      return { open: false, label: '24h Window Closed · Template Recommended' };
+    }
+    const expiresAt = new Date(activeThread.lastInboundAt).getTime() + 24 * 60 * 60 * 1000;
+    const remMs = expiresAt - Date.now();
+    if (remMs <= 0) {
+      return { open: false, label: '24h Expired · Template Only' };
+    }
+    const hrs = Math.floor(remMs / 3600000);
+    const mins = Math.floor((remMs % 3600000) / 60000);
+    return { open: true, label: `24h Free Window · ${hrs}h ${mins}m left` };
+  }, [activeThread?.lastInboundAt]);
+
+  const slashQueryMatch = useMemo(() => {
+    const m = draftReply.match(/(?:^|\s)\/([a-z0-9_]*)$/i);
+    if (!m || !activeThread) return null;
+    const kw = (m[1] || '').toLowerCase();
+    const snippetItems = QUICK_WEDDING_SNIPPETS.map((sn) => ({
+      id: `sn-${sn.id}`,
+      cmd: `/${sn.id}`,
+      label: sn.label,
+      text: sn.build({
+        salutation: activeThread.salutation,
+        householdName: activeThread.householdName,
+        portalUrl: activePortalUrl,
+        inviteCode: activeThread.inviteCode,
+      }),
+    }));
+    const tplItems = weddingTemplates.slice(0, 6).map((tpl) => ({
+      id: `tpl-${tpl.id}`,
+      cmd: `/${tpl.name}`,
+      label: tpl.title,
+      text: tpl.body
+        .replaceAll('{{salutation}}', activeThread.salutation)
+        .replaceAll('{{household_name}}', activeThread.householdName)
+        .replaceAll('{{member_name}}', activeThread.householdName)
+        .replaceAll('{{portal_link}}', activePortalUrl),
+    }));
+    const all = [...snippetItems, ...tplItems];
+    const items = kw
+      ? all.filter((x) => x.cmd.toLowerCase().includes(kw) || x.label.toLowerCase().includes(kw))
+      : all;
+    return { items: items.slice(0, 6), matchIndex: draftReply.lastIndexOf('/') };
+  }, [draftReply, activeThread, activePortalUrl, weddingTemplates]);
+
+  const applySlashCommand = (resolvedText: string) => {
+    if (!slashQueryMatch || slashQueryMatch.matchIndex < 0) return;
+    const prefix = draftReply.slice(0, slashQueryMatch.matchIndex);
+    setDraftReply(`${prefix}${resolvedText}`);
+    setTimeout(() => composerRef.current?.focus(), 15);
+  };
+
+  const handleExportThread = () => {
+    if (!activeThread) return;
+    const lines: string[] = [
+      `Wedding Chat Export — ${activeThread.title} (${activeThread.phone || 'No phone'})`,
+      `Wedding: ${wedding?.title || 'Wedding Studio'}`,
+      `Exported: ${new Date().toLocaleString()}`,
+      '==================================================',
+      '',
+    ];
+    for (const item of activeServerTimeline) {
+      const ts = item.createdAt ? new Date(item.createdAt).toLocaleString() : '';
+      lines.push(`[${ts}] ${item.direction.toUpperCase()} (${item.stageLabel || 'WhatsApp'}): ${item.text}`);
+    }
+    for (const entry of activeLocalEntries) {
+      const ts = entry.createdAt ? new Date(entry.createdAt).toLocaleString() : '';
+      lines.push(`[${ts}] ${entry.direction.toUpperCase()}: ${entry.text}`);
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `wedding-chat-${(activeThread.householdName || activeThread.key).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported conversation history for ${activeThread.title}`, 'info');
+  };
 
   return (
     <div
@@ -895,6 +1048,23 @@ export function WeddingWhatsAppChatsView({
             ]}
           />
 
+          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
+            {['ALL', 'Bride Desk', 'Groom Desk', 'Hospitality', 'Logistics', 'UNASSIGNED'].map((dk) => (
+              <button
+                key={dk}
+                type="button"
+                onClick={() => setDeskFilter(dk)}
+                className={`h-6 px-2 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  deskFilter === dk
+                    ? 'bg-teal-700 text-white'
+                    : 'bg-white/75 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.12]'
+                }`}
+              >
+                {dk === 'ALL' ? 'All Desks' : dk === 'UNASSIGNED' ? 'Unassigned' : dk}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <button
               type="button"
@@ -918,7 +1088,7 @@ export function WeddingWhatsAppChatsView({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-2 space-y-1">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-2 pb-24 lg:pb-2 space-y-1">
           {pagedThreads.map((t) => {
             const isSelected = activeThread?.key === t.key;
             const meta = {
@@ -1021,12 +1191,22 @@ export function WeddingWhatsAppChatsView({
                     {activeThread.initials || 'FM'}
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
                       {activeThread.title}
                     </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
                       {activeThread.phone} · {(activeThread.members || []).length} members
                       {activeThread.inviteCode ? ` · Code ${activeThread.inviteCode}` : ''}
+                      {' · '}
+                      <span
+                        className={
+                          activeWindow24h.open
+                            ? 'font-semibold text-teal-700 dark:text-teal-300'
+                            : 'font-semibold text-amber-700 dark:text-amber-300'
+                        }
+                      >
+                        {activeWindow24h.label}
+                      </span>
                     </p>
                   </div>
                 </button>
@@ -1047,6 +1227,16 @@ export function WeddingWhatsAppChatsView({
                     <option value="Logistics">Airport Pickups</option>
                   </SalonSelect>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportThread}
+                  data-tahoe-tooltip="Export Conversation Thread"
+                  aria-label="Export conversation thread"
+                  className="w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
 
                 <button
                   type="button"
@@ -1142,15 +1332,6 @@ export function WeddingWhatsAppChatsView({
 
             {/* Message Feed */}
             <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-3 sm:p-5 space-y-3">
-              {notice && (
-                <div className="rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-500/30 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
-                  <span>{notice}</span>
-                  <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
               {/* Floating Glass Date Capsule */}
               <div className="flex justify-center">
                 <span
@@ -1360,7 +1541,7 @@ export function WeddingWhatsAppChatsView({
             </div>
 
             {/* Bottom Floating Specular Glass Composer (Matches ChatsView.tsx Feature Set) */}
-            <div className="relative z-20 px-3 sm:px-4 pb-3 pt-1.5 shrink-0">
+            <div className="relative z-20 px-3 sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-3 pt-1.5 shrink-0">
               {/* Expandable Quick Actions Shelf (Snippets / Approved Templates / Interactive Flows) */}
               {showQuickActions && (
                 <div className="mb-2 rounded-2xl bg-white/95 dark:bg-[#181922]/96 backdrop-blur-xl border border-slate-200/85 dark:border-white/12 shadow-xl p-3 space-y-2.5">
@@ -1457,6 +1638,59 @@ export function WeddingWhatsAppChatsView({
                 </div>
               )}
 
+              {slashQueryMatch && slashQueryMatch.items.length > 0 && (
+                <div className="mb-2 rounded-2xl bg-white/95 dark:bg-[#1b1c22]/96 backdrop-blur-xl border border-slate-200/85 dark:border-white/[0.1] shadow-lg p-2 space-y-1">
+                  <div className="px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                    Slash Snippets &amp; Templates (Click or press Tab to insert)
+                  </div>
+                  {slashQueryMatch.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => applySlashCommand(item.text)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-teal-50/80 dark:hover:bg-teal-500/15 flex items-center justify-between gap-2 cursor-pointer transition"
+                    >
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                        {item.label}
+                      </span>
+                      <span className="text-[10.5px] font-mono text-teal-700 dark:text-teal-300 shrink-0">
+                        {item.cmd}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {scheduleSendOpen && !isInternalNoteMode && activeThread.householdId && (
+                <div className="mb-2 rounded-2xl bg-white/92 dark:bg-[#1a1b22]/95 border border-slate-200/80 dark:border-white/[0.1] p-2.5 flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1">
+                    <CalendarClock className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                    Schedule 1:1 Send:
+                  </span>
+                  <div className="w-36">
+                    <SalonDatePicker
+                      value={scheduleSendDate}
+                      onValueChange={setScheduleSendDate}
+                      className="w-full h-8 rounded-xl"
+                    />
+                  </div>
+                  <div className="w-28">
+                    <SalonTimePicker
+                      value={scheduleSendTime}
+                      onValueChange={setScheduleSendTime}
+                      className="w-full h-8 rounded-xl"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleSendOpen(false)}
+                    className="ml-auto text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
               {isInternalNoteMode && (
                 <div className="mb-1.5 px-3 py-1.5 rounded-xl bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-500/30 text-[11px] font-semibold text-amber-950 dark:text-amber-200 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5">
@@ -1501,7 +1735,10 @@ export function WeddingWhatsAppChatsView({
 
                 <button
                   type="button"
-                  onClick={() => setIsInternalNoteMode((v) => !v)}
+                  onClick={() => {
+                    setIsInternalNoteMode((v) => !v);
+                    setScheduleSendOpen(false);
+                  }}
                   data-tahoe-tooltip="Toggle private internal note"
                   aria-label="Toggle private internal note"
                   className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
@@ -1512,6 +1749,22 @@ export function WeddingWhatsAppChatsView({
                 >
                   <Lock className="w-4 h-4" />
                 </button>
+
+                {!isInternalNoteMode && activeThread.householdId && (
+                  <button
+                    type="button"
+                    onClick={() => setScheduleSendOpen((v) => !v)}
+                    data-tahoe-tooltip="Schedule 1:1 WhatsApp send"
+                    aria-label="Schedule 1:1 WhatsApp send"
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                      scheduleSendOpen
+                        ? 'bg-teal-700 text-white'
+                        : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
+                    }`}
+                  >
+                    <CalendarClock className="w-4 h-4" />
+                  </button>
+                )}
 
                 <button
                   ref={emojiTriggerRef}
@@ -1537,6 +1790,11 @@ export function WeddingWhatsAppChatsView({
                   value={draftReply}
                   onChange={(e) => setDraftReply(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.key === 'Tab' && slashQueryMatch && slashQueryMatch.items.length > 0) {
+                      e.preventDefault();
+                      applySlashCommand(slashQueryMatch.items[0].text);
+                      return;
+                    }
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       void handleSendComposer('cloud_or_wa');
@@ -1545,7 +1803,7 @@ export function WeddingWhatsAppChatsView({
                   placeholder={
                     isInternalNoteMode
                       ? `Write internal coordinator note about ${activeThread.title}...`
-                      : `Message ${activeThread.title} (Shift+Enter for new line)...`
+                      : `Message ${activeThread.title} (Type / for snippets, Shift+Enter for new line)...`
                   }
                   className="flex-1 min-w-0 max-h-24 px-2.5 py-2 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
                 />
@@ -1575,10 +1833,16 @@ export function WeddingWhatsAppChatsView({
                     isInternalNoteMode ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
                   }`}
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  {scheduleSendOpen && !isInternalNoteMode ? (
+                    <Clock className="w-3.5 h-3.5" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
                   <span className="hidden sm:inline">
                     {isInternalNoteMode
                       ? 'Save Note'
+                      : scheduleSendOpen
+                      ? 'Schedule'
                       : activeThread.householdId
                       ? 'Send'
                       : 'Open in WhatsApp'}
@@ -1671,6 +1935,35 @@ export function WeddingWhatsAppChatsView({
               </form>
             ) : (
               <>
+                {/* Pipo Hospitality Summary Brief */}
+                <div className="salon-tahoe-inset-well rounded-2xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Pipo Family Brief
+                    </span>
+                    <span className="font-semibold uppercase text-[10px] text-teal-700 dark:text-teal-300">
+                      {activeThread.vipTier} · {activeThread.side}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed tabular-nums">
+                    RSVP <strong className="text-slate-900 dark:text-white">{activeThread.rsvpStatus}</strong> ·{' '}
+                    {activeThread.members.length} member(s) ·{' '}
+                    {activeAssignedRooms.length > 0
+                      ? `${activeAssignedRooms.length} suite(s) mapped`
+                      : 'Suite pending'} ·{' '}
+                    {activePickupBatch ? 'Pickup assigned' : 'Pickup pending'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handlePipoSuggestReply}
+                    className="w-full h-7 rounded-lg bg-teal-700/12 dark:bg-teal-400/15 hover:bg-teal-700/20 text-teal-800 dark:text-teal-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Draft Pipo Hospitality Reply</span>
+                  </button>
+                </div>
+
                 {/* Invite Code & Guest Portal Share */}
                 <div className="salon-tahoe-inset-well rounded-2xl p-3 space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
@@ -1846,6 +2139,8 @@ export function WeddingWhatsAppChatsView({
           </div>
         </aside>
       )}
+
+      <SalonNoticeToast notice={noticeToast} onDismiss={() => setNoticeToast(null)} />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import { Types } from 'mongoose';
 import { requireWeddingPlanner } from '../middleware/weddingAuth';
+import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
 import getWeddingModelDef, { WeddingVenueSetting } from '../models/Wedding';
 import getAgencyModel from '../models/Agency';
 import getCeremonyModel from '../models/Ceremony';
@@ -47,6 +48,7 @@ import { autoClusterArrivalBatches, createCrewPass } from '../services/pickupClu
 import {
   deleteWeddingTemplate,
   dispatchDueWeddingMessageJobs,
+  getWeddingCampaignDetail,
   getWeddingChatTimeline,
   getWeddingReminderSummary,
   listWeddingCampaigns,
@@ -1538,15 +1540,15 @@ router.post('/weddings/:weddingId/messages/custom/send', async (req: Request, re
 
 function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any }) {
   const wc = agency.wabaConfig || {};
-  const rawToken = typeof wc.accessToken === 'string' ? wc.accessToken.trim() : '';
+  const decryptedToken = decryptSecret(typeof wc.accessToken === 'string' ? wc.accessToken : '');
   return {
     mode: wc.mode || 'platform_shared',
     brandName: wc.brandName || agency.name || 'Wedding Studio',
     displayPhoneNumber: wc.displayPhoneNumber || '',
     phoneNumberId: wc.phoneNumberId || '',
     wabaId: wc.wabaId || '',
-    hasAccessToken: Boolean(rawToken),
-    accessTokenMask: rawToken ? `••••${rawToken.slice(-4)}` : '',
+    hasAccessToken: Boolean(decryptedToken),
+    accessTokenMask: decryptedToken ? `••••${decryptedToken.slice(-4)}` : '',
     coExEnabled: wc.coExEnabled !== false,
   };
 }
@@ -1574,6 +1576,10 @@ router.patch('/waba-config', async (req: Request, res: Response) => {
         : agency.wabaConfig?.mode || 'platform_shared';
     const nextTokenInput =
       typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
+    const existingToken =
+      typeof agency.wabaConfig?.accessToken === 'string' && agency.wabaConfig.accessToken.trim()
+        ? encryptSecret(decryptSecret(agency.wabaConfig.accessToken)) || agency.wabaConfig.accessToken
+        : undefined;
     agency.wabaConfig = {
       mode,
       brandName:
@@ -1592,7 +1598,7 @@ router.patch('/waba-config', async (req: Request, res: Response) => {
         req.body?.wabaId !== undefined
           ? String(req.body.wabaId).trim()
           : agency.wabaConfig?.wabaId,
-      accessToken: nextTokenInput || agency.wabaConfig?.accessToken,
+      accessToken: nextTokenInput ? encryptSecret(nextTokenInput) : existingToken,
       coExEnabled:
         req.body?.coExEnabled !== undefined
           ? Boolean(req.body.coExEnabled)
@@ -1621,12 +1627,21 @@ router.get('/templates', async (req: Request, res: Response) => {
 
 router.post('/templates', async (req: Request, res: Response) => {
   try {
+    const rawCat = String(req.body?.category || 'UTILITY').toUpperCase();
+    const category =
+      rawCat === 'MARKETING' || rawCat === 'AUTHENTICATION' ? rawCat : 'UTILITY';
     const template = await upsertWeddingTemplate({
       agencyId: req.weddingUser!.agencyId,
+      id: req.body?.id ? String(req.body.id) : undefined,
       name: String(req.body?.name || req.body?.title || ''),
       title: String(req.body?.title || ''),
-      category: req.body?.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+      category,
+      language: req.body?.language ? String(req.body.language) : 'en',
+      headerType: req.body?.headerType === 'TEXT' ? 'TEXT' : 'NONE',
+      headerText: req.body?.headerText ? String(req.body.headerText) : '',
       body: String(req.body?.body || ''),
+      footerText: req.body?.footerText ? String(req.body.footerText) : '',
+      buttons: Array.isArray(req.body?.buttons) ? req.body.buttons : [],
     });
     return res.status(201).json({ template });
   } catch (err: any) {
@@ -1656,6 +1671,20 @@ router.get('/weddings/:weddingId/campaigns', async (req: Request, res: Response)
   }
 });
 
+router.get('/weddings/:weddingId/campaigns/:campaignId', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const detail = await getWeddingCampaignDetail({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      campaignId: String(req.params.campaignId),
+    });
+    return res.json(detail);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.get('/weddings/:weddingId/chats/timeline', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -1680,6 +1709,7 @@ router.post('/weddings/:weddingId/chats/send', async (req: Request, res: Respons
       text: String(req.body.text || ''),
       senderName: req.weddingUser!.name || 'Planner Desk',
       isInternalNote: Boolean(req.body.isInternalNote),
+      scheduledFor: req.body.scheduledFor ? new Date(req.body.scheduledFor) : undefined,
     });
     return res.json(out);
   } catch (err: any) {

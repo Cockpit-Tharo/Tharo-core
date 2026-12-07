@@ -7,11 +7,22 @@ import { runWeddingRetentionSweep } from '../services/mediaAndArchiveService';
 
 const router = Router();
 
-const META_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
-const CRON_SECRET = process.env.CRON_SECRET || 'kernel_cron_secret_123';
+function resolveMetaVerifyToken(): string | null {
+  if (process.env.META_WEBHOOK_VERIFY_TOKEN) return process.env.META_WEBHOOK_VERIFY_TOKEN;
+  return process.env.NODE_ENV === 'production' ? null : 'kernel_verify_token';
+}
+
+function resolveCronSecret(): string | null {
+  if (process.env.CRON_SECRET) return process.env.CRON_SECRET;
+  return process.env.NODE_ENV === 'production' ? null : 'kernel_cron_secret_123';
+}
 
 router.get('/webhooks/whatsapp', (req: Request, res: Response) => {
-  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === META_VERIFY_TOKEN) {
+  const expectedToken = resolveMetaVerifyToken();
+  if (!expectedToken) {
+    return res.status(403).json({ error: 'META_WEBHOOK_VERIFY_TOKEN not configured.' });
+  }
+  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === expectedToken) {
     return res.status(200).send(req.query['hub.challenge']);
   }
   return res.status(403).json({ error: 'Invalid webhook verify token.' });
@@ -57,7 +68,11 @@ router.get('/storage/local-download', async (req: Request, res: Response) => {
  * Direct Wedding cron trigger (also hooked cleanly into shared `/api/cron/dispatch`).
  */
 router.post('/cron/tick', async (req: Request, res: Response) => {
-  if (req.headers.authorization !== `Bearer ${CRON_SECRET}`) {
+  const expectedCronSecret = resolveCronSecret();
+  if (!expectedCronSecret) {
+    return res.status(503).json({ error: 'CRON_SECRET is not configured in production.' });
+  }
+  if (req.headers.authorization !== `Bearer ${expectedCronSecret}`) {
     return res.status(401).json({ error: 'Unauthorized cron request.' });
   }
   const [dispatchStats, retentionStats] = await Promise.all([

@@ -17,15 +17,51 @@ export interface WeddingSenderConfig {
   coExHandReply: boolean;
 }
 
+export interface WeddingTemplateButton {
+  type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
+  text: string;
+  url?: string;
+  phoneNumber?: string;
+}
+
 export interface WeddingTemplateItem {
   id: string;
   name: string;
   title: string;
-  category: 'UTILITY' | 'MARKETING';
+  category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
   status: 'APPROVED' | 'DRAFT';
   language: string;
+  headerType?: 'NONE' | 'TEXT';
+  headerText?: string;
   body: string;
+  footerText?: string;
+  buttons?: WeddingTemplateButton[];
   isCustom?: boolean;
+}
+
+// Meta Oct 2026 India Rate Card (Ex-GST ₹ & explicit 18% GST)
+export const WEDDING_META_MARKETING_RATE_INR = 0.8631;
+export const WEDDING_META_UTILITY_RATE_INR = 0.115;
+export const WEDDING_META_GST_RATE = 0.18;
+
+export function getWeddingMetaCategoryRate(
+  category?: WeddingTemplateItem['category'] | string
+): {
+  exGst: number;
+  gstAmount: number;
+  inclGst: number;
+  label: string;
+} {
+  const isMarketing = String(category || '').toUpperCase() === 'MARKETING';
+  const exGst = isMarketing ? WEDDING_META_MARKETING_RATE_INR : WEDDING_META_UTILITY_RATE_INR;
+  const gstAmount = exGst * WEDDING_META_GST_RATE;
+  const inclGst = exGst + gstAmount;
+  return {
+    exGst,
+    gstAmount,
+    inclGst,
+    label: isMarketing ? 'Marketing' : String(category || '').toUpperCase() === 'AUTHENTICATION' ? 'Authentication' : 'Utility',
+  };
 }
 
 export interface WeddingCampaignLogItem {
@@ -214,10 +250,19 @@ export function useActiveWeddingBundle() {
               id: String(t._id || t.id || t.name),
               name: String(t.name || ''),
               title: String(t.title || t.name || 'Template'),
-              category: t.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+              category:
+                t.category === 'MARKETING'
+                  ? 'MARKETING'
+                  : t.category === 'AUTHENTICATION'
+                  ? 'AUTHENTICATION'
+                  : 'UTILITY',
               status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
               language: String(t.language || 'en'),
+              headerType: t.headerType === 'TEXT' ? 'TEXT' : 'NONE',
+              headerText: String(t.headerText || ''),
               body: String(t.body || ''),
+              footerText: String(t.footerText || ''),
+              buttons: Array.isArray(t.buttons) ? t.buttons : [],
               isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
             }))
           );
@@ -233,10 +278,19 @@ export function useActiveWeddingBundle() {
               id: String(t._id || t.id || t.name),
               name: String(t.name || ''),
               title: String(t.title || t.name || 'Template'),
-              category: t.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+              category:
+                t.category === 'MARKETING'
+                  ? 'MARKETING'
+                  : t.category === 'AUTHENTICATION'
+                  ? 'AUTHENTICATION'
+                  : 'UTILITY',
               status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
               language: String(t.language || 'en'),
+              headerType: t.headerType === 'TEXT' ? 'TEXT' : 'NONE',
+              headerText: String(t.headerText || ''),
               body: String(t.body || ''),
+              footerText: String(t.footerText || ''),
+              buttons: Array.isArray(t.buttons) ? t.buttons : [],
               isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
             }))
           );

@@ -7,6 +7,7 @@ import {
   ParsedWebhookInboundEvent,
 } from '../interfaces';
 import { parseMetaWebhookEventsZeroAudioDownload } from './MockMessagingAdapter';
+import { decryptSecret } from '../../../core/security/secretCrypto';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 
@@ -18,7 +19,8 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
   readonly adapterName = 'meta_whatsapp_cloud_wedding';
 
   async sendTemplate(input: MessagingSendTemplateInput): Promise<MessagingSendResult> {
-    if (!input.phoneNumberId || !input.accessToken) {
+    const resolvedToken = decryptSecret(input.accessToken);
+    if (!input.phoneNumberId || !resolvedToken) {
       return { success: false, simulated: false, error: 'Missing Meta WABA phoneNumberId or accessToken' };
     }
 
@@ -54,7 +56,7 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
         },
         {
           headers: {
-            Authorization: `Bearer ${input.accessToken}`,
+            Authorization: `Bearer ${resolvedToken}`,
             'Content-Type': 'application/json',
           },
           timeout: 10000,
@@ -70,7 +72,8 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
   }
 
   async sendFreeForm(input: MessagingSendFreeFormInput): Promise<MessagingSendResult> {
-    if (!input.phoneNumberId || !input.accessToken) {
+    const resolvedToken = decryptSecret(input.accessToken);
+    if (!input.phoneNumberId || !resolvedToken) {
       return { success: false, simulated: false, error: 'Missing Meta WABA phoneNumberId or accessToken' };
     }
 
@@ -89,7 +92,7 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
         },
         {
           headers: {
-            Authorization: `Bearer ${input.accessToken}`,
+            Authorization: `Bearer ${resolvedToken}`,
             'Content-Type': 'application/json',
           },
           timeout: 10000,

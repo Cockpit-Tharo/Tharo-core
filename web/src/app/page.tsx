@@ -840,6 +840,22 @@ function HomeContent() {
     return () => window.removeEventListener('tharo:action_completed', handleMilestone);
   }, [suggestionsEngine.autoSurfaceAfterActions, suggestionsEngine.isPopupSuppressed]);
 
+  // Scoped Wedding OS deep navigation event listener (NextStepPopup & UtilitySidePanels)
+  useEffect(() => {
+    if (activeVertical !== 'wedding_os' || typeof window === 'undefined') return;
+    const onWedNav = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ tab?: TabType; subTab?: string }>).detail;
+      if (!detail) return;
+      if (detail.subTab) {
+        handleNavigateWeddingSubTab(detail.subTab);
+      } else if (detail.tab) {
+        handleNavigateTab(detail.tab);
+      }
+    };
+    window.addEventListener('tharo:wedding-navigate', onWedNav);
+    return () => window.removeEventListener('tharo:wedding-navigate', onWedNav);
+  });
+
   const handleSelectVertical = (vert: IndustryVerticalId) => {
     const targetTab: TabType =
       vert === 'salon'
@@ -1045,7 +1061,9 @@ function HomeContent() {
                 isWorkspaceOpen ||
                 isPipoOpen ||
                 activeUtilityPanel !== null;
-              const insideChatThread = activeTab === 'chats' && activeCustomer !== null;
+              const insideChatThread =
+                activeTab === 'chats' &&
+                (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen));
               const inSwipeGroup =
                 MOBILE_WA_SWIPE_ORDER.includes(activeTab) ||
                 MOBILE_DOCK_SWIPE_ORDER.includes(activeTab);
@@ -1271,8 +1289,11 @@ function HomeContent() {
             activeVertical === 'wedding_os' ? (
               <WeddingSuggestionsView
                 isDarkMode={isDarkMode}
+                tenant={tenant}
                 onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
                 onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
+                isPopupDismissed={isNextStepDismissed}
+                onSetPopupDismissed={setIsNextStepDismissed}
               />
             ) : (
               <SuggestionsView
@@ -1492,7 +1513,6 @@ function HomeContent() {
       {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
       <NextStepPopup
         isVisible={
-          activeVertical !== 'wedding_os' &&
           suggestionsEngine.isReady &&
           !suggestionsEngine.isPopupSuppressed &&
           !isNextStepDismissed &&
@@ -1507,7 +1527,10 @@ function HomeContent() {
         }
         isDarkMode={isDarkMode}
         activeTab={activeTab}
-        isMobileChat={activeTab === 'chats' && activeCustomer !== null}
+        isMobileChat={
+          activeTab === 'chats' &&
+          (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen))
+        }
         suggestions={suggestionsEngine.popupQueue}
         onDismissPopup={(dismissedItem) => {
           setIsNextStepDismissed(true);

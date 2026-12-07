@@ -968,8 +968,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           <div
             className={
               currentSubTab !== 'dashboard'
-                ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4 space-y-3 lg:space-y-0 scrollbar-none'
-                : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pb-5 sm:pb-6 space-y-3 scrollbar-none'
+                ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 ${
+                    !standaloneMode ? 'pb-24 lg:pb-4' : 'pb-3 sm:pb-4'
+                  } space-y-3 lg:space-y-0 scrollbar-none`
+                : `flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 ${
+                    !standaloneMode ? 'pb-24 lg:pb-6' : 'pb-5 sm:pb-6'
+                  } space-y-3 scrollbar-none`
             }
             style={
               currentSubTab === 'dashboard'

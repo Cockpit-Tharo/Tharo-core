@@ -15,6 +15,7 @@ import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegi
 import { CeremonyGateMode, evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { redisLeakyBucketAcquire } from '../../core/resilience/redisClient';
+import { decryptSecret } from '../../core/security/secretCrypto';
 
 const APP_BASE_DOMAIN = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
 
@@ -617,7 +618,7 @@ export async function dispatchDueWeddingMessageJobs(limit = 50) {
       await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
 
       const accessToken =
-        (agency.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.accessToken) ||
+        (agency.wabaConfig?.mode === 'agency_waba' && decryptSecret(agency.wabaConfig.accessToken)) ||
         process.env.WEDDING_SHARED_WABA_TOKEN ||
         process.env.META_TEST_ACCESS_TOKEN ||
         '';
@@ -1095,6 +1096,7 @@ export async function sendWeddingDirectChatMessage(input: {
   text: string;
   senderName?: string;
   isInternalNote?: boolean;
+  scheduledFor?: Date;
 }) {
   const wedding = await getWeddingModelDef()
     .findOne({ _id: input.weddingId, agencyId: input.agencyId })
@@ -1161,7 +1163,7 @@ export async function sendWeddingDirectChatMessage(input: {
     process.env.WEDDING_SHARED_PHONE_NUMBER_ID ||
     'wedding_shared_channel';
   const accessToken =
-    (agency?.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.accessToken) ||
+    (agency?.wabaConfig?.mode === 'agency_waba' && decryptSecret(agency.wabaConfig.accessToken)) ||
     process.env.WEDDING_SHARED_WABA_TOKEN ||
     process.env.META_TEST_ACCESS_TOKEN ||
     '';
@@ -1170,6 +1172,54 @@ export async function sendWeddingDirectChatMessage(input: {
   await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
 
   const templateVars = [wedding.title, renderedBody, portalLink || recipientName];
+  const scheduledFuture =
+    input.scheduledFor &&
+    !Number.isNaN(input.scheduledFor.getTime()) &&
+    input.scheduledFor.getTime() > Date.now() + 5000;
+
+  if (scheduledFuture) {
+    const queuedJob = await getMessageJobModel().create({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      householdId: household?._id,
+      recipientPhoneE164,
+      recipientName,
+      idempotencyKey: `chat_sched:${String(wedding._id)}:${household ? String(household._id) : recipientPhoneE164}:${Date.now()}:${generateUrlToken(4)}`,
+      triggerType: 'manual_custom',
+      autoStage: 'custom_group',
+      templateCategory: is24h ? 'service_24h' : 'utility_template',
+      templateName: is24h ? undefined : 'tharo_wedding_custom_utility_v1',
+      resolvedBody: renderedBody,
+      templateVariables: templateVars,
+      portalLink: portalLink || undefined,
+      scheduledFor: input.scheduledFor,
+      priority: 1,
+      attempts: 0,
+      status: 'queued',
+      isDemoSimulated: Boolean(wedding.isDemo),
+    });
+
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: String(wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: {
+        jobId: String(queuedJob._id),
+        householdId: household ? String(household._id) : null,
+        recipientPhoneE164,
+        direction: 'outbound',
+        scheduled: true,
+      },
+    }).catch(() => null);
+
+    return {
+      mode: 'scheduled',
+      success: true,
+      job: queuedJob,
+    };
+  }
+
   const sendResult = is24h
     ? await adapter.sendFreeForm({
         phoneNumberId,
@@ -1329,6 +1379,59 @@ export async function listWeddingCampaigns(input: { agencyId: string; weddingId:
   }));
 }
 
+/**
+ * Per-campaign delivery funnel & recipient audit trail for Wedding Broadcast Inspector.
+ */
+export async function getWeddingCampaignDetail(input: {
+  agencyId: string;
+  weddingId: string;
+  campaignId: string;
+}) {
+  const MessageJob = getMessageJobModel();
+  const isStageOnly = ['invite', 'custom_group', 'delay_alert', 'venue_swap'].includes(input.campaignId);
+  const query: any = {
+    agencyId: new Types.ObjectId(input.agencyId),
+    weddingId: new Types.ObjectId(input.weddingId),
+    ...(isStageOnly
+      ? { autoStage: input.campaignId, $or: [{ campaignId: null }, { campaignId: { $exists: false } }] }
+      : { campaignId: input.campaignId }),
+  };
+
+  const jobs = await MessageJob.find(query)
+    .sort({ createdAt: -1 })
+    .limit(250)
+    .select('householdId recipientName recipientPhoneE164 autoStage status deliveryStatus lastError resolvedBody scheduledFor sentAt deliveredAt readAt isDemoSimulated templateCategory')
+    .lean();
+
+  const targeted = jobs.length;
+  const queued = jobs.filter((j: any) => j.status === 'queued').length;
+  const sentOrSim = jobs.filter((j: any) => j.status === 'sent' || j.status === 'simulated').length;
+  const delivered = jobs.filter(
+    (j: any) => j.deliveryStatus === 'delivered' || j.deliveryStatus === 'read' || j.status === 'simulated'
+  ).length;
+  const read = jobs.filter((j: any) => j.deliveryStatus === 'read').length;
+  const failed = jobs.filter((j: any) => j.status === 'failed' || j.status === 'cancelled').length;
+
+  return {
+    campaignId: input.campaignId,
+    funnel: { targeted, queued, sent: sentOrSim, delivered, read, failed },
+    jobs: jobs.map((j: any) => ({
+      id: String(j._id),
+      householdId: j.householdId ? String(j.householdId) : null,
+      recipientName: j.recipientName,
+      recipientPhoneE164: j.recipientPhoneE164,
+      autoStage: j.autoStage,
+      status: j.status,
+      deliveryStatus: j.deliveryStatus || j.status,
+      lastError: j.lastError || null,
+      resolvedBody: j.resolvedBody,
+      scheduledFor: j.scheduledFor,
+      sentAt: j.sentAt || null,
+      isDemoSimulated: Boolean(j.isDemoSimulated),
+    })),
+  };
+}
+
 const DEFAULT_WEDDING_SYSTEM_TEMPLATES = [
   {
     name: 'tharo_wedding_invite_v1',
@@ -1386,7 +1489,12 @@ export async function listWeddingTemplates(agencyId: string) {
     title: t.title,
     category: t.category,
     status: t.status,
+    language: t.language || 'en',
+    headerType: t.headerType || 'NONE',
+    headerText: t.headerText || '',
     body: t.body,
+    footerText: t.footerText || '',
+    buttons: Array.isArray(t.buttons) ? t.buttons : [],
     isCustom: !t.isSystemPreset,
     createdAt: t.createdAt,
   }));
@@ -1394,10 +1502,16 @@ export async function listWeddingTemplates(agencyId: string) {
 
 export async function upsertWeddingTemplate(input: {
   agencyId: string;
+  id?: string;
   name: string;
   title: string;
-  category: 'UTILITY' | 'MARKETING';
+  category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+  language?: string;
+  headerType?: 'NONE' | 'TEXT';
+  headerText?: string;
   body: string;
+  footerText?: string;
+  buttons?: Array<{ type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER'; text: string; url?: string; phoneNumber?: string }>;
 }) {
   const Model = getWeddingTemplateModel();
   const cleanName =
@@ -1405,14 +1519,39 @@ export async function upsertWeddingTemplate(input: {
       .toLowerCase()
       .replace(/[^a-z0-9_]+/g, '_')
       .slice(0, 60) || `custom_${Date.now()}`;
+  const validCategory: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION' =
+    input.category === 'MARKETING' || input.category === 'AUTHENTICATION'
+      ? input.category
+      : 'UTILITY';
+  const cleanButtons = Array.isArray(input.buttons)
+    ? input.buttons.slice(0, 3).map((b) => ({
+        type:
+          b.type === 'URL' || b.type === 'PHONE_NUMBER' ? b.type : ('QUICK_REPLY' as const),
+        text: String(b.text || '').trim().slice(0, 25),
+        ...(b.url ? { url: String(b.url).trim() } : {}),
+        ...(b.phoneNumber ? { phoneNumber: String(b.phoneNumber).trim() } : {}),
+      })).filter((b) => Boolean(b.text))
+    : [];
+
+  const filter =
+    input.id && Types.ObjectId.isValid(input.id)
+      ? { _id: input.id, agencyId: input.agencyId, isSystemPreset: false }
+      : { agencyId: input.agencyId, name: cleanName };
+
   const doc = await Model.findOneAndUpdate(
-    { agencyId: input.agencyId, name: cleanName },
+    filter,
     {
       $set: {
+        ...(input.id ? { name: cleanName } : {}),
         title: String(input.title || cleanName).trim(),
-        category: input.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+        category: validCategory,
         status: 'APPROVED',
+        language: String(input.language || 'en').trim() || 'en',
+        headerType: input.headerType === 'TEXT' ? 'TEXT' : 'NONE',
+        headerText: input.headerType === 'TEXT' ? String(input.headerText || '').trim().slice(0, 60) : '',
         body: String(input.body || '').trim(),
+        footerText: String(input.footerText || '').trim().slice(0, 60),
+        buttons: cleanButtons,
       },
       $setOnInsert: { agencyId: input.agencyId, isSystemPreset: false },
     },
@@ -1424,7 +1563,12 @@ export async function upsertWeddingTemplate(input: {
     title: doc!.title,
     category: doc!.category,
     status: doc!.status,
+    language: doc!.language || 'en',
+    headerType: doc!.headerType || 'NONE',
+    headerText: doc!.headerText || '',
     body: doc!.body,
+    footerText: doc!.footerText || '',
+    buttons: Array.isArray(doc!.buttons) ? doc!.buttons : [],
     isCustom: !doc!.isSystemPreset,
   };
 }

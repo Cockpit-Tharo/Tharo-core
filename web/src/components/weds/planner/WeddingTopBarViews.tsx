@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CalendarDays,
   Check,
@@ -9,18 +10,27 @@ import {
   Clock,
   Compass,
   Copy,
+  Eye,
+  EyeOff,
   FileText,
+  Globe,
   Key,
+  Layers,
   LayoutGrid,
+  Link2,
   List,
   ListChecks,
   Lock,
+  Megaphone,
   MicOff,
+  PanelLeftClose,
+  Pencil,
   Phone,
   Play,
   Plug,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -30,14 +40,22 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import type { Tenant } from '@/types';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { TahoeSwitch, TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
 import { IPhone18ProFrame } from '@/components/weds/themes/IPhone18ProFrame';
+import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import {
+  SalonValidationPopover,
+  type SalonValidationError,
+} from '@/components/salon/shared/SalonValidationPopover';
 import {
   paginateSalonItems,
   SalonAdaptiveFilterDrawer,
@@ -52,11 +70,17 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  useSuggestionsEngine,
+  type SuggestionItem,
+} from '@/components/suggestions/useSuggestionsEngine';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import {
+  getWeddingMetaCategoryRate,
   useActiveWeddingBundle,
   WEDDING_SENDER_EVENT,
   type WeddingSenderConfig,
+  type WeddingTemplateButton,
   type WeddingTemplateItem,
 } from './weddingTopBarShared';
 
@@ -66,7 +90,8 @@ function extractTemplateVars(body: string): string[] {
 }
 
 function estimateWeddingTemplateFee(category: WeddingTemplateItem['category']): string {
-  return category === 'MARKETING' ? '₹0.88' : '₹0.13';
+  const { exGst, inclGst } = getWeddingMetaCategoryRate(category);
+  return `₹${exGst.toFixed(4)} (+18% GST ₹${inclGst.toFixed(2)})`;
 }
 
 function highlightTemplateTokens(body: string): React.ReactNode {
@@ -106,30 +131,48 @@ export function WeddingTemplatesView({
 }) {
   const { wedding, templates, wabaConfig: senderCfg, silentReload } = useActiveWeddingBundle();
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<'ALL' | 'UTILITY' | 'MARKETING'>('ALL');
+  const [category, setCategory] = useState<'ALL' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'DRAFT'>('ALL');
+  const [langFilter, setLangFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'featured' | 'title'>('featured');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [page, setPage] = useState(1);
 
   const [catOpen, setCatOpen] = useState(true);
+  const [langOpen, setLangOpen] = useState(true);
   const [statusOpen, setStatusOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
 
   const [selectedTemplate, setSelectedTemplate] = useState<WeddingTemplateItem | null>(null);
+  const [previewTab, setPreviewTab] = useState<'template' | 'open_window'>('template');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [savingTpl, setSavingTpl] = useState(false);
-  const [tplNotice, setTplNotice] = useState<string | null>(null);
+  const [tplNotice, setTplNotice] = useState<{
+    id?: string;
+    message: string;
+    tone?: 'info' | 'success' | 'error';
+  } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sampleOverrides, setSampleOverrides] = useState<Record<string, string>>({});
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
 
-  // Create template form
+  // Authoring form fields
   const [newTitle, setNewTitle] = useState('');
   const [newCodeName, setNewCodeName] = useState('');
-  const [newCategory, setNewCategory] = useState<'UTILITY' | 'MARKETING'>('UTILITY');
+  const [newCategory, setNewCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('UTILITY');
+  const [newLanguage, setNewLanguage] = useState('en');
+  const [newHeaderType, setNewHeaderType] = useState<'NONE' | 'TEXT'>('NONE');
+  const [newHeaderText, setNewHeaderText] = useState('');
   const [newBody, setNewBody] = useState(
     'Namaste {{salutation}} {{household_name}}! Quick update for {{member_name}}: {{portal_link}}'
   );
+  const [newFooterText, setNewFooterText] = useState('');
+  const [newButtons, setNewButtons] = useState<WeddingTemplateButton[]>([]);
 
   const inspectorOpen = Boolean(selectedTemplate) || isCreateOpen;
   const filterController = useSalonFilterController(
@@ -139,23 +182,31 @@ export function WeddingTemplatesView({
     'wedding-os-workspace'
   );
 
+  const availableLanguages = useMemo(() => {
+    const langs = Array.from(new Set(templates.map((t) => (t.language || 'en').toLowerCase())));
+    return langs.sort();
+  }, [templates]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = templates.filter((t) => {
       if (category !== 'ALL' && t.category !== category) return false;
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+      if (langFilter !== 'ALL' && (t.language || 'en').toLowerCase() !== langFilter) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
         t.name.toLowerCase().includes(q) ||
-        t.body.toLowerCase().includes(q)
+        t.body.toLowerCase().includes(q) ||
+        (t.headerText || '').toLowerCase().includes(q) ||
+        (t.footerText || '').toLowerCase().includes(q)
       );
     });
     if (sortBy === 'title') {
       return [...list].sort((a, b) => a.title.localeCompare(b.title));
     }
     return list;
-  }, [templates, search, category, statusFilter, sortBy]);
+  }, [templates, search, category, statusFilter, langFilter, sortBy]);
 
   const pageSize = useSalonDynamicPageSize({
     viewMode,
@@ -163,7 +214,7 @@ export function WeddingTemplatesView({
     isRightInspectorOpen: inspectorOpen,
     hasKpiRow: true,
     tableRowHeight: 60,
-    gridCardHeight: 236,
+    gridCardHeight: 248,
     maxGridCols: 3,
   });
 
@@ -175,14 +226,80 @@ export function WeddingTemplatesView({
   const approvedCount = templates.filter((t) => t.status === 'APPROVED').length;
   const utilityCount = templates.filter((t) => t.category === 'UTILITY').length;
   const marketingCount = templates.filter((t) => t.category === 'MARKETING').length;
+  const authCount = templates.filter((t) => t.category === 'AUTHENTICATION').length;
   const customCount = templates.filter((t) => t.isCustom).length;
 
   const activeFiltersCount =
-    (category !== 'ALL' ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0) + (sortBy !== 'featured' ? 1 : 0);
+    (category !== 'ALL' ? 1 : 0) +
+    (statusFilter !== 'ALL' ? 1 : 0) +
+    (langFilter !== 'ALL' ? 1 : 0) +
+    (sortBy !== 'featured' ? 1 : 0);
+
+  const templateLintWarnings = useMemo(() => {
+    const warns: string[] = [];
+    if (newHeaderType === 'TEXT' && newHeaderText.trim().length > 60) {
+      warns.push(`Header text exceeds Meta 60-char cap (${newHeaderText.trim().length}/60)`);
+    }
+    if (newBody.length > 1024) {
+      warns.push(`Message body exceeds Meta 1024-char cap (${newBody.length}/1024)`);
+    }
+    if (newFooterText.trim().length > 60) {
+      warns.push(`Footer exceeds Meta 60-char cap (${newFooterText.trim().length}/60)`);
+    }
+    if (newButtons.some((b) => !b.text.trim() || b.text.trim().length > 25)) {
+      warns.push('Every interactive button label must be 1–25 characters');
+    }
+    if (/\{\{[^a-z0-9_]+\}\}/.test(newBody)) {
+      warns.push('Template variables should use lowercase alphanumeric/underscore tokens (e.g. {{salutation}})');
+    }
+    return warns;
+  }, [newHeaderType, newHeaderText, newBody, newFooterText, newButtons]);
+
+  const resetTemplateForm = () => {
+    setEditingTemplateId(null);
+    setNewTitle('');
+    setNewCodeName('');
+    setNewCategory('UTILITY');
+    setNewLanguage('en');
+    setNewHeaderType('NONE');
+    setNewHeaderText('');
+    setNewBody('Namaste {{salutation}} {{household_name}}! Quick update for {{member_name}}: {{portal_link}}');
+    setNewFooterText('');
+    setNewButtons([]);
+  };
+
+  const openEditTemplate = (tpl: WeddingTemplateItem) => {
+    setSelectedTemplate(null);
+    setEditingTemplateId(tpl.id);
+    setNewTitle(tpl.title);
+    setNewCodeName(tpl.name);
+    setNewCategory(tpl.category);
+    setNewLanguage(tpl.language || 'en');
+    setNewHeaderType(tpl.headerType || (tpl.headerText ? 'TEXT' : 'NONE'));
+    setNewHeaderText(tpl.headerText || '');
+    setNewBody(tpl.body);
+    setNewFooterText(tpl.footerText || '');
+    setNewButtons(Array.isArray(tpl.buttons) ? tpl.buttons.map((b) => ({ ...b })) : []);
+    setIsCreateOpen(true);
+  };
+
+  const mapServerTemplate = (t: any): WeddingTemplateItem => ({
+    id: String(t._id || t.name),
+    name: t.name,
+    title: t.title,
+    category: t.category,
+    status: t.status || 'APPROVED',
+    language: t.language || 'en',
+    headerType: t.headerType || (t.headerText ? 'TEXT' : 'NONE'),
+    headerText: t.headerText || '',
+    body: t.body,
+    footerText: t.footerText || '',
+    buttons: Array.isArray(t.buttons) ? t.buttons : [],
+    isCustom: true,
+  });
 
   const handleDuplicateTemplate = async (tpl: WeddingTemplateItem) => {
     setSavingTpl(true);
-    setTplNotice(null);
     try {
       const slugSuffix = Date.now().toString(36).slice(-4);
       const res = await weddingApiFetch('/planner/templates', {
@@ -191,42 +308,56 @@ export function WeddingTemplatesView({
           name: `${tpl.name}_copy_${slugSuffix}`,
           title: `${tpl.title} Copy`,
           category: tpl.category,
+          language: tpl.language || 'en',
+          headerType: tpl.headerType || 'NONE',
+          headerText: tpl.headerText || '',
           body: tpl.body,
+          footerText: tpl.footerText || '',
+          buttons: tpl.buttons || [],
         }),
       });
       await silentReload();
       if (res?.template) {
-        setSelectedTemplate({
-          id: String(res.template._id || res.template.name),
-          name: res.template.name,
-          title: res.template.title,
-          category: res.template.category,
-          status: res.template.status || 'APPROVED',
-          language: res.template.language || 'en',
-          body: res.template.body,
-          isCustom: true,
-        });
+        setSelectedTemplate(mapServerTemplate(res.template));
       }
-      setTplNotice(`Saved "${tpl.title} Copy" to studio database`);
+      setTplNotice({
+        id: String(Date.now()),
+        message: `Saved "${tpl.title} Copy" to studio database`,
+        tone: 'success',
+      });
     } catch (err: any) {
-      setTplNotice(err?.message || 'Unable to duplicate template');
+      setTplNotice({
+        id: String(Date.now()),
+        message: err?.message || 'Unable to duplicate template',
+        tone: 'error',
+      });
     } finally {
       setSavingTpl(false);
     }
   };
 
-  const handleDeleteTemplate = async (tplId: string) => {
+  const handleConfirmDeleteTemplate = async () => {
+    if (!deleteTarget) return;
+    const { id: tplId, title } = deleteTarget;
     setSavingTpl(true);
-    setTplNotice(null);
     try {
       await weddingApiFetch(`/planner/templates/${encodeURIComponent(tplId)}`, {
         method: 'DELETE',
       });
       if (selectedTemplate?.id === tplId) setSelectedTemplate(null);
+      setDeleteTarget(null);
       await silentReload();
-      setTplNotice('Template deleted from studio database');
+      setTplNotice({
+        id: String(Date.now()),
+        message: `Deleted "${title}" from studio database`,
+        tone: 'info',
+      });
     } catch (err: any) {
-      setTplNotice(err?.message || 'Unable to delete template');
+      setTplNotice({
+        id: String(Date.now()),
+        message: err?.message || 'Unable to delete template',
+        tone: 'error',
+      });
     } finally {
       setSavingTpl(false);
     }
@@ -236,39 +367,53 @@ export function WeddingTemplatesView({
     e.preventDefault();
     if (!newTitle.trim() || !newBody.trim()) return;
     setSavingTpl(true);
-    setTplNotice(null);
     const codeName =
       newCodeName.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
       newTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
     try {
+      const cleanButtons = newButtons
+        .map((b) => ({
+          type: b.type,
+          text: b.text.trim(),
+          url: b.type === 'URL' ? b.url?.trim() : undefined,
+          phoneNumber: b.type === 'PHONE_NUMBER' ? b.phoneNumber?.trim() : undefined,
+        }))
+        .filter((b) => b.text)
+        .slice(0, 3);
       const res = await weddingApiFetch('/planner/templates', {
         method: 'POST',
         body: JSON.stringify({
+          id: editingTemplateId || undefined,
           name: codeName,
           title: newTitle.trim(),
           category: newCategory,
+          language: newLanguage.trim() || 'en',
+          headerType: newHeaderType,
+          headerText: newHeaderType === 'TEXT' ? newHeaderText.trim() : '',
           body: newBody.trim(),
+          footerText: newFooterText.trim(),
+          buttons: cleanButtons,
         }),
       });
       await silentReload();
       setIsCreateOpen(false);
       if (res?.template) {
-        setSelectedTemplate({
-          id: String(res.template._id || res.template.name),
-          name: res.template.name,
-          title: res.template.title,
-          category: res.template.category,
-          status: res.template.status || 'APPROVED',
-          language: res.template.language || 'en',
-          body: res.template.body,
-          isCustom: true,
-        });
+        setSelectedTemplate(mapServerTemplate(res.template));
       }
-      setNewTitle('');
-      setNewCodeName('');
-      setTplNotice('Template saved and synced across all studio devices');
+      resetTemplateForm();
+      setTplNotice({
+        id: String(Date.now()),
+        message: editingTemplateId
+          ? 'Updated template synced across all studio devices'
+          : 'Template saved and synced across all studio devices',
+        tone: 'success',
+      });
     } catch (err: any) {
-      setTplNotice(err?.message || 'Failed to save template');
+      setTplNotice({
+        id: String(Date.now()),
+        message: err?.message || 'Failed to save template',
+        tone: 'error',
+      });
     } finally {
       setSavingTpl(false);
     }
@@ -316,7 +461,7 @@ export function WeddingTemplatesView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4"
+        className="@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
         <SalonKpiStrip visible columns={4}>
           <SalonKpiCard
@@ -334,13 +479,13 @@ export function WeddingTemplatesView({
           />
           <SalonKpiCard
             label="Category Mix"
-            value={`${utilityCount} / ${marketingCount}`}
-            subtext="Utility (₹0.13) vs Invite (₹0.88)"
+            value={`${utilityCount + authCount} / ${marketingCount}`}
+            subtext="Utility/Auth ₹0.1150 · Invite ₹0.8631 ex-GST"
             tone="blue"
             bottomVisual={
               <MicroProportionalTrack
                 segments={[
-                  { label: 'Utility', pct: utilityCount || 1, tone: 'blue' },
+                  { label: 'Utility & Auth', pct: utilityCount + authCount || 1, tone: 'blue' },
                   { label: 'Invite', pct: marketingCount || 1, tone: 'purple' },
                 ]}
               />
@@ -369,22 +514,36 @@ export function WeddingTemplatesView({
           width={252}
         >
           <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between px-1">
+            <div className="flex items-center justify-between gap-2 px-1">
               <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              {activeFiltersCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategory('ALL');
-                    setStatusFilter('ALL');
-                    setSortBy('featured');
-                    setSearch('');
-                  }}
-                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {activeFiltersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategory('ALL');
+                      setStatusFilter('ALL');
+                      setLangFilter('ALL');
+                      setSortBy('featured');
+                      setSearch('');
+                    }}
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+                {filterController.isInlineDocked && (
+                  <button
+                    type="button"
+                    onClick={filterController.toggleFilters}
+                    aria-label="Hide filters panel"
+                    data-tahoe-tooltip="Hide Filters Panel"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <SalonFilterDisclosureSection
@@ -398,12 +557,17 @@ export function WeddingTemplatesView({
                 {
                   value: 'UTILITY',
                   label: 'Hospitality Utility',
-                  count: templates.filter((t) => t.category === 'UTILITY').length,
+                  count: utilityCount,
                 },
                 {
                   value: 'MARKETING',
                   label: 'Invites & Memories',
-                  count: templates.filter((t) => t.category === 'MARKETING').length,
+                  count: marketingCount,
+                },
+                {
+                  value: 'AUTHENTICATION',
+                  label: 'Auth & OTP Check-In',
+                  count: authCount,
                 },
               ].map((opt) => (
                 <button
@@ -423,6 +587,30 @@ export function WeddingTemplatesView({
                   <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
                 </button>
               ))}
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Language"
+              isOpen={langOpen}
+              onToggle={() => setLangOpen((v) => !v)}
+              summary={langFilter === 'ALL' ? 'All Languages' : langFilter.toUpperCase()}
+            >
+              <SalonSelect
+                value={langFilter}
+                onChange={(e) => {
+                  setLangFilter(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Filter templates by language"
+                className="w-full h-8 rounded-lg bg-white/90 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="ALL">All Languages ({templates.length})</option>
+                {availableLanguages.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang.toUpperCase()} ({templates.filter((t) => (t.language || 'en').toLowerCase() === lang).length})
+                  </option>
+                ))}
+              </SalonSelect>
             </SalonFilterDisclosureSection>
 
             <SalonFilterDisclosureSection
@@ -499,8 +687,9 @@ export function WeddingTemplatesView({
                 }}
                 options={[
                   { value: 'ALL', label: 'All' },
-                  { value: 'UTILITY', label: 'Hospitality' },
+                  { value: 'UTILITY', label: 'Utility' },
                   { value: 'MARKETING', label: 'Invites' },
+                  { value: 'AUTHENTICATION', label: 'Auth' },
                 ]}
               />
             </div>
@@ -541,6 +730,7 @@ export function WeddingTemplatesView({
                   mobileLabel="Create"
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => {
+                    resetTemplateForm();
                     setSelectedTemplate(null);
                     setIsCreateOpen(true);
                   }}
@@ -596,12 +786,16 @@ export function WeddingTemplatesView({
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div
                               className={`w-7 h-7 rounded-[7px] shrink-0 flex items-center justify-center ${
-                                tpl.category === 'UTILITY'
+                                tpl.category === 'AUTHENTICATION'
+                                  ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                  : tpl.category === 'UTILITY'
                                   ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
                                   : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
                               }`}
                             >
-                              {tpl.category === 'UTILITY' ? (
+                              {tpl.category === 'AUTHENTICATION' ? (
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                              ) : tpl.category === 'UTILITY' ? (
                                 <FileText className="w-3.5 h-3.5" />
                               ) : (
                                 <Sparkles className="w-3.5 h-3.5" />
@@ -611,14 +805,18 @@ export function WeddingTemplatesView({
                               <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                                 {tpl.title}
                               </p>
-                              <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
                                 {tpl.name}
                               </p>
                             </div>
                           </div>
                         </td>
                         <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
-                          {tpl.category === 'UTILITY' ? 'Utility' : 'Invite'}
+                          {tpl.category === 'AUTHENTICATION'
+                            ? 'Auth OTP'
+                            : tpl.category === 'UTILITY'
+                            ? 'Utility'
+                            : 'Invite'}
                         </td>
                         <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center uppercase text-[11px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300">
                           {tpl.language}
@@ -629,7 +827,7 @@ export function WeddingTemplatesView({
                           </span>
                         </td>
                         <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
-                          {vars.length} vars · Est. {estFee}
+                          {vars.length} vars · {estFee}
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <div className="inline-flex items-center justify-center gap-1">
@@ -646,11 +844,25 @@ export function WeddingTemplatesView({
                             >
                               <ListChecks className="w-3.5 h-3.5" />
                             </button>
+                            {tpl.isCustom && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditTemplate(tpl);
+                                }}
+                                aria-label={`Edit ${tpl.title}`}
+                                data-tahoe-tooltip="Edit Template"
+                                className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleDuplicateTemplate(tpl);
+                                void handleDuplicateTemplate(tpl);
                               }}
                               aria-label={`Duplicate ${tpl.title}`}
                               data-tahoe-tooltip="Duplicate Template"
@@ -663,7 +875,11 @@ export function WeddingTemplatesView({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleDeleteTemplate(tpl.id);
+                                  setDeleteTarget({
+                                    id: tpl.id,
+                                    title: tpl.title,
+                                    anchorEl: e.currentTarget,
+                                  });
                                 }}
                                 aria-label={`Delete ${tpl.title}`}
                                 data-tahoe-tooltip="Delete Custom Template"
@@ -703,12 +919,16 @@ export function WeddingTemplatesView({
                           <div className="flex items-start gap-2.5 min-w-0">
                             <div
                               className={`w-9 h-9 rounded-[9px] shrink-0 flex items-center justify-center ${
-                                tpl.category === 'UTILITY'
+                                tpl.category === 'AUTHENTICATION'
+                                  ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                  : tpl.category === 'UTILITY'
                                   ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
                                   : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
                               }`}
                             >
-                              {tpl.category === 'UTILITY' ? (
+                              {tpl.category === 'AUTHENTICATION' ? (
+                                <ShieldCheck className="w-4 h-4" />
+                              ) : tpl.category === 'UTILITY' ? (
                                 <FileText className="w-4 h-4" />
                               ) : (
                                 <Sparkles className="w-4 h-4" />
@@ -718,33 +938,54 @@ export function WeddingTemplatesView({
                               <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                                 {tpl.title}
                               </h3>
-                              <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 truncate">
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
                                 {tpl.name} · {tpl.language.toUpperCase()}
                               </p>
                             </div>
                           </div>
                           <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize shrink-0">
-                            {tpl.category === 'UTILITY' ? 'Utility' : 'Invite'}
+                            {tpl.category === 'AUTHENTICATION'
+                              ? 'Auth'
+                              : tpl.category === 'UTILITY'
+                              ? 'Utility'
+                              : 'Invite'}
                           </span>
                         </div>
 
                         <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
-                          <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                            Sender:{' '}
-                            {senderCfg.mode === 'platform_shared'
-                              ? 'Wedding Invite'
-                              : senderCfg.brandName}
-                          </p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                              Sender:{' '}
+                              {senderCfg.mode === 'platform_shared'
+                                ? 'Wedding Invite'
+                                : senderCfg.brandName}
+                            </p>
+                            {(tpl.buttons?.length || 0) > 0 && (
+                              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {tpl.buttons?.length} button{(tpl.buttons?.length || 0) === 1 ? '' : 's'}
+                              </span>
+                            )}
+                          </div>
+                          {tpl.headerType === 'TEXT' && tpl.headerText && (
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                              {tpl.headerText}
+                            </p>
+                          )}
                           <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
                             {highlightTemplateTokens(tpl.body)}
                           </p>
+                          {tpl.footerText && (
+                            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                              {tpl.footerText}
+                            </p>
+                          )}
                         </div>
                       </div>
 
                       <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
-                        <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
-                          <span>{vars.length} vars · Est. {estFee}</span>
-                          <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize">
+                        <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
+                          <span className="whitespace-normal break-words">{vars.length} vars · {estFee}</span>
+                          <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
                             {tpl.status.toLowerCase()}
                           </span>
                         </div>
@@ -761,11 +1002,25 @@ export function WeddingTemplatesView({
                             <ListChecks className="w-3.5 h-3.5" />
                             <span>Preview</span>
                           </button>
+                          {tpl.isCustom && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditTemplate(tpl);
+                              }}
+                              aria-label={`Edit ${tpl.title}`}
+                              data-tahoe-tooltip="Edit Template"
+                              className="w-8 h-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleDuplicateTemplate(tpl);
+                              void handleDuplicateTemplate(tpl);
                             }}
                             aria-label={`Duplicate ${tpl.title}`}
                             data-tahoe-tooltip="Duplicate Template"
@@ -778,7 +1033,11 @@ export function WeddingTemplatesView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleDeleteTemplate(tpl.id);
+                                setDeleteTarget({
+                                  id: tpl.id,
+                                  title: tpl.title,
+                                  anchorEl: e.currentTarget,
+                                });
                               }}
                               aria-label={`Delete ${tpl.title}`}
                               data-tahoe-tooltip="Delete Template"
@@ -809,12 +1068,13 @@ export function WeddingTemplatesView({
           )}
         </div>
 
-        {/* Right Split Inspector: Preview Phone OR Create Template */}
+        {/* Right Split Inspector: Preview Phone OR Create/Edit Template */}
         <SalonSplitInspector
           isOpen={inspectorOpen}
-          panelKey={isCreateOpen ? 'create-wedding-tpl' : selectedTemplate?.id || null}
+          panelKey={isCreateOpen ? `form-${editingTemplateId || 'create'}` : selectedTemplate?.id || null}
           onClose={() => {
             setIsCreateOpen(false);
+            setEditingTemplateId(null);
             setSelectedTemplate(null);
           }}
           surface="slate"
@@ -827,7 +1087,7 @@ export function WeddingTemplatesView({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Create Wedding Template
+                    {editingTemplateId ? 'Edit Wedding Template' : 'Create Wedding Template'}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Supports family tokens like {'{{salutation}}'} &amp; {'{{portal_link}}'}
@@ -835,7 +1095,11 @@ export function WeddingTemplatesView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsCreateOpen(false)}
+                  onClick={() => {
+                    setIsCreateOpen(false);
+                    resetTemplateForm();
+                  }}
+                  aria-label="Close template form"
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
@@ -871,6 +1135,25 @@ export function WeddingTemplatesView({
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Language
+                  </span>
+                  <SalonSelect
+                    value={newLanguage}
+                    onChange={(e) => setNewLanguage(e.target.value)}
+                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  >
+                    <option value="en">English (en)</option>
+                    <option value="hi">Hindi (hi)</option>
+                    <option value="gu">Gujarati (gu)</option>
+                    <option value="pa">Punjabi (pa)</option>
+                    <option value="mr">Marathi (mr)</option>
+                  </SalonSelect>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                     Category
                   </span>
                   <SalonSelect
@@ -880,16 +1163,48 @@ export function WeddingTemplatesView({
                   >
                     <option value="UTILITY">Hospitality Utility</option>
                     <option value="MARKETING">Invite &amp; Memories</option>
+                    <option value="AUTHENTICATION">Auth &amp; OTP Check-In</option>
+                  </SalonSelect>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Header Type
+                  </span>
+                  <SalonSelect
+                    value={newHeaderType}
+                    onChange={(e) => setNewHeaderType(e.target.value as 'NONE' | 'TEXT')}
+                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  >
+                    <option value="NONE">No Header</option>
+                    <option value="TEXT">Text Header</option>
                   </SalonSelect>
                 </label>
               </div>
 
+              {newHeaderType === 'TEXT' && (
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    <span>Header Text</span>
+                    <span className="tabular-nums opacity-75">{newHeaderText.length}/60</span>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={newHeaderText}
+                    onChange={(e) => setNewHeaderText(e.target.value)}
+                    placeholder="e.g. Royal Sangeet Schedule Update"
+                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                  />
+                </label>
+              )}
+
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Message Copy
-                </span>
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  <span>Message Copy</span>
+                  <span className="tabular-nums opacity-75">{newBody.length}/1024</span>
+                </div>
                 <textarea
-                  rows={5}
+                  rows={4}
                   required
                   value={newBody}
                   onChange={(e) => setNewBody(e.target.value)}
@@ -897,10 +1212,141 @@ export function WeddingTemplatesView({
                 />
               </label>
 
-              <div className="mt-auto pt-3 flex items-center justify-end gap-2">
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  <span>Optional Footer</span>
+                  <span className="tabular-nums opacity-75">{newFooterText.length}/60</span>
+                </div>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={newFooterText}
+                  onChange={(e) => setNewFooterText(e.target.value)}
+                  placeholder="e.g. Reply HELP for concierge desk"
+                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                />
+              </label>
+
+              {/* Interactive Buttons (max 3 per Meta WABA) */}
+              <div className="space-y-2 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                    Interactive Buttons ({newButtons.length}/3)
+                  </span>
+                  {newButtons.length < 3 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewButtons((prev) => [
+                          ...prev,
+                          { type: 'QUICK_REPLY', text: '' },
+                        ])
+                      }
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      + Add Button
+                    </button>
+                  )}
+                </div>
+                {newButtons.map((btn, idx) => (
+                  <div key={idx} className="space-y-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.06]">
+                    <div className="flex items-center gap-1.5">
+                      <SalonSelect
+                        value={btn.type}
+                        onChange={(e) => {
+                          const nextType = e.target.value as WeddingTemplateButton['type'];
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item))
+                          );
+                        }}
+                        className="w-28 h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                      >
+                        <option value="QUICK_REPLY">Quick Reply</option>
+                        <option value="URL">Portal URL</option>
+                        <option value="PHONE_NUMBER">Call Desk</option>
+                      </SalonSelect>
+                      <input
+                        type="text"
+                        maxLength={25}
+                        value={btn.text}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item))
+                          )
+                        }
+                        placeholder="Button label (max 25 chars)"
+                        className="flex-1 h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewButtons((prev) => prev.filter((_, i) => i !== idx))}
+                        aria-label="Remove button"
+                        className="w-7 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {btn.type === 'URL' && (
+                      <input
+                        type="url"
+                        value={btn.url || ''}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, url: e.target.value } : item))
+                          )
+                        }
+                        placeholder="https://weds.tharo.tech/..."
+                        className="w-full h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-mono text-slate-900 dark:text-white"
+                      />
+                    )}
+                    {btn.type === 'PHONE_NUMBER' && (
+                      <input
+                        type="tel"
+                        value={btn.phoneNumber || ''}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, phoneNumber: e.target.value } : item))
+                          )
+                        }
+                        placeholder="+919876543210"
+                        className="w-full h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-mono text-slate-900 dark:text-white"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {templateLintWarnings.length > 0 && (
+                <div className="rounded-xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 p-2.5 space-y-1">
+                  {templateLintWarnings.map((warn) => (
+                    <div key={warn} className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{warn}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3 py-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                {(() => {
+                  const rate = getWeddingMetaCategoryRate(newCategory);
+                  return (
+                    <span>
+                      Meta India Oct 2026 Rate ({rate.label}): ₹{rate.exGst.toFixed(4)} ex-GST + ₹
+                      {rate.gstAmount.toFixed(4)} (18% GST) ={' '}
+                      <strong className="text-slate-900 dark:text-white">₹{rate.inclGst.toFixed(4)}</strong>/msg
+                    </span>
+                  );
+                })()}
+              </div>
+
+              <div className="mt-auto pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsCreateOpen(false)}
+                  onClick={() => {
+                    setIsCreateOpen(false);
+                    resetTemplateForm();
+                  }}
                   className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                 >
                   Cancel
@@ -910,33 +1356,56 @@ export function WeddingTemplatesView({
                   disabled={savingTpl}
                   className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {savingTpl ? 'Saving...' : 'Save Template'}
+                  {savingTpl ? 'Saving...' : editingTemplateId ? 'Update Template' : 'Save Template'}
                 </button>
               </div>
-              {tplNotice && (
-                <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">{tplNotice}</p>
-              )}
             </form>
           ) : (
             selectedTemplate && (
               <div className="p-4 flex flex-col gap-3.5 h-full overflow-y-auto scrollbar-none">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                       {selectedTemplate.title}
                     </h3>
-                    <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
-                      {selectedTemplate.name}
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
+                      {selectedTemplate.name} · {selectedTemplate.language.toUpperCase()}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTemplate(null)}
-                    className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {selectedTemplate.isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => openEditTemplate(selectedTemplate)}
+                        aria-label="Edit template"
+                        data-tahoe-tooltip="Edit Template"
+                        className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTemplate(null)}
+                      aria-label="Close inspector"
+                      className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                    </button>
+                  </div>
                 </div>
+
+                <SalonSegmentedControl
+                  layoutId="wedding-tpl-preview-mode"
+                  ariaLabel="Message preview mode"
+                  equalWidth
+                  value={previewTab}
+                  onChange={(v) => setPreviewTab(v as 'template' | 'open_window')}
+                  options={[
+                    { value: 'template', label: 'Template Preview' },
+                    { value: 'open_window', label: '24h Open Window' },
+                  ]}
+                />
 
                 {/* Live iPhone 18 Pro WhatsApp Preview */}
                 <IPhone18ProFrame
@@ -953,7 +1422,7 @@ export function WeddingTemplatesView({
                         : senderCfg.brandName.slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">
+                      <div className="text-xs font-semibold whitespace-normal break-words">
                         {senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
                       </div>
                       <div className="text-[10px] text-white/75 tabular-nums">
@@ -961,12 +1430,64 @@ export function WeddingTemplatesView({
                       </div>
                     </div>
                   </div>
-                  <div className="p-3 flex-1">
-                    <div className="rounded-xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 p-3 text-xs leading-relaxed shadow-2xs break-words">
-                      {renderSampleText(selectedTemplate.body)}
-                    </div>
+                  <div className="p-3 flex-1 space-y-2">
+                    {previewTab === 'template' ? (
+                      <div className="rounded-xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 p-3 text-xs leading-relaxed shadow-2xs space-y-1.5 break-words">
+                        {selectedTemplate.headerType === 'TEXT' && selectedTemplate.headerText && (
+                          <div className="font-bold text-slate-900 dark:text-white">
+                            {selectedTemplate.headerText}
+                          </div>
+                        )}
+                        <div>{renderSampleText(selectedTemplate.body)}</div>
+                        {selectedTemplate.footerText && (
+                          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 pt-1">
+                            {selectedTemplate.footerText}
+                          </div>
+                        )}
+                        {selectedTemplate.buttons && selectedTemplate.buttons.length > 0 && (
+                          <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-1">
+                            {selectedTemplate.buttons.map((b, idx) => (
+                              <div
+                                key={`${b.text}-${idx}`}
+                                className="h-7 rounded-lg bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[11px] font-semibold flex items-center justify-center"
+                              >
+                                {b.text}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="ml-auto max-w-[85%] rounded-xl rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b] text-slate-900 dark:text-zinc-100 p-2.5 text-[11px] shadow-2xs">
+                          Namaste! Reaching Udaipur early at 11:30 AM — can we confirm cab &amp; room check-in?
+                        </div>
+                        <div className="rounded-xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 p-2.5 text-[11.5px] leading-relaxed shadow-2xs">
+                          {renderSampleText(selectedTemplate.body)}
+                          <div className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold mt-1">
+                            Free reply inside active 24h guest service window
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </IPhone18ProFrame>
+
+                {/* Meta Oct 2026 India Pricing Card */}
+                {(() => {
+                  const rate = getWeddingMetaCategoryRate(selectedTemplate.category);
+                  return (
+                    <div className="salon-tahoe-inset-well rounded-xl p-3 text-[11px] space-y-1 tabular-nums">
+                      <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-zinc-100">
+                        <span>Meta Oct 2026 India ({rate.label})</span>
+                        <span>{previewTab === 'open_window' ? '₹0.00 (Free Window)' : `₹${rate.inclGst.toFixed(4)} incl. GST`}</span>
+                      </div>
+                      <p className="text-slate-500 dark:text-zinc-400">
+                        Ex-GST ₹{rate.exGst.toFixed(4)} + 18% GST ₹{rate.gstAmount.toFixed(4)} per conversation
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 {/* Interactive Variable Simulator matching Salon TemplatesView */}
                 {extractTemplateVars(selectedTemplate.body).length > 0 && (
@@ -998,7 +1519,7 @@ export function WeddingTemplatesView({
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(selectedTemplate.body);
+                      void copyTextSafe(selectedTemplate.body);
                       setCopiedId(selectedTemplate.id);
                       setTimeout(() => setCopiedId(null), 1600);
                     }}
@@ -1009,7 +1530,7 @@ export function WeddingTemplatesView({
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    <span>{copiedId === selectedTemplate.id ? 'Copied' : 'Copy Copy'}</span>
+                    <span>{copiedId === selectedTemplate.id ? 'Copied' : 'Copy'}</span>
                   </button>
                   <button
                     type="button"
@@ -1030,6 +1551,20 @@ export function WeddingTemplatesView({
         </SalonSplitInspector>
         </div>
       </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(deleteTarget)}
+        title={`Delete "${deleteTarget?.title || 'Template'}"?`}
+        description="This removes the custom template permanently from your studio database across all devices."
+        confirmLabel="Delete Template"
+        tone="danger"
+        isBusy={savingTpl}
+        anchorEl={deleteTarget?.anchorEl}
+        onConfirm={() => void handleConfirmDeleteTemplate()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <SalonNoticeToast notice={tplNotice} onDismiss={() => setTplNotice(null)} />
     </div>
   );
 }
@@ -1038,7 +1573,14 @@ export function WeddingTemplatesView({
    2. ISOLATED WEDDING CONNECTORS VIEW (Matches ConnectorsView.tsx 1:1 + Dual Senders)
    ========================================================================== */
 
-type ConnectorPanelKey = 'our_number' | 'own_number' | 'ics_feed' | 'vault' | 'zero_audio' | null;
+type ConnectorPanelKey =
+  | 'our_number'
+  | 'own_number'
+  | 'meta_webhook'
+  | 'ics_feed'
+  | 'vault'
+  | 'zero_audio'
+  | null;
 
 export function WeddingConnectorsView({
   onNavigateWeddingSubTab,
@@ -1056,9 +1598,27 @@ export function WeddingConnectorsView({
   const [phoneNumberId, setPhoneNumberId] = useState('');
   const [wabaId, setWabaId] = useState('');
   const [accessTokenInput, setAccessTokenInput] = useState('');
+  const [showAccessToken, setShowAccessToken] = useState(false);
   const [coEx, setCoEx] = useState(true);
   const [savingSender, setSavingSender] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [validationErr, setValidationErr] = useState<SalonValidationError | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{
+    id?: string;
+    message: string;
+    tone?: 'info' | 'success' | 'error';
+  } | null>(null);
+
+  const brandRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const phoneIdRef = useRef<HTMLInputElement>(null);
+  const wabaIdRef = useRef<HTMLInputElement>(null);
+
+  const webhookCallbackUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/api/webhook` : 'https://weds.tharo.tech/api/webhook';
+
+  const notifyConnector = (message: string, tone: 'info' | 'success' | 'error' = 'success') => {
+    setSavedNotice({ id: String(Date.now()), message, tone });
+  };
 
   useEffect(() => {
     if (senderCfg.mode === 'agency_waba') {
@@ -1084,7 +1644,6 @@ export function WeddingConnectorsView({
 
   const selectSharedNumber = async () => {
     setSavingSender(true);
-    setSavedNotice(null);
     try {
       await weddingApiFetch('/planner/waba-config', {
         method: 'PATCH',
@@ -1092,9 +1651,9 @@ export function WeddingConnectorsView({
       });
       await silentReload();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
-      setSavedNotice('Switched to Shared Platform Number ("Wedding Invite") — synced across all devices');
+      notifyConnector('Switched to Shared Platform Number ("Wedding Invite") — synced across all devices', 'success');
     } catch (err: any) {
-      setSavedNotice(err?.message || 'Unable to switch sender number');
+      notifyConnector(err?.message || 'Unable to switch sender number', 'error');
     } finally {
       setSavingSender(false);
     }
@@ -1102,13 +1661,51 @@ export function WeddingConnectorsView({
 
   const activateOwnNumber = async (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationErr(null);
+
+    if (!brandName.trim()) {
+      setValidationErr({
+        anchorEl: brandRef.current,
+        fieldLabel: 'Display Brand Name',
+        message: 'Enter a couple or agency display name',
+      });
+      return;
+    }
+
+    const digits = ownPhone.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 15) {
+      setValidationErr({
+        anchorEl: phoneRef.current,
+        fieldLabel: 'WhatsApp Business Phone',
+        message: 'Enter a valid 10-digit WhatsApp number (with +91)',
+      });
+      return;
+    }
+
+    if (phoneNumberId.trim() && !wabaId.trim()) {
+      setValidationErr({
+        anchorEl: wabaIdRef.current,
+        fieldLabel: 'Meta WABA ID',
+        message: 'Enter Meta WABA ID alongside Phone Number ID',
+      });
+      return;
+    }
+
+    if (wabaId.trim() && !phoneNumberId.trim()) {
+      setValidationErr({
+        anchorEl: phoneIdRef.current,
+        fieldLabel: 'Phone Number ID',
+        message: 'Enter Phone Number ID alongside Meta WABA ID',
+      });
+      return;
+    }
+
     setSavingSender(true);
-    setSavedNotice(null);
     try {
       const payload: Record<string, unknown> = {
         mode: 'agency_waba',
-        brandName: brandName.trim() || 'Wedding Studio',
-        displayPhoneNumber: ownPhone.trim() || '+91 90123 45678',
+        brandName: brandName.trim(),
+        displayPhoneNumber: ownPhone.trim(),
         phoneNumberId: phoneNumberId.trim(),
         wabaId: wabaId.trim(),
         coExEnabled: coEx,
@@ -1121,13 +1718,15 @@ export function WeddingConnectorsView({
         body: JSON.stringify(payload),
       });
       setAccessTokenInput('');
+      setShowAccessToken(false);
       await silentReload();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
-      setSavedNotice(
-        `Saved Own WABA Number ("${payload.brandName}" · ${payload.displayPhoneNumber}) to MongoDB`
+      notifyConnector(
+        `Saved Own WABA Number ("${payload.brandName}" · ${payload.displayPhoneNumber}) to MongoDB`,
+        'success'
       );
     } catch (err: any) {
-      setSavedNotice(err?.message || 'Failed to save WABA configuration');
+      notifyConnector(err?.message || 'Failed to save WABA configuration', 'error');
     } finally {
       setSavingSender(false);
     }
@@ -1156,11 +1755,23 @@ export function WeddingConnectorsView({
         tagline: 'Display couple initials/photo in guest chat lists with hand-reply CoEx team support',
         detail: `${brandName} · ${ownPhone}`,
         specs: [
-          senderCfg.hasAccessToken ? `Token ${senderCfg.accessTokenMask || 'Linked'}` : 'Meta Token Optional in Demo',
+          senderCfg.hasAccessToken ? `Encrypted ${senderCfg.accessTokenMask || 'Linked'}` : 'Meta Token Optional in Demo',
           coEx ? 'CoEx Echo Sync On' : 'Cloud API Only',
         ],
         icon: <Phone className="w-5 h-5 text-teal-700 dark:text-teal-300" />,
         iconBg: 'bg-teal-500/12',
+      },
+      {
+        id: 'meta_webhook' as const,
+        category: 'sync' as const,
+        name: 'Meta Cloud API Webhook',
+        statusLabel: 'Live Endpoint',
+        isActiveSender: true,
+        tagline: 'Inbound WhatsApp delivery receipts, CoEx echoes, and reply triage webhook callback URL',
+        detail: webhookCallbackUrl,
+        specs: ['HMAC-SHA256 Signed', 'Fail-Closed Verify Token'],
+        icon: <Link2 className="w-5 h-5 text-emerald-700 dark:text-emerald-300" />,
+        iconBg: 'bg-emerald-500/12',
       },
       {
         id: 'ics_feed' as const,
@@ -1220,6 +1831,7 @@ export function WeddingConnectorsView({
     brandName,
     ownPhone,
     coEx,
+    webhookCallbackUrl,
     wedding,
   ]);
 
@@ -1232,11 +1844,11 @@ export function WeddingConnectorsView({
 
       <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
         <div className="min-w-0 py-0.5">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
             Wedding Senders &amp; Connectors
           </h1>
           <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
-            Configure Our Number (&ldquo;Wedding Invite&rdquo;) vs Your Own Number, calendar feeds, and privacy vaults
+            Configure Our Number (&ldquo;Wedding Invite&rdquo;) vs Your Own Number, webhooks, calendar feeds, and privacy vaults
           </p>
         </div>
         <button
@@ -1251,7 +1863,7 @@ export function WeddingConnectorsView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4"
+        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
         <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" className="shrink-0">
@@ -1287,16 +1899,44 @@ export function WeddingConnectorsView({
             </div>
           </SalonToolbarBar>
 
-          {savedNotice && (
-            <div className="shrink-0 rounded-xl bg-white/95 dark:bg-white/[0.06] border border-teal-500/30 px-3.5 py-2 text-xs font-medium text-teal-800 dark:text-teal-200 flex items-center justify-between gap-2">
-              <span>{savedNotice}</span>
-              <button type="button" onClick={() => setSavedNotice(null)} className="cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          <div className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-2">
+          <div className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-6">
+            {loading && !wedding ? (
+              <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div
+                    key={i}
+                    className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3 animate-pulse"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-slate-200/70 dark:bg-white/10" />
+                      <div className="space-y-1.5 flex-1">
+                        <div className="h-3.5 w-32 rounded bg-slate-200/70 dark:bg-white/10" />
+                        <div className="h-2.5 w-20 rounded bg-slate-200/60 dark:bg-white/10" />
+                      </div>
+                    </div>
+                    <div className="h-8 rounded-lg bg-slate-200/60 dark:bg-white/[0.06]" />
+                    <div className="h-8 rounded-xl bg-slate-200/60 dark:bg-white/[0.06]" />
+                  </div>
+                ))}
+              </div>
+            ) : !loading && !wedding ? (
+              <div className="salon-tahoe-grid-card rounded-2xl p-6 text-center space-y-3">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Unable to load Wedding Connector state
+                </p>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  Check studio connection and retry loading active sender credentials.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void reload()}
+                  className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry Connector Sync</span>
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
               {connectorCards.map((c) => {
                 const isSelected = activePanel === c.id;
@@ -1330,7 +1970,7 @@ export function WeddingConnectorsView({
 
                       <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">{c.tagline}</p>
 
-                      <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-zinc-300 truncate tabular-nums">
+                      <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-zinc-300 whitespace-normal break-all tabular-nums">
                         {c.detail}
                       </div>
 
@@ -1370,6 +2010,18 @@ export function WeddingConnectorsView({
                         >
                           {senderCfg.mode === 'agency_waba' ? 'Active' : 'Setup Brand'}
                         </button>
+                      ) : c.id === 'meta_webhook' ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await copyTextSafe(webhookCallbackUrl);
+                            notifyConnector('Copied Meta Cloud API Webhook URL', 'info');
+                          }}
+                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3 shrink-0" />
+                          <span>Copy URL</span>
+                        </button>
                       ) : (
                         <button
                           type="button"
@@ -1388,6 +2040,7 @@ export function WeddingConnectorsView({
                 );
               })}
             </div>
+            )}
           </div>
         </div>
 
@@ -1465,19 +2118,24 @@ export function WeddingConnectorsView({
           )}
 
           {activePanel === 'own_number' && (
-            <form onSubmit={activateOwnNumber} className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
+            <form
+              noValidate
+              onSubmit={activateOwnNumber}
+              className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Your Own Number (Couple Brand)
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Saved securely to MongoDB for Cloud API &amp; CoEx phone sync
+                    Saved with AES-256-GCM encryption to MongoDB for Cloud API &amp; CoEx phone sync
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActivePanel(null)}
+                  aria-label="Close inspector"
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
@@ -1497,8 +2155,8 @@ export function WeddingConnectorsView({
                   Display Brand Name
                 </span>
                 <input
+                  ref={brandRef}
                   type="text"
-                  required
                   value={brandName}
                   onChange={(e) => setBrandName(e.target.value)}
                   className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
@@ -1510,8 +2168,9 @@ export function WeddingConnectorsView({
                   WhatsApp Business Phone
                 </span>
                 <input
+                  ref={phoneRef}
                   type="tel"
-                  required
+                  data-salon-phone="true"
                   value={ownPhone}
                   onChange={(e) => setOwnPhone(e.target.value)}
                   className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
@@ -1524,6 +2183,7 @@ export function WeddingConnectorsView({
                     Phone Number ID
                   </span>
                   <input
+                    ref={phoneIdRef}
                     type="text"
                     value={phoneNumberId}
                     onChange={(e) => setPhoneNumberId(e.target.value)}
@@ -1536,6 +2196,7 @@ export function WeddingConnectorsView({
                     Meta WABA ID
                   </span>
                   <input
+                    ref={wabaIdRef}
                     type="text"
                     value={wabaId}
                     onChange={(e) => setWabaId(e.target.value)}
@@ -1549,35 +2210,40 @@ export function WeddingConnectorsView({
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                   Meta Permanent Access Token
                 </span>
-                <input
-                  type="password"
-                  value={accessTokenInput}
-                  onChange={(e) => setAccessTokenInput(e.target.value)}
-                  placeholder={
-                    senderCfg.hasAccessToken
-                      ? `Token saved (${senderCfg.accessTokenMask || '••••'}) — leave blank to keep`
-                      : 'Paste Meta Graph System User token'
-                  }
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white"
-                />
+                <div className="relative flex items-center">
+                  <input
+                    type={showAccessToken ? 'text' : 'password'}
+                    value={accessTokenInput}
+                    onChange={(e) => setAccessTokenInput(e.target.value)}
+                    placeholder={
+                      senderCfg.hasAccessToken
+                        ? `Encrypted token saved (${senderCfg.accessTokenMask || '••••'}) — leave blank to keep`
+                        : 'Paste Meta Graph System User token'
+                    }
+                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 pl-3 pr-9 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAccessToken((v) => !v)}
+                    aria-label={showAccessToken ? 'Hide access token' : 'Show access token'}
+                    data-tahoe-tooltip={showAccessToken ? 'Hide Token' : 'Show Token'}
+                    className="absolute right-1.5 w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    {showAccessToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
               </label>
 
-              <button
-                type="button"
-                onClick={() => setCoEx((v) => !v)}
-                className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
-                  coEx
-                    ? 'border-teal-500/40 bg-teal-500/10 text-teal-800 dark:text-teal-200'
-                    : 'border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-300'
-                }`}
-              >
-                <span>Sync mobile WhatsApp replies (CoEx Echo)</span>
-                <span>{coEx ? 'On' : 'Off'}</span>
-              </button>
-
-              {savedNotice && (
-                <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">{savedNotice}</p>
-              )}
+              <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
+                <TahoeSwitchRow
+                  checked={coEx}
+                  onChange={setCoEx}
+                  title="Sync mobile WhatsApp replies (CoEx Echo)"
+                  description="Mirrors hand-typed WhatsApp Business app replies directly into Wedding Chats"
+                  size="mini"
+                  accent="teal"
+                />
+              </div>
 
               <button
                 type="submit"
@@ -1591,6 +2257,66 @@ export function WeddingConnectorsView({
                   : 'Activate Your Own Number'}
               </button>
             </form>
+          )}
+
+          {activePanel === 'meta_webhook' && (
+            <div className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Meta Cloud API Webhook Setup
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Connect Meta Developer Console to Wedding OS reply triage &amp; CoEx
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePanel(null)}
+                  aria-label="Close inspector"
+                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+
+              <div className="space-y-2 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3">
+                <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                  Callback URL
+                </p>
+                <p className="text-[11px] font-mono break-all text-slate-700 dark:text-zinc-200">
+                  {webhookCallbackUrl}
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await copyTextSafe(webhookCallbackUrl);
+                    notifyConnector('Copied Meta Cloud API Webhook URL', 'info');
+                  }}
+                  className="h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Copy Webhook URL</span>
+                </button>
+              </div>
+
+              <div className="space-y-1.5 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3 text-xs text-slate-600 dark:text-zinc-300">
+                <p className="font-semibold text-slate-800 dark:text-zinc-100 text-[11px]">
+                  Verification &amp; Subscribed Fields
+                </p>
+                <p className="text-[11px] leading-relaxed">
+                  Verify Token is enforced server-side via <code className="font-mono">META_WEBHOOK_VERIFY_TOKEN</code> (fail-closed in production). Subscribe to <code className="font-mono">messages</code> and <code className="font-mono">smb_message_echoes</code>.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigateWeddingSubTab('triage')}
+                className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Open Reply Triage Queue
+              </button>
+            </div>
           )}
 
           {(activePanel === 'ics_feed' || activePanel === 'vault' || activePanel === 'zero_audio') && (
@@ -1628,7 +2354,7 @@ export function WeddingConnectorsView({
                       type="button"
                       onClick={async () => {
                         await copyTextSafe(buildWeddingAbsoluteUrl(wedding.subdomainSlug, 'calendar.ics'));
-                        setSavedNotice('Copied live Calendar (.ics) feed URL');
+                        notifyConnector('Copied live Calendar (.ics) feed URL', 'info');
                       }}
                       className="h-8 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                     >
@@ -1665,6 +2391,9 @@ export function WeddingConnectorsView({
           )}
         </SalonSplitInspector>
       </div>
+
+      <SalonValidationPopover error={validationErr} onDismiss={() => setValidationErr(null)} />
+      <SalonNoticeToast notice={savedNotice} onDismiss={() => setSavedNotice(null)} />
     </div>
   );
 }
@@ -1692,7 +2421,7 @@ export function WeddingAutomationsView({
   isDarkMode?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }) {
-  const { wedding, wabaConfig, silentReload } = useActiveWeddingBundle();
+  const { wedding, households, ceremonies, wabaConfig, silentReload } = useActiveWeddingBundle();
   const rsvpCfg = wedding?.rsvpConfig || {};
   const prepEnabled = rsvpCfg.prepReminderEnabled !== false;
   const prepLeadMins = Number(rsvpCfg.prepReminderLeadMinutes ?? 120);
@@ -1770,11 +2499,55 @@ export function WeddingAutomationsView({
   const [catFilter, setCatFilter] = useState<'all' | 'rsvp' | 'logistics' | 'privacy'>('all');
   const [stateFilter, setStateFilter] = useState<'all' | 'enabled' | 'paused'>('all');
   const [search, setSearch] = useState('');
+  const [libOpen, setLibOpen] = useState(true);
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
+  const [logsPanelOpen, setLogsPanelOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<'config' | 'dry_run' | 'logs'>('config');
+
   const [leadInput, setLeadInput] = useState(String(prepLeadMins));
   const [transitInput, setTransitInput] = useState(String(transitMins));
   const [savingAuto, setSavingAuto] = useState(false);
-  const [testNotice, setTestNotice] = useState<string | null>(null);
+  const [testNotice, setTestNotice] = useState<{
+    id?: string;
+    message: string;
+    tone?: 'info' | 'success' | 'error';
+  } | null>(null);
+
+  const [runLogData, setRunLogData] = useState<{
+    queuedPrep: number;
+    queuedNudge: number;
+    queuedLive: number;
+    completedCount: number;
+    gateDiagnostics?: {
+      gate1Skipped: number;
+      gate2Skipped: number;
+      gate3Suppressed: number;
+      cancelledNudges: number;
+      prepDisabledCancelled: number;
+    };
+    recentJobs: Array<{
+      _id: string;
+      recipientName: string;
+      recipientPhoneE164?: string;
+      autoStage?: string;
+      status: string;
+      lastError?: string;
+      scheduledFor?: string;
+      sentAt?: string;
+      isDemoSimulated?: boolean;
+    }>;
+  } | null>(null);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
+  const [dryHouseholdId, setDryHouseholdId] = useState('');
+  const [dryCeremonyId, setDryCeremonyId] = useState('');
+  const [dryRunning, setDryRunning] = useState(false);
+  const [dryResult, setDryResult] = useState<{
+    eligibleCount: number;
+    skippedCounts: { gate1: number; gate2: number; gate3: number; total: number };
+    skippedSamples: Array<{ name: string; reason: string; gateStage: string }>;
+    sampleBody?: string;
+  } | null>(null);
 
   useEffect(() => {
     setLeadInput(String(prepLeadMins));
@@ -1784,22 +2557,60 @@ export function WeddingAutomationsView({
     setTransitInput(String(transitMins));
   }, [transitMins]);
 
+  useEffect(() => {
+    if (!dryHouseholdId && households.length > 0) {
+      setDryHouseholdId(households[0]._id);
+    }
+  }, [dryHouseholdId, households]);
+
+  useEffect(() => {
+    if (!dryCeremonyId && ceremonies.length > 0) {
+      setDryCeremonyId(ceremonies[0]._id);
+    }
+  }, [dryCeremonyId, ceremonies]);
+
+  const notifyAuto = (message: string, tone: 'info' | 'success' | 'error' = 'success') => {
+    setTestNotice({ id: String(Date.now()), message, tone });
+  };
+
   const selectedRule = useMemo(
     () => rules.find((r) => r.id === selectedRuleId) || null,
     [rules, selectedRuleId]
   );
 
+  const inspectorOpen = selectedRule !== null || logsPanelOpen;
   const filterController = useSalonFilterController(
     'tharo_wedding_auto_library_open',
     true,
-    Boolean(selectedRule),
+    inspectorOpen,
     'wedding-os-workspace'
   );
+
+  const fetchReminderLogs = async () => {
+    if (!wedding?._id) return;
+    setLoadingLogs(true);
+    try {
+      const logRes = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/log`
+      );
+      setRunLogData(logRes);
+    } catch (err: any) {
+      notifyAuto(err?.message || 'Unable to load execution run logs', 'error');
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  useEffect(() => {
+    if (wedding?._id) {
+      void fetchReminderLogs();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wedding?._id]);
 
   const persistRsvpConfigPatch = async (patch: Record<string, unknown>, label: string) => {
     if (!wedding?._id) return;
     setSavingAuto(true);
-    setTestNotice(null);
     try {
       await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`, {
         method: 'PATCH',
@@ -1809,9 +2620,10 @@ export function WeddingAutomationsView({
         method: 'POST',
       });
       await silentReload();
-      setTestNotice(`${label} — saved to MongoDB & reminder queue re-synced`);
+      await fetchReminderLogs();
+      notifyAuto(`${label} — saved to MongoDB & reminder queue re-synced`, 'success');
     } catch (err: any) {
-      setTestNotice(err?.message || 'Unable to update automation configuration');
+      notifyAuto(err?.message || 'Unable to update automation configuration', 'error');
     } finally {
       setSavingAuto(false);
     }
@@ -1838,7 +2650,6 @@ export function WeddingAutomationsView({
   const runLiveReminderSyncCheck = async () => {
     if (!wedding?._id) return;
     setSavingAuto(true);
-    setTestNotice(null);
     try {
       const [syncRes, logRes] = await Promise.all([
         weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/sync`, {
@@ -1846,13 +2657,49 @@ export function WeddingAutomationsView({
         }),
         weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/log`),
       ]);
-      const jobsCount = Array.isArray(logRes?.jobs) ? logRes.jobs.length : 0;
+      setRunLogData(logRes);
+      const jobsCount = Array.isArray(logRes?.recentJobs) ? logRes.recentJobs.length : 0;
       const queuedCount = syncRes?.queuedCount ?? 0;
-      setTestNotice(`Reminder engine synced: ${queuedCount} active updates · ${jobsCount} total tracked jobs in DB`);
+      notifyAuto(
+        `Reminder engine synced: ${queuedCount} active updates · ${jobsCount} recent tracked jobs in DB`,
+        'success'
+      );
     } catch (err: any) {
-      setTestNotice(err?.message || 'Unable to inspect reminder log');
+      notifyAuto(err?.message || 'Unable to inspect reminder log', 'error');
     } finally {
       setSavingAuto(false);
+    }
+  };
+
+  const runGateDryTest = async () => {
+    if (!wedding?._id || !dryHouseholdId) return;
+    setDryRunning(true);
+    try {
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/messages/custom/preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            audienceMode: 'household',
+            messageTemplate:
+              'Namaste {{salutation}} {{household_name}}! Prep reminder check — portal: {{portal_link}}',
+            householdIds: [dryHouseholdId],
+            ceremonyId: dryCeremonyId || undefined,
+            ceremonyGateMode: 'full_3_gate',
+          }),
+        }
+      );
+      const targets = Array.isArray(res?.targets) ? res.targets : [];
+      setDryResult({
+        eligibleCount: targets.length,
+        skippedCounts: res?.skippedCounts || { gate1: 0, gate2: 0, gate3: 0, total: 0 },
+        skippedSamples: Array.isArray(res?.skippedSamples) ? res.skippedSamples : [],
+        sampleBody: targets[0]?.resolvedBody,
+      });
+    } catch (err: any) {
+      notifyAuto(err?.message || 'Unable to run Gate 0–3 dry test', 'error');
+    } finally {
+      setDryRunning(false);
     }
   };
 
@@ -1883,24 +2730,39 @@ export function WeddingAutomationsView({
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
             Wedding Automation Studio
           </h1>
-          <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">
+          <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
             Visual trigger-to-action hospitality flows isolated exclusively to Event Planner OS
           </p>
         </div>
-        <button
-          type="button"
-          disabled={savingAuto}
-          onClick={() => void runLiveReminderSyncCheck()}
-          className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start md:self-auto disabled:opacity-50"
-        >
-          <Play className="w-3.5 h-3.5" />
-          <span>{savingAuto ? 'Syncing...' : 'Sync & Verify Queue'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedRuleId(null);
+              setLogsPanelOpen(true);
+              setInspectorTab('logs');
+              void fetchReminderLogs();
+            }}
+            className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ListChecks className="w-3.5 h-3.5" />
+            <span>Run Logs &amp; Dry Test</span>
+          </button>
+          <button
+            type="button"
+            disabled={savingAuto}
+            onClick={() => void runLiveReminderSyncCheck()}
+            className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>{savingAuto ? 'Syncing...' : 'Sync & Verify Queue'}</span>
+          </button>
+        </div>
       </header>
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4"
+        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
@@ -1910,13 +2772,26 @@ export function WeddingAutomationsView({
           width={252}
         >
           <div className="p-3.5 space-y-3">
-            <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 px-1 block">
-              Playbook Library
-            </span>
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                Playbook Library
+              </span>
+              {filterController.isInlineDocked && (
+                <button
+                  type="button"
+                  onClick={filterController.toggleFilters}
+                  aria-label="Hide playbook library"
+                  data-tahoe-tooltip="Hide Filters Panel"
+                  className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                >
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <SalonFilterDisclosureSection
               title="Workflow Category"
-              isOpen={true}
-              onToggle={() => {}}
+              isOpen={libOpen}
+              onToggle={() => setLibOpen((v) => !v)}
               summary={catFilter === 'all' ? 'All' : catFilter}
             >
               {[
@@ -1946,8 +2821,22 @@ export function WeddingAutomationsView({
         <div className="flex-1 min-w-0 flex flex-col min-h-0 gap-3 overflow-hidden">
           <SalonKpiStrip visible columns={4}>
             <SalonKpiCard label="Active Rules" value={rules.filter((r) => r.enabled).length} subtext="Wedding triggers" tone="teal" />
-            <SalonKpiCard label="Privacy Guardrails" value="3 Gates" subtext="Haldi, Reveal Lock, E-Sign" tone="purple" />
-            <SalonKpiCard label="Voice Handling" value="Zero-Audio" subtext="Open in WhatsApp only" tone="amber" />
+            <SalonKpiCard
+              label="Queued Jobs"
+              value={(runLogData?.queuedPrep ?? 0) + (runLogData?.queuedNudge ?? 0) + (runLogData?.queuedLive ?? 0)}
+              subtext={`${runLogData?.completedCount ?? 0} sent/simulated`}
+              tone="purple"
+            />
+            <SalonKpiCard
+              label="Gate Suppressions"
+              value={
+                (runLogData?.gateDiagnostics?.gate1Skipped ?? 0) +
+                (runLogData?.gateDiagnostics?.gate2Skipped ?? 0) +
+                (runLogData?.gateDiagnostics?.gate3Suppressed ?? 0)
+              }
+              subtext="Gate 1–3 protected skips"
+              tone="amber"
+            />
             <SalonKpiCard label="Retention Vault" value={`${idRetDays}d / ${galleryRetDays}d`} subtext="ID purge & photo archive" tone="blue" />
           </SalonKpiStrip>
 
@@ -1982,15 +2871,6 @@ export function WeddingAutomationsView({
             />
           </SalonToolbarBar>
 
-          {testNotice && (
-            <div className="shrink-0 rounded-xl bg-white/95 dark:bg-white/[0.06] border border-teal-500/30 px-3.5 py-2 text-xs font-medium text-teal-800 dark:text-teal-200 flex items-center justify-between gap-2">
-              <span>{testNotice}</span>
-              <button type="button" onClick={() => setTestNotice(null)} className="cursor-pointer">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {/* Dotted Visual Pipeline Canvas (Responsive Vertical Stack on Mobile -> Horizontal Steps on Tablet/Desktop) */}
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/65 dark:bg-[#111217]/75 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:18px_18px] p-3 sm:p-4 space-y-3">
             {filteredRules.map((r) => {
@@ -1998,7 +2878,11 @@ export function WeddingAutomationsView({
               return (
                 <article
                   key={r.id}
-                  onClick={() => setSelectedRuleId(r.id)}
+                  onClick={() => {
+                    setLogsPanelOpen(false);
+                    setSelectedRuleId(r.id);
+                    setInspectorTab('config');
+                  }}
                   className={`rounded-2xl salon-tahoe-grid-card p-4 space-y-3 cursor-pointer ${
                     isSelected
                       ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
@@ -2056,7 +2940,9 @@ export function WeddingAutomationsView({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setLogsPanelOpen(false);
                         setSelectedRuleId(r.id);
+                        setInspectorTab('config');
                       }}
                       className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
@@ -2070,110 +2956,307 @@ export function WeddingAutomationsView({
           </div>
         </div>
 
-        {/* Right Split Inspector: Rule Timing & Module Jump */}
+        {/* Right Split Inspector: Rule Timing, Dry-Run Gate 0-3 Tester & Execution Run Logs */}
         <SalonSplitInspector
-          isOpen={selectedRule !== null}
-          panelKey={selectedRule?.id || null}
-          onClose={() => setSelectedRuleId(null)}
+          isOpen={inspectorOpen}
+          panelKey={selectedRule ? `rule-${selectedRule.id}` : logsPanelOpen ? 'auto-run-logs' : null}
+          onClose={() => {
+            setSelectedRuleId(null);
+            setLogsPanelOpen(false);
+          }}
           surface="slate"
           size="standard"
           workspaceId="wedding-os-workspace"
-          ariaLabel="Workflow step configuration"
+          ariaLabel="Workflow step configuration and logs"
         >
-          {selectedRule && (
+          {inspectorOpen && (
             <div className="p-4 flex flex-col gap-3.5 h-full overflow-y-auto scrollbar-none">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {selectedRule.title}
+                    {selectedRule ? selectedRule.title : 'Automation Diagnostics'}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    {selectedRule.enabled ? 'Enabled in Wedding Studio' : 'Paused'}
+                    {selectedRule
+                      ? selectedRule.enabled
+                        ? 'Enabled in Wedding Studio'
+                        : 'Paused'
+                      : 'DB Queue Run Logs & Dry-Run Gate Tester'}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedRuleId(null)}
+                  onClick={() => {
+                    setSelectedRuleId(null);
+                    setLogsPanelOpen(false);
+                  }}
+                  aria-label="Close inspector"
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
 
-              {selectedRule.id === 'auto_prep' || selectedRule.id === 'auto_pickup' ? (
-                <div className="space-y-2.5">
+              <SalonSegmentedControl
+                layoutId="wedding-auto-inspector-tab"
+                ariaLabel="Automation inspector mode"
+                equalWidth
+                value={selectedRule ? inspectorTab : inspectorTab === 'config' ? 'logs' : inspectorTab}
+                onChange={(v) => setInspectorTab(v as any)}
+                options={[
+                  ...(selectedRule ? [{ value: 'config', label: 'Rule Timing' }] : []),
+                  { value: 'dry_run', label: 'Dry Run' },
+                  { value: 'logs', label: 'Run Logs' },
+                ]}
+              />
+
+              {selectedRule && inspectorTab === 'config' && (
+                <>
+                  {selectedRule.id === 'auto_prep' || selectedRule.id === 'auto_pickup' ? (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          {selectedRule.id === 'auto_prep'
+                            ? 'Prep Lead Time Before Ceremony (15–360 mins)'
+                            : 'Transit / Arrival Buffer (0–360 mins)'}
+                        </span>
+                        <input
+                          type="number"
+                          min={selectedRule.id === 'auto_prep' ? 15 : 0}
+                          max={360}
+                          value={selectedRule.id === 'auto_prep' ? leadInput : transitInput}
+                          onChange={(e) =>
+                            selectedRule.id === 'auto_prep'
+                              ? setLeadInput(e.target.value)
+                              : setTransitInput(e.target.value)
+                          }
+                          className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={savingAuto}
+                        onClick={() => {
+                          if (selectedRule.id === 'auto_prep') {
+                            const val = Math.max(15, Math.min(360, Number(leadInput) || 120));
+                            void persistRsvpConfigPatch(
+                              { prepReminderLeadMinutes: val },
+                              `Prep reminder lead updated to ${val}m`
+                            );
+                          } else {
+                            const val = Math.max(0, Math.min(360, Number(transitInput) || 45));
+                            void persistRsvpConfigPatch(
+                              { transitBufferMinutes: val },
+                              `Transit buffer updated to ${val}m`
+                            );
+                          }
+                        }}
+                        className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingAuto ? 'Saving...' : 'Save Timing to DB'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 py-2 text-xs text-slate-700 dark:text-zinc-200 tabular-nums">
+                      {selectedRule.timingValue}
+                    </div>
+                  )}
+
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    {selectedRule.desc}
+                  </p>
+
+                  <div className="mt-auto pt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={savingAuto}
+                      onClick={() => void runLiveReminderSyncCheck()}
+                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>Sync Queue</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateWeddingSubTab(selectedRule.targetTab)}
+                      className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Open Linked Module
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {inspectorTab === 'dry_run' && (
+                <div className="space-y-3">
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    Simulate Gate 0–3 filtering for any family and ceremony without queueing live WhatsApp jobs.
+                  </p>
                   <label className="block space-y-1">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                      {selectedRule.id === 'auto_prep'
-                        ? 'Prep Lead Time Before Ceremony (15–360 mins)'
-                        : 'Transit / Arrival Buffer (0–360 mins)'}
+                      Household to Test
                     </span>
-                    <input
-                      type="number"
-                      min={selectedRule.id === 'auto_prep' ? 15 : 0}
-                      max={360}
-                      value={selectedRule.id === 'auto_prep' ? leadInput : transitInput}
-                      onChange={(e) =>
-                        selectedRule.id === 'auto_prep'
-                          ? setLeadInput(e.target.value)
-                          : setTransitInput(e.target.value)
-                      }
-                      className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
-                    />
+                    <SalonSelect
+                      value={dryHouseholdId}
+                      onChange={(e) => setDryHouseholdId(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                    >
+                      {households.map((hh) => (
+                        <option key={hh._id} value={hh._id}>
+                          {hh.householdName} ({hh.rsvpStatus})
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Ceremony Gate
+                    </span>
+                    <SalonSelect
+                      value={dryCeremonyId}
+                      onChange={(e) => setDryCeremonyId(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                    >
+                      <option value="">All Ceremonies (No Specific Gate)</option>
+                      {ceremonies.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.title}
+                        </option>
+                      ))}
+                    </SalonSelect>
                   </label>
                   <button
                     type="button"
-                    disabled={savingAuto}
-                    onClick={() => {
-                      if (selectedRule.id === 'auto_prep') {
-                        const val = Math.max(15, Math.min(360, Number(leadInput) || 120));
-                        void persistRsvpConfigPatch(
-                          { prepReminderLeadMinutes: val },
-                          `Prep reminder lead updated to ${val}m`
-                        );
-                      } else {
-                        const val = Math.max(0, Math.min(360, Number(transitInput) || 45));
-                        void persistRsvpConfigPatch(
-                          { transitBufferMinutes: val },
-                          `Transit buffer updated to ${val}m`
-                        );
-                      }
-                    }}
-                    className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    disabled={dryRunning || !dryHouseholdId}
+                    onClick={() => void runGateDryTest()}
+                    className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    {savingAuto ? 'Saving...' : 'Save Timing to DB'}
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{dryRunning ? 'Running Gate Check...' : 'Run Gate 0–3 Dry Test'}</span>
                   </button>
-                </div>
-              ) : (
-                <div className="rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 py-2 text-xs text-slate-700 dark:text-zinc-200 tabular-nums">
-                  {selectedRule.timingValue}
+
+                  {dryResult && (
+                    <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>Result</span>
+                        <span
+                          className={
+                            dryResult.eligibleCount > 0
+                              ? 'text-teal-700 dark:text-teal-300'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }
+                        >
+                          {dryResult.eligibleCount > 0 ? 'ELIGIBLE' : 'SUPPRESSED'}
+                        </span>
+                      </div>
+                      {dryResult.sampleBody && (
+                        <p className="text-[11px] text-slate-600 dark:text-zinc-300 rounded-lg bg-slate-100/80 dark:bg-white/[0.04] p-2">
+                          {dryResult.sampleBody}
+                        </p>
+                      )}
+                      {dryResult.skippedSamples.length > 0 && (
+                        <div className="space-y-1">
+                          {dryResult.skippedSamples.map((s, idx) => (
+                            <p key={idx} className="text-[11px] text-amber-700 dark:text-amber-300">
+                              {s.gateStage.toUpperCase()}: {s.reason}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
-              <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">{selectedRule.desc}</p>
-
-              <div className="mt-auto pt-3 flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={savingAuto}
-                  onClick={() => void runLiveReminderSyncCheck()}
-                  className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Sync Queue</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateWeddingSubTab(selectedRule.targetTab)}
-                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
-                >
-                  Open Linked Module
-                </button>
-              </div>
+              {(inspectorTab === 'logs' || (!selectedRule && inspectorTab === 'config')) && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                      Recent Reminder &amp; Broadcast Jobs
+                    </span>
+                    <button
+                      type="button"
+                      disabled={loadingLogs}
+                      onClick={() => void fetchReminderLogs()}
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      {loadingLogs ? 'Loading...' : 'Refresh Logs'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px] tabular-nums">
+                    <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">
+                      <div className="text-slate-500 dark:text-zinc-400">Gate 1 Skips</div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {runLogData?.gateDiagnostics?.gate1Skipped ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">
+                      <div className="text-slate-500 dark:text-zinc-400">Gate 2 Skips</div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {runLogData?.gateDiagnostics?.gate2Skipped ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">
+                      <div className="text-slate-500 dark:text-zinc-400">Gate 3 Hold</div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {runLogData?.gateDiagnostics?.gate3Suppressed ?? 0}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {(runLogData?.recentJobs || []).length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 py-4 text-center">
+                        No reminder execution jobs logged yet. Click Sync Queue to generate schedule jobs.
+                      </p>
+                    ) : (
+                      (runLogData?.recentJobs || []).map((job) => (
+                        <div
+                          key={job._id}
+                          className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5 text-[11px] space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-white">
+                              {job.recipientName}
+                            </span>
+                            <span
+                              className={`font-semibold uppercase text-[10px] ${
+                                job.status === 'sent' || job.status === 'simulated'
+                                  ? 'text-teal-700 dark:text-teal-300'
+                                  : job.status === 'cancelled' || job.status === 'failed'
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-sky-700 dark:text-sky-300'
+                              }`}
+                            >
+                              {job.status}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 tabular-nums">
+                            <span>{job.autoStage || 'manual'}</span>
+                            <span>
+                              {job.sentAt
+                                ? new Date(job.sentAt).toLocaleString()
+                                : job.scheduledFor
+                                ? `Sched: ${new Date(job.scheduledFor).toLocaleString()}`
+                                : ''}
+                            </span>
+                          </div>
+                          {job.lastError && (
+                            <p className="text-[10.5px] font-mono text-amber-700 dark:text-amber-300">
+                              {job.lastError}
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </SalonSplitInspector>
       </div>
+
+      <SalonNoticeToast notice={testNotice} onDismiss={() => setTestNotice(null)} />
     </div>
   );
 }
@@ -2182,103 +3265,96 @@ export function WeddingAutomationsView({
    4. ISOLATED WEDDING SUGGESTIONS HUB (Matches SuggestionsView.tsx 1:1)
    ========================================================================== */
 
+function getWeddingSuggestionCategoryMeta(category: SuggestionItem['category']) {
+  switch (category) {
+    case 'Automate':
+      return {
+        squircleClass: 'bg-teal-700 text-white shadow-[0_2px_6px_rgba(15,118,110,0.22)]',
+        Icon: Workflow,
+      };
+    case 'Templates':
+      return {
+        squircleClass: 'bg-sky-600 text-white shadow-[0_2px_6px_rgba(2,132,199,0.22)]',
+        Icon: FileText,
+      };
+    case 'Contacts':
+      return {
+        squircleClass: 'bg-amber-600 text-white shadow-[0_2px_6px_rgba(217,119,6,0.22)]',
+        Icon: Users,
+      };
+    case 'Campaigns':
+      return {
+        squircleClass: 'bg-rose-600 text-white shadow-[0_2px_6px_rgba(225,29,72,0.22)]',
+        Icon: Megaphone,
+      };
+    case 'Account':
+    default:
+      return {
+        squircleClass: 'bg-zinc-700 text-white shadow-[0_2px_6px_rgba(63,63,70,0.22)]',
+        Icon: ShieldCheck,
+      };
+  }
+}
+
 export function WeddingSuggestionsView({
+  tenant,
   onNavigateWeddingSubTab,
   onNavigateTab,
+  isPopupDismissed = false,
+  onSetPopupDismissed,
 }: {
+  tenant?: Tenant | null;
   isDarkMode?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
   onNavigateTab: (tab: string) => void;
+  isPopupDismissed?: boolean;
+  onSetPopupDismissed?: (dismissed: boolean) => void;
 }) {
-  const { wedding, households, rooms, triage, wabaConfig: senderCfg, loading, reload } = useActiveWeddingBundle();
-  const draftRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
-  const audioPending = (triage?.audioReplies || []).filter((x: any) => x.hasUnreviewedReply).length;
-  const pendingRsvp = households.filter((h) => h.rsvpStatus === 'pending').length;
+  const { wedding, loading: bundleLoading, reload } = useActiveWeddingBundle();
+  const [queueFilter, setQueueFilter] = useState<'recommended' | 'done' | 'dismissed'>('recommended');
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<
+    'lead_flow' | 'broadcast_cycle' | 'automation_cycle' | 'delivery_health'
+  >('lead_flow');
 
-  const readinessItems = [
-    {
-      id: 'wedding',
-      label: 'Wedding Active',
-      isReady: Boolean(wedding?._id),
-      detail: wedding?.title || 'Demo Studio',
-      onClick: () => onNavigateWeddingSubTab('weddings'),
-    },
-    {
-      id: 'sender',
-      label: 'WhatsApp Sender',
-      isReady: true,
-      detail: senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName,
-      onClick: () => onNavigateTab('connectors'),
-    },
-    {
-      id: 'households',
-      label: 'Households Imported',
-      isReady: households.length > 0,
-      detail: `${households.length} families loaded`,
-      onClick: () => onNavigateWeddingSubTab('households'),
-    },
-    {
-      id: 'rooms',
-      label: 'Reveal Lock Status',
-      isReady: draftRooms === 0,
-      detail: draftRooms > 0 ? `${draftRooms} suites locked` : 'All published',
-      onClick: () => onNavigateWeddingSubTab('rooms'),
-    },
-    {
-      id: 'triage',
-      label: 'Reply Triage',
-      isReady: audioPending === 0,
-      detail: audioPending > 0 ? `${audioPending} audio waiting` : 'Queue clear',
-      onClick: () => onNavigateWeddingSubTab('triage'),
-    },
-  ];
+  const {
+    isLoading,
+    hadPartialError,
+    readinessItems,
+    activeSuggestions,
+    completedSuggestions,
+    dismissedSuggestions,
+    playbooks,
+    autoSurfaceAfterActions,
+    refreshTelemetry,
+    dismissSuggestion,
+    markSuggestionDone,
+    restoreSuggestion,
+    restoreAllDismissed,
+    toggleAutoSurfaceAfterActions,
+  } = useSuggestionsEngine({
+    tenant: tenant ?? null,
+    activeTab: 'suggestions',
+    activeVertical: 'wedding_os',
+  });
 
+  const handleOpenTarget = (targetTab: string, weddingSubTab?: string) => {
+    if (weddingSubTab) {
+      onNavigateWeddingSubTab(weddingSubTab);
+      return;
+    }
+    onNavigateTab(targetTab);
+  };
+
+  const activePlaybook = playbooks.find((pb) => pb.id === selectedPlaybookId) ?? playbooks[0];
   const readyCount = readinessItems.filter((x) => x.isReady).length;
+  const visibleList =
+    queueFilter === 'recommended'
+      ? activeSuggestions
+      : queueFilter === 'done'
+      ? completedSuggestions
+      : dismissedSuggestions;
 
-  const suggestions = [
-    {
-      title: `Review ${audioPending || 2} Inbound WhatsApp Voice & Text Replies`,
-      detail: 'Open safely in WhatsApp without server audio downloads and apply official RSVP in 1 click',
-      cta: 'Open Reply Triage',
-      onClick: () => onNavigateWeddingSubTab('triage'),
-    },
-    {
-      title: `Lift Reveal Lock on ${draftRooms || 6} Draft Resort Suites`,
-      detail: 'Once families complete flight check-in, publish assigned suites to Guest Portals',
-      cta: 'Open Rooms Studio',
-      onClick: () => onNavigateWeddingSubTab('rooms'),
-    },
-    {
-      title: `Nudge ${pendingRsvp || 8} Undecided Households`,
-      detail: 'Launch a targeted segment in Broadcast Studio using Our Number or Your Own Number',
-      cta: 'Open Broadcast Studio',
-      onClick: () => onNavigateTab('broadcast'),
-    },
-    {
-      title: 'Configure Our Number vs Your Own Number',
-      detail: 'Switch anytime between instant Wedding Invite dispatch and couple-branded WhatsApp Business',
-      cta: 'Open Wedding Connectors',
-      onClick: () => onNavigateTab('connectors'),
-    },
-  ];
-
-  const playbooks = [
-    {
-      title: 'Instant Dispatch Mode',
-      desc: 'Start sending invites today using Our Number (Wedding Invite) without waiting for Meta approval',
-      onClick: () => onNavigateTab('connectors'),
-    },
-    {
-      title: 'Multi-Generation CSV Staging',
-      desc: 'Stage spreadsheets with Jain/Veg meal preferences and auto-generate Family Invite Codes',
-      onClick: () => onNavigateWeddingSubTab('households'),
-    },
-    {
-      title: 'Zero-Signal Crew Passes',
-      desc: 'Issue 72-hour offline PIN passes for airport & basement reception runners',
-      onClick: () => onNavigateWeddingSubTab('pickups'),
-    },
-  ];
+  const isRefreshing = loadingOrBusy(isLoading, bundleLoading);
 
   return (
     <div
@@ -2297,23 +3373,67 @@ export function WeddingSuggestionsView({
               Suggested Next Steps
             </h1>
             <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400">
-              Live wedding hospitality readiness for {wedding?.title || 'Ananya & Kabir Wedding Studio'}
+              Live wedding hospitality readiness &amp; playbooks for {wedding?.title || 'Wedding Studio'}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void reload()}
-          disabled={loading}
-          className="h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer self-start lg:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          {onSetPopupDismissed && (
+            <button
+              type="button"
+              onClick={() => onSetPopupDismissed(!isPopupDismissed)}
+              className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                isPopupDismissed
+                  ? 'bg-teal-700 hover:bg-teal-800 text-white border-transparent'
+                  : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 border-slate-200/90 dark:border-white/[0.08]'
+              }`}
+            >
+              {isPopupDismissed ? (
+                <>
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Show Floating Guide</span>
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  <span>Hide Floating Guide</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <div
+            onClick={toggleAutoSurfaceAfterActions}
+            data-tahoe-tooltip="Automatically show next-step guide after completing wedding studio actions"
+            className="h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-2.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/[0.08] cursor-pointer"
+          >
+            <span>Auto-Surface</span>
+            <TahoeSwitch
+              checked={autoSurfaceAfterActions}
+              onChange={toggleAutoSurfaceAfterActions}
+              label="Auto-Surface After Actions"
+              size="mini"
+              accent="teal"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              void reload();
+              void refreshTelemetry();
+            }}
+            disabled={isRefreshing}
+            className="h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </header>
 
-      {/* 1. Workspace Readiness 5-Card Grid (Matches SuggestionsView 1:1) */}
+      {/* 1. Workspace Readiness 5-Card Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Workspace Readiness</h2>
@@ -2327,7 +3447,7 @@ export function WeddingSuggestionsView({
             <button
               key={check.id}
               type="button"
-              onClick={check.onClick}
+              onClick={() => handleOpenTarget(check.targetTab)}
               className="text-left p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2"
             >
               <div className="flex items-center justify-between gap-2">
@@ -2338,64 +3458,223 @@ export function WeddingSuggestionsView({
                   <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 )}
               </div>
-              <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
-                {check.detail}
+              <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums whitespace-normal break-words">
+                {check.statusText}
               </span>
             </button>
           ))}
         </div>
+
+        {hadPartialError && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            Some workspace metrics could not be refreshed right now. Click Refresh to retry.
+          </p>
+        )}
       </section>
 
-      {/* 2. Recommended Next Actions */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Recommended Next Actions</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {suggestions.map((s) => (
-            <article
-              key={s.title}
-              className="rounded-2xl salon-tahoe-grid-card p-4 flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{s.title}</h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">{s.detail}</p>
+      {/* 2. Prioritized Recommended Actions Queue (Recommended | Done | Dismissed) */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Recommended Next Actions</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {dismissedSuggestions.length > 0 && queueFilter === 'dismissed' && (
+              <button
+                type="button"
+                onClick={restoreAllDismissed}
+                className="h-8 px-3 rounded-lg text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restore All</span>
+              </button>
+            )}
+            <SalonSegmentedControl
+              layoutId="wedding-suggestions-queue-seg"
+              ariaLabel="Filter suggestions queue"
+              equalWidth={false}
+              value={queueFilter}
+              onChange={(v) => setQueueFilter(v as 'recommended' | 'done' | 'dismissed')}
+              options={[
+                { value: 'recommended', label: `Recommended (${activeSuggestions.length})` },
+                { value: 'done', label: `Done (${completedSuggestions.length})` },
+                { value: 'dismissed', label: `Dismissed (${dismissedSuggestions.length})` },
+              ]}
+            />
+          </div>
+        </div>
+
+        {visibleList.length === 0 ? (
+          <div className="rounded-2xl salon-tahoe-grid-card p-6 text-center space-y-1.5">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">
+              {queueFilter === 'recommended'
+                ? 'All active wedding recommendations handled'
+                : queueFilter === 'done'
+                ? 'No completed steps recorded yet'
+                : 'No dismissed recommendations'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              {queueFilter === 'recommended'
+                ? 'Review the Before, During & After operational playbooks below or refresh live telemetry anytime.'
+                : 'Items you complete or dismiss appear here so you can restore them anytime.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {visibleList.map((item) => {
+              const { squircleClass, Icon } = getWeddingSuggestionCategoryMeta(item.category);
+              return (
+                <article
+                  key={item.id}
+                  className="rounded-2xl salon-tahoe-grid-card p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className={`w-8 h-8 rounded-[9px] shrink-0 flex items-center justify-center ${squircleClass}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                            {item.contextLabel}
+                          </span>
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
+                            {item.title}
+                          </h3>
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed whitespace-normal break-words">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenTarget(item.targetTab, item.weddingSubTab)}
+                      className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>{item.actionLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+
+                    {queueFilter === 'recommended' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => markSuggestionDone(item.id)}
+                          data-tahoe-tooltip="Mark Done"
+                          className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer ml-auto"
+                        >
+                          Done
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dismissSuggestion(item.id)}
+                          data-tahoe-tooltip="Dismiss"
+                          className="h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => restoreSuggestion(item.id)}
+                        className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer ml-auto"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Restore</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 3. Interactive Before -> During -> After Playbooks */}
+      {activePlaybook && (
+        <section className="rounded-3xl salon-tahoe-grid-card p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Layers className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Interactive Wedding Playbooks
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  {activePlaybook.subtitle}
+                </p>
               </div>
-              <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07]">
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {playbooks.map((pb) => {
+                const isSelected = pb.id === activePlaybook.id;
+                return (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => setSelectedPlaybookId(pb.id)}
+                    className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-teal-700 text-white'
+                        : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                    }`}
+                  >
+                    {pb.title}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {activePlaybook.steps.map((step, index) => (
+              <div
+                key={step.id}
+                className="rounded-2xl salon-tahoe-inset-well p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                    <span className="text-slate-500 dark:text-zinc-400">
+                      Step {index + 1} · {step.stage}
+                    </span>
+                    {step.isSatisfied ? (
+                      <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-300">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Ready</span>
+                      </span>
+                    ) : (
+                      <span className="text-amber-700 dark:text-amber-300">Action</span>
+                    )}
+                  </div>
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                    {step.title}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                    {step.detail}
+                  </p>
+                </div>
+
                 <button
                   type="button"
-                  onClick={s.onClick}
-                  className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => handleOpenTarget(step.targetTab, step.weddingSubTab)}
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-between cursor-pointer"
                 >
-                  <span>{s.cta}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>{step.actionLabel}</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
                 </button>
               </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {/* 3. Quick Playbooks */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Wedding Quick Playbooks</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {playbooks.map((pb) => (
-            <button
-              key={pb.title}
-              type="button"
-              onClick={pb.onClick}
-              className="text-left rounded-2xl salon-tahoe-grid-card p-4 flex flex-col justify-between gap-2 cursor-pointer"
-            >
-              <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{pb.title}</h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">{pb.desc}</p>
-              </div>
-              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 pt-1">
-                Open playbook <ArrowRight className="w-3 h-3" />
-              </span>
-            </button>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
+}
+
+function loadingOrBusy(a: boolean, b: boolean) {
+  return a || b;
 }

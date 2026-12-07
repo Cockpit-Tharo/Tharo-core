@@ -577,6 +577,62 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             </button>
                           </div>
                         )}
+                        {activeVertical === 'wedding_os' && (
+                          <div className="border-t border-slate-200/70 dark:border-white/10 pt-2 space-y-0.5">
+                            <div className="px-2 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                              Wedding Studio Tools
+                            </div>
+                            {[
+                              {
+                                id: 'connectors',
+                                title: 'WABA Sender & CoEx Security',
+                                subtitle: 'Our Number vs Own WABA · AES-256 Encrypted',
+                                tab: 'connectors',
+                                subTab: undefined as string | undefined,
+                              },
+                              {
+                                id: 'live_control',
+                                title: 'Ceremonies & Gate 0–3 Delays',
+                                subtitle: 'Live timetable overrides, contingencies & Host link',
+                                tab: 'wedding_os',
+                                subTab: 'live_control',
+                              },
+                              {
+                                id: 'retention',
+                                title: 'ID Vault & Archive Retention',
+                                subtitle: 'DPDP 10d ID purge & 45d keepsake gallery lock',
+                                tab: 'wedding_os',
+                                subTab: 'retention',
+                              },
+                            ].map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  handleClose();
+                                  if (typeof window !== 'undefined') {
+                                    window.dispatchEvent(
+                                      new CustomEvent('tharo:wedding-navigate', {
+                                        detail: { tab: item.tab, subTab: item.subTab },
+                                      })
+                                    );
+                                  }
+                                }}
+                                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                                    {item.title}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                                    {item.subtitle}
+                                  </div>
+                                </div>
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
                           <button
                             type="button"
