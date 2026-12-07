@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  CornerUpLeft,
   Download,
   ExternalLink,
   FileText,
@@ -173,9 +174,22 @@ export function WeddingWhatsAppChatsView({
     return tmr.toISOString().slice(0, 10);
   });
   const [scheduleSendTime, setScheduleSendTime] = useState<string>('10:00');
+  const [replyingToMessage, setReplyingToMessage] = useState<{
+    id: string;
+    senderName: string;
+    text: string;
+  } | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const emojiTriggerRef = useRef<HTMLButtonElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const convoSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(124, Math.max(36, el.scrollHeight))}px`;
+  }, [draftReply, selectedKey, mobileOpenKey]);
 
   useEffect(() => {
     if (isConvoSearchOpen) {
@@ -762,7 +776,12 @@ export function WeddingWhatsAppChatsView({
 
   const handleSendComposer = async (mode: 'cloud_or_wa' | 'wa_direct') => {
     if (!activeThread || !draftReply.trim()) return;
-    const content = draftReply.trim();
+    const rawContent = draftReply.trim();
+    const quotedPrefix =
+      replyingToMessage && !isInternalNoteMode
+        ? `> ${replyingToMessage.senderName}: "${replyingToMessage.text.replace(/\s+/g, ' ').slice(0, 120)}"\n\n`
+        : '';
+    const content = `${quotedPrefix}${rawContent}`;
 
     let scheduledIso: string | undefined;
     if (scheduleSendOpen && !isInternalNoteMode && mode === 'cloud_or_wa') {
@@ -792,6 +811,7 @@ export function WeddingWhatsAppChatsView({
           }
         );
         setDraftReply('');
+        setReplyingToMessage(null);
         if (isInternalNoteMode) {
           setIsInternalNoteMode(false);
           setNotice('Saved internal note synced across all planner devices', 'success');
@@ -827,7 +847,7 @@ export function WeddingWhatsAppChatsView({
     if (isInternalNoteMode) {
       appendLocalMessage(activeThread.key, {
         direction: 'internal',
-        text: content,
+        text: rawContent,
       });
       setDraftReply('');
       setIsInternalNoteMode(false);
@@ -845,6 +865,7 @@ export function WeddingWhatsAppChatsView({
         channelLabel: 'Opened in WhatsApp App',
       });
       setDraftReply('');
+      setReplyingToMessage(null);
       setNotice(`Opened WhatsApp reply composer for ${activeThread.title}`);
     }
   };
@@ -960,6 +981,201 @@ export function WeddingWhatsAppChatsView({
     setNotice(`Exported conversation history for ${activeThread.title}`, 'info');
   };
 
+  useEffect(() => {
+    setReplyingToMessage(null);
+    setHighlightedMessageId(null);
+  }, [activeThread?.key]);
+
+  const REPLY_SWIPE_THRESHOLD = 56;
+
+  const focusReplyComposer = () => {
+    window.requestAnimationFrame(() => {
+      composerRef.current?.focus();
+    });
+  };
+
+  const assistSnapBack = (el: HTMLDivElement) => {
+    if (el.dataset.snapAssisting === '1') return;
+    el.dataset.snapAssisting = '1';
+    const step = () => {
+      if (el.dataset.snapAssisting !== '1') return;
+      const rest = Math.max(0, el.scrollWidth - el.clientWidth);
+      const rem = rest - el.scrollLeft;
+      if (rem <= 1.5) {
+        el.scrollLeft = rest;
+        delete el.dataset.snapAssisting;
+        return;
+      }
+      el.scrollLeft += Math.max(rem * 0.48, 6);
+      window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
+  };
+
+  const handleTrackSwipeScroll = (
+    e: React.UIEvent<HTMLDivElement>,
+    payload: { id: string; senderName: string; text: string }
+  ) => {
+    const el = e.currentTarget;
+    if (el.dataset.snapInit !== '1') return;
+    const restScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (restScroll <= 0) return;
+
+    const pullX = Math.max(0, restScroll - el.scrollLeft);
+    const prevPull = Number(el.dataset.prevPull || 0);
+    el.dataset.prevPull = String(pullX);
+
+    const badgeEl = el.parentElement?.querySelector('[data-swipe-reply-badge="true"]') as HTMLDivElement | null;
+    if (badgeEl) {
+      badgeEl.style.opacity = String(Math.min(pullX / 48, 1));
+      if (pullX >= REPLY_SWIPE_THRESHOLD) {
+        badgeEl.style.transform = 'scale(1.12)';
+        badgeEl.dataset.armed = 'true';
+      } else {
+        const progress = Math.min(pullX / REPLY_SWIPE_THRESHOLD, 1);
+        badgeEl.style.transform = `scale(${0.6 + 0.4 * progress})`;
+        delete badgeEl.dataset.armed;
+      }
+    }
+
+    if (pullX >= REPLY_SWIPE_THRESHOLD && el.dataset.swipeArmed !== '1') {
+      el.dataset.swipeArmed = '1';
+    }
+
+    if (pullX <= 36 && el.dataset.swipeArmed === '1') {
+      el.dataset.swipeArmed = '2';
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try {
+          navigator.vibrate(15);
+        } catch {}
+      }
+      setReplyingToMessage(payload);
+    }
+
+    if (pullX <= 8 && el.dataset.swipeArmed === '2') {
+      delete el.dataset.swipeArmed;
+      delete el.dataset.snapAssisting;
+      focusReplyComposer();
+      return;
+    }
+
+    if (
+      pullX > 4 &&
+      pullX < prevPull - 1.5 &&
+      el.dataset.touchActive !== '1' &&
+      el.dataset.snapAssisting !== '1'
+    ) {
+      const sinceWheel = e.timeStamp - Number(el.dataset.lastWheelTs || 0);
+      if (sinceWheel > 28 || prevPull - pullX >= 5) {
+        assistSnapBack(el);
+      }
+    }
+  };
+
+  const scrollToQuotedMessage = (messageId?: string) => {
+    if (!messageId) return;
+    const el = document.getElementById(`wed-msg-${messageId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMessageId(messageId);
+      setTimeout(() => {
+        setHighlightedMessageId(null);
+      }, 850);
+    }
+  };
+
+  const renderSwipeTrack = (
+    payload: { id: string; senderName: string; text: string },
+    isOutbound: boolean,
+    bubbleNode: React.ReactNode
+  ) => {
+    const isHighlighted = highlightedMessageId === payload.id;
+    return (
+      <div
+        key={payload.id}
+        id={`wed-msg-${payload.id}`}
+        data-swipe-msg-id={payload.id}
+        className={`relative flex items-center group overscroll-x-none transition-colors duration-150 ${
+          isHighlighted ? 'ring-2 ring-teal-500/70 bg-teal-500/10 rounded-2xl p-1 -m-1' : ''
+        }`}
+      >
+        <div
+          aria-hidden="true"
+          data-swipe-reply-badge="true"
+          style={{ opacity: 0, transform: 'scale(0.6)' }}
+          className="pointer-events-none absolute left-1 z-0 w-7 h-7 rounded-full flex items-center justify-center bg-white/95 dark:bg-[#24262c]/95 border border-slate-200/80 dark:border-white/15 shadow-[0_2px_8px_rgba(15,23,42,0.12)] text-slate-700 dark:text-zinc-200 data-[armed=true]:text-[#008069] dark:data-[armed=true]:text-emerald-400 transition-[color] duration-100 will-change-transform"
+        >
+          <CornerUpLeft className="w-3.5 h-3.5" />
+        </div>
+
+        <div
+          ref={(el) => {
+            if (el && el.dataset.snapInit !== '1') {
+              el.dataset.snapInit = '1';
+              window.requestAnimationFrame(() => {
+                if (el.scrollWidth > el.clientWidth && el.scrollLeft < 10) {
+                  el.scrollLeft = el.scrollWidth - el.clientWidth;
+                }
+              });
+            }
+          }}
+          onScroll={(e) => handleTrackSwipeScroll(e, payload)}
+          onWheelCapture={(e) => {
+            e.currentTarget.dataset.lastWheelTs = String(e.timeStamp);
+            if (e.deltaX < -2) {
+              delete e.currentTarget.dataset.snapAssisting;
+            }
+          }}
+          onTouchStartCapture={(e) => {
+            e.currentTarget.dataset.touchActive = '1';
+            delete e.currentTarget.dataset.snapAssisting;
+          }}
+          onTouchEndCapture={(e) => {
+            const el = e.currentTarget;
+            delete el.dataset.touchActive;
+            const rest = Math.max(0, el.scrollWidth - el.clientWidth);
+            if (rest - el.scrollLeft > 4) {
+              assistSnapBack(el);
+            }
+          }}
+          onTouchCancelCapture={(e) => {
+            const el = e.currentTarget;
+            delete el.dataset.touchActive;
+            const rest = Math.max(0, el.scrollWidth - el.clientWidth);
+            if (rest - el.scrollLeft > 4) {
+              assistSnapBack(el);
+            }
+          }}
+          className="relative z-10 w-full flex items-center overscroll-x-none scrollbar-none overflow-x-auto overflow-y-hidden snap-x snap-mandatory"
+        >
+          <div aria-hidden="true" className="shrink-0 w-[104px] h-1" />
+          <div
+            data-swipe-row="true"
+            className={`shrink-0 w-full snap-end flex items-center gap-1.5 ${
+              isOutbound ? 'justify-end' : 'justify-start'
+            }`}
+          >
+            {bubbleNode}
+            <button
+              type="button"
+              onClick={() => {
+                setReplyingToMessage(payload);
+                focusReplyComposer();
+              }}
+              aria-label="Reply to message"
+              data-tahoe-tooltip="Quote Reply"
+              className={`w-6 h-6 rounded-full opacity-0 group-hover:opacity-100 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition-opacity duration-[120ms] cursor-pointer shrink-0 ${
+                isOutbound ? 'order-first' : 'order-last'
+              }`}
+            >
+              <CornerUpLeft className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       id="wedding-os-chats"
@@ -978,7 +1194,7 @@ export function WeddingWhatsAppChatsView({
 
       {/* ── COLUMN 1: LIQUID GLASS QUEUE & HOUSEHOLD SIDEBAR ── */}
       <div
-        className={`relative z-10 w-full md:w-[310px] lg:w-[348px] flex flex-col h-full shrink-0 ${
+        className={`relative z-10 w-full md:w-[296px] xl:w-[348px] flex flex-col h-full shrink-0 ${
           isDarkMode ? styles.sidebarGlassDark : styles.sidebarGlassLight
         } ${mobileOpenKey !== null ? 'hidden md:flex' : 'flex'}`}
       >
@@ -1165,7 +1381,7 @@ export function WeddingWhatsAppChatsView({
 
       {/* ── COLUMN 2: CONVERSATION CANVAS ── */}
       <div
-        className={`relative z-10 flex-1 min-w-0 flex flex-col h-full overflow-hidden ${
+        className={`@container relative z-10 flex-1 min-w-0 flex flex-col h-full overflow-hidden ${
           isDarkMode ? styles.chatCanvasDark : styles.chatCanvasSalonLight
         } ${mobileOpenKey === null ? 'hidden md:flex' : 'flex'}`}
       >
@@ -1331,7 +1547,7 @@ export function WeddingWhatsAppChatsView({
             )}
 
             {/* Message Feed */}
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-3 sm:p-5 space-y-3">
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-y-contain overscroll-x-none scrollbar-none p-3 sm:p-5 space-y-3">
               {/* Floating Glass Date Capsule */}
               <div className="flex justify-center">
                 <span
@@ -1381,19 +1597,25 @@ export function WeddingWhatsAppChatsView({
                             : ''}
                         </span>
                       </div>
-                      <p className="leading-relaxed whitespace-pre-wrap">{item.text}</p>
+                      <p className="leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {item.text}
+                      </p>
                     </div>
                   </div>
                 ) : item.direction === 'inbound' ? (
-                  <div key={item.id} className="flex justify-start">
+                  renderSwipeTrack(
+                    { id: item.id, senderName: activeThread.title, text: item.text },
+                    false,
                     <div className="max-w-[85%] sm:max-w-[74%] rounded-2xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 px-3.5 py-2.5 shadow-2xs space-y-1.5 border border-slate-200/60 dark:border-white/[0.06]">
                       {item.isAudio ? (
                         <div className="flex items-center gap-2 text-xs">
                           <MicOff className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                          <span>{item.text}</span>
+                          <span className="break-words [overflow-wrap:anywhere]">{item.text}</span>
                         </div>
                       ) : (
-                        <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{item.text}</p>
+                        <p className="text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {item.text}
+                        </p>
                       )}
                       <p className="text-[10px] text-slate-400 dark:text-zinc-400 tabular-nums">
                         {item.createdAt
@@ -1404,16 +1626,25 @@ export function WeddingWhatsAppChatsView({
                           : 'Synced'}
                       </p>
                     </div>
-                  </div>
+                  )
                 ) : (
-                  <div key={item.id} className="flex justify-end">
+                  renderSwipeTrack(
+                    {
+                      id: item.id,
+                      senderName:
+                        senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName,
+                      text: item.text,
+                    },
+                    true,
                     <div className="max-w-[85%] sm:max-w-[74%] rounded-2xl rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b] text-slate-900 dark:text-white px-3.5 py-2.5 shadow-2xs space-y-1">
                       {item.stageLabel && (
                         <p className="text-[10.5px] font-semibold text-teal-800 dark:text-teal-200">
                           {item.stageLabel}
                         </p>
                       )}
-                      <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{item.text}</p>
+                      <p className="text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {item.text}
+                      </p>
                       <div className="flex items-center justify-end gap-1 text-[10px] text-slate-600/80 dark:text-zinc-300/80 tabular-nums">
                         <span>
                           {item.deliveryStatus || item.status}
@@ -1437,30 +1668,37 @@ export function WeddingWhatsAppChatsView({
                         )}
                       </div>
                     </div>
-                  </div>
+                  )
                 )
               )}
 
               {/* Inbound Household Signal Bubble */}
-              {showInboundSignal && (
-                <div className="flex justify-start">
+              {showInboundSignal &&
+                renderSwipeTrack(
+                  {
+                    id: `signal-${activeThread.key}`,
+                    senderName: activeThread.title,
+                    text: activeThread.replyText || activeThread.snippet,
+                  },
+                  false,
                   <div className="max-w-[85%] sm:max-w-[74%] rounded-2xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 px-3.5 py-2.5 shadow-2xs space-y-1.5 border border-slate-200/60 dark:border-white/[0.06]">
                     {activeThread.replyType === 'audio' ? (
                       <div className="flex items-center gap-2 text-xs">
                         <MicOff className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                        <span>
+                        <span className="break-words [overflow-wrap:anywhere]">
                           Voice note received ({activeThread.replyVoiceMime || 'audio/ogg'}) — audio stays strictly off Tharo servers; tap Open in WhatsApp to listen
                         </span>
                       </div>
                     ) : (
-                      <p className="text-xs leading-relaxed">{activeThread.replyText || activeThread.snippet}</p>
+                      <p className="text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {activeThread.replyText || activeThread.snippet}
+                      </p>
                     )}
                     <p className="text-[10px] text-slate-400 dark:text-zinc-400 tabular-nums">
                       {activeThread.hasUnreviewedReply ? 'Awaiting planner RSVP review' : 'Synced with Wedding CRM'}
                     </p>
                   </div>
-                </div>
-              )}
+                )}
 
               {/* Chronological Sent Messages & Private Internal Team Notes */}
               {activeLocalEntries.map((entry) =>
@@ -1479,18 +1717,29 @@ export function WeddingWhatsAppChatsView({
                           })}
                         </span>
                       </div>
-                      <p className="leading-relaxed whitespace-pre-wrap">{entry.text}</p>
+                      <p className="leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {entry.text}
+                      </p>
                     </div>
                   </div>
                 ) : (
-                  <div key={entry.id} className="flex justify-end">
+                  renderSwipeTrack(
+                    {
+                      id: `loc-${entry.id}`,
+                      senderName:
+                        senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName,
+                      text: entry.text,
+                    },
+                    true,
                     <div className="max-w-[85%] sm:max-w-[74%] rounded-2xl rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b] text-slate-900 dark:text-white px-3.5 py-2.5 shadow-2xs space-y-1">
                       {entry.channelLabel && (
                         <p className="text-[10.5px] font-semibold text-teal-800 dark:text-teal-200">
                           {entry.channelLabel}
                         </p>
                       )}
-                      <p className="text-xs leading-relaxed whitespace-pre-wrap break-words">{entry.text}</p>
+                      <p className="text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {entry.text}
+                      </p>
                       <p className="text-[10px] text-right text-slate-600/80 dark:text-zinc-300/80 tabular-nums">
                         {new Date(entry.createdAt).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -1498,7 +1747,7 @@ export function WeddingWhatsAppChatsView({
                         })}
                       </p>
                     </div>
-                  </div>
+                  )
                 )
               )}
 
@@ -1707,8 +1956,33 @@ export function WeddingWhatsAppChatsView({
                 </div>
               )}
 
+              {replyingToMessage && !isInternalNoteMode && (
+                <div className="mb-2 rounded-2xl bg-white/92 dark:bg-[#1a1b22]/95 border border-slate-200/80 dark:border-white/[0.1] border-l-4 border-l-teal-600 px-3 py-2 flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => scrollToQuotedMessage(replyingToMessage.id)}
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                      Replying to {replyingToMessage.senderName}
+                    </p>
+                    <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 max-h-10 overflow-y-auto scrollbar-none whitespace-normal break-words [overflow-wrap:anywhere]">
+                      {replyingToMessage.text}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingToMessage(null)}
+                    aria-label="Cancel quoted reply"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div
-                className={`px-2.5 py-2 rounded-[22px] flex items-end gap-1.5 ${
+                className={`px-2.5 py-2 rounded-[22px] flex flex-col gap-1.5 ${
                   isInternalNoteMode
                     ? 'bg-amber-50/95 dark:bg-amber-950/45 border border-amber-300/75 dark:border-amber-500/35 shadow-sm'
                     : isDarkMode
@@ -1716,138 +1990,200 @@ export function WeddingWhatsAppChatsView({
                     : styles.floatingComposerLight
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsEmojiPickerOpen(false);
-                    setShowQuickActions((v) => !v);
-                  }}
-                  data-tahoe-tooltip="Templates, Snippets, Flows & Pipo"
-                  aria-label="Toggle quick actions"
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                    showQuickActions
-                      ? 'bg-teal-700/15 text-teal-700 dark:text-teal-300 rotate-45'
-                      : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
-                  }`}
-                >
-                  <Plus className="w-4 h-4 transition-transform duration-200" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsInternalNoteMode((v) => !v);
-                    setScheduleSendOpen(false);
-                  }}
-                  data-tahoe-tooltip="Toggle private internal note"
-                  aria-label="Toggle private internal note"
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                    isInternalNoteMode
-                      ? 'bg-amber-500 text-white'
-                      : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
-                  }`}
-                >
-                  <Lock className="w-4 h-4" />
-                </button>
-
-                {!isInternalNoteMode && activeThread.householdId && (
+                <div className="flex items-end gap-1.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setScheduleSendOpen((v) => !v)}
-                    data-tahoe-tooltip="Schedule 1:1 WhatsApp send"
-                    aria-label="Schedule 1:1 WhatsApp send"
+                    onClick={() => {
+                      setIsEmojiPickerOpen(false);
+                      setShowQuickActions((v) => !v);
+                    }}
+                    data-tahoe-tooltip="Templates, Snippets, Flows & Pipo"
+                    aria-label="Toggle quick actions"
                     className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                      scheduleSendOpen
-                        ? 'bg-teal-700 text-white'
+                      showQuickActions
+                        ? 'bg-teal-700/15 text-teal-700 dark:text-teal-300 rotate-45'
                         : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
                     }`}
                   >
-                    <CalendarClock className="w-4 h-4" />
+                    <Plus className="w-4 h-4 transition-transform duration-200" />
                   </button>
-                )}
 
-                <button
-                  ref={emojiTriggerRef}
-                  type="button"
-                  onClick={() => {
-                    setShowQuickActions(false);
-                    setIsEmojiPickerOpen((v) => !v);
-                  }}
-                  data-tahoe-tooltip="Insert emoji"
-                  aria-label="Open emoji picker"
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                    isEmojiPickerOpen
-                      ? 'bg-teal-700/15 text-teal-700 dark:text-teal-300'
-                      : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
-                  }`}
-                >
-                  <Smile className="w-4 h-4" />
-                </button>
-
-                <textarea
-                  ref={composerRef}
-                  rows={1}
-                  value={draftReply}
-                  onChange={(e) => setDraftReply(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Tab' && slashQueryMatch && slashQueryMatch.items.length > 0) {
-                      e.preventDefault();
-                      applySlashCommand(slashQueryMatch.items[0].text);
-                      return;
-                    }
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void handleSendComposer('cloud_or_wa');
-                    }
-                  }}
-                  placeholder={
-                    isInternalNoteMode
-                      ? `Write internal coordinator note about ${activeThread.title}...`
-                      : `Message ${activeThread.title} (Type / for snippets, Shift+Enter for new line)...`
-                  }
-                  className="flex-1 min-w-0 max-h-24 px-2.5 py-2 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
-                />
-
-                {!isInternalNoteMode && activeThread.phone && (
                   <button
                     type="button"
-                    disabled={!draftReply.trim()}
-                    onClick={() => void handleSendComposer('wa_direct')}
-                    data-tahoe-tooltip="Send via WhatsApp Web/App"
-                    className="h-9 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
+                    onClick={() => {
+                      setIsInternalNoteMode((v) => !v);
+                      setScheduleSendOpen(false);
+                    }}
+                    data-tahoe-tooltip="Toggle private internal note"
+                    aria-label="Toggle private internal note"
+                    className={`hidden @[540px]:flex w-9 h-9 rounded-full items-center justify-center shrink-0 transition cursor-pointer ${
+                      isInternalNoteMode
+                        ? 'bg-amber-500 text-white'
+                        : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
+                    }`}
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden lg:inline">WA App</span>
+                    <Lock className="w-4 h-4" />
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  disabled={busy || !draftReply.trim()}
-                  onClick={() =>
-                    void handleSendComposer(
-                      !isInternalNoteMode && !activeThread.householdId ? 'wa_direct' : 'cloud_or_wa'
-                    )
-                  }
-                  className={`h-9 px-3.5 rounded-full text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0 ${
-                    isInternalNoteMode ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
-                  }`}
-                >
-                  {scheduleSendOpen && !isInternalNoteMode ? (
-                    <Clock className="w-3.5 h-3.5" />
-                  ) : (
-                    <Send className="w-3.5 h-3.5" />
+                  {!isInternalNoteMode && activeThread.householdId && (
+                    <button
+                      type="button"
+                      onClick={() => setScheduleSendOpen((v) => !v)}
+                      data-tahoe-tooltip="Schedule 1:1 WhatsApp send"
+                      aria-label="Schedule 1:1 WhatsApp send"
+                      className={`hidden @[540px]:flex w-9 h-9 rounded-full items-center justify-center shrink-0 transition cursor-pointer ${
+                        scheduleSendOpen
+                          ? 'bg-teal-700 text-white'
+                          : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
+                      }`}
+                    >
+                      <CalendarClock className="w-4 h-4" />
+                    </button>
                   )}
-                  <span className="hidden sm:inline">
-                    {isInternalNoteMode
-                      ? 'Save Note'
-                      : scheduleSendOpen
-                      ? 'Schedule'
-                      : activeThread.householdId
-                      ? 'Send'
-                      : 'Open in WhatsApp'}
-                  </span>
-                </button>
+
+                  <textarea
+                    ref={composerRef}
+                    rows={1}
+                    value={draftReply}
+                    onChange={(e) => setDraftReply(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Tab' && slashQueryMatch && slashQueryMatch.items.length > 0) {
+                        e.preventDefault();
+                        applySlashCommand(slashQueryMatch.items[0].text);
+                        return;
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSendComposer('cloud_or_wa');
+                      }
+                    }}
+                    placeholder={
+                      isInternalNoteMode
+                        ? `Write internal coordinator note about ${activeThread.title}`
+                        : `Message ${activeThread.title} or type / for snippets`
+                    }
+                    className="flex-1 min-w-0 min-h-[36px] max-h-[124px] px-2.5 py-2 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none resize-none leading-snug overflow-y-auto"
+                  />
+
+                  <button
+                    ref={emojiTriggerRef}
+                    type="button"
+                    onClick={() => {
+                      setShowQuickActions(false);
+                      setIsEmojiPickerOpen((v) => !v);
+                    }}
+                    data-tahoe-tooltip="Insert emoji"
+                    aria-label="Open emoji picker"
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                      isEmojiPickerOpen
+                        ? 'bg-teal-700/15 text-teal-700 dark:text-teal-300'
+                        : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
+                    }`}
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
+
+                  {!isInternalNoteMode && activeThread.phone && (
+                    <button
+                      type="button"
+                      disabled={!draftReply.trim()}
+                      onClick={() => void handleSendComposer('wa_direct')}
+                      data-tahoe-tooltip="Send via WhatsApp Web/App"
+                      className="hidden @[540px]:inline-flex h-9 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span className="hidden lg:inline">WA App</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={busy || !draftReply.trim()}
+                    onClick={() =>
+                      void handleSendComposer(
+                        !isInternalNoteMode && !activeThread.householdId ? 'wa_direct' : 'cloud_or_wa'
+                      )
+                    }
+                    className={`h-9 px-3.5 rounded-full text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0 ${
+                      isInternalNoteMode ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#008069] hover:bg-[#00725c]'
+                    }`}
+                  >
+                    {scheduleSendOpen && !isInternalNoteMode ? (
+                      <Clock className="w-3.5 h-3.5" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isInternalNoteMode
+                        ? 'Save Note'
+                        : scheduleSendOpen
+                        ? 'Schedule'
+                        : activeThread.householdId
+                        ? 'Send'
+                        : 'Open in WhatsApp'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Adaptive Secondary Row when Column 2 < 540px (phones / open Dossier + Pipo split) */}
+                <div className="flex @[540px]:hidden flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] px-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsInternalNoteMode((v) => !v);
+                        setScheduleSendOpen(false);
+                      }}
+                      data-tahoe-tooltip="Toggle private internal note"
+                      aria-label="Toggle private internal note"
+                      className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                        isInternalNoteMode
+                          ? 'bg-amber-500 text-white'
+                          : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
+                      }`}
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                    </button>
+                    {!isInternalNoteMode && activeThread.householdId && (
+                      <button
+                        type="button"
+                        onClick={() => setScheduleSendOpen((v) => !v)}
+                        data-tahoe-tooltip="Schedule 1:1 WhatsApp send"
+                        aria-label="Schedule 1:1 WhatsApp send"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          scheduleSendOpen
+                            ? 'bg-teal-700 text-white'
+                            : `${isDarkMode ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-zinc-300`
+                        }`}
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handlePipoSuggestReply}
+                      data-tahoe-tooltip="Pipo Draft Reply"
+                      aria-label="Pipo Draft Reply"
+                      className={`h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer ${
+                        isDarkMode ? styles.specularPillDark : styles.specularPillLight
+                      } text-indigo-700 dark:text-indigo-300`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>Pipo</span>
+                    </button>
+                  </div>
+                  {!isInternalNoteMode && activeThread.phone && (
+                    <button
+                      type="button"
+                      disabled={!draftReply.trim()}
+                      onClick={() => void handleSendComposer('wa_direct')}
+                      className="h-7 px-2 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>WA App</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <WhatsAppEmojiPicker

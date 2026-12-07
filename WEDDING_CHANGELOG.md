@@ -543,3 +543,16 @@
   - `web`: `npx tsc --noEmit && npm run build` (**Passed, `exit 0` across all 28 routes**).
   - `git status --short`: **Zero modifications outside Wedding OS and strictly `activeVertical === 'wedding_os'`-guarded shared files**.
 - **Why:** Bring Wedding OS templates, broadcasts, automations, connectors, chats, suggestions, and gear quick-tools to full omnichannel feature parity with Core/Salon while maintaining strict vertical isolation and Oct 2026 India Meta pricing accuracy.
+
+## Entry 022b — 2026-12-07 — Post-`6dee756` Wedding Chats Parity Polish (Adaptive `@[540px]` Composer, Scroll-Snap Swipe-to-Reply & Narrow-Pane Alignment)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed:**
+  - Mirrored Core `ChatsView` commit `6dee756` strictly inside [WeddingWhatsAppChatsView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingWhatsAppChatsView.tsx) with zero modifications to Core, Salon, Clinic/Dental, Broker, or Developer OS:
+    1. **Native Compositor Scroll-Snap Swipe-to-Reply & Quote Highlight:** Wrapped inbound, outbound, signal, and local message bubbles in `renderSwipeTrack` (`overflow-x-auto snap-x snap-mandatory overscroll-x-none`, `w-[104px]` pull travel, `REPLY_SWIPE_THRESHOLD = 56`, stationary `↩` badge, `assistSnapBack`), added hover Quote Reply button, clickable quoted reply bar above composer with `850ms` jump-to-message highlight flash, outbound quote prefixing on send, and `break-words [overflow-wrap:anywhere]` across bubbles/notes.
+    2. **Adaptive `@container` (`@[540px]`) Composer & Auto-Grow Textarea:** Marked Column 2 as `@container`, docked secondary tools (`Lock`, `CalendarClock`, `Pipo`, `WA App`) to a secondary row below `540px`, and added vertical auto-grow (`36px–124px`).
+    3. **Column 1 Narrow-Pane Alignment:** Adjusted Column 1 width to `w-full md:w-[296px] xl:w-[348px]`.
+- **Verification Results (Observed 2026-12-07):**
+  - `web`: `npx tsc --noEmit && npm run build` (**Passed, `exit 0` across all 28 routes**, Next.js `16.4.6` Turbopack).
+  - `git status --short`: Only [WeddingWhatsAppChatsView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingWhatsAppChatsView.tsx) and [WEDDING_CHANGELOG.md](file:///d:/tharo%20projects/tharo-core/Tharo-core/wedding%20%20project/WEDDING_CHANGELOG.md) modified.
+- **Why:** Keep Wedding OS WhatsApp Chats ergonomic and parity-aligned with teammate's `6dee756` upgrade while keeping vertical boundaries intact.
