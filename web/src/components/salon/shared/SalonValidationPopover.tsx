@@ -145,15 +145,17 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
         setCoords(null);
         return;
       }
-      const popoverWidth = 256;
+      const vvW = window.visualViewport?.width || window.innerWidth;
+      const vvH = window.visualViewport?.height || window.innerHeight;
+      const popoverWidth = Math.min(256, Math.max(200, vvW - 24));
       const margin = 12;
       const anchorCenterX = rect.left + Math.min(rect.width * 0.35, 110);
       const clampedLeft = Math.max(
         margin,
-        Math.min(anchorCenterX - popoverWidth / 2, window.innerWidth - popoverWidth - margin)
+        Math.min(anchorCenterX - popoverWidth / 2, vvW - popoverWidth - margin)
       );
       const arrowLeft = Math.max(18, Math.min(anchorCenterX - clampedLeft, popoverWidth - 18));
-      const preferBelow = rect.bottom + 76 < window.innerHeight || rect.top < 84;
+      const preferBelow = rect.bottom + 76 < vvH || rect.top < 84;
       setCoords({
         top: preferBelow ? rect.bottom + 8 : rect.top - 8,
         left: clampedLeft,
@@ -208,7 +210,7 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
         position: 'fixed',
         top: activeCoords.top,
         left: activeCoords.left,
-        width: 256,
+        width: 'min(256px, calc(100vw - 24px))',
         transform: activeCoords.placement === 'above' ? 'translateY(-100%)' : 'translateY(0)',
         zIndex: 9999,
       }}

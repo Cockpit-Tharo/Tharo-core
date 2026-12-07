@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { WIDGET_REGISTRY, UserWidgetConfig, WidgetSize } from './WidgetRegistry';
 import { MAX_SMART_STACK_WIDGETS } from '@/hooks/useDashboardWidgets';
@@ -40,13 +40,29 @@ export const StackPickerModal: React.FC<StackPickerModalProps> = ({
   onStack,
   isDarkMode = false
 }) => {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [viewportTick, setViewportTick] = useState(0);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const onResize = () => setViewportTick((t) => t + 1);
+    const onScroll = (e: Event) => {
+      if (sheetRef.current?.contains(e.target as Node)) return;
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
+    };
   }, [isOpen, onClose]);
 
   const stackCounts = useMemo(() => {
@@ -84,13 +100,16 @@ export const StackPickerModal: React.FC<StackPickerModalProps> = ({
 
   // Compute strict viewport-clamped anchor strictly inside the visible Dashboard canvas margin (NEVER behind expanded 224px sidebar!)
   const sheetPositionStyle: React.CSSProperties = useMemo(() => {
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    void viewportTick;
+    const vw =
+      typeof window !== 'undefined' ? window.visualViewport?.width || window.innerWidth : 1280;
+    const vh =
+      typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight : 800;
     const width = Math.min(352, vw - 24);
     const rawLeft = anchorBounds ? anchorBounds.left + 6 : 16;
     const left = Math.max(12, Math.min(rawLeft, vw - width - 12));
-    const rawTop = anchorBounds ? Math.max(60, anchorBounds.top) : 64;
-    const maxHeight = Math.min(480, Math.max(240, vh - rawTop - 20));
+    const rawTop = anchorBounds ? Math.max(52, Math.min(anchorBounds.top, vh - 180)) : 64;
+    const maxHeight = Math.min(480, Math.max(160, vh - rawTop - 16));
     return {
       position: 'fixed',
       left: `${left}px`,
@@ -98,7 +117,7 @@ export const StackPickerModal: React.FC<StackPickerModalProps> = ({
       width: `${width}px`,
       maxHeight: `${maxHeight}px`
     };
-  }, [anchorBounds]);
+  }, [anchorBounds, viewportTick]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -114,6 +133,8 @@ export const StackPickerModal: React.FC<StackPickerModalProps> = ({
 
             {/* Canvas-Margin-Anchored Tahoe Smart Stack Sheet (Zero Sidebar Overlap & Zero Overflow) */}
             <motion.div
+              ref={sheetRef}
+              data-tahoe-popover-child="true"
               role="dialog"
               aria-modal="false"
               aria-label={`Smart Stack for ${sourceDef.title}`}
@@ -149,7 +170,7 @@ export const StackPickerModal: React.FC<StackPickerModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer shrink-0"
                   aria-label="Close Smart Stack"
                 >
                   <X className="w-4 h-4" />
@@ -183,7 +204,7 @@ export const StackPickerModal: React.FC<StackPickerModalProps> = ({
                           onStack(sourceWidgetId, target.id);
                           onClose();
                         }}
-                        className={`w-full flex items-center justify-between gap-2.5 p-2.5 rounded-[14px] transition-colors text-left ${
+                        className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between gap-2.5 p-2.5 rounded-[14px] transition-colors text-left ${
                           isFull
                             ? 'opacity-50 cursor-not-allowed'
                             : 'cursor-pointer group'

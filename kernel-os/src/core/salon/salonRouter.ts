@@ -42,6 +42,17 @@ import {
 } from './salonStaffPayrollEngine';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
+import SalonStockMovement from '../../models/salon/SalonStockMovement';
+import SalonPurchaseOrder from '../../models/salon/SalonPurchaseOrder';
+import SalonStockAudit from '../../models/salon/SalonStockAudit';
+import {
+  computeWeightedAverageCost,
+  deductAppointmentBackbarConsumables,
+  recordSalonStockMovement,
+  registerSalonInventorySubRoutes,
+  restockRefundedInvoiceItems,
+  validateRetailCheckoutAvailability,
+} from './salonInventoryRoutes';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
@@ -1309,21 +1320,39 @@ async function settleSalonInvoiceSideEffects(params: {
   const enrolledPackages: any[] = [];
   let dirtyInvoice = false;
 
-  // 1. Deduct inventory stock for purchased retail products (idempotent)
+  // 1. Atomically deduct inventory stock for purchased retail products (idempotent)
   if (!invoice.inventoryDeducted) {
     let hasProduct = false;
     for (const item of lineItems) {
       if (item.itemType === 'product' && item.itemId && mongoose.Types.ObjectId.isValid(item.itemId)) {
         hasProduct = true;
-        const prod = await SalonProduct.findOne({
-          _id: item.itemId,
-          tenantId: tenantScope
-        });
+        const deductQty = Math.max(1, Number(item.quantity) || 1);
+        let prod = await SalonProduct.findOneAndUpdate(
+          {
+            _id: item.itemId,
+            tenantId: tenantScope,
+            stockLevel: { $gte: deductQty },
+          },
+          { $inc: { stockLevel: -deductQty } },
+          { new: true }
+        );
+        let prevStock = 0;
+        let nextStock = 0;
+        let actualDelta = 0;
         if (prod) {
-          const prevStock = prod.stockLevel || 0;
-          const deductQty = Math.max(1, Number(item.quantity) || 1);
-          const nextStock = Math.max(0, prevStock - deductQty);
-          const actualDelta = nextStock - prevStock;
+          nextStock = Math.max(0, Number(prod.stockLevel || 0));
+          prevStock = nextStock + deductQty;
+          actualDelta = -deductQty;
+        } else {
+          prod = await SalonProduct.findOne({ _id: item.itemId, tenantId: tenantScope });
+          if (prod) {
+            prevStock = Math.max(0, Number(prod.stockLevel || 0));
+            nextStock = Math.max(0, prevStock - deductQty);
+            actualDelta = nextStock - prevStock;
+            prod.stockLevel = nextStock;
+          }
+        }
+        if (prod) {
           const hist = Array.isArray(prod.stockHistory) ? prod.stockHistory : [];
           prod.stockHistory = [
             ...hist,
@@ -1334,12 +1363,24 @@ async function settleSalonInvoiceSideEffects(params: {
               previousStock: prevStock,
               newStock: nextStock,
               reason: `POS Checkout (${invoiceId})`,
-              notes: invoice.clientName ? `Client: ${invoice.clientName}` : undefined
-            }
+              notes: invoice.clientName ? `Client: ${invoice.clientName}` : undefined,
+            },
           ].slice(-25);
-          prod.stockLevel = nextStock;
-          await prod.save();
-          await applyAutoRestockIfEligible(prod, `POS Checkout (${invoiceId})`);
+          await prod.save().catch(() => {});
+          await recordSalonStockMovement({
+            tenantId,
+            branchId: invoice.branchId || branchId,
+            product: prod,
+            type: 'pos_sale',
+            delta: actualDelta,
+            previousStock: prevStock,
+            newStock: nextStock,
+            reason: `POS Checkout (${invoiceId})`,
+            notes: invoice.clientName ? `Client: ${invoice.clientName}` : '',
+            staffId: item.staffId ? String(item.staffId) : undefined,
+            staffName: item.staffName ? String(item.staffName) : undefined,
+            invoiceId,
+          }).catch(() => {});
         }
       }
     }
@@ -1484,10 +1525,11 @@ async function settleSalonInvoiceSideEffects(params: {
     await invoice.save().catch(() => {});
   }
 
-  // 4. Reconcile payroll for the current month
+  // 4. Reconcile payroll for the invoice's actual settlement month
   try {
-    const nowMonth = new Date().toISOString().slice(0, 7);
-    await reconcileSalonPayrollForMonth({ tenantId, branchId, month: nowMonth });
+    const settleDate = invoice.paidAt || invoice.createdAt || new Date();
+    const targetMonth = new Date(settleDate).toISOString().slice(0, 7);
+    await reconcileSalonPayrollForMonth({ tenantId, branchId, month: targetMonth });
   } catch (payErr) {
     console.warn('[SalonRouter] Auto payroll reconciliation warning:', payErr);
   }
@@ -3655,11 +3697,11 @@ const seedProductsIfEmpty = async (tenantId: string) => {
       { tenantId: tenantScope, subCategory: { $exists: false } },
       { $set: { subCategory: 'Hair Care' } }
     );
-    await SalonProduct.updateMany({ sku: { $in: ['OXY-DEV-020', 'WEL-BLN-800'] } }, { $set: { subCategory: 'Color & Developer' } });
-    await SalonProduct.updateMany({ sku: { $in: ['DTN-RAD-200', 'O3-SWD-500'] } }, { $set: { subCategory: 'Skin & Facial' } });
-    await SalonProduct.updateMany({ sku: 'RIC-WAX-012' }, { $set: { subCategory: 'Wax & Depilatory' } });
-    await SalonProduct.updateMany({ sku: { $in: ['DYS-ATT-001', 'BRB-DIS-1000'] } }, { $set: { subCategory: 'Sanitization & Tools' } });
-    await SalonProduct.updateMany({ sku: 'BRD-WAX-050' }, { $set: { subCategory: "Men's Grooming" } });
+    await SalonProduct.updateMany({ tenantId: tenantScope, sku: { $in: ['OXY-DEV-020', 'WEL-BLN-800'] } }, { $set: { subCategory: 'Color & Developer' } });
+    await SalonProduct.updateMany({ tenantId: tenantScope, sku: { $in: ['DTN-RAD-200', 'O3-SWD-500'] } }, { $set: { subCategory: 'Skin & Facial' } });
+    await SalonProduct.updateMany({ tenantId: tenantScope, sku: 'RIC-WAX-012' }, { $set: { subCategory: 'Wax & Depilatory' } });
+    await SalonProduct.updateMany({ tenantId: tenantScope, sku: { $in: ['DYS-ATT-001', 'BRB-DIS-1000'] } }, { $set: { subCategory: 'Sanitization & Tools' } });
+    await SalonProduct.updateMany({ tenantId: tenantScope, sku: 'BRD-WAX-050' }, { $set: { subCategory: "Men's Grooming" } });
     return;
   }
 
@@ -5303,8 +5345,17 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
         }
       }
 
-      // Completion actions + client CRM sync
+      // Completion actions + client CRM sync + Service-to-Backbar Recipe auto-deduction
       if (shouldProcessCompletion) {
+        try {
+          await deductAppointmentBackbarConsumables({
+            tenantId,
+            branchId: appointment.branchId || branchId,
+            appointment,
+          });
+        } catch (backbarErr: any) {
+          console.warn('[SalonRouter] Backbar consumable auto-deduction warning:', backbarErr?.message || backbarErr);
+        }
         if (!existingAppt.crmRecordedByInvoice) {
           try {
             await SalonClient.findOneAndUpdate(
@@ -6566,13 +6617,15 @@ router.get('/products', async (req: Request, res: Response) => {
       searchOr = [
         { name: { $regex: q, $options: 'i' } },
         { sku: { $regex: q, $options: 'i' } },
+        { barcode: { $regex: q, $options: 'i' } },
         { brand: { $regex: q, $options: 'i' } },
+        { supplierName: { $regex: q, $options: 'i' } },
         { subCategory: { $regex: q, $options: 'i' } }
       ];
     }
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    let products = await SalonProduct.find(filter).sort({ name: 1 });
+    let products = await SalonProduct.find(filter).sort({ name: 1 }).lean();
 
     if (startDate || endDate) {
       const sRaw = typeof startDate === 'string' ? startDate.trim() : '';
@@ -6601,15 +6654,12 @@ router.get('/products', async (req: Request, res: Response) => {
       products = products.filter((p: any) => {
         const historyHit =
           Array.isArray(p.stockHistory) && p.stockHistory.some((m: any) => inRange(m?.date));
-        return (
-          historyHit ||
-          inRange(p.updatedAt) ||
-          inRange(p.createdAt) ||
-          inRange(p.autoRestockDate)
-        );
+        return historyHit || inRange(p.lastRestockedAt) || inRange(p.updatedAt) || inRange(p.createdAt);
       });
     }
 
+    const nowMs = Date.now();
+    const soonThresholdMs = nowMs + 30 * 24 * 60 * 60 * 1000;
     if (stockStatus === 'critical') {
       products = products.filter((p: any) => p.stockLevel <= p.lowStockThreshold);
     } else if (stockStatus === 'low_stock') {
@@ -6618,6 +6668,18 @@ router.get('/products', async (req: Request, res: Response) => {
       products = products.filter((p: any) => p.stockLevel === 0);
     } else if (stockStatus === 'in_stock') {
       products = products.filter((p: any) => p.stockLevel > p.lowStockThreshold);
+    } else if (stockStatus === 'expiring_soon') {
+      products = products.filter((p: any) => {
+        if (!p.expiryDate) return false;
+        const expMs = new Date(p.expiryDate).getTime();
+        return !Number.isNaN(expMs) && expMs <= soonThresholdMs;
+      });
+    } else if (stockStatus === 'expired') {
+      products = products.filter((p: any) => {
+        if (!p.expiryDate) return false;
+        const expMs = new Date(p.expiryDate).getTime();
+        return !Number.isNaN(expMs) && expMs < nowMs;
+      });
     }
 
     return res.status(200).json({ success: true, products });
@@ -6637,33 +6699,93 @@ router.get('/inventory/stats', async (req: Request, res: Response) => {
     const branchId = extractBranchId(req);
     await seedProductsIfEmpty(tenantId);
 
-    const filter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
-    const products = await SalonProduct.find(filter);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [prodFilter, poFilter, moveFilter, auditFilter] = await Promise.all([
+      buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
+      buildSalonFilter(tenantId, { branchId, extra: { status: { $in: ['draft', 'ordered', 'partially_received'] } } }),
+      buildSalonFilter(tenantId, {
+        branchId,
+        extra: {
+          type: { $in: ['wastage', 'audit_adjustment'] },
+          delta: { $lt: 0 },
+          createdAt: { $gte: thirtyDaysAgo },
+        },
+      }),
+      buildSalonFilter(tenantId, { branchId, extra: { status: 'completed' } }),
+    ]);
 
-    let totalProducts = products.length;
+    const [products, openPOs, lossMovements, latestAudit] = await Promise.all([
+      SalonProduct.find(prodFilter)
+        .select('category stockLevel lowStockThreshold price costPrice expiryDate')
+        .lean(),
+      SalonPurchaseOrder.find(poFilter).select('status items').lean(),
+      SalonStockMovement.find(moveFilter).select('totalCostImpact').lean(),
+      SalonStockAudit.findOne(auditFilter).sort({ completedAt: -1 }).select('completedAt').lean(),
+    ]);
+
+    const totalProducts = products.length;
     let retailCount = 0;
     let supplyCount = 0;
     let lowStockCount = 0;
     let outOfStockCount = 0;
+    let expiringSoonCount = 0;
+    let expiredCount = 0;
     let totalRetailValue = 0;
-    let totalCostValue = 0;
+    let retailCostValue = 0;
+    let backbarCostValue = 0;
 
-    for (const p of products) {
+    const nowMs = Date.now();
+    const soonThresholdMs = nowMs + 30 * 24 * 60 * 60 * 1000;
+
+    for (const p of products as any[]) {
+      const qty = Math.max(0, Number(p.stockLevel || 0));
+      const unitPrice = Math.max(0, Number(p.price || 0));
+      const unitCost = Math.max(0, Number(p.costPrice || 0));
       if (p.category === 'Retail') {
         retailCount++;
-        totalRetailValue += (p.stockLevel || 0) * (p.price || 0);
+        totalRetailValue += qty * unitPrice;
+        retailCostValue += qty * unitCost;
       } else {
         supplyCount++;
+        backbarCostValue += qty * unitCost;
       }
 
-      totalCostValue += (p.stockLevel || 0) * (p.costPrice || 0);
-
-      if (p.stockLevel === 0) {
+      if (qty === 0) {
         outOfStockCount++;
-      } else if (p.stockLevel <= p.lowStockThreshold) {
+      } else if (qty <= Number(p.lowStockThreshold ?? 5)) {
         lowStockCount++;
       }
+
+      if (p.expiryDate) {
+        const expMs = new Date(p.expiryDate).getTime();
+        if (!Number.isNaN(expMs)) {
+          if (expMs < nowMs) expiredCount++;
+          else if (expMs <= soonThresholdMs) expiringSoonCount++;
+        }
+      }
     }
+
+    const totalCostValue = Math.round((retailCostValue + backbarCostValue) * 100) / 100;
+    const potentialMargin = Math.max(0, Math.round((totalRetailValue - retailCostValue) * 100) / 100);
+    const retailMarginPct =
+      totalRetailValue > 0 ? Math.round((potentialMargin / totalRetailValue) * 100) : 0;
+
+    const onOrderUnitsMap: Record<string, number> = {};
+    let onOrderUnitsTotal = 0;
+    for (const po of openPOs as any[]) {
+      for (const item of po.items || []) {
+        const pendingQty = Math.max(0, Number(item.orderedQty || 0) - Number(item.receivedQty || 0));
+        if (pendingQty > 0 && item.productId) {
+          const pid = String(item.productId);
+          onOrderUnitsMap[pid] = (onOrderUnitsMap[pid] || 0) + pendingQty;
+          onOrderUnitsTotal += pendingQty;
+        }
+      }
+    }
+
+    const shrinkage30dValue = Math.round(
+      (lossMovements as any[]).reduce((sum, m) => sum + Math.abs(Number(m.totalCostImpact || 0)), 0)
+    );
 
     return res.status(200).json({
       success: true,
@@ -6673,10 +6795,20 @@ router.get('/inventory/stats', async (req: Request, res: Response) => {
         supplyCount,
         lowStockCount,
         outOfStockCount,
-        totalRetailValue,
-        totalCostValue,
-        potentialMargin: Math.max(0, totalRetailValue - totalCostValue)
-      }
+        expiringSoonCount,
+        expiredCount,
+        totalRetailValue: Math.round(totalRetailValue),
+        retailCostValue: Math.round(retailCostValue),
+        backbarCostValue: Math.round(backbarCostValue),
+        totalCostValue: Math.round(totalCostValue),
+        potentialMargin: Math.round(potentialMargin),
+        retailMarginPct,
+        pendingPoCount: openPOs.length,
+        onOrderUnitsTotal,
+        onOrderUnitsMap,
+        shrinkage30dValue,
+        lastAuditDate: (latestAudit as any)?.completedAt || null,
+      },
     });
   } catch (err: any) {
     console.error('[SalonRouter] GET /inventory/stats error:', err);
@@ -6750,89 +6882,32 @@ const applyAutoRestockIfEligible = async (product: any, triggerContext: string):
 
 /**
  * POST /api/salon/inventory/auto-restock
- * Evaluates all active products eligible by threshold OR scheduled restock date.
+ * Retired: Phantom date-based stock inflation is disabled in favor of verified PO & GRN receiving.
  */
-router.post('/inventory/auto-restock', async (req: Request, res: Response) => {
-  try {
-    const tenantId = getTenantId(req);
-    const branchId = extractBranchId(req);
-    const now = new Date();
-    const tenantScope = await getTenantQueryValue(tenantId);
-    const andConditions: any[] = [
-      {
-        $or: [
-          { autoRestockEnabled: true },
-          { autoRestockDate: { $ne: null, $lte: now } }
-        ]
-      }
-    ];
-    if (branchId && branchId !== 'all') {
-      andConditions.push(
-        branchId === 'main' || branchId === 'branch_sal_calicut'
-          ? {
-              $or: [
-                { branchId: 'main' },
-                { branchId: 'branch_sal_calicut' },
-                { branchId: { $exists: false } },
-                { branchId: '' },
-              ],
-            }
-          : { branchId }
-      );
-    }
-    const products = await SalonProduct.find({
-      tenantId: tenantScope,
-      isActive: true,
-      autoRestockQuantity: { $gt: 0 },
-      $and: andConditions
-    });
-
-    const replenished: Array<{ id: string; name: string; sku: string; added: number; stock: number; reason?: string }> = [];
-
-    for (const p of products) {
-      const isThreshold = p.autoRestockEnabled && p.stockLevel <= p.lowStockThreshold;
-      const isDate = p.autoRestockDate && new Date(p.autoRestockDate) <= now;
-
-      if (isThreshold || isDate) {
-        const added = await applyAutoRestockIfEligible(p, 'Manual 1-Click Auto-Restock Trigger');
-        if (added > 0) {
-          replenished.push({
-            id: p._id.toString(),
-            name: p.name,
-            sku: p.sku,
-            added,
-            stock: p.stockLevel,
-            reason: isDate ? 'Scheduled Date' : 'Low Stock Threshold'
-          });
-        }
-      }
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: `Auto-restock complete. Replenished ${replenished.length} product(s).`,
-      count: replenished.length,
-      replenished
-    });
-  } catch (err: any) {
-    console.error('[SalonRouter] POST /inventory/auto-restock error:', err);
-    return res.status(500).json({ success: false, error: err.message });
-  }
+router.post('/inventory/auto-restock', async (_req: Request, res: Response) => {
+  return res.status(410).json({
+    success: false,
+    error:
+      'Automatic stock inflation by date is retired. Use Purchase Orders & GRN Receiving to add physically verified inventory.',
+  });
 });
 
 /**
  * GET /api/salon/inventory/settings
- * Fetch channel labels and custom categories for the tenant.
+ * Fetch custom categories for the active tenant & branch.
  */
 router.get('/inventory/settings', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const tenantScope = await getTenantQueryValue(tenantId);
-    let settings = await SalonInventorySettings.findOne({ tenantId: tenantScope });
+    let settings =
+      (await SalonInventorySettings.findOne({ tenantId: tenantScope, branchId })) ||
+      (await SalonInventorySettings.findOne({ tenantId: tenantScope }));
     if (!settings) {
       settings = await SalonInventorySettings.create({
         tenantId,
-        branchId: extractBranchId(req),
+        branchId,
         retailLabel: 'Retail',
         backbarLabel: 'Backbar',
         customCategories: [
@@ -6842,8 +6917,8 @@ router.get('/inventory/settings', async (req: Request, res: Response) => {
           'Wax & Depilatory',
           'Nails & Lashes',
           'Sanitization & Tools',
-          'Men\'s Grooming'
-        ]
+          "Men's Grooming",
+        ],
       });
     }
     return res.status(200).json({ success: true, settings });
@@ -6855,26 +6930,43 @@ router.get('/inventory/settings', async (req: Request, res: Response) => {
 
 /**
  * PUT /api/salon/inventory/settings
- * Update channel labels and custom categories.
+ * Update inventory categories (and optional category rename cascade).
  */
 router.put('/inventory/settings', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { retailLabel, backbarLabel, customCategories } = req.body;
-    const update: any = { branchId };
-    if (retailLabel !== undefined) update.retailLabel = String(retailLabel).trim() || 'Retail';
-    if (backbarLabel !== undefined) update.backbarLabel = String(backbarLabel).trim() || 'Backbar';
+    const { customCategories, renameCategories } = req.body;
+    const update: any = { retailLabel: 'Retail', backbarLabel: 'Backbar', branchId };
     if (Array.isArray(customCategories)) {
       update.customCategories = Array.from(
         new Set(customCategories.map((c: string) => String(c).trim()).filter(Boolean))
       );
     }
-    const settings = await SalonInventorySettings.findOneAndUpdate(
-      { tenantId },
-      { $set: update },
-      { new: true, upsert: true }
-    );
+    const tenantScope = await getTenantQueryValue(tenantId);
+    if (renameCategories && typeof renameCategories === 'object') {
+      for (const [oldName, nextName] of Object.entries(renameCategories)) {
+        const cleanNext = String(nextName || '').trim();
+        if (oldName && cleanNext && oldName !== cleanNext) {
+          await SalonProduct.updateMany(
+            await buildSalonFilter(tenantId, { branchId, extra: { subCategory: oldName } }),
+            { $set: { subCategory: cleanNext } }
+          );
+        }
+      }
+    }
+    const existing = await SalonInventorySettings.findOne({ tenantId: tenantScope, branchId });
+    const settings = existing
+      ? await SalonInventorySettings.findOneAndUpdate(
+          { _id: existing._id },
+          { $set: update },
+          { new: true }
+        )
+      : await SalonInventorySettings.findOneAndUpdate(
+          { tenantId, branchId },
+          { $set: update },
+          { new: true, upsert: true }
+        );
     return res.status(200).json({ success: true, settings });
   } catch (err: any) {
     console.error('[SalonRouter] PUT /inventory/settings error:', err);
@@ -6882,16 +6974,20 @@ router.put('/inventory/settings', async (req: Request, res: Response) => {
   }
 });
 
-// Alias /channel-settings for direct Channel & Category Settings Manager sync
+// Alias /channel-settings for backward compatibility
 router.get('/channel-settings', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const tenantScope = await getTenantQueryValue(tenantId);
-    let settings = await SalonInventorySettings.findOne({ tenantId: tenantScope });
-    if (!settings) {
-      settings = await SalonInventorySettings.create({
+    const settings =
+      (await SalonInventorySettings.findOne({ tenantId: tenantScope, branchId })) ||
+      (await SalonInventorySettings.findOne({ tenantId: tenantScope }));
+    return res.status(200).json({
+      success: true,
+      settings: settings || {
         tenantId,
-        branchId: extractBranchId(req),
+        branchId,
         retailLabel: 'Retail',
         backbarLabel: 'Backbar',
         customCategories: [
@@ -6901,11 +6997,10 @@ router.get('/channel-settings', async (req: Request, res: Response) => {
           'Wax & Depilatory',
           'Nails & Lashes',
           'Sanitization & Tools',
-          'Men\'s Grooming'
-        ]
-      });
-    }
-    return res.status(200).json({ success: true, settings });
+          "Men's Grooming",
+        ],
+      },
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -6915,31 +7010,26 @@ router.put('/channel-settings', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { retailLabel, backbarLabel, customCategories, renameCategories } = req.body;
-    const update: any = { branchId };
-    if (retailLabel !== undefined) update.retailLabel = String(retailLabel).trim() || 'Retail';
-    if (backbarLabel !== undefined) update.backbarLabel = String(backbarLabel).trim() || 'Backbar';
+    const { customCategories, renameCategories } = req.body;
+    const update: any = { retailLabel: 'Retail', backbarLabel: 'Backbar', branchId };
     if (Array.isArray(customCategories)) {
       update.customCategories = Array.from(
         new Set(customCategories.map((c: string) => String(c).trim()).filter(Boolean))
       );
     }
-
     if (renameCategories && typeof renameCategories === 'object') {
-      const tenantScope = await getTenantQueryValue(tenantId);
       for (const [oldName, nextName] of Object.entries(renameCategories)) {
         const cleanNext = String(nextName || '').trim();
         if (oldName && cleanNext && oldName !== cleanNext) {
           await SalonProduct.updateMany(
-            { tenantId: tenantScope, subCategory: oldName },
+            await buildSalonFilter(tenantId, { branchId, extra: { subCategory: oldName } }),
             { $set: { subCategory: cleanNext } }
           );
         }
       }
     }
-
     const settings = await SalonInventorySettings.findOneAndUpdate(
-      { tenantId },
+      { tenantId, branchId },
       { $set: update },
       { new: true, upsert: true }
     );
@@ -6960,71 +7050,107 @@ router.post('/products', async (req: Request, res: Response) => {
     const {
       name,
       sku,
+      barcode,
       category,
       subCategory,
       brand,
       volume,
+      unitOfMeasure,
+      netContentValue,
+      supplierId,
       supplierName,
       stockLevel,
       lowStockThreshold,
+      parLevel,
       price,
       costPrice,
+      hsnCode,
+      gstRate,
+      taxInclusive,
       commissionRate,
+      batchNumber,
+      expiryDate,
       description,
-      autoRestockEnabled,
-      autoRestockQuantity,
-      autoRestockDate,
-      autoRestockInterval
     } = req.body;
 
     const trimmedName = String(name || '').trim();
-    const isBackbar = category === 'Professional_Supply';
-    if (!trimmedName || (!isBackbar && price === undefined)) {
-      return res.status(400).json({ success: false, error: 'Product name and selling price are required.' });
+    const resolvedCategory =
+      category === 'Professional_Supply' ? 'Professional_Supply' : 'Retail';
+    const isBackbar = resolvedCategory === 'Professional_Supply';
+    if (!trimmedName) {
+      return res.status(400).json({ success: false, error: 'Product name is required.' });
+    }
+    if (!isBackbar && (price === undefined || price === '' || Number(price) < 0)) {
+      return res.status(400).json({ success: false, error: 'Selling price is required for Retail SKUs.' });
     }
 
-    const tenantScope = await getTenantQueryValue(tenantId);
     const normalizedSku = String(sku || `SKU-${Date.now().toString().slice(-6)}`).trim();
-    const escapedSku = normalizedSku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const duplicateSku = await SalonProduct.findOne({
-      tenantId: tenantScope,
-      isActive: true,
-      sku: { $regex: `^${escapedSku}$`, $options: 'i' }
+    const duplicateFilter = await buildSalonFilter(tenantId, {
+      branchId,
+      extra: {
+        isActive: true,
+        sku: { $regex: `^${escapeRegex(normalizedSku)}$`, $options: 'i' },
+      },
     });
+    const duplicateSku = await SalonProduct.findOne(duplicateFilter).lean();
     if (duplicateSku) {
       return res.status(409).json({
         success: false,
-        error: `SKU "${normalizedSku}" already exists on "${duplicateSku.name}".`
+        error: `SKU "${normalizedSku}" already exists on "${(duplicateSku as any).name}" in this branch.`,
       });
     }
 
-    const initialStock = stockLevel !== undefined ? Math.max(0, Number(stockLevel) || 0) : 20;
-    const initialHistory = initialStock > 0
-      ? [{
-          date: new Date(),
-          type: 'restock',
-          delta: initialStock,
-          previousStock: 0,
-          newStock: initialStock,
-          reason: 'Opening Stock / SKU Created',
-          notes: supplierName ? `Supplier: ${String(supplierName).trim()}` : undefined
-        }]
-      : [];
+    const initialStock = stockLevel !== undefined && stockLevel !== '' ? Math.max(0, Number(stockLevel) || 0) : 0;
+    const safeLowThreshold =
+      lowStockThreshold !== undefined && lowStockThreshold !== ''
+        ? Math.max(0, Number(lowStockThreshold) || 0)
+        : 5;
+    const safeParLevel =
+      parLevel !== undefined && parLevel !== ''
+        ? Math.max(safeLowThreshold, Number(parLevel) || 0)
+        : Math.max(safeLowThreshold * 2, 10);
+    const parsedExp = expiryDate ? new Date(expiryDate) : null;
+    const validExp = parsedExp && !Number.isNaN(parsedExp.getTime()) ? parsedExp : null;
+
+    const initialHistory =
+      initialStock > 0
+        ? [
+            {
+              date: new Date(),
+              type: 'restock',
+              delta: initialStock,
+              previousStock: 0,
+              newStock: initialStock,
+              reason: 'Opening Stock / SKU Created',
+              notes: supplierName ? `Supplier: ${String(supplierName).trim()}` : undefined,
+            },
+          ]
+        : [];
 
     const newProd = await SalonProduct.create({
       tenantId,
       branchId,
       name: trimmedName,
       sku: normalizedSku,
-      category: category || 'Retail',
+      barcode: barcode ? String(barcode).trim() : '',
+      category: resolvedCategory,
       subCategory: subCategory ? String(subCategory).trim() : 'Hair Care',
-      brand: brand ? String(brand).trim() : 'Tharo Professional',
-      volume: volume ? String(volume).trim() : '250ml',
+      brand: brand ? String(brand).trim() : '',
+      volume: volume ? String(volume).trim() : '',
+      unitOfMeasure: ['pcs', 'ml', 'g', 'bottle', 'tube', 'box', 'pack'].includes(unitOfMeasure)
+        ? unitOfMeasure
+        : 'pcs',
+      netContentValue: Math.max(0, Number(netContentValue) || 0),
+      supplierId: supplierId ? String(supplierId).trim() : '',
       supplierName: supplierName ? String(supplierName).trim() : '',
       stockLevel: initialStock,
-      lowStockThreshold: lowStockThreshold !== undefined ? Math.max(0, Number(lowStockThreshold) || 0) : 5,
-      price: isBackbar ? Math.max(0, Number(price) || 0) : Math.max(0, Number(price) || 0),
-      costPrice: costPrice !== undefined ? Math.max(0, Number(costPrice) || 0) : 0,
+      lowStockThreshold: safeLowThreshold,
+      parLevel: safeParLevel,
+      price: Math.max(0, Number(price) || 0),
+      costPrice: Math.max(0, Number(costPrice) || 0),
+      hsnCode: hsnCode ? String(hsnCode).trim() : '3305',
+      gstRate: [0, 5, 12, 18, 28].includes(Number(gstRate)) ? Number(gstRate) : 18,
+      taxInclusive: taxInclusive !== false,
       commissionRate: isBackbar
         ? 0
         : commissionRate === null || commissionRate === undefined || commissionRate === ''
@@ -7032,14 +7158,30 @@ router.post('/products', async (req: Request, res: Response) => {
           : Number.isFinite(Number(commissionRate))
             ? Math.min(100, Math.max(0, Number(commissionRate)))
             : null,
+      batchNumber: batchNumber ? String(batchNumber).trim() : '',
+      expiryDate: validExp,
+      lastRestockedAt: initialStock > 0 ? new Date() : null,
       description: description ? String(description).trim() : '',
-      autoRestockEnabled: Boolean(autoRestockEnabled),
-      autoRestockQuantity: autoRestockQuantity !== undefined ? Math.max(1, Number(autoRestockQuantity) || 10) : 10,
-      autoRestockDate: autoRestockDate ? new Date(autoRestockDate) : null,
-      autoRestockInterval: ['weekly', 'biweekly', 'monthly'].includes(autoRestockInterval) ? autoRestockInterval : 'none',
       stockHistory: initialHistory,
-      isActive: true
+      isActive: true,
     });
+
+    if (initialStock > 0) {
+      await recordSalonStockMovement({
+        tenantId,
+        branchId,
+        product: newProd,
+        type: 'opening',
+        delta: initialStock,
+        previousStock: 0,
+        newStock: initialStock,
+        unitCost: newProd.costPrice,
+        reason: 'Opening Stock / SKU Created',
+        notes: supplierName ? `Supplier: ${String(supplierName).trim()}` : '',
+        batchNumber: newProd.batchNumber || undefined,
+        expiryDate: validExp,
+      }).catch(() => {});
+    }
 
     return res.status(201).json({ success: true, product: newProd });
   } catch (err: any) {
@@ -7050,11 +7192,12 @@ router.post('/products', async (req: Request, res: Response) => {
 
 /**
  * PUT /api/salon/products/:id
- * Update product details.
+ * Update product metadata, pricing, compliance, par levels, and supplier linkage.
  */
 router.put('/products/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
@@ -7062,7 +7205,7 @@ router.put('/products/:id', async (req: Request, res: Response) => {
     const tenantScope = await getTenantQueryValue(tenantId);
     const existing = await SalonProduct.findOne({
       _id: id,
-      tenantId: tenantScope
+      tenantId: tenantScope,
     });
     if (!existing) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
@@ -7071,35 +7214,97 @@ router.put('/products/:id', async (req: Request, res: Response) => {
     const updateData = pickAllowedFields(req.body, [
       'name',
       'sku',
+      'barcode',
       'category',
       'subCategory',
       'brand',
       'volume',
+      'unitOfMeasure',
+      'netContentValue',
+      'supplierId',
       'supplierName',
-      'stockLevel',
       'lowStockThreshold',
+      'parLevel',
       'price',
       'costPrice',
+      'hsnCode',
+      'gstRate',
+      'taxInclusive',
       'commissionRate',
+      'batchNumber',
+      'expiryDate',
       'description',
-      'autoRestockEnabled',
-      'autoRestockQuantity',
-      'autoRestockDate',
-      'autoRestockInterval',
-      'branchId'
     ]);
 
-    if (updateData.name !== undefined) updateData.name = String(updateData.name).trim();
-    if (updateData.sku !== undefined) updateData.sku = String(updateData.sku).trim();
+    if (updateData.name !== undefined) {
+      updateData.name = String(updateData.name).trim();
+      if (!updateData.name) {
+        return res.status(400).json({ success: false, error: 'Product name cannot be empty.' });
+      }
+    }
+    if (updateData.category !== undefined && !['Retail', 'Professional_Supply'].includes(updateData.category)) {
+      return res.status(400).json({ success: false, error: 'Invalid product channel.' });
+    }
+    if (updateData.sku !== undefined) {
+      updateData.sku = String(updateData.sku).trim();
+      if (!updateData.sku) {
+        return res.status(400).json({ success: false, error: 'SKU cannot be empty.' });
+      }
+      if (updateData.sku.toLowerCase() !== String(existing.sku || '').toLowerCase()) {
+        const dupFilter = await buildSalonFilter(tenantId, {
+          branchId: existing.branchId || branchId,
+          extra: {
+            _id: { $ne: existing._id },
+            isActive: true,
+            sku: { $regex: `^${escapeRegex(updateData.sku)}$`, $options: 'i' },
+          },
+        });
+        const dup = await SalonProduct.findOne(dupFilter).lean();
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            error: `SKU "${updateData.sku}" already exists on "${(dup as any).name}" in this branch.`,
+          });
+        }
+      }
+    }
+    if (updateData.barcode !== undefined) updateData.barcode = String(updateData.barcode).trim();
     if (updateData.subCategory !== undefined) updateData.subCategory = String(updateData.subCategory).trim() || 'Hair Care';
     if (updateData.brand !== undefined) updateData.brand = String(updateData.brand).trim();
     if (updateData.volume !== undefined) updateData.volume = String(updateData.volume).trim();
+    if (updateData.unitOfMeasure !== undefined) {
+      updateData.unitOfMeasure = ['pcs', 'ml', 'g', 'bottle', 'tube', 'box', 'pack'].includes(updateData.unitOfMeasure)
+        ? updateData.unitOfMeasure
+        : existing.unitOfMeasure || 'pcs';
+    }
+    if (updateData.netContentValue !== undefined) updateData.netContentValue = Math.max(0, Number(updateData.netContentValue) || 0);
+    if (updateData.supplierId !== undefined) updateData.supplierId = String(updateData.supplierId).trim();
     if (updateData.supplierName !== undefined) updateData.supplierName = String(updateData.supplierName).trim();
     if (updateData.price !== undefined) updateData.price = Math.max(0, Number(updateData.price) || 0);
     if (updateData.costPrice !== undefined) updateData.costPrice = Math.max(0, Number(updateData.costPrice) || 0);
     if (updateData.lowStockThreshold !== undefined) {
       updateData.lowStockThreshold = Math.max(0, Number(updateData.lowStockThreshold) || 0);
     }
+    if (updateData.parLevel !== undefined) {
+      updateData.parLevel = Math.max(0, Number(updateData.parLevel) || 0);
+    }
+    if (updateData.hsnCode !== undefined) updateData.hsnCode = String(updateData.hsnCode).trim() || '3305';
+    if (updateData.gstRate !== undefined) {
+      updateData.gstRate = [0, 5, 12, 18, 28].includes(Number(updateData.gstRate))
+        ? Number(updateData.gstRate)
+        : 18;
+    }
+    if (updateData.taxInclusive !== undefined) updateData.taxInclusive = Boolean(updateData.taxInclusive);
+    if (updateData.batchNumber !== undefined) updateData.batchNumber = String(updateData.batchNumber).trim();
+    if (updateData.expiryDate !== undefined) {
+      if (!updateData.expiryDate) {
+        updateData.expiryDate = null;
+      } else {
+        const d = new Date(updateData.expiryDate);
+        updateData.expiryDate = Number.isNaN(d.getTime()) ? null : d;
+      }
+    }
+
     const targetCategory = updateData.category || existing.category;
     if (targetCategory === 'Professional_Supply') {
       updateData.commissionRate = 0;
@@ -7112,45 +7317,11 @@ router.put('/products/:id', async (req: Request, res: Response) => {
             ? Math.min(100, Math.max(0, Number(rawProdRate)))
             : null;
     }
-    if (updateData.autoRestockEnabled !== undefined) {
-      updateData.autoRestockEnabled = Boolean(updateData.autoRestockEnabled);
-    }
-    if (updateData.autoRestockQuantity !== undefined) {
-      updateData.autoRestockQuantity = Math.max(1, Number(updateData.autoRestockQuantity) || 10);
-    }
-    if (updateData.autoRestockDate !== undefined) {
-      updateData.autoRestockDate = updateData.autoRestockDate ? new Date(updateData.autoRestockDate) : null;
-    }
-    if (updateData.autoRestockInterval !== undefined) {
-      updateData.autoRestockInterval = ['weekly', 'biweekly', 'monthly'].includes(updateData.autoRestockInterval)
-        ? updateData.autoRestockInterval
-        : 'none';
-    }
-
-    if (updateData.stockLevel !== undefined) {
-      const nextStock = Math.max(0, Number(updateData.stockLevel) || 0);
-      const prevStock = existing.stockLevel || 0;
-      updateData.stockLevel = nextStock;
-      if (nextStock !== prevStock) {
-        const hist = Array.isArray(existing.stockHistory) ? existing.stockHistory : [];
-        updateData.stockHistory = [
-          ...hist,
-          {
-            date: new Date(),
-            type: 'audit',
-            delta: nextStock - prevStock,
-            previousStock: prevStock,
-            newStock: nextStock,
-            reason: 'SKU Edit Stock Update'
-          }
-        ].slice(-25);
-      }
-    }
 
     const updated = await SalonProduct.findOneAndUpdate(
       { _id: id, tenantId: tenantScope },
       { $set: updateData },
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!updated) {
@@ -7166,7 +7337,7 @@ router.put('/products/:id', async (req: Request, res: Response) => {
 
 /**
  * GET /api/salon/products/:id/history
- * Fetch stock movement history for a product.
+ * Fetch uncapped stock movement ledger for a product (with fallback to embedded history for legacy items).
  */
 router.get('/products/:id/history', async (req: Request, res: Response) => {
   try {
@@ -7179,18 +7350,43 @@ router.get('/products/:id/history', async (req: Request, res: Response) => {
 
     const product = await SalonProduct.findOne({
       _id: id,
-      tenantId: tenantScope
+      tenantId: tenantScope,
     })
-      .select('name sku stockLevel stockHistory supplierName brand volume autoRestockDate autoRestockInterval autoRestockEnabled autoRestockQuantity lowStockThreshold')
+      .select('name sku barcode stockLevel stockHistory supplierName brand volume lowStockThreshold parLevel costPrice price hsnCode gstRate batchNumber expiryDate')
       .lean();
 
     if (!product) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
 
-    const history = Array.isArray((product as any).stockHistory)
-      ? [...(product as any).stockHistory].reverse()
-      : [];
+    const ledgerRows = await SalonStockMovement.find({
+      tenantId: tenantScope,
+      productId: String(id),
+    })
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const history =
+      ledgerRows.length > 0
+        ? ledgerRows.map((m: any) => ({
+            _id: m._id,
+            date: m.createdAt,
+            type: m.type,
+            delta: m.delta,
+            previousStock: m.previousStock,
+            newStock: m.newStock,
+            unitCost: m.unitCost,
+            totalCostImpact: m.totalCostImpact,
+            reason: m.reason || m.type,
+            notes: m.notes,
+            staffName: m.staffName,
+            invoiceId: m.invoiceId,
+            purchaseOrderId: m.purchaseOrderId,
+          }))
+        : Array.isArray((product as any).stockHistory)
+          ? [...(product as any).stockHistory].reverse()
+          : [];
 
     return res.status(200).json({ success: true, product, history });
   } catch (err: any) {
@@ -7201,75 +7397,146 @@ router.get('/products/:id/history', async (req: Request, res: Response) => {
 
 /**
  * PATCH /api/salon/products/:id/stock
- * Adjust product stock level (increment, decrement, or set exact value), log stock movement, and optionally record a restock expense.
+ * Adjust product stock level, log uncapped stock movement, update WAC on restock, and optionally record a linked SalonExpense.
  */
 router.patch('/products/:id/stock', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
-    const { delta, newStockLevel, reason, notes, recordExpense, supplierName, unitCost, paymentMethod } = req.body;
+    const {
+      delta,
+      newStockLevel,
+      reason,
+      notes,
+      recordExpense,
+      supplierName,
+      unitCost,
+      paymentMethod,
+      batchNumber,
+      expiryDate,
+    } = req.body;
     const tenantScope = await getTenantQueryValue(tenantId);
 
     const product = await SalonProduct.findOne({
       _id: id,
-      tenantId: tenantScope
+      tenantId: tenantScope,
     });
 
     if (!product) {
       return res.status(404).json({ success: false, error: 'Product not found.' });
     }
 
-    const previousStock = product.stockLevel || 0;
+    const previousStock = Math.max(0, Number(product.stockLevel || 0));
     let calculatedStock = previousStock;
-    if (newStockLevel !== undefined && !Number.isNaN(Number(newStockLevel))) {
+    if (newStockLevel !== undefined && newStockLevel !== '' && !Number.isNaN(Number(newStockLevel))) {
       calculatedStock = Math.max(0, Number(newStockLevel));
-    } else if (delta !== undefined && !Number.isNaN(Number(delta))) {
+    } else if (delta !== undefined && delta !== '' && !Number.isNaN(Number(delta))) {
       calculatedStock = Math.max(0, previousStock + Number(delta));
+    } else {
+      return res.status(400).json({ success: false, error: 'Provide a non-zero quantity adjustment.' });
     }
 
-    const actualDelta = calculatedStock - previousStock;
-    const movementType: 'restock' | 'deduct' | 'audit' =
-      newStockLevel !== undefined ? 'audit' : actualDelta >= 0 ? 'restock' : 'deduct';
+    const actualDelta = Math.round((calculatedStock - previousStock) * 100) / 100;
+    if (actualDelta === 0) {
+      return res.status(400).json({ success: false, error: 'Stock level is unchanged (0 delta).' });
+    }
 
+    const parsedUnitCost =
+      unitCost !== undefined && unitCost !== '' && Number.isFinite(Number(unitCost))
+        ? Math.max(0, Number(unitCost))
+        : Math.max(0, Number(product.costPrice || 0));
+
+    const movementTypeLegacy: 'restock' | 'deduct' | 'audit' =
+      newStockLevel !== undefined && newStockLevel !== ''
+        ? 'audit'
+        : actualDelta > 0
+          ? 'restock'
+          : 'deduct';
+    const ledgerType =
+      newStockLevel !== undefined && newStockLevel !== ''
+        ? 'audit_adjustment'
+        : actualDelta > 0
+          ? 'manual_add'
+          : String(reason || '').toLowerCase().includes('wast') ||
+              String(reason || '').toLowerCase().includes('damag') ||
+              String(reason || '').toLowerCase().includes('expir') ||
+              String(reason || '').toLowerCase().includes('spill')
+            ? 'wastage'
+            : 'manual_deduct';
+
+    if (actualDelta > 0 && parsedUnitCost > 0) {
+      product.costPrice = computeWeightedAverageCost(previousStock, product.costPrice || 0, actualDelta, parsedUnitCost);
+      product.lastRestockedAt = new Date();
+    }
+    if (newStockLevel !== undefined && newStockLevel !== '') {
+      product.lastAuditedAt = new Date();
+    }
+    if (supplierName && String(supplierName).trim()) {
+      product.supplierName = String(supplierName).trim();
+    }
+    if (batchNumber && String(batchNumber).trim()) {
+      product.batchNumber = String(batchNumber).trim();
+    }
+    const parsedExp = expiryDate ? new Date(expiryDate) : null;
+    if (parsedExp && !Number.isNaN(parsedExp.getTime())) {
+      product.expiryDate = parsedExp;
+    }
+
+    const cleanReason = String(reason || (actualDelta > 0 ? 'Stock Received' : 'Manual Deduction')).trim();
     const movement = {
       date: new Date(),
-      type: movementType,
+      type: movementTypeLegacy,
       delta: actualDelta,
       previousStock,
       newStock: calculatedStock,
-      reason: String(reason || (actualDelta >= 0 ? 'Restock' : 'Manual Adjustment')).trim(),
-      notes: notes ? String(notes).trim() : undefined
+      reason: cleanReason,
+      notes: notes ? String(notes).trim() : undefined,
     };
 
     const existingHistory = Array.isArray(product.stockHistory) ? product.stockHistory : [];
     product.stockHistory = [...existingHistory, movement].slice(-25);
-    if (supplierName && String(supplierName).trim()) {
-      product.supplierName = String(supplierName).trim();
-    }
     product.stockLevel = calculatedStock;
     await product.save();
 
+    const ledgerEntry = await recordSalonStockMovement({
+      tenantId,
+      branchId: product.branchId || branchId,
+      product,
+      type: ledgerType,
+      delta: actualDelta,
+      previousStock,
+      newStock: calculatedStock,
+      unitCost: parsedUnitCost,
+      reason: cleanReason,
+      notes: notes ? String(notes).trim() : '',
+      batchNumber: batchNumber ? String(batchNumber).trim() : undefined,
+      expiryDate: parsedExp && !Number.isNaN(parsedExp.getTime()) ? parsedExp : null,
+    });
+
     let createdExpense = null;
     if (recordExpense && actualDelta > 0) {
-      const effectiveCost = unitCost !== undefined ? Number(unitCost) : Number(product.costPrice || 0);
-      const totalExpenseAmount = Math.max(0, actualDelta * effectiveCost);
+      const totalExpenseAmount = Math.round(Math.max(0, actualDelta * parsedUnitCost) * 100) / 100;
       if (totalExpenseAmount > 0) {
         createdExpense = await SalonExpense.create({
           tenantId,
-          branchId: product.branchId || extractBranchId(req),
+          branchId: product.branchId || branchId,
           expenseId: generateSalonCode('EXP-SLN'),
           title: `Restock: ${product.name} (+${actualDelta} units)`,
           category: 'Salon Supplies & Products',
           amount: totalExpenseAmount,
-          paymentMethod: paymentMethod || 'bank_transfer',
+          paymentMethod: ['upi', 'bank_transfer', 'cash', 'card', 'petty_cash'].includes(paymentMethod)
+            ? paymentMethod
+            : 'bank_transfer',
           paidTo: (supplierName || product.supplierName || product.brand || 'Wholesale Vendor').trim(),
           invoiceRefNumber: notes ? String(notes).trim() : product.sku,
           expenseDate: new Date(),
           status: 'paid',
-          notes: `Auto-logged from Inventory restock (${product.sku} @ ₹${effectiveCost}/unit).`
+          stockMovementId: String(ledgerEntry._id),
+          notes: `Auto-logged from Inventory stock receipt (${product.sku} @ ₹${parsedUnitCost}/unit).`,
         });
       }
     }
@@ -7277,9 +7544,9 @@ router.patch('/products/:id/stock', async (req: Request, res: Response) => {
     return res.status(200).json({
       success: true,
       product,
-      movement,
+      movement: ledgerEntry,
       expense: createdExpense,
-      message: `Stock updated to ${calculatedStock} (${movement.reason})`
+      message: `Stock updated to ${calculatedStock} (${cleanReason})`,
     });
   } catch (err: any) {
     console.error('[SalonRouter] PATCH /products/:id/stock error:', err);
@@ -7817,7 +8084,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
         .select('_id name category')
         .lean(),
       SalonProduct.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
-        .select('_id name category commissionRate')
+        .select('_id name category commissionRate hsnCode')
         .lean(),
       SalonPackageTemplate.find(await buildSalonFilter(tenantId, { branchId }))
         .select('_id name category sessionsCount validityDays description')
@@ -7860,7 +8127,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
         const effRate = resolveProductRetailCommissionRate(matchedProd, li.commissionRate ?? null);
         return {
           ...li,
-          hsnSac: li.hsnSac || '3305',
+          hsnSac: li.hsnSac || matchedProd?.hsnCode || '3305',
           ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
           commissionRate: effRate,
         };
@@ -7911,6 +8178,17 @@ router.post('/invoices', async (req: Request, res: Response) => {
       appointmentId && mongoose.Types.ObjectId.isValid(String(appointmentId))
         ? String(appointmentId)
         : undefined;
+
+    if (effectiveStatus === 'paid') {
+      const stockCheck = await validateRetailCheckoutAvailability({
+        tenantId,
+        branchId,
+        lineItems: resolvedLineItems,
+      });
+      if (!stockCheck.ok) {
+        return res.status(409).json({ success: false, error: stockCheck.error });
+      }
+    }
 
     const newInvoice = await SalonInvoice.create({
       tenantId,
@@ -8115,6 +8393,9 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
     const { status, notes, paymentMethod } = req.body;
+    if (!['paid', 'pending', 'draft', 'refunded'].includes(String(status || ''))) {
+      return res.status(400).json({ success: false, error: 'Invalid invoice status.' });
+    }
     const tenantScope = await getTenantQueryValue(tenantId);
 
     const invoice: any = await SalonInvoice.findOne({ _id: req.params.id, tenantId: tenantScope });
@@ -8124,6 +8405,17 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
     }
 
     const previousStatus = invoice.status;
+    if (status === 'paid' && previousStatus !== 'paid' && !invoice.inventoryDeducted) {
+      const stockCheck = await validateRetailCheckoutAvailability({
+        tenantId,
+        branchId: invoice.branchId || branchId,
+        lineItems: invoice.lineItems || [],
+      });
+      if (!stockCheck.ok) {
+        return res.status(409).json({ success: false, error: stockCheck.error });
+      }
+    }
+
     invoice.status = status;
     if (notes) invoice.notes = notes;
     if (paymentMethod && ['cash', 'card', 'upi', 'wallet', 'split', 'online_link'].includes(String(paymentMethod))) {
@@ -8135,6 +8427,7 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
     await invoice.save();
 
     let enrolledPackages: any[] = [];
+    let restockedUnits = 0;
     if (status === 'paid' && previousStatus !== 'paid') {
       const settled = await settleSalonInvoiceSideEffects({
         invoice,
@@ -8142,6 +8435,22 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
         branchId: invoice.branchId || branchId,
       });
       enrolledPackages = settled.enrolledPackages;
+    } else if (status === 'refunded' && previousStatus === 'paid') {
+      restockedUnits = await restockRefundedInvoiceItems({
+        tenantId,
+        branchId: invoice.branchId || branchId,
+        invoice,
+      });
+      try {
+        const settleDate = invoice.paidAt || invoice.createdAt || new Date();
+        await reconcileSalonPayrollForMonth({
+          tenantId,
+          branchId: invoice.branchId || branchId,
+          month: new Date(settleDate).toISOString().slice(0, 7),
+        });
+      } catch (payErr) {
+        console.warn('[SalonRouter] Refund payroll reconciliation warning:', payErr);
+      }
     }
 
     systemLogService.logInfo(
@@ -8157,7 +8466,7 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
       }
     );
 
-    return res.status(200).json({ success: true, invoice, enrolledPackages });
+    return res.status(200).json({ success: true, invoice, enrolledPackages, restockedUnits });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -10951,6 +11260,8 @@ router.delete('/forms/submissions/:id', async (req: Request, res: Response) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+
+registerSalonInventorySubRoutes(router, getTenantId);
 
 export default router;
 

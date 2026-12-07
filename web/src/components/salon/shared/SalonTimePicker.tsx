@@ -69,7 +69,7 @@ function normalizeTriggerClass(cls?: string, isOpen = false): string {
   const focusClasses = isOpen
     ? 'ring-1 ring-slate-400 dark:ring-slate-500'
     : 'focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500';
-  return `${needsFlex ? 'inline-flex ' : ''}flex-nowrap items-center justify-between gap-2 overflow-hidden text-left select-none tabular-nums ${base} ${focusClasses}`.trim();
+  return `${needsFlex ? 'inline-flex ' : ''}flex-nowrap items-center justify-between gap-2 overflow-hidden text-left select-none tabular-nums [@media(pointer:coarse)]:min-h-[44px] ${base} ${focusClasses}`.trim();
 }
 
 const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -118,12 +118,35 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     return list;
   }, [minuteStep, parsed.minute]);
 
+  const disabledHours = useMemo(() => {
+    const set = new Set<number>();
+    if (!isTimeDisabled) return set;
+    for (const h of HOURS_12) {
+      if (minuteOptions.every((m) => isTimeDisabled(toTime24(h, m, parsed.period)))) {
+        set.add(h);
+      }
+    }
+    return set;
+  }, [isTimeDisabled, minuteOptions, parsed.period]);
+
+  const disabledPeriods = useMemo(() => {
+    const set = new Set<'AM' | 'PM'>();
+    if (!isTimeDisabled) return set;
+    for (const p of ['AM', 'PM'] as const) {
+      if (HOURS_12.every((h) => minuteOptions.every((m) => isTimeDisabled(toTime24(h, m, p))))) {
+        set.add(p);
+      }
+    }
+    return set;
+  }, [isTimeDisabled, minuteOptions]);
+
   const [isOpen, setIsOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
   const [popoverPosition, setPopoverPosition] = useState<{
     top?: number;
     bottom?: number;
     left: number;
+    maxHeight: number;
   } | null>(null);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -135,9 +158,11 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const popWidth = Math.min(212, window.innerWidth - 24);
+    const vvW = window.visualViewport?.width || window.innerWidth;
+    const vvH = window.visualViewport?.height || window.innerHeight;
+    const popWidth = Math.min(212, vvW - 24);
     const estHeight = 236;
-    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceBelow = vvH - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
 
     let rawLeft = rect.left;
@@ -148,18 +173,20 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     }
     const left = Math.min(
       Math.max(12, rawLeft),
-      Math.max(12, window.innerWidth - popWidth - 12)
+      Math.max(12, vvW - popWidth - 12)
     );
 
     if (spaceBelow < estHeight && spaceAbove > spaceBelow) {
       setPopoverPosition({
         bottom: window.innerHeight - rect.top + 6,
         left,
+        maxHeight: Math.max(150, spaceAbove),
       });
     } else {
       setPopoverPosition({
         top: rect.bottom + 6,
         left,
+        maxHeight: Math.max(150, spaceBelow),
       });
     }
   }, [align]);
@@ -224,12 +251,16 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     document.addEventListener('mousedown', handleOutsideClick, true);
     window.addEventListener('resize', handleScrollOrResize);
     window.addEventListener('scroll', handleScrollOrResize, true);
+    window.visualViewport?.addEventListener('resize', handleScrollOrResize);
+    window.visualViewport?.addEventListener('scroll', handleScrollOrResize);
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick, true);
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.visualViewport?.removeEventListener('resize', handleScrollOrResize);
+      window.visualViewport?.removeEventListener('scroll', handleScrollOrResize);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, updatePopoverPosition]);
@@ -250,7 +281,7 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
   const isEmpty = !activeValue || !/^\d{1,2}:\d{2}$/.test(activeValue.trim());
 
   const optionBtnClass = (selected: boolean, itemDisabled = false) =>
-    `w-full py-1.5 rounded-xl text-xs text-center tabular-nums transition-colors select-none ${
+    `w-full [@media(pointer:coarse)]:min-h-[40px] py-1.5 rounded-xl text-xs text-center tabular-nums transition-colors select-none ${
       itemDisabled
         ? 'text-slate-300 dark:text-zinc-600 line-through opacity-55 cursor-not-allowed'
         : selected
@@ -290,15 +321,17 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
         <div
           ref={popoverRef}
           role="dialog"
+          data-tahoe-popover-child="true"
           aria-label="Time picker"
           style={{
             position: 'fixed',
             ...(popoverPosition.top !== undefined ? { top: `${popoverPosition.top}px` } : {}),
             ...(popoverPosition.bottom !== undefined ? { bottom: `${popoverPosition.bottom}px` } : {}),
             left: `${popoverPosition.left}px`,
-            width: '212px',
+            width: 'min(212px, calc(100vw - 24px))',
+            maxHeight: `${popoverPosition.maxHeight}px`,
           }}
-          className={`z-[260] rounded-2xl p-1.5 ${TAHOE_GLASS_MENU_SURFACE} text-slate-900 dark:text-white select-none animate-in fade-in zoom-in-95 duration-100 ${popoverClassName}`}
+          className={`z-[260] rounded-2xl p-1.5 overflow-y-auto overscroll-contain ${TAHOE_GLASS_MENU_SURFACE} text-slate-900 dark:text-white select-none animate-in fade-in zoom-in-95 duration-100 ${popoverClassName}`}
         >
           <div className="grid grid-cols-3 gap-1">
             <div
@@ -308,9 +341,7 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
             >
               {HOURS_12.map((h) => {
                 const selected = parsed.hour12 === h;
-                const hourDisabled = Boolean(
-                  isTimeDisabled && minuteOptions.every((m) => isTimeDisabled(toTime24(h, m, parsed.period)))
-                );
+                const hourDisabled = disabledHours.has(h);
                 return (
                   <button
                     key={h}
@@ -359,10 +390,7 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
             <div aria-label="AM or PM" className="space-y-0.5">
               {(['AM', 'PM'] as const).map((p) => {
                 const selected = parsed.period === p;
-                const periodDisabled = Boolean(
-                  isTimeDisabled &&
-                    HOURS_12.every((h) => minuteOptions.every((m) => isTimeDisabled(toTime24(h, m, p))))
-                );
+                const periodDisabled = disabledPeriods.has(p);
                 return (
                   <button
                     key={p}

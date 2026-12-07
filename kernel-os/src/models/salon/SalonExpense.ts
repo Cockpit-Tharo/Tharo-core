@@ -22,6 +22,9 @@ export interface ISalonExpense extends Document {
   expenseDate: Date;
   receiptUrl?: string;
   status: 'paid' | 'pending' | 'cancelled';
+  purchaseOrderId?: string;
+  supplierId?: string;
+  stockMovementId?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -65,6 +68,9 @@ const SalonExpenseSchema = new Schema<ISalonExpense>(
       default: 'paid',
       index: true
     },
+    purchaseOrderId: { type: String, trim: true, index: true },
+    supplierId: { type: String, trim: true, index: true },
+    stockMovementId: { type: String, trim: true },
     notes: { type: String, trim: true }
   },
   {

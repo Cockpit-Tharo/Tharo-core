@@ -1,14 +1,76 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { memo, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { useDashboardWidgets, MAX_SMART_STACK_WIDGETS } from '@/hooks/useDashboardWidgets';
-import { WIDGET_REGISTRY } from './WidgetRegistry';
+import { WIDGET_REGISTRY, WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import { WidgetWrapper, getWidgetSpanClass } from './WidgetWrapper';
 import { WidgetCardContent, WidgetInteractionHandlers } from './WidgetCardContent';
 import { WidgetStackDeck } from './WidgetStackDeck';
 import { StackPickerModal } from './StackPickerModal';
 import styles from './WidgetGlass.module.css';
+
+const EMPTY_WIDGET_DATA: Record<string, unknown> = {};
+
+interface MemoizedWidgetTileProps {
+  widgetId: string;
+  definition: WidgetDefinition;
+  size: WidgetSize;
+  spanCls: string;
+  data: Record<string, unknown>;
+  handlers?: WidgetInteractionHandlers;
+  isDarkMode: boolean;
+  onSetSize: (widgetId: string, size: WidgetSize) => void;
+  onRemove: (widgetId: string) => void;
+  onAddToStack: (widgetId: string) => void;
+  onOpenLibrary: () => void;
+}
+
+const MemoizedWidgetTile = memo<MemoizedWidgetTileProps>(({
+  widgetId,
+  definition,
+  size,
+  spanCls,
+  data,
+  handlers,
+  isDarkMode,
+  onSetSize,
+  onRemove,
+  onAddToStack,
+  onOpenLibrary
+}) => {
+  const handleSetSize = useCallback(
+    (newSize: WidgetSize) => onSetSize(widgetId, newSize),
+    [widgetId, onSetSize]
+  );
+  const handleRemove = useCallback(() => onRemove(widgetId), [widgetId, onRemove]);
+  const handleAddToStack = useCallback(() => onAddToStack(widgetId), [widgetId, onAddToStack]);
+
+  return (
+    <div className={`${spanCls} relative`}>
+      <WidgetWrapper
+        definition={definition}
+        size={size}
+        data={data}
+        onSetSize={handleSetSize}
+        onRemove={handleRemove}
+        onAddToStack={handleAddToStack}
+        onOpenLibrary={onOpenLibrary}
+        onNavigateSubTab={handlers?.onNavigateSubTab}
+        isDarkMode={isDarkMode}
+      >
+        <WidgetCardContent
+          definition={definition}
+          size={size}
+          data={data}
+          handlers={handlers}
+          isDarkMode={isDarkMode}
+        />
+      </WidgetWrapper>
+    </div>
+  );
+});
+MemoizedWidgetTile.displayName = 'MemoizedWidgetTile';
 
 interface DashboardWidgetGridProps {
   vertical: IndustryVerticalId;
@@ -102,6 +164,32 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     }
   }, [onOpenEditWidgets]);
 
+  const handleCloseStackPicker = useCallback(() => {
+    setStackPickerSourceId(null);
+  }, []);
+
+  const handleStackConfirm = useCallback(
+    (srcId: string, targetId: string) => {
+      addToStack(srcId, targetId);
+      setStackPickerSourceId(null);
+    },
+    [addToStack]
+  );
+
+  const mergedDataById = useMemo(() => {
+    const map: Record<string, Record<string, unknown>> = {};
+    for (const w of widgets) {
+      const base = telemetry[w.id] as Record<string, unknown> | undefined;
+      const live = liveData?.[w.id] as Record<string, unknown> | undefined;
+      if (base && live) {
+        map[w.id] = { ...base, ...live };
+      } else {
+        map[w.id] = live || base || EMPTY_WIDGET_DATA;
+      }
+    }
+    return map;
+  }, [widgets, telemetry, liveData]);
+
   return (
     <div ref={gridContainerRef} className={`${styles.widgetGridContainer} select-none`}>
       {widgets.length === 0 ? (
@@ -119,7 +207,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
           <button
             type="button"
             onClick={handleOpenGallery}
-            className="mt-3 px-4 py-1.5 rounded-full text-[12px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer"
+            className={`tahoe-touch-target relative ${styles.widgetTouchAction} mt-3 px-4 py-1.5 rounded-full text-[12px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer`}
           >
             Edit Widgets
           </button>
@@ -142,7 +230,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                     onRemove={removeWidget}
                     onAddToStack={
                       unit.items.length < MAX_SMART_STACK_WIDGETS
-                        ? (widgetId) => openStackPicker(widgetId)
+                        ? openStackPicker
                         : undefined
                     }
                     onRemoveFromStack={removeFromStack}
@@ -159,33 +247,23 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
 
             const currentSize = item.size || definition.defaultSize;
             const spanCls = getWidgetSpanClass(currentSize);
-            const mergedData =
-              liveData?.[item.id] !== undefined
-                ? { ...(telemetry[item.id] || {}), ...(liveData[item.id] as Record<string, unknown>) }
-                : telemetry[item.id] || {};
+            const mergedData = mergedDataById[item.id] || EMPTY_WIDGET_DATA;
 
             return (
-              <div key={item.id} className={`${spanCls} relative`}>
-                <WidgetWrapper
-                  definition={definition}
-                  size={currentSize}
-                  data={mergedData}
-                  onSetSize={(newSize) => setWidgetSize(item.id, newSize)}
-                  onRemove={() => removeWidget(item.id)}
-                  onAddToStack={() => openStackPicker(item.id)}
-                  onOpenLibrary={handleOpenGallery}
-                  onNavigateSubTab={handlers?.onNavigateSubTab}
-                  isDarkMode={effectiveIsDark}
-                >
-                  <WidgetCardContent
-                    definition={definition}
-                    size={currentSize}
-                    data={mergedData}
-                    handlers={handlers}
-                    isDarkMode={effectiveIsDark}
-                  />
-                </WidgetWrapper>
-              </div>
+              <MemoizedWidgetTile
+                key={item.id}
+                widgetId={item.id}
+                definition={definition}
+                size={currentSize}
+                spanCls={spanCls}
+                data={mergedData}
+                handlers={handlers}
+                isDarkMode={effectiveIsDark}
+                onSetSize={setWidgetSize}
+                onRemove={removeWidget}
+                onAddToStack={openStackPicker}
+                onOpenLibrary={handleOpenGallery}
+              />
             );
           })}
         </div>
@@ -197,11 +275,8 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
           sourceWidgetId={stackPickerSourceId}
           activeWidgets={widgets}
           anchorBounds={stackPickerAnchor}
-          onStack={(srcId: string, targetId: string) => {
-            addToStack(srcId, targetId);
-            setStackPickerSourceId(null);
-          }}
-          onClose={() => setStackPickerSourceId(null)}
+          onStack={handleStackConfirm}
+          onClose={handleCloseStackPicker}
           isDarkMode={effectiveIsDark}
         />
       )}

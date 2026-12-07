@@ -60,6 +60,7 @@ export interface ISalonInvoice extends Document {
   paymentReference?: string;
   packagesProvisioned?: boolean;
   inventoryDeducted?: boolean;
+  inventoryRestockedOnRefund?: boolean;
   notes?: string;
   whatsappReceiptSent?: boolean;
   createdAt: Date;
@@ -137,6 +138,7 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     paymentReference: { type: String, trim: true },
     packagesProvisioned: { type: Boolean, default: false },
     inventoryDeducted: { type: Boolean, default: false },
+    inventoryRestockedOnRefund: { type: Boolean, default: false },
     notes: { type: String, trim: true },
     whatsappReceiptSent: { type: Boolean, default: false }
   },

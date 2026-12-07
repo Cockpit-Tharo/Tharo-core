@@ -197,7 +197,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -14, scale: 0.97 }}
               transition={SHEET_SPRING}
-              className={`pointer-events-auto fixed inset-x-3 top-14 bottom-16 lg:inset-auto lg:top-[56px] lg:left-[64px] lg:w-[min(640px,calc(100vw-80px))] lg:h-[min(548px,calc(100dvh-72px))] rounded-[24px] flex overflow-hidden text-slate-900 dark:text-zinc-100 ${sheetClass}`}
+              className={`pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] md:inset-x-4 md:top-10 md:bottom-10 lg:inset-auto lg:top-[56px] lg:left-[64px] lg:w-[min(640px,calc(100vw-80px))] lg:h-[min(548px,calc(100dvh-72px))] rounded-[24px] flex overflow-hidden text-slate-900 dark:text-zinc-100 ${sheetClass}`}
             >
               {/* Left Category Rail */}
               <aside className={`hidden md:flex flex-col w-[176px] shrink-0 p-2.5 ${sidebarClass}`}>
@@ -268,8 +268,23 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
               </aside>
 
               {/* Right Compact Showcase Pane */}
-              <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-                {/* Mobile Header & Category Pills (< md) */}
+              <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+                {/* Tablet / Desktop Close Button (keeps phone header uncrowded) */}
+                <div className="hidden md:flex items-center justify-between px-4 pt-3 pb-1 shrink-0">
+                  <span className="text-[12px] font-semibold text-slate-500 dark:text-zinc-400">
+                    {verticalLabel} Widgets
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="tahoe-touch-target relative w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                    aria-label="Close Gallery"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Mobile Header, Search & Category Pills (< md) */}
                 <div className="md:hidden px-3.5 pt-3 pb-2 border-b border-slate-200/70 dark:border-white/10 space-y-2 shrink-0">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
@@ -278,11 +293,35 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                      className="tahoe-touch-target relative w-8 h-8 rounded-full flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                       aria-label="Close Gallery"
                     >
                       <X className="w-4 h-4" />
                     </button>
+                  </div>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search Widgets"
+                      className={`w-full pl-8 pr-8 py-1.5 rounded-xl text-base md:text-[12px] focus:outline-none focus:ring-1 focus:ring-slate-400/50 ${
+                        isDarkMode
+                          ? 'bg-white/8 text-white placeholder:text-zinc-500 border border-white/10'
+                          : 'bg-white/95 text-slate-900 placeholder:text-slate-400 border border-slate-200/80'
+                      }`}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear search"
+                        className="tahoe-touch-target relative right-2 top-1/2 -translate-y-1/2 !absolute text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
                     {WIDGET_SECTIONS.map((sec) => (
@@ -290,7 +329,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                         key={sec.id}
                         type="button"
                         onClick={() => setSelectedCategory(sec.id)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                        className={`min-h-[34px] md:min-h-0 px-3 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap cursor-pointer ${
                           selectedCategory === sec.id
                             ? 'bg-[#008069] text-white'
                             : 'bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-zinc-300'
@@ -322,7 +361,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                         </div>
 
                         <div
-                          className={`inline-flex items-center p-0.5 rounded-full shrink-0 self-start sm:self-auto ${
+                          className={`inline-flex items-center p-0.5 rounded-full shrink-0 self-start sm:self-auto max-w-full overflow-x-auto [scrollbar-width:none] ${
                             isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
                           }`}
                         >
@@ -333,7 +372,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                 key={sz}
                                 type="button"
                                 onClick={() => setPreviewSizeOverride({ id: inspectedWidget.id, size: sz })}
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                                className={`min-h-[34px] md:min-h-0 px-2.5 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                                   isCurr
                                     ? 'bg-white dark:bg-zinc-700 text-slate-950 dark:text-white shadow-2xs font-semibold'
                                     : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -362,7 +401,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                               ? 'w-full h-[272px]'
                               : inspectedPreviewSize === 'md'
                               ? 'w-full h-[178px]'
-                              : 'w-[216px] h-[178px]'
+                              : 'w-[min(216px,100%)] h-[178px]'
                           } max-w-full overflow-hidden`}
                         >
                           <WidgetCardContent
@@ -429,14 +468,14 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                             if (activeEntryForInspected) {
                               const isSameSize = activeEntryForInspected.size === inspectedPreviewSize;
                               return (
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   {!isSameSize && onSetWidgetSize ? (
                                     <motion.button
                                       type="button"
                                       whileTap={{ scale: 0.96 }}
                                       transition={CARD_SPRING}
                                       onClick={() => onSetWidgetSize(inspectedWidget.id, inspectedPreviewSize)}
-                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
+                                      className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
                                     >
                                       <Check className="w-3.5 h-3.5" />
                                       <span>Apply {SIZE_FULL_LABELS[inspectedPreviewSize]}</span>
@@ -452,7 +491,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                     whileTap={{ scale: 0.96 }}
                                     transition={CARD_SPRING}
                                     onClick={() => onRemoveWidget(inspectedWidget.id)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] font-medium text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/18 cursor-pointer"
+                                    className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] font-medium text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/18 cursor-pointer"
                                   >
                                     <X className="w-3.5 h-3.5" />
                                     <span>Remove</span>
@@ -467,7 +506,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                 whileTap={{ scale: 0.96 }}
                                 transition={CARD_SPRING}
                                 onClick={() => onAddWidget(inspectedWidget.id, inspectedPreviewSize)}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
+                                className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Add {SIZE_FULL_LABELS[inspectedPreviewSize]}</span>
@@ -517,16 +556,11 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                 key={def.id}
                                 layout="position"
                                 transition={CARD_SPRING}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setSelectedWidgetId(def.id)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    setSelectedWidgetId(def.id);
-                                  }
+                                style={{
+                                  contentVisibility: 'auto',
+                                  containIntrinsicSize: '216px',
                                 }}
-                                className={`rounded-[18px] p-2.5 transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                                className={`rounded-[18px] p-2.5 transition-colors flex flex-col justify-between gap-2 ${
                                   def.vertical === 'salon'
                                     ? getSalonWidgetSurfaceClass(def.id, previewSize, telemetry[def.id], isDarkMode)
                                     : cardSurfaceClass
@@ -534,15 +568,22 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                   isSelected ? 'ring-2 ring-[#008069] dark:ring-emerald-400' : ''
                                 }`}
                               >
-                                <div className="h-[164px] pointer-events-none overflow-hidden">
-                                  <WidgetCardContent
-                                    definition={def}
-                                    size={previewSize}
-                                    data={telemetry[def.id]}
-                                    isDarkMode={isDarkMode}
-                                    isPreview={true}
-                                  />
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedWidgetId(def.id)}
+                                  aria-label={`Preview ${def.title}`}
+                                  className="h-[164px] w-full text-left overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008069] rounded-xl"
+                                >
+                                  <div className="h-full pointer-events-none">
+                                    <WidgetCardContent
+                                      definition={def}
+                                      size={previewSize}
+                                      data={telemetry[def.id]}
+                                      isDarkMode={isDarkMode}
+                                      isPreview={true}
+                                    />
+                                  </div>
+                                </button>
 
                                 <div className="pt-2 border-t border-slate-200/60 dark:border-white/8 flex items-center justify-between gap-2">
                                   <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
@@ -560,11 +601,8 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                       type="button"
                                       whileTap={{ scale: 0.94 }}
                                       transition={CARD_SPRING}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onRemoveWidget(def.id);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-rose-500/12 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                                      onClick={() => onRemoveWidget(def.id)}
+                                      className="tahoe-touch-target relative inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-rose-500/12 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                                       title="Remove from dashboard"
                                     >
                                       <Check className="w-3 h-3" />
@@ -576,11 +614,8 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                       type="button"
                                       whileTap={{ scale: 0.94 }}
                                       transition={CARD_SPRING}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onAddWidget(def.id, def.defaultSize);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer"
+                                      onClick={() => onAddWidget(def.id, def.defaultSize)}
+                                      className="tahoe-touch-target relative inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer"
                                     >
                                       <Plus className="w-3 h-3" />
                                       <span>Add</span>
@@ -597,33 +632,33 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                 </div>
 
                 {/* Compact Gallery Footer */}
-                <div className="px-4 py-2.5 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="px-4 py-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {!isConfirmingReset ? (
                       <button
                         type="button"
                         onClick={() => setIsConfirmingReset(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+                        className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset Defaults</span>
                       </button>
                     ) : (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
                             onResetDefaults();
                             setIsConfirmingReset(false);
                           }}
-                          className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
+                          className="min-h-[38px] md:min-h-0 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
                         >
                           Confirm Reset
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsConfirmingReset(false)}
-                          className="px-2.5 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+                          className="min-h-[38px] md:min-h-0 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -634,7 +669,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="px-4 py-1 rounded-full text-[12px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer"
+                    className="min-h-[38px] md:min-h-0 px-4 py-1 rounded-full text-[12px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer ml-auto"
                   >
                     Done
                   </button>

@@ -322,6 +322,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   };
 
   const handlePageClick = (pageId: string) => {
+    handleHideTooltip();
     const targetPage = currentVertical.navPages.find((p) => p.id === pageId);
     if (targetPage?.href) {
       try {
@@ -387,7 +388,11 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           onClick={() => handlePageClick(page.id)}
           onMouseEnter={(e) => handleShowTooltip(page.label, e.currentTarget)}
           onMouseLeave={handleHideTooltip}
-          onFocus={(e) => handleShowTooltip(page.label, e.currentTarget)}
+          onFocus={(e) => {
+            if (e.currentTarget.matches(':focus-visible')) {
+              handleShowTooltip(page.label, e.currentTarget);
+            }
+          }}
           onBlur={handleHideTooltip}
           aria-label={!isExpanded ? page.label : undefined}
           aria-current={isActive ? 'page' : undefined}
@@ -514,7 +519,11 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 onClick={() => toggleExpanded(true)}
                 onMouseEnter={(e) => handleShowTooltip('Toggle Sidebar', e.currentTarget)}
                 onMouseLeave={handleHideTooltip}
-                onFocus={(e) => handleShowTooltip('Toggle Sidebar', e.currentTarget)}
+                onFocus={(e) => {
+                  if (e.currentTarget.matches(':focus-visible')) {
+                    handleShowTooltip('Toggle Sidebar', e.currentTarget);
+                  }
+                }}
                 onBlur={handleHideTooltip}
                 aria-label="Toggle Sidebar"
                 data-testid="features-collapse-toggle"

@@ -112,6 +112,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearchQuery(searchQuery), 180);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const effectiveSearchQuery = searchQuery === '' ? '' : debouncedSearchQuery;
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
   const [dateFilterMode, setDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
@@ -374,7 +382,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const filteredInvoices = useMemo(() => {
     const list = invoices.filter(inv => {
       // Search
-      const q = searchQuery.toLowerCase().trim();
+      const q = effectiveSearchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
         inv.invoiceId.toLowerCase().includes(q) ||
@@ -412,7 +420,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     return sorted;
   }, [
     invoices,
-    searchQuery,
+    effectiveSearchQuery,
     selectedStatus,
     selectedPaymentMethod,
     activeDateWindow,
@@ -555,6 +563,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         setInvoices(prev => prev.map(i => (i._id === invoiceId ? res.invoice : i)));
         if (activeInvoice && activeInvoice._id === invoiceId) {
           setActiveInvoice(res.invoice);
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('salon-inventory-updated'));
+          window.dispatchEvent(new CustomEvent('salon-data-updated'));
         }
       }
     } catch (err: any) {
@@ -875,8 +887,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     isRightInspectorOpen: isInvoiceInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 205,
+    gridCardHeight: 168,
+    mobileCardHeight: 136,
     maxGridCols: 3,
+    containerRef: invoicesCanvasRef,
+    gridBreakpoints: [
+      { minWidth: 520, cols: 2 },
+      { minWidth: 860, cols: 3 },
+    ],
   });
   useSalonAnchorPage({
     items: filteredInvoices,
@@ -916,20 +934,20 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
         <div
-          className={`fixed top-5 right-5 z-50 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2 ${
+          className={`fixed top-[max(1.25rem,env(safe-area-inset-top))] right-4 left-4 sm:left-auto sm:right-5 sm:w-auto max-w-sm z-50 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2 ${
             toastIsError ? 'bg-rose-600' : 'bg-teal-600'
           }`}
         >
           {toastIsError ? (
-            <AlertCircle className="w-4 h-4 text-white" />
+            <AlertCircle className="w-4 h-4 text-white shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-white" />
+            <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
           )}
-          <span>{toastMessage}</span>
+          <span className="min-w-0 break-words">{toastMessage}</span>
         </div>
       )}
 
@@ -1574,7 +1592,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </p>
           </div>
         ) : viewMode === 'atlas' ? (
-          <div ref={invoicesCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={invoicesCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonSemanticAtlas
               layoutId="salon-invoices-atlas"
               domainLabel="Status"
@@ -1613,9 +1631,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             />
           </div>
         ) : viewMode === 'grid' ? (
-          <div ref={invoicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={invoicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="invoices-grid">
-            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
+            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
               const firstItem = inv.lineItems?.[0];
@@ -1627,9 +1645,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <div
                   key={`grid_${invKey}`}
                   onClick={() => handleToggleInvoiceDetail(inv)}
-                  className={`p-4 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-3 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-xs whitespace-normal break-words leading-snug">
@@ -1657,7 +1675,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1">
+                    <div className="p-2 rounded-xl salon-tahoe-inset-well space-y-1">
                       <div className="flex items-start justify-between gap-2">
                         <span className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {inv.clientName}
@@ -1678,7 +1696,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     <div className="flex items-baseline justify-between gap-2 pt-1">
                       <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         {formatPaymentMethodLabel(inv.paymentMethod)}
@@ -1731,9 +1749,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <>
+          <div ref={invoicesCanvasRef} className="@container flex-1 min-h-0 flex flex-col">
             {/* Desktop / Tablet Table View */}
-            <div className="hidden sm:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1879,8 +1897,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleToggleInvoiceDetail(inv)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer inline-flex items-center justify-center"
                             title="View Full Bill"
+                            aria-label={`View invoice ${inv.invoiceId}`}
                           >
                             <ListChecks className="w-3.5 h-3.5" />
                           </button>
@@ -1894,7 +1913,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
 
           {/* Mobile Touch-Friendly Card View */}
-          <div className="sm:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
               const firstItem = inv.lineItems?.[0];
@@ -1979,7 +1998,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   </div>
 
                   {/* Bottom Row: Actions */}
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="flex items-center flex-wrap justify-between gap-2 pt-0.5">
                     <div>
                       {inv.whatsappReceiptSent ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-zinc-400">
@@ -1990,7 +2009,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSendWhatsApp(inv)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                          className="tahoe-touch-target px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
                         >
                           <Send className="w-3 h-3" />
                           <span>Send WhatsApp</span>
@@ -2001,7 +2020,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleInvoiceDetail(inv)}
-                      className="px-3 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                      className="tahoe-touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
                     >
                       <ListChecks className="w-3.5 h-3.5" />
                       <span>View Bill</span>
@@ -2011,7 +2030,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               );
             })}
           </div>
-        </>
+        </div>
       )}
       </div>
       </div>
@@ -2053,7 +2072,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   <button
                     type="button"
                     onClick={onNavigateToPOS}
-                    className="text-[11px] font-semibold text-slate-500 hover:text-teal-600 dark:text-slate-400 dark:hover:text-teal-300 transition cursor-pointer"
+                    className="tahoe-touch-target text-[11px] font-semibold text-slate-500 hover:text-teal-600 dark:text-slate-400 dark:hover:text-teal-300 transition cursor-pointer"
                     title="Switch to full POS register"
                   >
                     Full POS
@@ -2062,7 +2081,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsNewBillOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+                  aria-label="Close new bill drawer"
+                  className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2096,13 +2116,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             setBillClientName('Walk-in Guest');
                             setBillClientPhone('+91 98000 12345');
                           }}
-                          className="text-[10px] text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                          className="tahoe-touch-target text-[10px] text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
                         >
                           Set Walk-in
                         </button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div className="relative">
+                        <div className="relative min-w-0">
                           <User className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                           <input
                             type="text"
@@ -2110,10 +2130,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             value={billClientName}
                             onChange={e => setBillClientName(e.target.value)}
                             placeholder="Client Name"
-                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            className="w-full min-w-0 pl-8 pr-2.5 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                           />
                         </div>
-                        <div className="relative">
+                        <div className="relative min-w-0">
                           <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                           <input
                             type="text"
@@ -2122,7 +2142,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             value={billClientPhone}
                             onChange={e => setBillClientPhone(e.target.value)}
                             placeholder="Phone (+91)"
-                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                            className="w-full min-w-0 pl-8 pr-2.5 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
                           />
                         </div>
                       </div>
@@ -2131,7 +2151,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         value={billClientGstin}
                         onChange={e => setBillClientGstin(e.target.value.toUpperCase())}
                         placeholder="Client GSTIN (Optional)"
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                        className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
                       />
                     </div>
                   ),
@@ -2215,13 +2235,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <div className="flex items-center border border-slate-200/80 dark:border-white/10 rounded-lg overflow-hidden bg-white/85 dark:bg-white/[0.06]">
+                            <div className="flex items-center border border-slate-200/80 dark:border-white/10 rounded-lg bg-white/85 dark:bg-white/[0.06]">
                               <button
                                 type="button"
                                 onClick={() => handleUpdateItemQty(item.id, -1)}
-                                className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-300 transition"
+                                aria-label={`Decrease quantity for ${item.name}`}
+                                className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto sm:px-1.5 sm:py-0.5 flex items-center justify-center rounded-l-lg hover:bg-slate-100 dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-300 transition cursor-pointer"
                               >
-                                <Minus className="w-2.5 h-2.5" />
+                                <Minus className="w-3 h-3 sm:w-2.5 sm:h-2.5" />
                               </button>
                               <span className="px-2 py-0.5 text-[11px] tabular-nums font-semibold text-slate-800 dark:text-slate-200 min-w-[20px] text-center">
                                 {item.quantity}
@@ -2229,17 +2250,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleUpdateItemQty(item.id, 1)}
-                                className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-300 transition"
+                                aria-label={`Increase quantity for ${item.name}`}
+                                className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto sm:px-1.5 sm:py-0.5 flex items-center justify-center rounded-r-lg hover:bg-slate-100 dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-300 transition cursor-pointer"
                               >
-                                <Plus className="w-2.5 h-2.5" />
+                                <Plus className="w-3 h-3 sm:w-2.5 sm:h-2.5" />
                               </button>
                             </div>
 
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(item.id)}
-                              className="p-1 text-slate-400 hover:text-red-600 transition"
+                              className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-400 hover:text-red-600 transition cursor-pointer"
                               title="Remove item"
+                              aria-label={`Remove ${item.name}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -2279,7 +2302,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           value={billDiscountValue || ''}
                           onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
                           placeholder="0"
-                          className="w-24 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-28 sm:w-24 min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
                     </div>
@@ -2290,11 +2313,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   content: (
                     <div className="space-y-2">
                       <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Billing Mode</label>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => setBillStatusMode('paid')}
-                          className={`py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                          className={`tahoe-touch-target py-2 sm:py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                             billStatusMode === 'paid'
                               ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
                               : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400'
@@ -2305,7 +2328,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setBillStatusMode('pending')}
-                          className={`py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                          className={`tahoe-touch-target py-2 sm:py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                             billStatusMode === 'pending'
                               ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
                               : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400'
@@ -2315,13 +2338,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </button>
                       </div>
                       {billStatusMode === 'paid' && (
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                           {(['upi', 'cash', 'card', 'split'] as const).map(method => (
                             <button
                               key={method}
                               type="button"
                               onClick={() => setBillPaymentMethod(method)}
-                              className={`py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
+                              className={`tahoe-touch-target py-2 sm:py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
                                 billPaymentMethod === method
                                   ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
                                   : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-white/[0.1]'
@@ -2345,7 +2368,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         value={billNotes}
                         onChange={e => setBillNotes(e.target.value)}
                         placeholder="e.g. Counter discount or appointment ref"
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
                       />
                     </div>
                   ),
@@ -2411,7 +2434,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDetailModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+                aria-label="Close invoice detail inspector"
+                className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2508,12 +2532,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </div>
 
             {/* Inspector Action Buttons */}
-            <div className="px-4 pb-3.5 pt-2 space-y-2 shrink-0 bg-transparent">
+            <div className="px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-2 space-y-2 shrink-0 bg-transparent">
               <button
                 type="button"
                 onClick={() => handleSendWhatsApp(activeInvoice)}
                 disabled={isSendingWhatsApp}
-                className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50 cursor-pointer"
+                className="tahoe-touch-target w-full py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>
@@ -2529,11 +2553,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 </span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => handlePrintInvoice(activeInvoice, 'a4')}
-                  className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  className="tahoe-touch-target py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print / PDF (A4)</span>
@@ -2542,7 +2566,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePrintInvoice(activeInvoice, 'thermal')}
-                  className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  className="tahoe-touch-target py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>Thermal Slip</span>

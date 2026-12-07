@@ -34,9 +34,8 @@ export function isPhoneOrTabletDevice(): boolean {
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const hasCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  const isTouchViewport =
-    window.innerWidth <= 1180 && (navigator.maxTouchPoints > 0 || hasCoarsePointer);
-  return isMobileOrTabletUa || (hasCoarsePointer && isTouchViewport);
+  const isTouchViewport = window.innerWidth <= 1366 && hasCoarsePointer;
+  return isMobileOrTabletUa || isTouchViewport;
 }
 
 export interface SalonLandscapeSignaturePadProps {
@@ -64,6 +63,49 @@ const INK_COLOR = '#0f172a';
 const INK_WIDTH_BASE = 2.6;
 
 /**
+ * Draws a single stroke onto a 2D canvas context from normalized [0..1] coordinates.
+ */
+function renderSingleStroke(
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  logicalWidth: number,
+  logicalHeight: number,
+  strokeWidth = INK_WIDTH_BASE
+) {
+  if (stroke.length === 0) return;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK_COLOR;
+  ctx.fillStyle = INK_COLOR;
+  ctx.lineWidth = strokeWidth;
+
+  if (stroke.length === 1) {
+    const p = stroke[0];
+    ctx.beginPath();
+    ctx.arc(p.x * logicalWidth, p.y * logicalHeight, strokeWidth * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(stroke[0].x * logicalWidth, stroke[0].y * logicalHeight);
+
+  for (let i = 1; i < stroke.length - 1; i++) {
+    const currX = stroke[i].x * logicalWidth;
+    const currY = stroke[i].y * logicalHeight;
+    const nextX = stroke[i + 1].x * logicalWidth;
+    const nextY = stroke[i + 1].y * logicalHeight;
+    const midX = (currX + nextX) / 2;
+    const midY = (currY + nextY) / 2;
+    ctx.quadraticCurveTo(currX, currY, midX, midY);
+  }
+
+  const last = stroke[stroke.length - 1];
+  ctx.lineTo(last.x * logicalWidth, last.y * logicalHeight);
+  ctx.stroke();
+}
+
+/**
  * Draws smooth quadratic-curve strokes onto a 2D canvas context from normalized [0..1] coordinates.
  */
 function renderStrokes(
@@ -74,38 +116,8 @@ function renderStrokes(
   strokeWidth = INK_WIDTH_BASE
 ) {
   ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = INK_COLOR;
-  ctx.fillStyle = INK_COLOR;
-  ctx.lineWidth = strokeWidth;
-
   for (const stroke of strokes) {
-    if (stroke.length === 0) continue;
-    if (stroke.length === 1) {
-      const p = stroke[0];
-      ctx.beginPath();
-      ctx.arc(p.x * logicalWidth, p.y * logicalHeight, strokeWidth * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-      continue;
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(stroke[0].x * logicalWidth, stroke[0].y * logicalHeight);
-
-    for (let i = 1; i < stroke.length - 1; i++) {
-      const currX = stroke[i].x * logicalWidth;
-      const currY = stroke[i].y * logicalHeight;
-      const nextX = stroke[i + 1].x * logicalWidth;
-      const nextY = stroke[i + 1].y * logicalHeight;
-      const midX = (currX + nextX) / 2;
-      const midY = (currY + nextY) / 2;
-      ctx.quadraticCurveTo(currX, currY, midX, midY);
-    }
-
-    const last = stroke[stroke.length - 1];
-    ctx.lineTo(last.x * logicalWidth, last.y * logicalHeight);
-    ctx.stroke();
+    renderSingleStroke(ctx, stroke, logicalWidth, logicalHeight, strokeWidth);
   }
 }
 
@@ -140,10 +152,18 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
   const [canSignOnDevice, setCanSignOnDevice] = useState<boolean>(() => isPhoneOrTabletDevice());
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 1024, h: 768 });
+  const [viewport, setViewport] = useState<{ w: number; h: number; offsetTop: number; offsetLeft: number }>({
+    w: 1024,
+    h: 768,
+    offsetTop: 0,
+    offsetLeft: 0,
+  });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const bufferCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bufferMetaRef = useRef<{ w: number; h: number; dpr: number }>({ w: 0, h: 0, dpr: 1 });
+  const drawRafRef = useRef<number | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
   const currentStrokeRef = useRef<Stroke>([]);
   const strokesRef = useRef<Stroke[]>([]);
@@ -173,13 +193,20 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
       const vv = window.visualViewport;
       const w = Math.round(vv?.width || window.innerWidth);
       const h = Math.round(vv?.height || window.innerHeight);
-      setViewport({ w, h });
+      const offsetTop = Math.round(vv?.offsetTop || 0);
+      const offsetLeft = Math.round(vv?.offsetLeft || 0);
+      setViewport((prev) =>
+        prev.w === w && prev.h === h && prev.offsetTop === offsetTop && prev.offsetLeft === offsetLeft
+          ? prev
+          : { w, h, offsetTop, offsetLeft }
+      );
     };
 
     updateViewport();
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
     window.visualViewport?.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('scroll', updateViewport);
 
     // Lock body scroll while signing
     const prevOverflow = document.body.style.overflow;
@@ -201,6 +228,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
       window.removeEventListener('resize', updateViewport);
       window.removeEventListener('orientationchange', updateViewport);
       window.visualViewport?.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('scroll', updateViewport);
       document.body.style.overflow = prevOverflow;
       document.documentElement.style.overscrollBehavior = prevOverscroll;
       try {
@@ -227,7 +255,52 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
   // Any portrait phone/tablet rotates 90° CW so signing is strictly landscape-only
   const isRotated90 = viewport.h > viewport.w;
 
-  // Resize canvas to crisp high-DPI buffer and redraw all strokes cleanly
+  const paintVisibleFrame = useCallback(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+
+    const { w, h } = logicalSizeRef.current;
+    ctx.clearRect(0, 0, w, h);
+
+    if (bufferCanvasRef.current && strokesRef.current.length > 0) {
+      ctx.drawImage(bufferCanvasRef.current, 0, 0, w, h);
+    }
+    if (currentStrokeRef.current.length > 0) {
+      renderSingleStroke(ctx, currentStrokeRef.current, w, h);
+    }
+  }, []);
+
+  const rebuildCompletedBuffer = useCallback((completedStrokes: Stroke[]) => {
+    const { w, h, dpr } = bufferMetaRef.current;
+    if (w <= 0 || h <= 0) return;
+
+    let buf = bufferCanvasRef.current;
+    if (!buf) {
+      buf = document.createElement('canvas');
+      bufferCanvasRef.current = buf;
+    }
+    const targetW = Math.floor(w * dpr);
+    const targetH = Math.floor(h * dpr);
+    if (buf.width !== targetW || buf.height !== targetH) {
+      buf.width = targetW;
+      buf.height = targetH;
+    }
+    const bCtx = buf.getContext('2d');
+    if (!bCtx) return;
+    bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderStrokes(bCtx, completedStrokes, w, h);
+  }, []);
+
+  const scheduleFramePaint = useCallback(() => {
+    if (drawRafRef.current !== null) return;
+    drawRafRef.current = window.requestAnimationFrame(() => {
+      drawRafRef.current = null;
+      paintVisibleFrame();
+    });
+  }, [paintVisibleFrame]);
+
+  // Resize canvas to crisp high-DPI buffer and redraw all strokes cleanly without wiping active draw
   const syncCanvasBuffer = useCallback(() => {
     const canvas = canvasRef.current;
     const wrap = canvasWrapRef.current;
@@ -236,35 +309,66 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     const cssW = Math.max(200, Math.floor(wrap.clientWidth));
     const cssH = Math.max(120, Math.floor(wrap.clientHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const physW = Math.floor(cssW * dpr);
+    const physH = Math.floor(cssH * dpr);
+
+    if (
+      canvas.width === physW &&
+      canvas.height === physH &&
+      bufferMetaRef.current.dpr === dpr &&
+      logicalSizeRef.current.w === cssW &&
+      logicalSizeRef.current.h === cssH
+    ) {
+      return;
+    }
 
     logicalSizeRef.current = { w: cssW, h: cssH };
-    canvas.width = Math.floor(cssW * dpr);
-    canvas.height = Math.floor(cssH * dpr);
+    bufferMetaRef.current = { w: cssW, h: cssH, dpr };
+    canvas.width = physW;
+    canvas.height = physH;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    renderStrokes(ctx, strokesRef.current, cssW, cssH);
-  }, []);
+    rebuildCompletedBuffer(strokesRef.current);
+    paintVisibleFrame();
+  }, [paintVisibleFrame, rebuildCompletedBuffer]);
 
   useLayoutEffect(() => {
     if (!isStudioOpen || !canSignOnDevice) return;
+    const wrap = canvasWrapRef.current;
     const rafId = requestAnimationFrame(() => {
       syncCanvasBuffer();
     });
-    return () => cancelAnimationFrame(rafId);
+    let observer: ResizeObserver | null = null;
+    if (wrap && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        syncCanvasBuffer();
+      });
+      observer.observe(wrap);
+    }
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
   }, [isStudioOpen, canSignOnDevice, viewport, isRotated90, syncCanvasBuffer]);
 
-  // Redraw whenever strokes state changes (undo / clear)
+  // Cancel any pending rAF on unmount or studio close
+  useEffect(() => {
+    return () => {
+      if (drawRafRef.current !== null) {
+        cancelAnimationFrame(drawRafRef.current);
+        drawRafRef.current = null;
+      }
+    };
+  }, [isStudioOpen]);
+
+  // Redraw whenever strokes state changes (complete / undo / clear)
   useEffect(() => {
     if (!isStudioOpen || !canSignOnDevice) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const { w, h } = logicalSizeRef.current;
-    renderStrokes(ctx, strokes, w, h);
-  }, [strokes, isStudioOpen, canSignOnDevice]);
+    rebuildCompletedBuffer(strokes);
+    paintVisibleFrame();
+  }, [strokes, isStudioOpen, canSignOnDevice, rebuildCompletedBuffer, paintVisibleFrame]);
 
   // Convert viewport pointer coordinates into normalized [0..1] upright landscape coordinates
   const getNormalizedPoint = useCallback(
@@ -303,33 +407,30 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     if (!pt) return;
 
     currentStrokeRef.current = [pt];
-
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (ctx) {
-      const { w, h } = logicalSizeRef.current;
-      renderStrokes(ctx, [...strokesRef.current, currentStrokeRef.current], w, h);
-    }
+    scheduleFramePaint();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (activePointerIdRef.current !== e.pointerId) return;
     e.preventDefault();
 
-    const pt = getNormalizedPoint(e.clientX, e.clientY);
-    if (!pt) return;
+    const nativeEvt = e.nativeEvent as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
+    const samples = nativeEvt.getCoalescedEvents?.();
+    const events = samples && samples.length > 0 ? samples : [e.nativeEvent];
 
     const stroke = currentStrokeRef.current;
-    const prev = stroke[stroke.length - 1];
-    if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.0018) return;
+    let added = false;
+    for (const ev of events) {
+      const pt = getNormalizedPoint(ev.clientX, ev.clientY);
+      if (!pt) continue;
+      const prev = stroke[stroke.length - 1];
+      if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.0018) continue;
+      stroke.push(pt);
+      added = true;
+    }
 
-    stroke.push(pt);
-
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (ctx) {
-      const { w, h } = logicalSizeRef.current;
-      renderStrokes(ctx, [...strokesRef.current, stroke], w, h);
+    if (added) {
+      scheduleFramePaint();
     }
   };
 
@@ -340,6 +441,10 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     activePointerIdRef.current = null;
+    if (drawRafRef.current !== null) {
+      cancelAnimationFrame(drawRafRef.current);
+      drawRafRef.current = null;
+    }
 
     if (currentStrokeRef.current.length > 0) {
       const completed = [...currentStrokeRef.current];
@@ -388,39 +493,51 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
             role="dialog"
             aria-modal="true"
             aria-label="Horizontal Digital Signature Studio"
-            className="fixed inset-0 z-[9999] bg-slate-950/92 select-none touch-none"
+            style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
+            className="fixed inset-0 z-[9999] bg-slate-950/92 select-none touch-none overscroll-contain"
           >
             <div
               style={
                 isRotated90
                   ? {
                       position: 'fixed',
-                      top: '50%',
-                      left: '50%',
+                      top: `${viewport.offsetTop + viewport.h / 2}px`,
+                      left: `${viewport.offsetLeft + viewport.w / 2}px`,
                       width: `${viewport.h}px`,
                       height: `${viewport.w}px`,
                       transform: 'translate(-50%, -50%) rotate(90deg)',
                       transformOrigin: 'center center',
+                      paddingTop: 'env(safe-area-inset-left, 0px)',
+                      paddingRight: 'env(safe-area-inset-top, 0px)',
+                      paddingBottom: 'env(safe-area-inset-right, 0px)',
+                      paddingLeft: 'env(safe-area-inset-bottom, 0px)',
                     }
                   : {
                       position: 'fixed',
-                      inset: 0,
+                      top: `${viewport.offsetTop}px`,
+                      left: `${viewport.offsetLeft}px`,
+                      width: `${viewport.w}px`,
+                      height: `${viewport.h}px`,
                       display: 'flex',
                       alignItems: 'stretch',
                       justifyContent: 'stretch',
+                      paddingTop: 'env(safe-area-inset-top, 0px)',
+                      paddingRight: 'env(safe-area-inset-right, 0px)',
+                      paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+                      paddingLeft: 'env(safe-area-inset-left, 0px)',
                     }
               }
-              className="flex flex-col"
+              className="flex flex-col box-border"
             >
               <div className="flex flex-col w-full h-full bg-[#f8fafc] text-slate-900 overflow-hidden">
                 {/* Studio Top Bar */}
-                <div className="px-4 py-2.5 bg-white border-b border-slate-200/85 flex items-center justify-between gap-3 shrink-0">
+                <div className="px-4 py-2 bg-white border-b border-slate-200/85 flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center shrink-0">
                       <PenTool className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                           {formTitle}
                         </h3>
@@ -441,9 +558,9 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                     type="button"
                     onClick={() => setIsStudioOpen(false)}
                     aria-label="Close signature studio"
-                    className="w-8 h-8 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center transition cursor-pointer shrink-0"
+                    className="tahoe-touch-target relative w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center transition cursor-pointer shrink-0"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-5 h-5" />
                   </button>
                 </div>
 
@@ -451,7 +568,8 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                 <div className="flex-1 min-h-0 p-3 sm:p-4 flex flex-col">
                   <div
                     ref={canvasWrapRef}
-                    className="relative flex-1 min-h-0 w-full rounded-2xl bg-white border-2 border-slate-200/90 shadow-inner overflow-hidden"
+                    style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
+                    className="relative flex-1 min-h-0 w-full rounded-2xl bg-white border-2 border-slate-200/90 shadow-inner overflow-hidden touch-none overscroll-contain"
                   >
                     <div className="pointer-events-none absolute inset-x-8 bottom-[24%] border-b border-dashed border-slate-300 flex items-end justify-between pb-1">
                       <span className="text-lg font-light text-slate-300 leading-none">×</span>
@@ -475,19 +593,20 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       onPointerMove={handlePointerMove}
                       onPointerUp={finishStroke}
                       onPointerCancel={finishStroke}
+                      style={{ touchAction: 'none' }}
                       className="block w-full h-full cursor-crosshair touch-none"
                     />
                   </div>
                 </div>
 
                 {/* Studio Bottom Action Bar */}
-                <div className="px-4 py-2.5 bg-white border-t border-slate-200/85 flex items-center justify-between gap-2 shrink-0">
+                <div className="px-4 py-2.5 bg-white border-t border-slate-200/85 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleUndo}
                       disabled={strokes.length === 0}
-                      className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Undo</span>
@@ -496,7 +615,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       type="button"
                       onClick={handleClearCanvas}
                       disabled={strokes.length === 0}
-                      className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Eraser className="w-3.5 h-3.5" />
                       <span>Clear</span>
@@ -507,7 +626,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                     <button
                       type="button"
                       onClick={() => setIsStudioOpen(false)}
-                      className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -515,7 +634,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       type="button"
                       onClick={handleConfirmSignature}
                       disabled={strokes.length === 0}
-                      className="h-9 px-4 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-4 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Check className="w-4 h-4" />
                       <span>Confirm Signature</span>
@@ -552,7 +671,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
             <button
               type="button"
               onClick={handleOpenStudio}
-              className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 px-1.5 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               <Maximize2 className="w-3 h-3" />
               <span>Re-sign</span>
@@ -561,7 +680,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
             <button
               type="button"
               onClick={() => onChange('')}
-              className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 inline-flex items-center gap-1 cursor-pointer"
+              className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 px-1.5 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-300 hover:text-rose-600 inline-flex items-center gap-1 cursor-pointer"
             >
               <Eraser className="w-3 h-3" />
               <span>Clear</span>
@@ -581,7 +700,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
               className="max-h-20 max-w-full object-contain"
             />
           </div>
-          <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-400 pt-0.5">
+          <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-300 pt-0.5">
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span>Signature Captured</span>
@@ -612,7 +731,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
           type="button"
           disabled={disabled}
           onClick={handleOpenStudio}
-          className="w-full rounded-xl border-2 border-dashed border-teal-300/80 dark:border-teal-700/70 bg-white/90 hover:bg-teal-50/50 dark:bg-white/[0.04] dark:hover:bg-teal-950/30 px-4 py-4 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer group disabled:opacity-50 disabled:cursor-not-allowed"
+          className="tahoe-touch-target relative min-h-[44px] w-full rounded-xl border-2 border-dashed border-teal-300/80 dark:border-teal-700/70 bg-white/90 hover:bg-teal-50/50 dark:bg-white/[0.04] dark:hover:bg-teal-950/30 px-4 py-4 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer group disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center transition">
             <Smartphone className="w-5 h-5 -rotate-90" />

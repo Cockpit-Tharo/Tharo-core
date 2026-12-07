@@ -179,6 +179,22 @@
   height: auto;
 }
 
+@container widgetgrid (max-width: 539px) {
+  .widgetBentoGrid {
+    row-gap: 20px;
+  }
+
+  .spanSm,
+  .spanMd,
+  .spanLg,
+  .spanXl {
+    height: auto;
+    min-height: 176px;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
 @container widgetgrid (min-width: 540px) {
   .widgetBentoGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -291,7 +307,7 @@
   inset: -7px;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (min-width: 640px) {
   .cornerHoverOnly {
     opacity: 0;
     pointer-events: none;
@@ -302,6 +318,90 @@
   .cornerHoverOpen {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  .stackPillHoverOnly {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .stackDeckHost:hover .stackPillHoverOnly,
+  .stackDeckHost:focus-within .stackPillHoverOnly,
+  .stackPillVisible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Coarse-touch hit expansion & 44x44px widget chrome controls (zero desktop shift) */
+@media (hover: none), (pointer: coarse) {
+  .cornerOptionBtn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .cornerOptionBtn::after {
+    inset: -10px;
+  }
+
+  .stackArrowBtn {
+    position: relative;
+    min-width: 28px;
+    min-height: 28px;
+  }
+
+  .stackArrowBtn::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    pointer-events: auto;
+  }
+
+  .stackDotBtn {
+    position: relative;
+    min-width: 18px;
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .stackDotBtn::after {
+    content: '';
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: -13px;
+    pointer-events: auto;
+  }
+
+  .widgetTouchAction {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .widgetTouchPill {
+    min-height: 28px;
+  }
+
+  .widgetMenuSheet {
+    width: min(228px, calc(100vw - 24px));
+  }
+}
+
+/* Mobile & Coarse-Touch GPU Composite Shield for WidgetCard surfaces */
+@media (max-width: 1023px), (pointer: coarse) {
+  .widgetCardLight {
+    background-color: rgba(255, 255, 255, 0.92);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transform: none;
+  }
+
+  .widgetCardDark {
+    background-color: rgba(32, 32, 37, 0.92);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transform: none;
   }
 }
 

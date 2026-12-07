@@ -609,14 +609,14 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                       onClick={() =>
                         setExpandedClusters((prev) => ({ ...prev, [cluster.key]: true }))
                       }
-                      className="px-2 py-0.5 rounded-lg bg-slate-900/[0.055] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.09] dark:hover:bg-white/[0.13] transition-colors cursor-pointer shrink-0"
+                      className="tahoe-touch-target relative px-2 py-0.5 rounded-lg bg-slate-900/[0.055] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.09] dark:hover:bg-white/[0.13] transition-colors cursor-pointer shrink-0"
                     >
                       Show all {cluster.items.length.toLocaleString('en-IN')}
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 min-w-0">
+                <div className="grid grid-cols-1 min-[340px]:grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 min-w-0">
                   {visibleItems.map((item) => {
                     const targetPage = computeAtlasTargetPage(item.index, gridPageSize);
                     const isDomainRedundant =

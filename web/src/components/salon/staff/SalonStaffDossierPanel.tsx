@@ -188,7 +188,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close staff dossier"
-          className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
+          className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -200,9 +200,9 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
           layoutId={`staff-dossier-tabs-${staff._id}`}
           ariaLabel="Staff dossier sections"
           compact={false}
-          equalWidth={true}
-          className="w-full"
-          buttonClassName="px-1.5 text-[11px]"
+          equalWidth={false}
+          className="w-full overflow-x-auto overscroll-x-contain scrollbar-none"
+          buttonClassName="flex-1 min-w-fit px-2 text-[11px] min-h-[40px] sm:min-h-0"
           value={tab}
           onChange={setTab}
           options={[
@@ -223,7 +223,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Shift &amp; Roster Schedule</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 text-[11px]">
                 <div>
                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Shift Window</span>
                   <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
@@ -282,7 +282,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   </span>
                   <a
                     href={`tel:${staff.phone.replace(/\s+/g, '')}`}
-                    className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline"
+                    className="tahoe-touch-target px-2 py-1 sm:p-0 text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline shrink-0"
                   >
                     Call
                   </a>
@@ -321,8 +321,8 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Personal &amp; Statutory Register</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                <div className="sm:col-span-2">
                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Father&apos;s / Spouse&apos;s Name</span>
                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words">
                     {staff.fatherOrSpouseName || 'Not recorded'}
@@ -352,7 +352,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                     {staff.panNumber || 'Pending'}
                   </span>
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Aadhaar Number</span>
                   <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                     {staff.aadhaarNumber || 'Pending'}
@@ -381,7 +381,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                     </p>
                   </div>
                 )}
-              <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+              <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 flex items-center flex-wrap justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Emergency Contact</span>
                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words">
@@ -407,15 +407,15 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <GraduationCap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Education &amp; Beauty Academy</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="sm:col-span-2">
                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Degree / Qualification</span>
                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words">
                     {staff.education?.highestDegree || 'Not specified'}
                     {staff.education?.passingYear ? ` (${staff.education.passingYear})` : ''}
                   </span>
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Cosmetology Academy &amp; Certs</span>
                   <span className="font-medium text-slate-700 dark:text-slate-300 whitespace-normal break-words">
                     {staff.education?.academyName || 'Not specified'}
@@ -423,7 +423,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   </span>
                 </div>
                 {staff.education?.licenseNumber && (
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">License Number</span>
                     <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                       {staff.education.licenseNumber}
@@ -438,7 +438,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <Briefcase className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Prior Salon Experience</span>
               </div>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center flex-wrap justify-between gap-2">
                 <div className="min-w-0">
                   <span className="font-semibold text-slate-800 dark:text-slate-200 block whitespace-normal break-words">
                     {staff.experience?.previousSalonName || 'Fresh / First Studio'}
@@ -465,9 +465,9 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   return (
                     <div
                       key={slot.key}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08]"
+                      className="flex items-center flex-wrap justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08]"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1">
                           <span>{slot.label}</span>
                           {existingDoc?.fileName && (
@@ -492,7 +492,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                             }
                             aria-label={`Preview ${slot.label}`}
                             data-tahoe-tooltip="Preview Document"
-                            className="p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                            className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
                           >
                             <FileSearch className="w-3.5 h-3.5" />
                           </button>
@@ -503,7 +503,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                             download={existingDoc.fileName || `${slot.key}.pdf`}
                             aria-label={`Download ${slot.label}`}
                             data-tahoe-tooltip="Download Document"
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition"
+                            className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition"
                           >
                             <Download className="w-3.5 h-3.5" />
                           </a>
@@ -512,7 +512,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                           type="button"
                           disabled={isSlotBusy || isBusy}
                           onClick={() => triggerUploadSlot(slot.key, slot.accept)}
-                          className="h-7 px-2 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition cursor-pointer"
+                          className="tahoe-touch-target min-h-[40px] sm:min-h-0 h-auto py-1.5 sm:py-0 sm:h-7 px-2.5 sm:px-2 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition cursor-pointer"
                         >
                           <Upload className="w-3 h-3" />
                           <span>{isSlotBusy ? 'Uploading' : existingDoc?.fileName ? 'Replace' : 'Upload'}</span>
@@ -533,7 +533,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Annual Leave Ledger</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 text-[11px]">
                 <div className="p-2 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
                   <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block">Earned Leave (EL)</span>
                   <span className="font-bold tabular-nums text-slate-800 dark:text-slate-200">
@@ -620,7 +620,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Bank &amp; UPI Disbursement Details</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <div>
                   <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block">Bank Name</span>
                   <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -650,7 +650,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateToPayroll}
-                  className="mt-2 w-full h-8 rounded-xl bg-white/90 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  className="tahoe-touch-target mt-2 w-full min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 rounded-xl bg-white/90 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Award className="w-3.5 h-3.5" />
                   <span>Open Monthly Payroll &amp; Payslips</span>
@@ -662,11 +662,11 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
       </div>
 
       {/* Seamless Borderless Footer */}
-      <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
+      <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center flex-wrap justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
         <button
           type="button"
           onClick={(e) => onRequestDelete(staff, e.currentTarget)}
-          className="h-8 px-3 rounded-xl bg-white/80 hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-950/50 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+          className="tahoe-touch-target min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3 rounded-xl bg-white/80 hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-950/50 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
           <span>Archive</span>
@@ -674,7 +674,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
         <button
           type="button"
           onClick={() => onEdit(staff)}
-          className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+          className="tahoe-touch-target min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
         >
           <Edit2 className="w-3.5 h-3.5" />
           <span>Edit Full Profile</span>

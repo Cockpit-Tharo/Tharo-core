@@ -1492,37 +1492,37 @@ const DENTAL_DEFAULT_WIDGET_IDS = new Set([
 ]);
 
 const SALON_ADMIN_DEFAULT_LAYOUT: UserWidgetConfig[] = [
-  { id: 'salon_gross_earnings', size: 'sm' },
-  { id: 'salon_net_profit', size: 'sm' },
-  { id: 'salon_avg_waiting_time', size: 'md' },
-  { id: 'salon_total_bookings', size: 'lg' },
-  { id: 'salon_operational_spotlight', size: 'lg' },
+  // Row 1–2 (4×2): Velocity Trend + Lounge Wait SLA + Tender Mix
   { id: 'salon_revenue_expense_trend', size: 'lg' },
+  { id: 'salon_avg_waiting_time', size: 'md' },
   { id: 'salon_payment_tender', size: 'md' },
-  { id: 'salon_chair_utilization', size: 'md' },
-  { id: 'salon_live_floor_queue', size: 'lg' },
+  // Row 3–4 (4×2): Retention & At-Risk VIPs + Station Utilization + Treatment Mix
   { id: 'salon_rebook_retention_prompt', size: 'lg' },
+  { id: 'salon_chair_utilization', size: 'md' },
   { id: 'salon_top_treatments', size: 'md' },
-  { id: 'salon_stylist_leaderboard', size: 'md' },
+  // Row 5–6 (4×2): Stylist Chair Yield Leaderboard + Row A Ops (Payroll, Spend, Stock)
+  { id: 'salon_stylist_leaderboard', size: 'lg' },
   { id: 'salon_payroll_statutory_pulse', size: 'md' },
   { id: 'salon_operating_expenses', size: 'sm' },
   { id: 'salon_retail_product_depletion', size: 'sm' },
+  // Row 7 (4×1): Row B Ops (Expiring Passes, Google Reputation, Walk-In Queue)
   { id: 'salon_loyalty_expiries', size: 'sm' },
   { id: 'salon_google_reputation', size: 'sm' },
   { id: 'salon_walkin_waitlist', size: 'md' }
 ];
 
 const SALON_STAFF_DEFAULT_LAYOUT: UserWidgetConfig[] = [
+  // Row 1 (4×1): Lounge Wait SLA + Station Utilization
   { id: 'salon_avg_waiting_time', size: 'md' },
   { id: 'salon_chair_utilization', size: 'md' },
-  { id: 'salon_total_bookings', size: 'lg' },
-  { id: 'salon_operational_spotlight', size: 'lg' },
-  { id: 'salon_live_floor_queue', size: 'lg' },
+  // Row 2–3 (4×2): Stylist Leaderboard + Walk-In Queue + Stock Alerts + Consent Alerts
+  { id: 'salon_stylist_leaderboard', size: 'lg' },
   { id: 'salon_walkin_waitlist', size: 'md' },
-  { id: 'salon_stylist_leaderboard', size: 'md' },
   { id: 'salon_retail_product_depletion', size: 'sm' },
   { id: 'salon_consultation_alerts', size: 'sm' },
-  { id: 'salon_rebook_retention_prompt', size: 'md' }
+  // Row 4 (4×1): Retention + Expiring Passes
+  { id: 'salon_rebook_retention_prompt', size: 'md' },
+  { id: 'salon_loyalty_expiries', size: 'md' }
 ];
 
 export function getDefaultWidgetsForVertical(

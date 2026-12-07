@@ -15,9 +15,22 @@ export function useMobileKeyboardViewport() {
       const viewport = window.visualViewport;
       if (!viewport) return;
 
-      // Difference between full window inner height and active visual viewport height
-      const insetHeight = Math.max(0, window.innerHeight - viewport.height);
+      // Ignore visualViewport shrinks triggered purely by pinch-to-zoom
+      if (viewport.scale > 1.05) {
+        document.documentElement.style.setProperty('--keyboard-inset', '0px');
+        document.documentElement.style.setProperty('--visual-viewport-height', `${window.innerHeight}px`);
+        document.documentElement.dataset.keyboardOpen = 'false';
+        return;
+      }
+
+      // Account for visualViewport offsetTop + height so mobile browser chrome & iOS Safari stay aligned
+      const insetHeight = Math.max(
+        0,
+        Math.round(window.innerHeight - viewport.height - viewport.offsetTop)
+      );
       document.documentElement.style.setProperty('--keyboard-inset', `${insetHeight}px`);
+      document.documentElement.style.setProperty('--visual-viewport-height', `${Math.round(viewport.height)}px`);
+      document.documentElement.dataset.keyboardOpen = insetHeight > 120 ? 'true' : 'false';
     };
 
     window.visualViewport.addEventListener('resize', handleResize);
@@ -30,6 +43,8 @@ export function useMobileKeyboardViewport() {
       window.visualViewport?.removeEventListener('resize', handleResize);
       window.visualViewport?.removeEventListener('scroll', handleResize);
       document.documentElement.style.removeProperty('--keyboard-inset');
+      document.documentElement.style.removeProperty('--visual-viewport-height');
+      delete document.documentElement.dataset.keyboardOpen;
     };
   }, []);
 }

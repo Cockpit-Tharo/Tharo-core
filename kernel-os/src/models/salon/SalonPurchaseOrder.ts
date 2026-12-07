@@ -1,0 +1,116 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface ISalonPurchaseOrderItem {
+  productId: string;
+  sku: string;
+  productName: string;
+  category: 'Retail' | 'Professional_Supply';
+  orderedQty: number;
+  receivedQty: number;
+  damagedQty: number;
+  unitCost: number;
+  gstRate: number;
+  lineTotal: number;
+  batchNumber?: string;
+  expiryDate?: Date | null;
+}
+
+export type SalonPurchaseOrderStatus =
+  | 'draft'
+  | 'ordered'
+  | 'partially_received'
+  | 'received'
+  | 'cancelled';
+
+export interface ISalonPurchaseOrder extends Document {
+  tenantId: string;
+  branchId: string;
+  poNumber: string;
+  supplierId?: string;
+  supplierName: string;
+  status: SalonPurchaseOrderStatus;
+  expectedDeliveryDate?: Date | null;
+  items: ISalonPurchaseOrderItem[];
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  paymentMethod: 'upi' | 'bank_transfer' | 'cash' | 'card' | 'petty_cash';
+  paymentStatus: 'paid' | 'pending';
+  linkedExpenseId?: string;
+  notes?: string;
+  orderedAt?: Date | null;
+  receivedAt?: Date | null;
+  createdBy?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SalonPurchaseOrderItemSchema = new Schema<ISalonPurchaseOrderItem>(
+  {
+    productId: { type: String, required: true },
+    sku: { type: String, required: true, trim: true },
+    productName: { type: String, required: true, trim: true },
+    category: {
+      type: String,
+      enum: ['Retail', 'Professional_Supply'],
+      default: 'Retail',
+    },
+    orderedQty: { type: Number, required: true, min: 1 },
+    receivedQty: { type: Number, default: 0, min: 0 },
+    damagedQty: { type: Number, default: 0, min: 0 },
+    unitCost: { type: Number, required: true, min: 0 },
+    gstRate: { type: Number, default: 18, min: 0, max: 28 },
+    lineTotal: { type: Number, required: true, min: 0 },
+    batchNumber: { type: String, trim: true, default: '' },
+    expiryDate: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const SalonPurchaseOrderSchema = new Schema<ISalonPurchaseOrder>(
+  {
+    tenantId: { type: String, required: true, index: true },
+    branchId: { type: String, trim: true, default: 'main', index: true },
+    poNumber: { type: String, required: true, trim: true },
+    supplierId: { type: String, trim: true },
+    supplierName: { type: String, required: true, trim: true },
+    status: {
+      type: String,
+      enum: ['draft', 'ordered', 'partially_received', 'received', 'cancelled'],
+      default: 'draft',
+      index: true,
+    },
+    expectedDeliveryDate: { type: Date, default: null },
+    items: { type: [SalonPurchaseOrderItemSchema], default: [] },
+    subtotal: { type: Number, default: 0, min: 0 },
+    taxAmount: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
+    paymentMethod: {
+      type: String,
+      enum: ['upi', 'bank_transfer', 'cash', 'card', 'petty_cash'],
+      default: 'bank_transfer',
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['paid', 'pending'],
+      default: 'paid',
+    },
+    linkedExpenseId: { type: String, trim: true },
+    notes: { type: String, trim: true, default: '' },
+    orderedAt: { type: Date, default: null },
+    receivedAt: { type: Date, default: null },
+    createdBy: { type: String, trim: true, default: '' },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+SalonPurchaseOrderSchema.index({ tenantId: 1, poNumber: 1 }, { unique: true });
+SalonPurchaseOrderSchema.index({ tenantId: 1, branchId: 1, status: 1, createdAt: -1 });
+
+const SalonPurchaseOrder =
+  mongoose.models.SalonPurchaseOrder ||
+  mongoose.model<ISalonPurchaseOrder>('SalonPurchaseOrder', SalonPurchaseOrderSchema);
+
+export default SalonPurchaseOrder;

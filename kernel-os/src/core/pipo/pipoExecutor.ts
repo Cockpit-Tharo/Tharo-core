@@ -143,15 +143,14 @@ async function executeWorkspaceQuery(
   if (vertical === 'salon') {
     const scope = await getSalonTenantScope(tenantId);
     if (lower.includes('stock') || lower.includes('inventory') || lower.includes('product')) {
-      const products = await SalonProduct.find({ tenantId: { $in: scope } })
+      const products = await SalonProduct.find({ tenantId: { $in: scope }, isActive: true })
         .select('name sku stockLevel lowStockThreshold category price')
-        .limit(MAX_ROWS)
         .lean();
       const lowStock = products.filter((p: any) => Number(p.stockLevel ?? 0) <= Number(p.lowStockThreshold ?? 5)).slice(0, MAX_ROWS);
       return {
         success: true,
         action: 'QUERY_WORKSPACE',
-        summary: `Found ${lowStock.length} low-stock salon product(s) (checked top ${products.length} items, ≤${MAX_ROWS} row cap): ${lowStock.slice(0, 5).map((p: any) => `${p.name} (${p.stockLevel} left)`).join(', ') || 'All stocked well'}.`,
+        summary: `Found ${lowStock.length} low-stock salon product(s) out of ${products.length} active SKU(s): ${lowStock.slice(0, 5).map((p: any) => `${p.name} (${p.stockLevel} left)`).join(', ') || 'All stocked well'}.`,
         affectedModel: 'WorkspaceQuery',
         advisorCards: lowStock.slice(0, 5).map((p: any) => ({
           title: p.name,

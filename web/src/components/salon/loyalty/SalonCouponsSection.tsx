@@ -176,7 +176,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
         {viewMode === 'atlas' && coupons.length > 0 ? (
           <div
             ref={canvasRef}
-            className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none"
+            className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container"
           >
             <SalonSemanticAtlas
               layoutId="salon-loyalty-coupons-atlas"
@@ -219,21 +219,21 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
         ) : viewMode === 'grid' && coupons.length > 0 ? (
           <div
             ref={canvasRef}
-            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none"
+            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container"
           >
             <SalonZoomCanvas modeKey="loyalty-coupons-grid">
-              <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
+              <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
                 {paginatedCoupons.map((c) => {
                   const badge = getCouponStatusBadge(c.lifecycleStatus);
                   const disc = renderDiscountSummary(c);
                   return (
                     <div
                       key={`coupon-grid-${c._id}`}
-                      className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 ${
+                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
                         highlightedId === `coupon-${c._id}` ? 'salon-atlas-target-ring' : ''
                       }`}
                     >
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs tabular-nums tracking-wide">
@@ -251,8 +251,8 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
-                          <div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
+                          <div className="min-w-0">
                             <div className="text-base font-extrabold text-slate-900 dark:text-zinc-200 tabular-nums">
                               {disc.main}
                             </div>
@@ -262,27 +262,27 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                               </div>
                             )}
                           </div>
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-md bg-white dark:bg-[#22242c] border border-slate-200/70 dark:border-white/[0.12]">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-md bg-white dark:bg-[#22242c] border border-slate-200/70 dark:border-white/[0.12] shrink-0">
                             {formatCouponScope(c.applicableTo)}
                           </span>
                         </div>
 
                         <div className="space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 shrink-0">
                               <Calendar className="w-3 h-3 shrink-0" />
                               Validity
                             </span>
-                            <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+                            <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums text-right">
                               {formatCouponValidityRange(c.validFrom, c.validUntil)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 shrink-0">
                               <Users className="w-3 h-3 shrink-0" />
                               Frequency & Cap
                             </span>
-                            <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+                            <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums text-right">
                               {formatCouponFrequency(c.perUserLimit)} · {c.usedCount || 0}
                               {c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used
                             </span>
@@ -290,11 +290,11 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.09]">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.09]">
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}
-                          className="flex-1 py-1.5 px-2.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:border-teal-500/50 transition cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 flex-1 min-w-[96px] py-1.5 px-2.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:border-teal-500/50 transition cursor-pointer"
                         >
                           {c.active ? <PauseCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                           <span>{c.active ? 'Pause' : 'Activate'}</span>
@@ -302,7 +302,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         <button
                           type="button"
                           onClick={() => onEditCoupon(c)}
-                          className="py-1.5 px-2.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 hover:border-slate-400 transition cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 py-1.5 px-2.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 hover:border-slate-400 transition cursor-pointer"
                         >
                           <Edit2 className="w-3 h-3" />
                           <span>Edit</span>
@@ -311,7 +311,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           type="button"
                           onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
                           aria-label={`Delete coupon ${c.code}`}
-                          className="p-1.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -323,7 +323,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <>
+          <div ref={canvasRef} className="@container flex-1 min-h-0 flex flex-col">
             <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -404,7 +404,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                                 type="button"
                                 onClick={() => onToggleActiveCoupon(c)}
                                 title={c.active ? 'Pause Coupon' : 'Activate Coupon'}
-                                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#22242c] dark:hover:bg-white/[0.12] text-slate-700 dark:text-slate-200 font-semibold text-[11px] transition cursor-pointer"
+                                className="tahoe-touch-target relative px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#22242c] dark:hover:bg-white/[0.12] text-slate-700 dark:text-slate-200 font-semibold text-[11px] transition cursor-pointer"
                               >
                                 {c.active ? 'Pause' : 'Activate'}
                               </button>
@@ -412,7 +412,8 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                                 type="button"
                                 onClick={() => onEditCoupon(c)}
                                 title="Edit Coupon"
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                aria-label={`Edit coupon ${c.code}`}
+                                className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
@@ -420,7 +421,8 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                                 type="button"
                                 onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
                                 title="Delete Coupon"
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                                aria-label={`Delete coupon ${c.code}`}
+                                className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -447,7 +449,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                   const disc = renderDiscountSummary(c);
                   return (
                     <div key={c._id} className="p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs tabular-nums">
                           <Tag className="w-3 h-3" />
                           {c.code}
@@ -456,7 +458,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           {badge.label}
                         </span>
                       </div>
-                      <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <span className="text-sm font-bold text-slate-900 dark:text-zinc-200 tabular-nums">{disc.main}</span>
                         <span className="text-[11px] text-slate-500">{formatCouponScope(c.applicableTo)}</span>
                       </div>
@@ -467,27 +469,28 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           {c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}
-                          className="flex-1 py-1.5 rounded-lg bg-slate-100 dark:bg-[#22242c] text-xs font-semibold cursor-pointer"
+                          className="tahoe-touch-target relative flex-1 min-w-[100px] min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-[#22242c] text-xs font-semibold cursor-pointer"
                         >
                           {c.active ? 'Pause' : 'Activate'}
                         </button>
                         <button
                           type="button"
                           onClick={() => onEditCoupon(c)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#22242c] text-xs font-semibold cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#22242c] text-xs font-semibold cursor-pointer"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
-                          className="p-1.5 rounded-lg bg-slate-100 dark:bg-[#22242c] text-rose-600 cursor-pointer"
+                          aria-label={`Delete coupon ${c.code}`}
+                          className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 dark:bg-[#22242c] text-rose-600 inline-flex items-center justify-center cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
@@ -495,7 +498,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                 })
               )}
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>
@@ -520,7 +523,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
   onClose,
 }) => {
   const inputCls =
-    'w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400';
+    'w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400';
 
   const freqPresetValue = [0, 1, 2, 3, 5].includes(couponForm.perUserLimit)
     ? String(couponForm.perUserLimit)
@@ -538,7 +541,8 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+          aria-label="Close coupon inspector"
+          className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -557,7 +561,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
             id: 'coupon-code-status',
             content: (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Coupon Code *
                   </label>
@@ -575,13 +579,13 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                     className={`${inputCls} font-bold tracking-wide uppercase tabular-nums`}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Coupon Status
                   </label>
                   <div
                     onClick={() => setCouponForm(prev => ({ ...prev, active: !prev.active }))}
-                    className={`${inputCls} flex items-center justify-between gap-2 cursor-pointer select-none font-semibold`}
+                    className={`${inputCls} min-h-[44px] sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer select-none font-semibold`}
                   >
                     <span>{couponForm.active ? 'Active' : 'Paused'}</span>
                     <TahoeSwitch
@@ -796,7 +800,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                       <button
                         type="button"
                         onClick={() => setCouponForm(prev => ({ ...prev, validFrom: '' }))}
-                        className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                        className="tahoe-touch-target relative text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
                       >
                         Clear
                       </button>
@@ -809,7 +813,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                     className={`${inputCls} cursor-pointer tabular-nums`}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       Valid Until Date
@@ -818,7 +822,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                       <button
                         type="button"
                         onClick={() => setCouponForm(prev => ({ ...prev, validUntil: '' }))}
-                        className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                        className="tahoe-touch-target relative text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
                       >
                         Clear
                       </button>

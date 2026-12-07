@@ -1382,3 +1382,130 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
     box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
   }
 }
+
+/* ── SALON OS MOBILE, FOLDABLE & COARSE-TOUCH ENHANCEMENTS (SCOPED; ZERO PLATFORM SHELL IMPACT) ── */
+@supports (padding-top: env(safe-area-inset-top)) {
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .px-safe {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  :is(#salon-os-workspace, .salon-tahoe-canvas, .public-scroll-page, [data-paged-form-root="true"])
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+    font-size: max(16px, 1em);
+  }
+
+  html[data-keyboard-open="true"] .mobile-keyboard-hide {
+    display: none !important;
+  }
+
+  .salon-tahoe-table-shell,
+  .salon-tahoe-atlas-stack,
+  .salon-tahoe-toolbar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .salon-tahoe-table-shell {
+    background-color: rgba(255, 255, 255, 0.94);
+  }
+
+  .dark .salon-tahoe-table-shell {
+    background-color: rgba(21, 22, 28, 0.94);
+  }
+
+  .salon-tahoe-atlas-stack {
+    background-color: rgba(255, 255, 255, 0.90);
+  }
+
+  .dark .salon-tahoe-atlas-stack {
+    background-color: rgba(21, 22, 28, 0.92);
+  }
+
+  .salon-tahoe-toolbar {
+    background-color: rgba(255, 255, 255, 0.92);
+  }
+
+  .dark .salon-tahoe-toolbar {
+    background-color: rgba(22, 23, 29, 0.92);
+  }
+}
+
+@media (max-height: 480px) and (max-width: 1023px) {
+  .mobile-landscape-hide {
+    display: none !important;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .tahoe-touch-target {
+    position: relative;
+  }
+
+  .tahoe-touch-target::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+}
+
+@media (horizontal-viewport-segments: 2) {
+  [data-salon-fold-split="true"] {
+    display: grid !important;
+    grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+  }
+
+  [data-salon-os-sheet="true"] {
+    left: calc(env(viewport-segment-left 1 0) + 10px) !important;
+    right: 10px !important;
+    bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    top: max(10px, env(safe-area-inset-top)) !important;
+    width: calc(env(viewport-segment-width 1 0) - 20px) !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 20px - var(--keyboard-inset, 0px)) !important;
+    border-radius: 24px !important;
+  }
+
+  [data-salon-grid-fold="true"] {
+    gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 12px);
+  }
+}
+
+@media print {
+  body.salon-printing * {
+    visibility: hidden;
+  }
+
+  body.salon-printing .salon-print-sheet,
+  body.salon-printing .salon-print-sheet * {
+    visibility: visible !important;
+  }
+
+  body.salon-printing .salon-print-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 20px !important;
+    margin: 0 !important;
+    z-index: 9999 !important;
+  }
+}

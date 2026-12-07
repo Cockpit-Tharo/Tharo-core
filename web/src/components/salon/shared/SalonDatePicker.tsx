@@ -103,7 +103,7 @@ function normalizeTriggerClass(cls?: string, isOpen = false): string {
   const focusClasses = isOpen
     ? 'ring-1 ring-slate-400 dark:ring-slate-500'
     : 'focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500';
-  return `${needsFlex ? 'inline-flex ' : ''}items-center justify-between gap-2 text-left select-none tabular-nums ${base} ${focusClasses}`.trim();
+  return `${needsFlex ? 'inline-flex ' : ''}items-center justify-between gap-2 text-left select-none tabular-nums [@media(pointer:coarse)]:min-h-[44px] ${base} ${focusClasses}`.trim();
 }
 
 export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
@@ -150,6 +150,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     top?: number;
     bottom?: number;
     left: number;
+    maxHeight: number;
   } | null>(null);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -159,9 +160,11 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const popWidth = Math.min(282, window.innerWidth - 24);
+    const vvW = window.visualViewport?.width || window.innerWidth;
+    const vvH = window.visualViewport?.height || window.innerHeight;
+    const popWidth = Math.min(282, vvW - 24);
     const estHeight = 336;
-    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceBelow = vvH - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
 
     let rawLeft = rect.left;
@@ -173,18 +176,20 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
 
     const left = Math.min(
       Math.max(12, rawLeft),
-      Math.max(12, window.innerWidth - popWidth - 12)
+      Math.max(12, vvW - popWidth - 12)
     );
 
     if (spaceBelow < estHeight && spaceAbove > spaceBelow) {
       setPopoverPosition({
         bottom: window.innerHeight - rect.top + 6,
         left,
+        maxHeight: Math.max(180, spaceAbove),
       });
     } else {
       setPopoverPosition({
         top: rect.bottom + 6,
         left,
+        maxHeight: Math.max(180, spaceBelow),
       });
     }
   }, [align]);
@@ -249,12 +254,16 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     document.addEventListener('mousedown', handleOutsideClick, true);
     window.addEventListener('resize', handleScrollOrResize);
     window.addEventListener('scroll', handleScrollOrResize, true);
+    window.visualViewport?.addEventListener('resize', handleScrollOrResize);
+    window.visualViewport?.addEventListener('scroll', handleScrollOrResize);
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick, true);
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.visualViewport?.removeEventListener('resize', handleScrollOrResize);
+      window.visualViewport?.removeEventListener('scroll', handleScrollOrResize);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, updatePopoverPosition]);
@@ -362,6 +371,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
         <div
           ref={popoverRef}
           role="dialog"
+          data-tahoe-popover-child="true"
           aria-label={`Calendar, ${MONTH_NAMES[viewMonth]} ${viewYear}`}
           style={{
             position: 'fixed',
@@ -373,8 +383,9 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
               : {}),
             left: `${popoverPosition.left}px`,
             width: 'min(282px, calc(100vw - 24px))',
+            maxHeight: `${popoverPosition.maxHeight}px`,
           }}
-          className={`z-[260] rounded-2xl p-3.5 ${TAHOE_GLASS_MENU_SURFACE} text-slate-900 dark:text-white select-none animate-in fade-in zoom-in-95 duration-100 ${popoverClassName}`}
+          className={`z-[260] rounded-2xl p-3.5 overflow-y-auto overscroll-contain ${TAHOE_GLASS_MENU_SURFACE} text-slate-900 dark:text-white select-none animate-in fade-in zoom-in-95 duration-100 ${popoverClassName}`}
         >
           {/* Popover Header: Month Year >  < > */}
           <div className="flex items-center justify-between gap-2 pb-2.5">
@@ -401,7 +412,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                 disabled={!canGoPrev}
                 onClick={() => shiftMonth(-1)}
                 aria-label={viewMode === 'days' ? 'Previous month' : 'Previous year'}
-                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
               </button>
@@ -410,7 +421,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                 disabled={!canGoNext}
                 onClick={() => shiftMonth(1)}
                 aria-label={viewMode === 'days' ? 'Next month' : 'Next year'}
-                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4 stroke-[2.2]" />
               </button>
@@ -504,7 +515,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                           : formatDisplayDate(cell.iso)
                       }
                       aria-pressed={isSelected}
-                      className={`w-8 h-8 mx-auto rounded-full flex items-center justify-center text-[13px] tabular-nums transition-colors ${
+                      className={`w-9 h-9 sm:w-8 sm:h-8 mx-auto rounded-full flex items-center justify-center text-[13px] tabular-nums transition-colors ${
                         isOutOfRange
                           ? 'text-slate-300 dark:text-white/25 cursor-not-allowed'
                           : isClosed && disableClosedDates
@@ -534,7 +545,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
               type="button"
               disabled={isTodayDisabled}
               onClick={() => selectDate(todayIso)}
-              className="px-2 py-1 rounded-lg font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+              className="tahoe-touch-target relative px-2 py-1 rounded-lg font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >
               Today
             </button>
@@ -542,7 +553,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
               <button
                 type="button"
                 onClick={() => selectDate('')}
-                className="px-2 py-1 rounded-lg font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/10 transition cursor-pointer"
+                className="tahoe-touch-target relative px-2 py-1 rounded-lg font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/10 transition cursor-pointer"
               >
                 Clear
               </button>

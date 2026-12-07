@@ -595,7 +595,7 @@ export async function reconcileSalonPayrollForMonth(params: {
     buildSalonFilter(tenantId, {
       branchId: effectiveBranch,
       extra: {
-        status: { $nin: ['cancelled', 'refunded', 'draft'] },
+        status: 'paid',
         $or: [
           { paidAt: dateRange },
           { paidAt: { $exists: false }, createdAt: dateRange },
@@ -722,7 +722,10 @@ export async function reconcileSalonPayrollForMonth(params: {
             const matchedProd =
               (li.itemId ? productById.get(String(li.itemId)) : undefined) ||
               (li.name ? productByName.get(String(li.name).trim().toLowerCase()) : undefined);
-            const effRate = resolveProductRetailCommissionRate(matchedProd, li.commissionRate ?? null);
+            const effRate =
+              typeof li.commissionRate === 'number' && Number.isFinite(li.commissionRate)
+                ? Math.min(100, Math.max(0, li.commissionRate))
+                : resolveProductRetailCommissionRate(matchedProd, null);
             const comm = Math.round((liTotal * effRate) / 100);
             productCount += qty;
             productRevenue += liTotal;

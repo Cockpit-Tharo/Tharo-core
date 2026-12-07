@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
   AlertCircle,
@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Stethoscope
 } from 'lucide-react';
+import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 
 interface PublicConsentForm {
   _id: string;
@@ -26,6 +27,7 @@ interface PublicConsentForm {
 }
 
 export default function PublicConsentSigningPage() {
+  useMobileKeyboardViewport();
   const params = useParams<{ id: string }>();
   const formId = params?.id ? String(params.id) : '';
 
@@ -38,9 +40,91 @@ export default function PublicConsentSigningPage() {
   const [hasDrawn, setHasDrawn] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const strokesRef = useRef<Array<Array<{ x: number; y: number }>>>([]);
+  const currentStrokeRef = useRef<Array<{ x: number; y: number }>>([]);
+  const logicalSizeRef = useRef<{ w: number; h: number }>({ w: 520, h: 170 });
+  const activePointerIdRef = useRef<number | null>(null);
   const isDrawingRef = useRef(false);
 
   const loading = Boolean(formId) && fetchedForId !== formId;
+
+  const drawConsentStrokes = useCallback(
+    (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = '#0f172a';
+      ctx.fillStyle = '#0f172a';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      const all = [
+        ...strokesRef.current,
+        ...(currentStrokeRef.current.length > 0 ? [currentStrokeRef.current] : []),
+      ];
+      for (const stroke of all) {
+        if (stroke.length === 0) continue;
+        if (stroke.length === 1) {
+          ctx.beginPath();
+          ctx.arc(stroke[0].x * w, stroke[0].y * h, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          continue;
+        }
+        ctx.beginPath();
+        ctx.moveTo(stroke[0].x * w, stroke[0].y * h);
+        for (let i = 1; i < stroke.length; i++) {
+          ctx.lineTo(stroke[i].x * w, stroke[i].y * h);
+        }
+        ctx.stroke();
+      }
+    },
+    []
+  );
+
+  const syncConsentCanvasDpr = useCallback(() => {
+    const canvas = canvasRef.current;
+    const wrap = canvasWrapRef.current;
+    if (!canvas || !wrap) return;
+    const cssW = Math.max(200, Math.floor(wrap.clientWidth));
+    const cssH = Math.max(150, Math.floor(wrap.clientHeight || 170));
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const physW = Math.floor(cssW * dpr);
+    const physH = Math.floor(cssH * dpr);
+    if (
+      canvas.width === physW &&
+      canvas.height === physH &&
+      logicalSizeRef.current.w === cssW &&
+      logicalSizeRef.current.h === cssH
+    ) {
+      return;
+    }
+    logicalSizeRef.current = { w: cssW, h: cssH };
+    canvas.width = physW;
+    canvas.height = physH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawConsentStrokes(ctx, cssW, cssH);
+  }, [drawConsentStrokes]);
+
+  useLayoutEffect(() => {
+    if (!form || form.status === 'signed') return;
+    const wrap = canvasWrapRef.current;
+    const rafId = window.requestAnimationFrame(() => {
+      syncConsentCanvasDpr();
+    });
+    let observer: ResizeObserver | null = null;
+    if (wrap && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        syncConsentCanvasDpr();
+      });
+      observer.observe(wrap);
+    }
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
+  }, [form, syncConsentCanvasDpr]);
 
   useEffect(() => {
     if (!formId) return;
@@ -69,57 +153,75 @@ export default function PublicConsentSigningPage() {
     };
   }, [formId]);
 
-  const getPointerPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const getNormalizedPointerPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
+    if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
     };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== null) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    e.preventDefault();
+    syncConsentCanvasDpr();
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     canvas.setPointerCapture(e.pointerId);
-    const pos = getPointerPos(e);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(pos.x, pos.y);
+    activePointerIdRef.current = e.pointerId;
+    const pos = getNormalizedPointerPos(e);
+    currentStrokeRef.current = [pos];
     isDrawingRef.current = true;
+    const { w, h } = logicalSizeRef.current;
+    drawConsentStrokes(ctx, w, h);
     setHasDrawn(true);
     setSubmitError(null);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current) return;
+    if (!isDrawingRef.current || activePointerIdRef.current !== e.pointerId) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    e.preventDefault();
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const pos = getPointerPos(e);
-    ctx.lineTo(pos.x, pos.y);
-    ctx.stroke();
+    const pos = getNormalizedPointerPos(e);
+    const stroke = currentStrokeRef.current;
+    const prev = stroke[stroke.length - 1];
+    if (prev && Math.hypot(pos.x - prev.x, pos.y - prev.y) < 0.002) return;
+    stroke.push(pos);
+    const { w, h } = logicalSizeRef.current;
+    drawConsentStrokes(ctx, w, h);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    activePointerIdRef.current = null;
     isDrawingRef.current = false;
+    if (currentStrokeRef.current.length > 0) {
+      strokesRef.current = [...strokesRef.current, [...currentStrokeRef.current]];
+      currentStrokeRef.current = [];
+    }
   };
 
   const handleClearCanvas = () => {
+    strokesRef.current = [];
+    currentStrokeRef.current = [];
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const ctx = canvas?.getContext('2d');
+    if (ctx) {
+      const { w, h } = logicalSizeRef.current;
+      ctx.clearRect(0, 0, w, h);
+    }
     setHasDrawn(false);
     setSubmitError(null);
   };
@@ -153,10 +255,10 @@ export default function PublicConsentSigningPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f6f8] text-slate-900 py-8 px-4 flex flex-col items-center justify-center font-sans">
+    <div className="public-scroll-page min-h-[100dvh] bg-[#f5f6f8] text-slate-900 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(max(1.5rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:py-8 sm:px-4 flex flex-col items-center justify-center font-sans">
       <div className="w-full max-w-xl bg-white rounded-3xl border border-slate-200/90 shadow-xl overflow-hidden">
-        <div className="px-6 py-5 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200/80 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-2xl bg-teal-600 text-white flex items-center justify-center shrink-0">
               <Stethoscope className="w-5 h-5" />
             </div>
@@ -174,7 +276,7 @@ export default function PublicConsentSigningPage() {
           </span>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-4 sm:p-6 space-y-5">
           {!formId ? (
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -242,31 +344,34 @@ export default function PublicConsentSigningPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                      <FileSignature className="w-4 h-4 text-teal-600" />
-                      <span>Patient / Guardian Signature</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5 min-w-0">
+                      <FileSignature className="w-4 h-4 text-teal-600 shrink-0" />
+                      <span className="truncate">Patient / Guardian Signature</span>
                     </label>
                     <button
                       type="button"
                       onClick={handleClearCanvas}
-                      className="text-xs font-medium text-slate-500 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       <Eraser className="w-3.5 h-3.5" />
                       <span>Clear</span>
                     </button>
                   </div>
 
-                  <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 overflow-hidden touch-none">
+                  <div
+                    ref={canvasWrapRef}
+                    style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
+                    className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 overflow-hidden touch-none overscroll-contain h-[170px]"
+                  >
                     <canvas
                       ref={canvasRef}
-                      width={520}
-                      height={170}
                       onPointerDown={handlePointerDown}
                       onPointerMove={handlePointerMove}
                       onPointerUp={handlePointerUp}
                       onPointerCancel={handlePointerUp}
-                      className="w-full h-[170px] cursor-crosshair block"
+                      style={{ touchAction: 'none' }}
+                      className="w-full h-full cursor-crosshair block touch-none"
                     />
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -283,7 +388,7 @@ export default function PublicConsentSigningPage() {
                     type="button"
                     onClick={handleSubmitSignature}
                     disabled={submitting}
-                    className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[48px] w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {submitting ? (
                       <>

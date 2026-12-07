@@ -118,6 +118,14 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
     activeSub.expiresAt && new Date(activeSub.expiresAt).getTime() < nowMs
   );
 
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('salon-printing');
+      }
+    };
+  }, []);
+
   const handlePrint = async () => {
     // Sync freshest record first so a just-signed phone signature always prints
     let subToPrint = activeSub;
@@ -139,7 +147,16 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
 
     const win = window.open('', '_blank', 'width=820,height=920');
     if (!win) {
-      window.print();
+      document.body.classList.add('salon-printing');
+      const cleanup = () => {
+        document.body.classList.remove('salon-printing');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      window.requestAnimationFrame(() => {
+        window.print();
+        window.setTimeout(cleanup, 1500);
+      });
       return;
     }
 
@@ -257,9 +274,9 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+    <div className="flex flex-col flex-initial min-h-0 w-full max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-var(--keyboard-inset,0px)-1rem)] lg:max-h-full overflow-hidden overscroll-contain pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] [[data-inspector-mode=sheet]_&]:pl-0 [[data-inspector-mode=sheet]_&]:pr-0">
       {/* Header */}
-      <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
             <FileCheck2 className="w-4 h-4" />
@@ -295,15 +312,17 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           <button
             type="button"
             onClick={() => void handlePrint()}
-            className="p-1.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-600 dark:text-slate-300 transition cursor-pointer"
+            className="tahoe-touch-target relative p-1.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-600 dark:text-slate-300 transition cursor-pointer"
             title="Print consultation form"
+            aria-label="Print consultation form"
           >
             <Printer className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+            aria-label="Close submission modal"
+            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -311,7 +330,17 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
       </div>
 
       {/* Document Content */}
-      <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
+      <div className="salon-print-sheet p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
+        {/* Print-only Header */}
+        <div className="hidden print:flex items-start justify-between border-b border-slate-200 pb-3 mb-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">{activeSub.formTitle}</h1>
+            <p className="text-xs text-slate-500 mt-0.5">Official Digital Consultation &amp; Consent Record</p>
+          </div>
+          <span className="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border border-slate-300 text-slate-800">
+            {activeSub.status}
+          </span>
+        </div>
         {/* Allergy / Sensitivity Alert Banner */}
         {activeSub.hasAllergies && (
           <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 space-y-1.5">
@@ -356,7 +385,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
         )}
 
         {/* Client & Metadata Card */}
-        <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
           <div className="min-w-0">
             <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Client Name</div>
             <div className="font-bold text-slate-900 dark:text-white mt-0.5 whitespace-normal break-words">
@@ -423,7 +452,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
 
         {/* Patch Test Info */}
         {activeSub.patchTestDate && (
-          <div className="p-3 rounded-xl bg-teal-50/60 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/80 flex items-center justify-between gap-2 text-xs">
+          <div className="p-3 rounded-xl bg-teal-50/60 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
               <span className="font-bold text-slate-800 dark:text-slate-200">
@@ -451,8 +480,8 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 const meta = fieldMetaMap.get(key);
                 const isAllergyYes = Boolean(meta?.isAllergyTrigger && val === true);
                 return (
-                  <div key={key} className="p-3.5 flex items-start justify-between gap-3 text-xs">
-                    <div className="text-slate-700 dark:text-slate-300 font-medium break-words">
+                  <div key={key} className="p-3.5 flex flex-col min-[360px]:flex-row min-[360px]:items-start justify-between gap-2 min-[360px]:gap-3 text-xs">
+                    <div className="text-slate-700 dark:text-slate-300 font-medium break-words min-w-0">
                       <span className="text-slate-400 mr-2 tabular-nums">{idx + 1}.</span>
                       <span>{meta?.label || humanizeFieldKey(key)}</span>
                     </div>
@@ -541,11 +570,11 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                     type="button"
                     onClick={() => {
                       const url = `${window.location.origin}/forms/fill?id=${activeSub._id}`;
-                      navigator.clipboard.writeText(url);
+                      navigator.clipboard.writeText(url).catch(() => {});
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 3000);
                     }}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-teal-700 inline-flex items-center gap-1 cursor-pointer"
+                    className="no-print tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-teal-700 inline-flex items-center gap-1 cursor-pointer"
                   >
                     {copiedLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedLink ? 'Phone Link Copied' : 'Copy Phone Signing Link'}</span>
@@ -555,9 +584,9 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 tabular-nums">
-            <div className="truncate">Device: {formatCaptureDevice(activeSub.device)}</div>
-            <div className="text-right">Audit ID: #{activeSub._id.slice(-8).toUpperCase()}</div>
+          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5 text-[10px] text-slate-400 tabular-nums">
+            <div className="truncate min-w-0">Device: {formatCaptureDevice(activeSub.device)}</div>
+            <div className="min-[340px]:text-right">Audit ID: #{activeSub._id.slice(-8).toUpperCase()}</div>
           </div>
         </div>
 
@@ -569,18 +598,18 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="px-4 py-3 flex items-center justify-between gap-2 flex-wrap shrink-0 bg-transparent">
+      <div className="px-4 py-3 flex items-center justify-between gap-2 flex-wrap shrink-0 bg-transparent no-print">
         <div className="text-[11px] text-slate-500 dark:text-slate-400">
           Encrypted in Salon Records Vault
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
           {activeSub.status === 'flagged' && Boolean(activeSub.signatureData) && (
             <button
               type="button"
               disabled={isUpdatingStatus}
               onClick={handleApproveOrResolve}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {isUpdatingStatus ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -596,7 +625,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               type="button"
               disabled={isSendingCopy}
               onClick={handleTriggerSendCopy}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
+              className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
             >
               {isSendingCopy ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -610,7 +639,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-200 transition cursor-pointer"
+            className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 px-4 py-1.5 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-200 transition cursor-pointer"
           >
             Close
           </button>

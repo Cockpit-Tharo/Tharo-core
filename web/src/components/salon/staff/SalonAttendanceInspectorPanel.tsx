@@ -135,7 +135,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
           type="button"
           onClick={onClose}
           aria-label="Close timecard inspector"
-          className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
+          className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -145,7 +145,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-3 space-y-2.5">
         {/* 9h / 48h Statutory Shift Compliance Banner Card */}
         <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 space-y-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center flex-wrap justify-between gap-2">
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
               Shift &amp; Statutory Compliance
             </span>
@@ -153,7 +153,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
               {statusMeta.label}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+          <div className="grid grid-cols-1 min-[340px]:grid-cols-3 gap-2 text-[11px] tabular-nums">
             <div>
               <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block">Daily Net</span>
               <span className="font-bold text-slate-900 dark:text-white">{previewHours.netHours} hrs</span>
@@ -192,8 +192,8 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
         </div>
 
         {/* Date & Status */}
-        <div className="grid grid-cols-2 gap-2.5 items-end">
-          <div className="flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div className="flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Shift Date
             </label>
@@ -203,17 +203,17 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
                 if (val) setDate(val);
               }}
               aria-label="Attendance shift date"
-              className="w-full h-9 px-2.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+              className="w-full min-w-0 min-h-[44px] sm:min-h-0 h-9 px-2.5 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
             />
           </div>
-          <div className="flex flex-col justify-end">
+          <div className="flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Attendance Status
             </label>
             <SalonSelect
               value={status}
               onChange={(e) => setStatus(e.target.value as SalonAttendanceStatus)}
-              className="w-full h-9 px-2.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+              className="w-full min-w-0 min-h-[44px] sm:min-h-0 h-9 px-2.5 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
             >
               <option value="Present">Present</option>
               <option value="Late">Late</option>
@@ -231,7 +231,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
               Deduct From Staff Leave Ledger
             </label>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5">
               {(
                 [
                   { id: 'CL', label: `Casual (${casualLeft} left)` },
@@ -246,7 +246,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
                     key={opt.id}
                     type="button"
                     onClick={() => setLeaveType(opt.id)}
-                    className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    className={`tahoe-touch-target min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                       active
                         ? 'bg-teal-700 text-white dark:bg-teal-600 shadow-2xs'
                         : 'bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-white'
@@ -266,8 +266,8 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
             Off-day, leave, and absent records lock to <span className="font-semibold tabular-nums">0.0 hrs</span> (0h OT) and automatically sync to the annual Leave Ledger / LOP count.
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2 items-end">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+            <div className="min-w-0">
               <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Check-In
               </label>
@@ -276,10 +276,10 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
                 onValueChange={setCheckInTime}
                 step={300}
                 aria-label="Check-in time"
-                className="w-full h-9 px-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+                className="w-full min-w-0 min-h-[44px] sm:min-h-0 h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Check-Out
               </label>
@@ -288,10 +288,10 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
                 onValueChange={setCheckOutTime}
                 step={300}
                 aria-label="Check-out time"
-                className="w-full h-9 px-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+                className="w-full min-w-0 min-h-[44px] sm:min-h-0 h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Break (m)
               </label>
@@ -302,7 +302,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
                 step="15"
                 value={breakMinutes}
                 onChange={(e) => setBreakMinutes(Number(e.target.value))}
-                className="w-full h-9 px-2.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white"
+                className="w-full min-w-0 min-h-[44px] sm:min-h-0 h-9 px-2.5 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white"
               />
             </div>
           </div>
@@ -318,24 +318,24 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
             placeholder="Late arrival reason, approved leave note, or overtime remark"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white resize-none"
+            className="w-full min-w-0 px-3 py-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white resize-none"
           />
         </div>
       </div>
 
       {/* Seamless Borderless Footer */}
-      <div className="px-4 py-3 flex items-center justify-end gap-2 shrink-0 !bg-transparent !border-t-0">
+      <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center flex-wrap justify-end gap-2 shrink-0 !bg-transparent !border-t-0">
         <button
           type="button"
           onClick={onClose}
-          className="h-8 px-3.5 rounded-xl bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+          className="tahoe-touch-target min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3.5 rounded-xl bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={isBusy}
-          className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60"
+          className="tahoe-touch-target min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60"
         >
           {isBusy ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />

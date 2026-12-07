@@ -12,7 +12,7 @@ export interface ISalonInventorySettings extends Document {
 
 const SalonInventorySettingsSchema = new Schema<ISalonInventorySettings>(
   {
-    tenantId: { type: String, required: true, unique: true, index: true },
+    tenantId: { type: String, required: true, index: true },
     branchId: { type: String, trim: true, default: 'main', index: true },
     retailLabel: { type: String, trim: true, default: 'Retail' },
     backbarLabel: { type: String, trim: true, default: 'Backbar' },
@@ -33,6 +33,8 @@ const SalonInventorySettingsSchema = new Schema<ISalonInventorySettings>(
     timestamps: true
   }
 );
+
+SalonInventorySettingsSchema.index({ tenantId: 1, branchId: 1 }, { unique: true });
 
 export const SalonInventorySettings =
   mongoose.models.SalonInventorySettings ||

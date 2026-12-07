@@ -89,6 +89,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   });
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'Waiting' | 'Notified' | 'Booked' | 'Cancelled'>('all');
   const [selectedDate, setSelectedDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -101,6 +102,18 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, selectedStatus, selectedDate]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setDebouncedSearchQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(trimmed);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   // Modals & Popovers
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -162,7 +175,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       const queryParams = new URLSearchParams();
       if (selectedStatus !== 'all') queryParams.append('status', selectedStatus);
       if (selectedDate) queryParams.append('date', selectedDate);
-      if (searchQuery.trim()) queryParams.append('search', searchQuery.trim());
+      if (debouncedSearchQuery) queryParams.append('search', debouncedSearchQuery);
 
       const res = await apiClient<{ success: boolean; waitlist: SalonWaitlistEntry[]; stats: SalonWaitlistStats }>(
         `/api/salon/waitlist?${queryParams.toString()}`
@@ -176,18 +189,26 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [selectedStatus, selectedDate, searchQuery]);
+  }, [selectedStatus, selectedDate, debouncedSearchQuery]);
+
+  const fetchWaitlistRef = useRef(fetchWaitlist);
+  useEffect(() => {
+    fetchWaitlistRef.current = fetchWaitlist;
+  }, [fetchWaitlist]);
 
   useEffect(() => {
-    fetchWaitlist();
-    fetchCatalogs();
+    void fetchWaitlist();
+  }, [fetchWaitlist]);
+
+  useEffect(() => {
+    void fetchCatalogs();
     const handleSalonUpdate = () => {
-      fetchWaitlist();
-      fetchCatalogs();
+      void fetchWaitlistRef.current();
+      void fetchCatalogs();
     };
     window.addEventListener('salon-data-updated', handleSalonUpdate);
     return () => window.removeEventListener('salon-data-updated', handleSalonUpdate);
-  }, [fetchWaitlist, fetchCatalogs]);
+  }, [fetchCatalogs]);
 
   const handleOpenEditEntry = (entry: SalonWaitlistEntry) => {
     setIsNotifyModalOpen(false);
@@ -442,8 +463,14 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     isRightInspectorOpen: isWaitlistInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 60,
-    gridCardHeight: 195,
+    gridCardHeight: 164,
+    mobileCardHeight: 134,
     maxGridCols: 3,
+    containerRef: waitlistCanvasRef,
+    gridBreakpoints: [
+      { minWidth: 520, cols: 2 },
+      { minWidth: 860, cols: 3 },
+    ],
   });
   useSalonAnchorPage({
     items: waitlist,
@@ -604,7 +631,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           <button
                             type="button"
                             onClick={handleResetWaitlistFilters}
-                            className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                            className="tahoe-touch-target relative text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                           >
                             Reset
                           </button>
@@ -615,7 +642,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                             onClick={handleCloseWaitlistDrawer}
                             title="Close Filters Sidebar"
                             aria-label="Close Filters Sidebar"
-                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className="tahoe-touch-target relative w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                           >
                             {filterController.mode === 'docked' ? (
                               <PanelLeftClose className="w-3.5 h-3.5" />
@@ -657,7 +684,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                               key={item.value}
                               type="button"
                               onClick={() => setSelectedStatus(item.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                              className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                                 active
                                   ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                                   : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
@@ -765,7 +792,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       {/* ── Waitlist Queue Table (Desktop) / Grid / Cards (Mobile) ── */}
       <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || waitlist.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
         {viewMode === 'atlas' && waitlist.length > 0 ? (
-          <div ref={waitlistCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={waitlistCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonSemanticAtlas
               layoutId="salon-waitlist-atlas"
               domainLabel="Status"
@@ -813,15 +840,15 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             />
           </div>
         ) : viewMode === 'grid' && waitlist.length > 0 ? (
-          <div ref={waitlistCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={waitlistCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="waitlist-grid">
-            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
+            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
             {paginatedWaitlist.map(entry => (
               <div
                 key={`grid_${entry._id}`}
-                className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 ${highlightedWaitlistId === entry._id ? 'salon-atlas-target-ring' : ''}`}
+                className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${highlightedWaitlistId === entry._id ? 'salon-atlas-target-ring' : ''}`}
               >
-                <div className="space-y-2.5">
+                <div className="space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
@@ -859,7 +886,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="p-2.5 rounded-xl salon-tahoe-inset-well text-[11px] space-y-1">
+                  <div className="p-2 rounded-xl salon-tahoe-inset-well text-[11px] space-y-1">
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-slate-400 shrink-0">Service</span>
                       <span
@@ -895,12 +922,12 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-end gap-1.5">
+                <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center justify-end gap-1.5">
                   {entry.status !== 'Booked' && (
                     <button
                       type="button"
                       onClick={() => handleOpenNotifyModal(entry)}
-                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 min-h-[38px] sm:min-h-0 py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer"
                     >
                       <Send className="w-3 h-3" />
                       <span>Notify</span>
@@ -911,7 +938,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       type="button"
                       disabled={bookingEntryId === entry._id}
                       onClick={() => handleBookFromWaitlist(entry)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                      className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3 h-3" />
                       <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
@@ -921,7 +948,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     type="button"
                     onClick={() => handleOpenEditEntry(entry)}
                     title="Edit waitlist entry"
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                    aria-label={`Edit ${entry.clientName}`}
+                    className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
@@ -929,7 +957,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     type="button"
                     onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                     title="Remove from waitlist"
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                    aria-label={`Remove ${entry.clientName}`}
+                    className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -940,7 +969,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-        <>
+        <div ref={waitlistCanvasRef} className="@container flex-1 min-h-0 flex flex-col">
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
           <table className="w-full text-left border-collapse text-xs">
@@ -1075,7 +1104,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                             type="button"
                             onClick={() => handleOpenNotifyModal(entry)}
                             title="Dispatch slot availability WhatsApp"
-                            className="px-1.5 @[800px]:px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                            className="tahoe-touch-target relative px-1.5 @[800px]:px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
                           >
                             <Send className="w-3 h-3" />
                             <span className="hidden @[680px]:inline">Notify</span>
@@ -1088,7 +1117,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                             disabled={bookingEntryId === entry._id}
                             onClick={() => handleBookFromWaitlist(entry)}
                             title="Create confirmed appointment and mark Booked"
-                            className="px-1.5 @[800px]:px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                            className="tahoe-touch-target relative px-1.5 @[800px]:px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             <span className="hidden @[680px]:inline">{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
@@ -1099,7 +1128,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           type="button"
                           onClick={() => handleOpenEditEntry(entry)}
                           title="Edit waitlist entry"
-                          className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+                          aria-label={`Edit ${entry.clientName}`}
+                          className="tahoe-touch-target relative p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -1108,7 +1138,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           type="button"
                           onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                           title="Remove from queue"
-                          className="p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                          aria-label={`Remove ${entry.clientName}`}
+                          className="tahoe-touch-target relative p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 transition cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1132,16 +1163,16 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             paginatedWaitlist.map(entry => (
               <div key={entry._id} className="p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-sm text-slate-900 dark:text-white">{entry.clientName}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-sm text-slate-900 dark:text-white break-words leading-snug">{entry.clientName}</div>
                     <div className="text-xs text-slate-500 tabular-nums flex items-center gap-1 mt-0.5">
-                      <Phone className="w-3 h-3" />
-                      <span>{entry.clientPhone}</span>
+                      <Phone className="w-3 h-3 shrink-0" />
+                      <span className="break-all">{entry.clientPhone}</span>
                     </div>
                   </div>
 
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border shrink-0 ${
                       entry.status === 'Waiting'
                         ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                         : entry.status === 'Notified'
@@ -1166,35 +1197,35 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   </span>
                 </div>
 
-                <div className="bg-slate-50 dark:bg-[#181920]/70 p-2.5 rounded-xl border border-slate-100 dark:border-white/[0.09] text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Service:</span>
-                    <span className="font-semibold text-slate-800 dark:text-zinc-200">{entry.serviceName}</span>
+                <div className="bg-slate-50 dark:bg-[#181920]/70 p-2.5 rounded-xl border border-slate-100 dark:border-white/[0.09] text-xs space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Service:</span>
+                    <span className="font-semibold text-slate-800 dark:text-zinc-200 text-right min-w-0 break-words leading-snug">{entry.serviceName}</span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Stylist:</span>
-                    <span className="font-semibold text-slate-800 dark:text-zinc-200">{entry.stylistName}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Stylist:</span>
+                    <span className="font-semibold text-slate-800 dark:text-zinc-200 text-right min-w-0 break-words leading-snug">{entry.stylistName}</span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Slot Desired:</span>
-                    <span className="tabular-nums text-slate-800 dark:text-zinc-200 font-semibold">{entry.requestedDate} ({entry.preferredTime})</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Slot Desired:</span>
+                    <span className="tabular-nums text-slate-800 dark:text-zinc-200 font-semibold text-right min-w-0 break-words leading-snug">{entry.requestedDate} ({entry.preferredTime})</span>
                   </div>
                   {entry.notes && (
-                    <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-white/[0.09]">
+                    <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-white/[0.09] break-words leading-snug">
                       Note: {entry.notes}
                     </div>
                   )}
                 </div>
 
                 {/* Mobile Action Buttons */}
-                <div className="flex items-center justify-end gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   {entry.status !== 'Booked' && (
                     <button
                       type="button"
                       onClick={() => handleOpenNotifyModal(entry)}
-                      className="flex-1 py-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center justify-center gap-1.5"
+                      className="tahoe-touch-target relative flex-1 min-w-[120px] min-h-[44px] py-2 px-3 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" />
+                      <Send className="w-3.5 h-3.5 shrink-0" />
                       <span>Notify Slot Open</span>
                     </button>
                   )}
@@ -1204,9 +1235,9 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       type="button"
                       disabled={bookingEntryId === entry._id}
                       onClick={() => handleBookFromWaitlist(entry)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-white/[0.1] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-xs flex items-center gap-1 disabled:opacity-50"
+                      className="tahoe-touch-target relative min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white/[0.1] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-xs flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
                     </button>
                   )}
@@ -1214,25 +1245,28 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenEditEntry(entry)}
-                    className="p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-slate-700"
+                    className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-slate-700 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
                     title="Edit waitlist entry"
+                    aria-label={`Edit ${entry.clientName}`}
                   >
-                    <Edit2 className="w-3.5 h-3.5" />
+                    <Edit2 className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
                     onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
-                    className="p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600"
+                    className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
+                    title="Remove from waitlist"
+                    aria-label={`Remove ${entry.clientName}`}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             ))
           )}
         </div>
-        </>
+        </div>
         )}
       </div>
       </div>
@@ -1272,7 +1306,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 setIsAddModalOpen(false);
                 setEditingEntry(null);
               }}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              aria-label="Close waitlist form"
+              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1294,7 +1329,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 id: 'wl-client-identity',
                 content: (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Client Full Name *
                       </label>
@@ -1304,11 +1339,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         placeholder="e.g. Meera Kapoor"
                         value={formData.clientName}
                         onChange={e => setFormData({ ...formData, clientName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-base sm:text-xs"
                       />
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         WhatsApp Phone *
                       </label>
@@ -1319,7 +1354,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         placeholder="+91 98765 43210"
                         value={formData.clientPhone}
                         onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-base sm:text-xs"
                       />
                     </div>
                   </div>
@@ -1328,8 +1363,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
               {
                 id: 'wl-date-slot',
                 content: (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Requested Date *
                       </label>
@@ -1337,18 +1372,18 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         required
                         value={formData.requestedDate}
                         onChange={e => setFormData({ ...formData, requestedDate: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-base sm:text-xs"
                       />
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Preferred Slot
                       </label>
                       <SalonSelect
                         value={formData.preferredTime}
                         onChange={e => setFormData({ ...formData, preferredTime: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-base sm:text-xs"
                       >
                         <option value="Morning (10:00 AM - 1:00 PM)">Morning (10 AM - 1 PM)</option>
                         <option value="Afternoon (1:00 PM - 5:00 PM)">Afternoon (1 PM - 5 PM)</option>
@@ -1363,14 +1398,14 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 id: 'wl-service-stylist',
                 content: (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Desired Service
                       </label>
                       <SalonSelect
                         value={formData.serviceName}
                         onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-base sm:text-xs cursor-pointer"
                       >
                         <option value="">Select treatment</option>
                         {formData.serviceName &&
@@ -1385,14 +1420,14 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       </SalonSelect>
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Requested Stylist
                       </label>
                       <SalonSelect
                         value={formData.stylistName}
                         onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-base sm:text-xs cursor-pointer"
                       >
                         <option value="Any Available Senior Stylist">Any Senior Stylist</option>
                         {formData.stylistName &&
@@ -1413,7 +1448,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
               {
                 id: 'wl-notes',
                 content: (
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                       Notes &amp; Special Instructions
                     </label>
@@ -1422,7 +1457,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       placeholder="e.g. Needs consultation patch test first..."
                       value={formData.notes}
                       onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs resize-none"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-base sm:text-xs resize-none"
                     />
                   </div>
                 ),
@@ -1445,7 +1480,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             <button
               type="button"
               onClick={() => setIsNotifyModalOpen(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              aria-label="Close slot alert form"
+              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1481,7 +1517,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       <span className="text-slate-500">Opening</span>
                       <span className="text-slate-700 dark:text-slate-300 font-semibold truncate">{selectedEntry.serviceName}</span>
                     </div>
-                    <div className="pt-2 mt-1 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+                    <div className="pt-2 mt-1 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-500">Personal Booking Link</span>
                       <button
                         type="button"
@@ -1494,7 +1530,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                             setTimeout(() => setCopiedBookingLink(false), 2200);
                           } catch {}
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        className="tahoe-touch-target relative px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
                       >
                         {copiedBookingLink ? (
                           <Check className="w-3 h-3 text-teal-600 dark:text-teal-400" />
@@ -1510,7 +1546,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
               {
                 id: 'wl-notify-message',
                 content: (
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                       WhatsApp Message Preview
                     </label>
@@ -1518,7 +1554,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       rows={4}
                       value={customNotifyMsg}
                       onChange={e => setCustomNotifyMsg(e.target.value)}
-                      className="w-full p-2.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-sans text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      className="w-full min-w-0 p-2.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-sans text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
                 ),

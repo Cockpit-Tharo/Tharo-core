@@ -49,9 +49,16 @@ export function CompactSegmentedLayersButton<T extends string>({
   className = '',
 }: CompactSegmentedLayersButtonProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
-  const [coords, setCoords] = useState<{ left: number; top: number; isDark: boolean; useMint: boolean }>({
+  const [coords, setCoords] = useState<{
+    left: number;
+    top: number;
+    maxHeight: number;
+    isDark: boolean;
+    useMint: boolean;
+  }>({
     left: 0,
     top: 0,
+    maxHeight: 280,
     isDark: false,
     useMint: false,
   });
@@ -107,15 +114,27 @@ export function CompactSegmentedLayersButton<T extends string>({
       ) || window.localStorage.getItem('tharo_active_vertical') === 'salon'
     );
     const estWidth = 200;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - estWidth - 8));
-    const top = Math.min(window.innerHeight - 160, rect.bottom + 6);
-    setCoords({ left, top, isDark, useMint });
+    const vvH = window.visualViewport?.height || window.innerHeight;
+    const vvW = window.visualViewport?.width || window.innerWidth;
+    const left = Math.max(8, Math.min(rect.left, vvW - estWidth - 8));
+    const preferredTop = rect.bottom + 6;
+    const maxBelow = vvH - preferredTop - 12;
+    const top =
+      maxBelow >= 140
+        ? preferredTop
+        : Math.max(12, Math.min(vvH - 160, rect.top - Math.min(220, rect.top - 12)));
+    const maxHeight = Math.max(140, vvH - top - 12);
+    setCoords({ left, top, maxHeight, isDark, useMint });
     setIsOpen(true);
   };
 
   const handleClick = () => {
     if (isOpen) {
       setIsOpen(false);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+      computeAndOpen();
       return;
     }
     if (clickTimerRef.current !== null) {
@@ -154,7 +173,7 @@ export function CompactSegmentedLayersButton<T extends string>({
         aria-expanded={isOpen}
         data-tahoe-tooltip={tooltipLabel}
         data-compact-layers-switcher="true"
-        className={`relative h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors duration-150 shrink-0 select-none cursor-pointer ${
+        className={`tahoe-touch-target relative h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors duration-150 shrink-0 select-none cursor-pointer ${
           isOpen
             ? 'bg-[#eef1f6] dark:bg-white/[0.15] border-slate-300/95 dark:border-white/25 text-slate-900 dark:text-white shadow-2xs'
             : 'bg-[#f1f4f9]/90 hover:bg-[#e5eaf2] dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200'
@@ -171,13 +190,15 @@ export function CompactSegmentedLayersButton<T extends string>({
               ref={menuRef}
               role="menu"
               aria-label={ariaLabel}
+              data-tahoe-popover-child="true"
               style={{
                 position: 'fixed',
                 left: `${coords.left}px`,
                 top: `${coords.top}px`,
+                maxHeight: `${coords.maxHeight}px`,
                 zIndex: 260,
               }}
-              className={`min-w-[184px] max-w-[260px] rounded-2xl p-1.5 ${TAHOE_GLASS_MENU_SURFACE} text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-120`}
+              className={`min-w-[184px] max-w-[calc(100vw-16px)] sm:max-w-[260px] overflow-y-auto overscroll-contain rounded-2xl p-1.5 ${TAHOE_GLASS_MENU_SURFACE} text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-120`}
             >
               {options.map((opt) => {
                 const isSelected = opt.value === value;
@@ -191,7 +212,7 @@ export function CompactSegmentedLayersButton<T extends string>({
                       onChange(opt.value);
                       setIsOpen(false);
                     }}
-                    className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                    className={`group w-full [@media(pointer:coarse)]:min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                       isSelected
                         ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold ${
                             opt.activeTextClassName || 'text-[#0f766e] dark:text-teal-300'

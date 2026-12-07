@@ -25,10 +25,30 @@ export const SalonQrSvg: React.FC<SalonQrSvgProps> = ({
   className = '',
   ariaLabel = 'Scannable QR Code',
 }) => {
-  const matrix = useMemo(() => generateQrMatrix(value), [value]);
-  const n = matrix.length;
-  const quietZone = 4;
-  const total = n + quietZone * 2;
+  const { fgPath, accentPath, total } = useMemo(() => {
+    const matrix = generateQrMatrix(value);
+    const n = matrix.length;
+    const quietZone = 4;
+    let fg = '';
+    let acc = '';
+    for (let r = 0; r < n; r += 1) {
+      const row = matrix[r];
+      const y = r + quietZone;
+      for (let c = 0; c < n; c += 1) {
+        if (!row[c]) continue;
+        const x = c + quietZone;
+        const cmd = `M${x} ${y}h1v1h-1z`;
+        const isFinderEdge =
+          accentColor &&
+          ((r >= 2 && r <= 4 && c >= 2 && c <= 4) ||
+            (r >= 2 && r <= 4 && c >= n - 5 && c <= n - 3) ||
+            (r >= n - 5 && r <= n - 3 && c >= 2 && c <= 4));
+        if (isFinderEdge) acc += cmd;
+        else fg += cmd;
+      }
+    }
+    return { fgPath: fg, accentPath: acc, total: n + quietZone * 2 };
+  }, [value, accentColor]);
 
   return (
     <svg
@@ -41,26 +61,8 @@ export const SalonQrSvg: React.FC<SalonQrSvgProps> = ({
       className={className}
     >
       <rect x={0} y={0} width={total} height={total} fill={bgColor} />
-      {matrix.map((row, r) =>
-        row.map((dark, c) => {
-          if (!dark) return null;
-          const isFinderEdge =
-            accentColor &&
-            ((r >= 2 && r <= 4 && c >= 2 && c <= 4) ||
-              (r >= 2 && r <= 4 && c >= n - 5 && c <= n - 3) ||
-              (r >= n - 5 && r <= n - 3 && c >= 2 && c <= 4));
-          return (
-            <rect
-              key={`${r}-${c}`}
-              x={c + quietZone}
-              y={r + quietZone}
-              width={1}
-              height={1}
-              fill={isFinderEdge ? accentColor : fgColor}
-            />
-          );
-        })
-      )}
+      {fgPath && <path d={fgPath} fill={fgColor} />}
+      {accentPath && <path d={accentPath} fill={accentColor} />}
     </svg>
   );
 };

@@ -20,12 +20,23 @@ export interface ISalonProduct extends Document {
   subCategory?: string;
   brand?: string;
   volume?: string;
+  unitOfMeasure?: 'pcs' | 'ml' | 'g' | 'bottle' | 'tube' | 'box' | 'pack';
+  netContentValue?: number;
+  supplierId?: string;
   supplierName?: string;
   stockLevel: number;
   lowStockThreshold: number;
+  parLevel?: number;
   price: number;
   costPrice: number;
+  hsnCode?: string;
+  gstRate?: number;
+  taxInclusive?: boolean;
   commissionRate?: number | null;
+  batchNumber?: string;
+  expiryDate?: Date | null;
+  lastRestockedAt?: Date | null;
+  lastAuditedAt?: Date | null;
   description?: string;
   autoRestockEnabled?: boolean;
   autoRestockQuantity?: number;
@@ -64,14 +75,29 @@ const SalonProductSchema = new Schema<ISalonProduct>(
       index: true
     },
     subCategory: { type: String, trim: true, default: 'Hair Care', index: true },
-    brand: { type: String, trim: true, default: 'Tharo Professional' },
-    volume: { type: String, trim: true, default: '250ml' },
+    brand: { type: String, trim: true, default: '' },
+    volume: { type: String, trim: true, default: '' },
+    unitOfMeasure: {
+      type: String,
+      enum: ['pcs', 'ml', 'g', 'bottle', 'tube', 'box', 'pack'],
+      default: 'pcs',
+    },
+    netContentValue: { type: Number, default: 0, min: 0 },
+    supplierId: { type: String, trim: true, default: '' },
     supplierName: { type: String, trim: true, default: '' },
-    stockLevel: { type: Number, required: true, default: 20, min: 0 },
-    lowStockThreshold: { type: Number, default: 5 },
+    stockLevel: { type: Number, required: true, default: 0, min: 0 },
+    lowStockThreshold: { type: Number, default: 5, min: 0 },
+    parLevel: { type: Number, default: 20, min: 0 },
     price: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, default: 0, min: 0 },
+    hsnCode: { type: String, trim: true, default: '3305' },
+    gstRate: { type: Number, enum: [0, 5, 12, 18, 28], default: 18 },
+    taxInclusive: { type: Boolean, default: true },
     commissionRate: { type: Number, default: null, min: 0, max: 100 },
+    batchNumber: { type: String, trim: true, default: '' },
+    expiryDate: { type: Date, default: null, index: true },
+    lastRestockedAt: { type: Date, default: null },
+    lastAuditedAt: { type: Date, default: null },
     description: { type: String, trim: true },
     autoRestockEnabled: { type: Boolean, default: false },
     autoRestockQuantity: { type: Number, default: 10, min: 1 },
@@ -89,7 +115,8 @@ const SalonProductSchema = new Schema<ISalonProduct>(
   }
 );
 
-SalonProductSchema.index({ tenantId: 1, sku: 1 });
+SalonProductSchema.index({ tenantId: 1, branchId: 1, sku: 1 });
+SalonProductSchema.index({ tenantId: 1, branchId: 1, barcode: 1 });
 SalonProductSchema.index({ tenantId: 1, category: 1, isActive: 1 });
 SalonProductSchema.index({ tenantId: 1, subCategory: 1, isActive: 1 });
 

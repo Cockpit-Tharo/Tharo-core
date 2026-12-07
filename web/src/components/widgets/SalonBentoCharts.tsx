@@ -1,13 +1,19 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import bentoStyles from './SalonBento.module.css';
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * DOMAIN-CODED EDITORIAL GRADIENT PALETTE (Blue, Purple, Pink, Teal, Sky, Soft Coral)
- * Max 2–3 harmonious tones per chart; pure GPU CSS transitions for locked 60fps.
+ * TACTILE FINTECH STUDIO OPAQUE PALETTE + SEMANTIC STATUS ACCENTS
+ * Unified tokens (#1E1F1E Charcoal, #95F29B Mint, #A799FF Lavender, #10B981 Emerald,
+ * #F59E0B Amber, #EF4444 Coral) with full backward compatibility for sub-page tones.
  * ───────────────────────────────────────────────────────────────────────────── */
 export type SalonChartTone =
+  | 'charcoal'
+  | 'mint'
+  | 'lavender'
+  | 'emerald'
+  | 'neutral'
   | 'blue'
   | 'purple'
   | 'pink'
@@ -23,17 +29,62 @@ export const SALON_TONE_GRADIENTS: Record<
   SalonChartTone,
   { start: string; end: string; solid: string; softBg: string }
 > = {
-  blue: { start: '#38BDF8', end: '#2563EB', solid: '#2563EB', softBg: 'rgba(37, 99, 235, 0.14)' },
-  purple: { start: '#C084FC', end: '#7C3AED', solid: '#7C3AED', softBg: 'rgba(124, 58, 237, 0.14)' },
-  pink: { start: '#F472B6', end: '#DB2777', solid: '#DB2777', softBg: 'rgba(219, 39, 119, 0.14)' },
-  teal: { start: '#34D399', end: '#0D9488', solid: '#0D9488', softBg: 'rgba(13, 148, 136, 0.14)' },
-  sky: { start: '#7DD3FC', end: '#0284C7', solid: '#0284C7', softBg: 'rgba(2, 132, 199, 0.14)' },
-  coral: { start: '#FB7185', end: '#E11D48', solid: '#E11D48', softBg: 'rgba(225, 29, 72, 0.14)' },
-  amber: { start: '#FCD34D', end: '#D97706', solid: '#D97706', softBg: 'rgba(217, 119, 6, 0.14)' },
-  indigo: { start: '#A78BFA', end: '#6366F1', solid: '#6366F1', softBg: 'rgba(99, 102, 241, 0.14)' },
-  terracotta: { start: '#FB923C', end: '#EA582C', solid: '#EA582C', softBg: 'rgba(234, 88, 44, 0.14)' },
-  slate: { start: '#94A3B8', end: '#64748B', solid: '#64748B', softBg: 'rgba(100, 116, 139, 0.14)' }
+  charcoal: { start: '#1E1F1E', end: '#1E1F1E', solid: '#1E1F1E', softBg: 'rgba(30, 31, 30, 0.10)' },
+  mint: { start: '#95F29B', end: '#95F29B', solid: '#95F29B', softBg: 'rgba(149, 242, 155, 0.22)' },
+  lavender: { start: '#A799FF', end: '#A799FF', solid: '#A799FF', softBg: 'rgba(167, 153, 255, 0.22)' },
+  emerald: { start: '#10B981', end: '#10B981', solid: '#10B981', softBg: 'rgba(16, 185, 129, 0.14)' },
+  neutral: { start: '#CBD5E1', end: '#CBD5E1', solid: '#CBD5E1', softBg: 'rgba(203, 213, 225, 0.22)' },
+  blue: { start: '#1E1F1E', end: '#1E1F1E', solid: '#1E1F1E', softBg: 'rgba(30, 31, 30, 0.12)' },
+  purple: { start: '#A799FF', end: '#A799FF', solid: '#A799FF', softBg: 'rgba(167, 153, 255, 0.18)' },
+  pink: { start: '#A799FF', end: '#A799FF', solid: '#A799FF', softBg: 'rgba(167, 153, 255, 0.18)' },
+  teal: { start: '#10B981', end: '#10B981', solid: '#10B981', softBg: 'rgba(16, 185, 129, 0.14)' },
+  sky: { start: '#94A3B8', end: '#94A3B8', solid: '#94A3B8', softBg: 'rgba(148, 163, 184, 0.16)' },
+  coral: { start: '#EF4444', end: '#EF4444', solid: '#EF4444', softBg: 'rgba(239, 68, 68, 0.14)' },
+  amber: { start: '#F59E0B', end: '#F59E0B', solid: '#F59E0B', softBg: 'rgba(245, 158, 11, 0.14)' },
+  indigo: { start: '#A799FF', end: '#A799FF', solid: '#A799FF', softBg: 'rgba(167, 153, 255, 0.18)' },
+  terracotta: { start: '#F59E0B', end: '#F59E0B', solid: '#F59E0B', softBg: 'rgba(245, 158, 11, 0.14)' },
+  slate: { start: '#94A3B8', end: '#94A3B8', solid: '#94A3B8', softBg: 'rgba(148, 163, 184, 0.16)' }
 };
+
+/** Adapts deep Charcoal marks to crisp Alabaster on dark Obsidian cards (>15:1 contrast). */
+export function resolveAdaptiveToneColor(tone: SalonChartTone, isDarkMode: boolean): string {
+  if (isDarkMode && (tone === 'charcoal' || tone === 'blue')) return '#E8EAE6';
+  if (isDarkMode && tone === 'mint') return '#82E489';
+  if (isDarkMode && (tone === 'lavender' || tone === 'purple' || tone === 'indigo' || tone === 'pink')) return '#9D8FFF';
+  if (isDarkMode && tone === 'neutral') return '#525866';
+  return SALON_TONE_GRADIENTS[tone].solid;
+}
+
+/**
+ * Computes nice rounded Y-axis tick intervals (e.g., ₹0, ₹500, ₹1k minimum when all values are ₹0)
+ * eliminating duplicate rounded ticks like ₹0 / ₹1 / ₹1.
+ */
+function computeNiceAxisDomain(maxRaw: number, isCurrency: boolean): { maxVal: number; ticks: [number, number, number] } {
+  if (!Number.isFinite(maxRaw) || maxRaw <= 0) {
+    const floor = isCurrency ? 1000 : 10;
+    return { maxVal: floor, ticks: [0, floor / 2, floor] };
+  }
+  const exp = Math.floor(Math.log10(maxRaw));
+  const pow = Math.pow(10, exp);
+  const norm = maxRaw / pow;
+  let niceNorm = 1;
+  if (norm <= 1) niceNorm = 1;
+  else if (norm <= 2) niceNorm = 2;
+  else if (norm <= 4) niceNorm = 4;
+  else if (norm <= 5) niceNorm = 5;
+  else if (norm <= 8) niceNorm = 8;
+  else niceNorm = 10;
+
+  let niceMax = niceNorm * pow;
+  if (niceMax < (isCurrency ? 100 : 2)) {
+    niceMax = isCurrency ? 100 : 2;
+  }
+  // Ensure midpoint is an exact integer so ticks are always distinct
+  if (niceMax % 2 !== 0) {
+    niceMax += 1;
+  }
+  return { maxVal: niceMax, ticks: [0, niceMax / 2, niceMax] };
+}
 
 function fmtCompactInr(val: number): string {
   const n = Number(val || 0);
@@ -72,9 +123,14 @@ function useContainerSize(fallbackW = 260, fallbackH = 120) {
   return { ref, w: size.w, h: size.h };
 }
 
-function buildSmoothBezier(pts: Array<{ x: number; y: number }>): string {
+function buildSmoothBezier(
+  pts: Array<{ x: number; y: number }>,
+  clampBounds?: { minY: number; maxY: number }
+): string {
   if (pts.length === 0) return '';
   if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  const clampY = (y: number) =>
+    clampBounds ? Math.max(clampBounds.minY, Math.min(clampBounds.maxY, y)) : y;
   let d = `M ${pts[0].x} ${pts[0].y}`;
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[Math.max(0, i - 1)];
@@ -82,9 +138,14 @@ function buildSmoothBezier(pts: Array<{ x: number; y: number }>): string {
     const p2 = pts[i + 1];
     const p3 = pts[Math.min(pts.length - 1, i + 2)];
     const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    let cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
     const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    let cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+    // Keep flat zero-to-zero segments strictly flat on baseline (zero Catmull-Rom undershoot)
+    if (Math.abs(p1.y - p2.y) < 0.5) {
+      cp1y = p1.y;
+      cp2y = p2.y;
+    }
     d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return d;
@@ -100,7 +161,7 @@ export interface SplineDatum {
   subLabel?: string;
 }
 
-export const DualCurveBenchmarkSpline: React.FC<{
+const DualCurveBenchmarkSplineInner: React.FC<{
   data: SplineDatum[];
   primaryLabel?: string;
   secondaryLabel?: string;
@@ -123,134 +184,180 @@ export const DualCurveBenchmarkSpline: React.FC<{
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const { ref, w, h } = useContainerSize(compact ? 180 : 320, compact ? 52 : 164);
 
-  const safe =
-    data.length >= 2
-      ? data
-      : [
-          { label: 'Start', value: 0, secondaryValue: 0 },
-          { label: 'Now', value: 0, secondaryValue: 0 }
-        ];
-  const hasSecondary = safe.some((d) => typeof d.secondaryValue === 'number' && !compact);
-  const allVals = safe.flatMap((d) => [d.value || 0, ...(hasSecondary ? [d.secondaryValue || 0] : [])]);
-  const maxVal = Math.max(...allVals, 1);
-  const minVal = Math.min(...allVals, 0);
-  const span = Math.max(maxVal - minVal, 1);
+  const padL = compact ? 6 : 42;
+  const padR = compact ? 6 : 14;
+  const padT = compact ? 8 : 34;
+  const padB = compact ? 8 : 24;
 
-  const padL = compact ? 6 : 38;
-  const padR = compact ? 6 : 12;
-  const padT = compact ? 8 : 26;
-  const padB = compact ? 8 : 22;
-  const plotW = Math.max(20, w - padL - padR);
-  const plotH = Math.max(16, h - padT - padB);
+  const {
+    safe,
+    hasSecondary,
+    isAllZero,
+    maxVal,
+    minVal,
+    span,
+    axisTicks,
+    plotW,
+    plotH,
+    primaryPts,
+    secondaryPts,
+    primaryPath,
+    secondaryPath,
+    areaPath,
+    secondaryAreaPath,
+    peakIdx
+  } = useMemo(() => {
+    const safeArr =
+      data.length >= 2
+        ? data
+        : [
+            { label: '9 AM', value: 0, secondaryValue: 0 },
+            { label: '12 PM', value: 0, secondaryValue: 0 },
+            { label: '3 PM', value: 0, secondaryValue: 0 },
+            { label: '6 PM', value: 0, secondaryValue: 0 }
+          ];
+    const hasSec = safeArr.some((d) => typeof d.secondaryValue === 'number' && !compact);
+    const allVals = safeArr.flatMap((d) => [Number(d.value || 0), ...(hasSec ? [Number(d.secondaryValue || 0)] : [])]);
+    const rawMax = Math.max(...allVals, 0);
+    const zeroState = rawMax <= 0;
+    const { maxVal: niceMax, ticks } = computeNiceAxisDomain(rawMax, isCurrency);
+    const mn = 0;
+    const sp = Math.max(niceMax - mn, 1);
+    const pW = Math.max(20, w - padL - padR);
+    const pH = Math.max(16, h - padT - padB);
+    const pPts = safeArr.map((d, i) => ({
+      x: padL + (i / Math.max(safeArr.length - 1, 1)) * pW,
+      y: padT + pH - ((Math.max(0, Number(d.value || 0)) - mn) / sp) * pH
+    }));
+    const sPts = hasSec
+      ? safeArr.map((d, i) => ({
+          x: padL + (i / Math.max(safeArr.length - 1, 1)) * pW,
+          y: padT + pH - ((Math.max(0, Number(d.secondaryValue || 0)) - mn) / sp) * pH
+        }))
+      : [];
+    const bounds = { minY: padT, maxY: padT + pH };
+    const pPath = buildSmoothBezier(pPts, bounds);
+    const sPath = hasSec ? buildSmoothBezier(sPts, bounds) : '';
+    const aPath =
+      !zeroState && pPts.length >= 2
+        ? `${pPath} L ${pPts[pPts.length - 1].x} ${padT + pH} L ${pPts[0].x} ${padT + pH} Z`
+        : '';
+    const sAreaPath =
+      !zeroState && hasSec && sPts.length >= 2
+        ? `${sPath} L ${sPts[sPts.length - 1].x} ${padT + pH} L ${sPts[0].x} ${padT + pH} Z`
+        : '';
+    const pkIdx = safeArr.reduce((best, item, idx) => (Number(item.value || 0) > Number(safeArr[best].value || 0) ? idx : best), 0);
+    return {
+      safe: safeArr,
+      hasSecondary: hasSec,
+      isAllZero: zeroState,
+      maxVal: niceMax,
+      minVal: mn,
+      span: sp,
+      axisTicks: ticks,
+      plotW: pW,
+      plotH: pH,
+      primaryPts: pPts,
+      secondaryPts: sPts,
+      primaryPath: pPath,
+      secondaryPath: sPath,
+      areaPath: aPath,
+      secondaryAreaPath: sAreaPath,
+      peakIdx: pkIdx
+    };
+  }, [data, compact, isCurrency, w, h, padL, padR, padT, padB]);
 
-  const primaryPts = safe.map((d, i) => ({
-    x: padL + (i / Math.max(safe.length - 1, 1)) * plotW,
-    y: padT + plotH - (((d.value || 0) - minVal) / span) * plotH
-  }));
+  const primaryColor = resolveAdaptiveToneColor(primaryTone, isDarkMode);
+  const secondaryColor = resolveAdaptiveToneColor(secondaryTone, isDarkMode);
 
-  const secondaryPts = hasSecondary
-    ? safe.map((d, i) => ({
-        x: padL + (i / Math.max(safe.length - 1, 1)) * plotW,
-        y: padT + plotH - (((d.secondaryValue || 0) - minVal) / span) * plotH
-      }))
-    : [];
-
-  const primaryPath = buildSmoothBezier(primaryPts);
-  const secondaryPath = hasSecondary ? buildSmoothBezier(secondaryPts) : '';
-  const areaPath =
-    primaryPts.length >= 2
-      ? `${primaryPath} L ${primaryPts[primaryPts.length - 1].x} ${padT + plotH} L ${primaryPts[0].x} ${padT + plotH} Z`
-      : '';
-
-  const pColors = SALON_TONE_GRADIENTS[primaryTone];
-  const sColors = SALON_TONE_GRADIENTS[secondaryTone];
-
-  const peakIdx = safe.reduce((best, item, idx) => (item.value > safe[best].value ? idx : best), 0);
-  const activeIdx = hoveredIdx !== null ? hoveredIdx : !compact && maxVal > 0 ? peakIdx : null;
+  const activeIdx = hoveredIdx !== null ? hoveredIdx : !compact && !isAllZero && maxVal > 0 ? peakIdx : null;
   const activeDatum = activeIdx !== null ? safe[activeIdx] : null;
   const activePt = activeIdx !== null ? primaryPts[activeIdx] : null;
-  const formatVal = (v: number) => (isCurrency ? fmtCompactInr(v) : v.toLocaleString('en-IN'));
+  const formatVal = (v: number) => {
+    if (!isCurrency) return Math.round(v).toLocaleString('en-IN');
+    if (v >= 1000 && v < 10000 && v % 500 === 0) return `₹${v / 1000}k`;
+    return fmtCompactInr(v);
+  };
 
   return (
     <div
       ref={ref}
-      className={`relative w-full ${compact ? 'h-[54px]' : 'flex-1 min-h-[146px]'} select-none`}
+      className={`relative w-full ${compact ? 'h-[54px]' : 'flex-1 min-h-[154px]'} select-none`}
       onMouseLeave={() => setHoveredIdx(null)}
     >
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block overflow-visible">
         <defs>
-          <linearGradient id={`sp-line-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={pColors.start} />
-            <stop offset="100%" stopColor={pColors.end} />
-          </linearGradient>
           <linearGradient id={`sp-area-${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={pColors.solid} stopOpacity={isDarkMode ? 0.3 : 0.18} />
-            <stop offset="100%" stopColor={pColors.solid} stopOpacity="0.01" />
+            <stop offset="0%" stopColor={primaryColor} stopOpacity={isDarkMode ? 0.22 : 0.14} />
+            <stop offset="100%" stopColor={primaryColor} stopOpacity="0.01" />
           </linearGradient>
-          <linearGradient id={`sp-sec-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={sColors.start} />
-            <stop offset="100%" stopColor={sColors.end} />
+          <linearGradient id={`sp-sec-area-${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={secondaryColor} stopOpacity={isDarkMode ? 0.22 : 0.16} />
+            <stop offset="100%" stopColor={secondaryColor} stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
         {!compact &&
-          [0, 0.5, 1].map((ratio) => {
+          axisTicks.map((tickVal, tIdx) => {
+            const ratio = span > 0 ? (tickVal - minVal) / span : 0;
             const yPos = padT + plotH * (1 - ratio);
-            const labelVal = minVal + span * ratio;
             return (
-              <g key={ratio}>
+              <g key={`${tickVal}-${tIdx}`}>
                 <line
                   x1={padL}
                   x2={w - padR}
                   y1={yPos}
                   y2={yPos}
-                  stroke={isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)'}
-                  strokeDasharray={ratio === 0 ? undefined : '3 4'}
+                  stroke={isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(20,21,20,0.07)'}
+                  strokeDasharray={tIdx === 0 ? (isAllZero ? '4 4' : undefined) : '3 4'}
                   strokeWidth="1"
                 />
                 <text
-                  x={padL - 6}
+                  x={padL - 8}
                   y={yPos + 3}
                   textAnchor="end"
-                  className="fill-slate-400 dark:fill-zinc-500 text-[9px] tabular-nums"
+                  className="fill-[#6B7280] dark:fill-zinc-500 text-[9.5px] tabular-nums"
                 >
-                  {formatVal(labelVal)}
+                  {formatVal(tickVal)}
                 </text>
               </g>
             );
           })}
 
+        {secondaryAreaPath && <path d={secondaryAreaPath} fill={`url(#sp-sec-area-${uid})`} />}
         {areaPath && <path d={areaPath} fill={`url(#sp-area-${uid})`} />}
 
         {activePt && !compact && (
           <line
             x1={activePt.x}
             x2={activePt.x}
-            y1={activePt.y}
+            y1={padT}
             y2={padT + plotH}
-            stroke={isDarkMode ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.18)'}
+            stroke={isDarkMode ? 'rgba(255,255,255,0.2)' : 'rgba(20,21,20,0.16)'}
             strokeDasharray="2.5 3"
             strokeWidth="1"
           />
         )}
 
-        {secondaryPath && (
+        {secondaryPath && !isAllZero && (
           <path
             d={secondaryPath}
             fill="none"
-            stroke={`url(#sp-sec-${uid})`}
+            stroke={secondaryColor}
             strokeWidth="2"
             strokeLinecap="round"
-            opacity="0.9"
+            opacity="0.95"
           />
         )}
 
         <path
           d={primaryPath}
           fill="none"
-          stroke={`url(#sp-line-${uid})`}
-          strokeWidth={compact ? 2.2 : 2.5}
+          stroke={primaryColor}
+          strokeWidth={compact ? 2 : 2.3}
           strokeLinecap="round"
+          strokeDasharray={isAllZero && !compact ? '4 4' : undefined}
+          opacity={isAllZero && !compact ? 0.35 : 1}
         />
 
         {primaryPts.map((pt, i) => {
@@ -263,18 +370,18 @@ export const DualCurveBenchmarkSpline: React.FC<{
                   cx={secondaryPts[i].x}
                   cy={secondaryPts[i].y}
                   r={3.5}
-                  fill={isDarkMode ? '#15161b' : '#ffffff'}
-                  stroke={sColors.solid}
+                  fill={isDarkMode ? '#17181B' : '#FFFFFF'}
+                  stroke={secondaryColor}
                   strokeWidth="2"
                 />
               )}
-              {(isAct || (!compact && safe.length <= 7)) && (
+              {(isAct || (!compact && !isAllZero && safe.length <= 7)) && (
                 <circle
                   cx={pt.x}
                   cy={pt.y}
                   r={isAct ? (compact ? 3.5 : 4.5) : 2.5}
-                  fill={isDarkMode ? '#15161b' : '#ffffff'}
-                  stroke={pColors.solid}
+                  fill={isDarkMode ? '#17181B' : '#FFFFFF'}
+                  stroke={primaryColor}
                   strokeWidth={isAct ? 2.4 : 1.8}
                 />
               )}
@@ -303,33 +410,42 @@ export const DualCurveBenchmarkSpline: React.FC<{
                 textAnchor="middle"
                 className={`text-[9.5px] tabular-nums ${
                   activeIdx === i
-                    ? 'fill-slate-900 dark:fill-white font-semibold'
-                    : 'fill-slate-400 dark:fill-zinc-500'
+                    ? 'fill-[#141514] dark:fill-white font-semibold'
+                    : 'fill-[#6B7280] dark:fill-zinc-500'
                 }`}
               >
-                {d.label.slice(0, 4)}
+                {d.label.slice(0, 5)}
               </text>
             );
           })}
       </svg>
 
+      {isAllZero && !compact && hoveredIdx === null && (
+        <div
+          style={{ top: `${padT + Math.max(8, plotH * 0.36)}px`, left: `${padL + plotW / 2}px` }}
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 px-3 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap bg-[#F5F6F3] dark:bg-[#202226] text-[#6B7280] dark:text-zinc-400 border border-[#E6E8E4] dark:border-[#2E3036]"
+        >
+          No transactions logged yet for this period
+        </div>
+      )}
+
       {activeDatum && activePt && (
         <div
           style={{
-            left: `${Math.max(46, Math.min(w - 58, activePt.x))}px`,
-            top: compact ? '0px' : `${Math.max(0, activePt.y - 26)}px`
+            left: `${Math.max(54, Math.min(w - 58, activePt.x))}px`,
+            top: compact ? '0px' : `${Math.max(2, Math.min(padT + plotH - 36, activePt.y - 32))}px`
           }}
-          className={`pointer-events-none absolute -translate-x-1/2 z-20 px-2 py-[3px] rounded-full text-[9.5px] font-semibold tabular-nums whitespace-nowrap flex items-center gap-1.5 ${
+          className={`pointer-events-none absolute -translate-x-1/2 z-20 px-2.5 py-[3px] rounded-full text-[9.5px] font-semibold tabular-nums whitespace-nowrap flex items-center gap-1.5 ${
             isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
           }`}
         >
-          <span className="text-slate-400 dark:text-zinc-400 font-medium">{activeDatum.label}</span>
-          <span style={{ color: pColors.solid }}>{formatVal(activeDatum.value)}</span>
+          <span className="opacity-70 font-medium">{activeDatum.label}</span>
+          <span>{formatVal(Number(activeDatum.value || 0))}</span>
           {hasSecondary && typeof activeDatum.secondaryValue === 'number' && (
             <>
-              <span className="opacity-30">·</span>
-              <span style={{ color: sColors.solid }} title={secondaryLabel}>
-                {formatVal(activeDatum.secondaryValue)}
+              <span className="opacity-35">·</span>
+              <span style={{ color: isDarkMode ? '#6D5BD0' : '#A799FF' }} title={secondaryLabel}>
+                {formatVal(Number(activeDatum.secondaryValue || 0))}
               </span>
             </>
           )}
@@ -339,6 +455,8 @@ export const DualCurveBenchmarkSpline: React.FC<{
     </div>
   );
 };
+
+export const DualCurveBenchmarkSpline = memo(DualCurveBenchmarkSplineInner);
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * 2. HERO MULTI-SEGMENT GRADIENT RING — 60fps PURE CSS HOVER + ZERO CAP OVERLAP
@@ -355,7 +473,7 @@ export interface DonutSliceDatum {
   cases?: number;
 }
 
-const SLICE_TONE_ORDER: SalonChartTone[] = ['teal', 'blue', 'indigo', 'sky', 'amber'];
+const SLICE_TONE_ORDER: SalonChartTone[] = ['charcoal', 'mint', 'lavender', 'slate', 'amber'];
 
 function polarPoint(cx: number, cy: number, radius: number, angleDeg: number): { x: number; y: number } {
   const rad = (angleDeg * Math.PI) / 180;
@@ -373,7 +491,7 @@ function describeArcPath(cx: number, cy: number, radius: number, startDeg: numbe
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
-export const HeroMultiSegmentRing: React.FC<{
+const HeroMultiSegmentRingInner: React.FC<{
   slices: DonutSliceDatum[];
   centerPrimary: string;
   centerSub?: string;
@@ -392,66 +510,66 @@ export const HeroMultiSegmentRing: React.FC<{
 }) => {
   const uid = useId().replace(/:/g, '');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const safe =
-    slices.length > 0
-      ? slices.filter((sl) => sl.pctRevenue > 0)
-      : [];
-  const effectiveSlices =
-    safe.length > 0
-      ? safe
-      : [{ id: 'empty', name: 'No Data', pctRevenue: 100, tone: 'slate' as SalonChartTone }];
-  const totalPct = effectiveSlices.reduce((s, sl) => s + Math.max(sl.pctRevenue, 0), 0) || 100;
 
   const box = 164;
   const cx = box / 2;
   const cy = box / 2;
   const r = 64;
 
-  // Exact polar angular budgeting so rounded caps have 100% identical gaps and NEVER collide
-  const n = effectiveSlices.length;
-  const capDeg = ((strokeWidth / 2) / r) * (180 / Math.PI);
-  const visualGapDeg = (6 / r) * (180 / Math.PI);
-  const gapDeg = n > 1 ? Math.min(capDeg * 2 + visualGapDeg, 300 / n) : 0;
-  const availableDeg = Math.max(24, 360 - n * gapDeg);
-  const minArcDeg = n > 1 ? Math.min(8, availableDeg / (n * 2)) : availableDeg;
+  const { effectiveSlices, arcs, n } = useMemo(() => {
+    const safe = slices.length > 0 ? slices.filter((sl) => sl.pctRevenue > 0) : [];
+    const eff =
+      safe.length > 0
+        ? safe
+        : [{ id: 'empty', name: 'No Data', pctRevenue: 100, tone: 'slate' as SalonChartTone }];
+    const totalPct = eff.reduce((s, sl) => s + Math.max(sl.pctRevenue, 0), 0) || 100;
+    const count = eff.length;
+    const capDeg = ((strokeWidth / 2) / r) * (180 / Math.PI);
+    const visualGapDeg = (6 / r) * (180 / Math.PI);
+    const gapDeg = count > 1 ? Math.min(capDeg * 2 + visualGapDeg, 300 / count) : 0;
+    const availableDeg = Math.max(24, 360 - count * gapDeg);
+    const minArcDeg = count > 1 ? Math.min(8, availableDeg / (count * 2)) : availableDeg;
 
-  const rawDegs = effectiveSlices.map((sl) => (Math.max(sl.pctRevenue, 0) / totalPct) * availableDeg);
-  const deficit = rawDegs.reduce((sum, deg) => sum + Math.max(0, minArcDeg - deg), 0);
-  const surplusPool = rawDegs.reduce((sum, deg) => sum + Math.max(0, deg - minArcDeg), 0);
+    const rawDegs = eff.map((sl) => (Math.max(sl.pctRevenue, 0) / totalPct) * availableDeg);
+    const deficit = rawDegs.reduce((sum, deg) => sum + Math.max(0, minArcDeg - deg), 0);
+    const surplusPool = rawDegs.reduce((sum, deg) => sum + Math.max(0, deg - minArcDeg), 0);
 
-  const normalizedDegs = rawDegs.map((deg) => {
-    if (deg < minArcDeg) return minArcDeg;
-    if (deficit > 0 && surplusPool > 0) {
-      return deg - ((deg - minArcDeg) / surplusPool) * deficit;
-    }
-    return deg;
-  });
-
-  const arcs = normalizedDegs.reduce<
-    Array<{
-      sl: DonutSliceDatum;
-      startDeg: number;
-      endDeg: number;
-      nextCursor: number;
-      gradId: string;
-      tone: SalonChartTone;
-    }>
-  >((acc, spanDeg, idx) => {
-    const prevCursor = acc.length > 0 ? acc[acc.length - 1].nextCursor : -90;
-    const startDeg = prevCursor + gapDeg / 2;
-    const endDeg = startDeg + spanDeg;
-    const sl = effectiveSlices[idx];
-    const tone = sl.tone || SLICE_TONE_ORDER[idx % SLICE_TONE_ORDER.length];
-    acc.push({
-      sl,
-      startDeg,
-      endDeg,
-      nextCursor: prevCursor + spanDeg + gapDeg,
-      gradId: `ring-${uid}-${idx}`,
-      tone
+    const normalizedDegs = rawDegs.map((deg) => {
+      if (deg < minArcDeg) return minArcDeg;
+      if (deficit > 0 && surplusPool > 0) {
+        return deg - ((deg - minArcDeg) / surplusPool) * deficit;
+      }
+      return deg;
     });
-    return acc;
-  }, []);
+
+    const computedArcs = normalizedDegs.reduce<
+      Array<{
+        sl: DonutSliceDatum;
+        startDeg: number;
+        endDeg: number;
+        nextCursor: number;
+        gradId: string;
+        tone: SalonChartTone;
+      }>
+    >((acc, spanDeg, idx) => {
+      const prevCursor = acc.length > 0 ? acc[acc.length - 1].nextCursor : -90;
+      const startDeg = prevCursor + gapDeg / 2;
+      const endDeg = startDeg + spanDeg;
+      const sl = eff[idx];
+      const tone = sl.tone || SLICE_TONE_ORDER[idx % SLICE_TONE_ORDER.length];
+      acc.push({
+        sl,
+        startDeg,
+        endDeg,
+        nextCursor: prevCursor + spanDeg + gapDeg,
+        gradId: `ring-${uid}-${idx}`,
+        tone
+      });
+      return acc;
+    }, []);
+
+    return { effectiveSlices: eff, arcs: computedArcs, n: count };
+  }, [slices, strokeWidth, uid]);
 
   const hovered = hoveredId ? effectiveSlices.find((s) => s.id === hoveredId) || null : null;
   const isLarge = sizePx >= 156;
@@ -459,8 +577,8 @@ export const HeroMultiSegmentRing: React.FC<{
 
   return (
     <div
-      className="relative shrink-0 flex items-center justify-center select-none"
-      style={{ width: `${sizePx}px`, height: `${sizePx}px` }}
+      className={`relative shrink-0 flex items-center justify-center select-none ${bentoStyles.bentoRingBox}`}
+      style={{ '--bento-ring-size': `${sizePx}px` } as React.CSSProperties}
       onMouseLeave={() => {
         setHoveredId(null);
         onHoverSlice?.(null);
@@ -469,11 +587,11 @@ export const HeroMultiSegmentRing: React.FC<{
       <svg viewBox={`0 0 ${box} ${box}`} className="w-full h-full overflow-visible">
         <defs>
           {arcs.map(({ gradId, tone }) => {
-            const g = SALON_TONE_GRADIENTS[tone];
+            const c = resolveAdaptiveToneColor(tone, isDarkMode);
             return (
               <linearGradient key={gradId} id={gradId} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor={g.start} />
-                <stop offset="100%" stopColor={g.end} />
+                <stop offset="0%" stopColor={c} />
+                <stop offset="100%" stopColor={c} />
               </linearGradient>
             );
           })}
@@ -552,6 +670,8 @@ export const HeroMultiSegmentRing: React.FC<{
   );
 };
 
+export const HeroMultiSegmentRing = memo(HeroMultiSegmentRingInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 3. CONCENTRIC MULTI-RING RADIAL ARCS (60fps Pure CSS Transitions)
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -562,7 +682,7 @@ export interface ConcentricRingItem {
   detail?: string;
 }
 
-export const ConcentricRadialRings: React.FC<{
+const ConcentricRadialRingsInner: React.FC<{
   rings: ConcentricRingItem[];
   sizePx?: number;
   showLeaderLines?: boolean;
@@ -570,7 +690,7 @@ export const ConcentricRadialRings: React.FC<{
 }> = ({ rings, sizePx = 148, showLeaderLines = true, isDarkMode = false }) => {
   const uid = useId().replace(/:/g, '');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const safe = rings.slice(0, 3);
+  const safe = useMemo(() => rings.slice(0, 3), [rings]);
   const radii = [56, 42, 28];
   const strokeW = sizePx >= 150 ? 9.5 : 8.5;
   const cx = 74;
@@ -579,13 +699,17 @@ export const ConcentricRadialRings: React.FC<{
 
   return (
     <div
-      className="flex items-center justify-between gap-3 w-full h-full min-w-0 select-none"
+      className={`${
+        showLeaderLines
+          ? 'w-full h-full flex-col-reverse @[360px]:flex-row justify-between'
+          : 'w-auto shrink-0 justify-center'
+      } flex items-center gap-3 min-w-0 select-none`}
       onMouseLeave={() => setHoveredIdx(null)}
     >
       {showLeaderLines && (
-        <div className="flex flex-col justify-end gap-2.5 self-end pb-1 min-w-0 flex-1">
+        <div className="flex flex-col justify-end gap-2.5 self-stretch @[360px]:self-end pb-1 min-w-0 flex-1 w-full @[360px]:w-auto">
           {safe.map((ring, idx) => {
-            const g = SALON_TONE_GRADIENTS[ring.tone];
+            const dotColor = resolveAdaptiveToneColor(ring.tone, isDarkMode);
             const isAct = hoveredIdx === idx;
             return (
               <div
@@ -593,7 +717,7 @@ export const ConcentricRadialRings: React.FC<{
                 onMouseEnter={() => setHoveredIdx(idx)}
                 className="flex items-center gap-2 cursor-pointer group min-w-0"
               >
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: g.solid }} />
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
                 <span
                   className={`text-[11px] truncate transition-colors ${
                     isAct ? 'font-semibold text-slate-950 dark:text-white' : 'text-slate-500 dark:text-zinc-400'
@@ -612,17 +736,17 @@ export const ConcentricRadialRings: React.FC<{
       )}
 
       <div
-        className="relative shrink-0 flex items-center justify-center"
-        style={{ width: `${sizePx}px`, height: `${sizePx}px` }}
+        className={`relative shrink-0 flex items-center justify-center ${bentoStyles.bentoRingBox}`}
+        style={{ '--bento-ring-size': `${sizePx}px` } as React.CSSProperties}
       >
         <svg viewBox="0 0 148 148" className="w-full h-full overflow-visible">
           <defs>
             {safe.map((ring, idx) => {
-              const g = SALON_TONE_GRADIENTS[ring.tone];
+              const c = resolveAdaptiveToneColor(ring.tone, isDarkMode);
               return (
                 <linearGradient key={idx} id={`cr-${uid}-${idx}`} x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor={g.start} />
-                  <stop offset="100%" stopColor={g.end} />
+                  <stop offset="0%" stopColor={c} />
+                  <stop offset="100%" stopColor={c} />
                 </linearGradient>
               );
             })}
@@ -681,10 +805,20 @@ export const ConcentricRadialRings: React.FC<{
   );
 };
 
+export const ConcentricRadialRings = memo(ConcentricRadialRingsInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 4. SEGMENTED SPEEDOMETER ARCH GAUGE WITH SMOOTH CSS NEEDLE
  * ───────────────────────────────────────────────────────────────────────────── */
-export const SegmentedSpeedometerGauge: React.FC<{
+const SPEEDOMETER_SEGMENTS = [
+  { name: 'Deficit', startDeg: 180, endDeg: 213, color: '#E11D48' },
+  { name: 'Watch', startDeg: 216, endDeg: 249, color: '#F59E0B' },
+  { name: 'Balanced', startDeg: 252, endDeg: 285, color: '#38BDF8' },
+  { name: 'Strong', startDeg: 288, endDeg: 321, color: '#2563EB' },
+  { name: 'Optimal', startDeg: 324, endDeg: 358, color: '#7C3AED' }
+];
+
+const SegmentedSpeedometerGaugeInner: React.FC<{
   score: number;
   label?: string;
   sizePx?: number;
@@ -697,41 +831,37 @@ export const SegmentedSpeedometerGauge: React.FC<{
   const r = 72;
   const sw = 24;
 
-  const segments = [
-    { name: 'Deficit', startDeg: 180, endDeg: 213, color: '#E11D48' },
-    { name: 'Watch', startDeg: 216, endDeg: 249, color: '#F59E0B' },
-    { name: 'Balanced', startDeg: 252, endDeg: 285, color: '#38BDF8' },
-    { name: 'Strong', startDeg: 288, endDeg: 321, color: '#2563EB' },
-    { name: 'Optimal', startDeg: 324, endDeg: 358, color: '#7C3AED' }
-  ];
-
-  const polar = (deg: number, radius: number) => {
-    const rad = (deg * Math.PI) / 180;
-    return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
-  };
-
-  const arcPath = (startDeg: number, endDeg: number) => {
-    const p1 = polar(startDeg, r);
-    const p2 = polar(endDeg, r);
-    return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-  };
+  const segmentPaths = useMemo(() => {
+    const polar = (deg: number, radius: number) => {
+      const rad = (deg * Math.PI) / 180;
+      return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+    };
+    return SPEEDOMETER_SEGMENTS.map((seg) => {
+      const p1 = polar(seg.startDeg, r);
+      const p2 = polar(seg.endDeg, r);
+      return {
+        ...seg,
+        d: `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+      };
+    });
+  }, []);
 
   const needleAngle = -88 + (clamped / 100) * 176;
 
   return (
     <div
-      className="relative shrink-0 flex flex-col items-center justify-end select-none"
-      style={{ width: `${sizePx}px`, height: `${Math.round(sizePx * 0.6)}px` }}
+      className={`relative shrink-0 flex flex-col items-center justify-end select-none ${bentoStyles.bentoGaugeBox}`}
+      style={{ '--bento-gauge-size': `${sizePx}px` } as React.CSSProperties}
       onMouseLeave={() => setHoveredSeg(null)}
     >
       <svg viewBox="0 0 200 112" className="w-full h-full overflow-visible">
-        {segments.map((seg, idx) => {
+        {segmentPaths.map((seg, idx) => {
           const isLit = clamped >= idx * 20;
           const isHov = hoveredSeg === idx;
           return (
             <path
               key={seg.name}
-              d={arcPath(seg.startDeg, seg.endDeg)}
+              d={seg.d}
               fill="none"
               stroke={
                 isLit
@@ -778,7 +908,7 @@ export const SegmentedSpeedometerGauge: React.FC<{
             isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
           }`}
         >
-          {segments[hoveredSeg].name} Zone
+          {SPEEDOMETER_SEGMENTS[hoveredSeg].name} Zone
         </div>
       ) : label ? (
         <span className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 leading-none mt-0.5">
@@ -788,6 +918,8 @@ export const SegmentedSpeedometerGauge: React.FC<{
     </div>
   );
 };
+
+export const SegmentedSpeedometerGauge = memo(SegmentedSpeedometerGaugeInner);
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * 5. FOCUSED CAPSULE BAR CHART + DASHED BENCHMARK (60fps Pure CSS Heights)
@@ -801,7 +933,7 @@ export interface CapsuleBarDatum {
   badge?: string;
 }
 
-export const FocusedCapsuleBarChart: React.FC<{
+const FocusedCapsuleBarChartInner: React.FC<{
   data: CapsuleBarDatum[];
   primaryLabel?: string;
   secondaryLabel?: string;
@@ -825,34 +957,40 @@ export const FocusedCapsuleBarChart: React.FC<{
   isDarkMode = false
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const safe = data.slice(0, compact ? 6 : 8);
-  const hasSec = safe.some((d) => typeof d.secondary === 'number');
-  const maxVal = Math.max(
-    ...safe.flatMap((d) => [d.primary || 0, ...(hasSec ? [d.secondary || 0] : [])]),
-    1
-  );
-  const peakIdx = safe.reduce((best, item, idx) => (item.primary > safe[best].primary ? idx : best), 0);
-  const activeIdx = hoveredIdx !== null ? hoveredIdx : peakIdx;
-  const activeItem = safe[activeIdx];
-  const pGrad = SALON_TONE_GRADIENTS[primaryTone];
-  const sGrad = SALON_TONE_GRADIENTS[secondaryTone];
+  const { safe, hasSec, isAllZero, maxVal, peakIdx } = useMemo(() => {
+    const s = data.slice(0, compact ? 6 : 8);
+    const sec = s.some((d) => typeof d.secondary === 'number');
+    const allNums = s.flatMap((d) => [Number(d.primary || 0), ...(sec ? [Number(d.secondary || 0)] : [])]);
+    const rawMx = Math.max(...allNums, 0);
+    const mx = Math.max(rawMx, 1);
+    const pk = s.reduce((best, item, idx) => (Number(item.primary || 0) > Number(s[best]?.primary || 0) ? idx : best), 0);
+    return { safe: s, hasSec: sec, isAllZero: rawMx <= 0, maxVal: mx, peakIdx: pk };
+  }, [data, compact]);
+  const activeIdx = hoveredIdx !== null ? hoveredIdx : !isAllZero ? peakIdx : -1;
+  const activeItem = activeIdx >= 0 ? safe[activeIdx] : safe[0];
+  const pSolid = resolveAdaptiveToneColor(primaryTone, isDarkMode);
+  const sSolid = resolveAdaptiveToneColor(secondaryTone, isDarkMode);
+
+  const safeBadgeText = (d: CapsuleBarDatum): string => {
+    if (d.badge && !d.badge.includes('undefined') && !d.badge.includes('NaN')) return d.badge;
+    if (d.primaryText && !d.primaryText.includes('undefined') && !d.primaryText.includes('NaN')) return d.primaryText;
+    return Number(d.primary || 0).toLocaleString('en-IN');
+  };
 
   return (
     <div
       className="flex flex-col flex-1 min-h-0 justify-between gap-2 select-none"
       onMouseLeave={() => setHoveredIdx(null)}
     >
-      <div className={`relative flex-1 ${compact ? 'min-h-[76px]' : 'min-h-[138px]'} flex items-end justify-between gap-1.5 px-1 pt-6 pb-1`}>
-        {typeof benchmarkPct === 'number' && !compact && (
+      <div className={`relative flex-1 ${compact ? 'min-h-[76px]' : 'min-h-[140px]'} flex items-end justify-between gap-1.5 px-1 pt-7 pb-1`}>
+        {typeof benchmarkPct === 'number' && Number.isFinite(benchmarkPct) && !compact && (
           <div
-            style={{ bottom: `${Math.max(18, Math.min(86, benchmarkPct))}%` }}
-            className="pointer-events-none absolute inset-x-1 border-t border-dashed border-slate-300/90 dark:border-white/20 z-0"
+            style={{ bottom: `${Math.max(20, Math.min(76, benchmarkPct * 0.82))}%` }}
+            className="pointer-events-none absolute inset-x-1 border-t border-dashed border-[#D4D8D0] dark:border-white/20 z-20"
           >
-            {benchmarkLabel && (
+            {benchmarkLabel && !benchmarkLabel.includes('undefined') && !benchmarkLabel.includes('NaN') && (
               <span
-                className={`absolute -top-2.5 right-0 px-1.5 py-[1px] rounded-full text-[9px] font-semibold tabular-nums ${
-                  isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
-                }`}
+                className="absolute -top-3 right-0 px-2 py-[1px] rounded-full text-[9px] font-semibold tabular-nums bg-[#FFFFFF] dark:bg-[#17181B] text-[#141514] dark:text-zinc-200 border border-[#D4D8D0] dark:border-[#3A3E47] shadow-2xs"
               >
                 {benchmarkLabel}
               </span>
@@ -861,8 +999,11 @@ export const FocusedCapsuleBarChart: React.FC<{
         )}
 
         {safe.map((d, idx) => {
-          const pH = Math.max(10, Math.round(((d.primary || 0) / maxVal) * 100));
-          const sH = hasSec ? Math.max(8, Math.round(((d.secondary || 0) / maxVal) * 100)) : 0;
+          const pVal = Number(d.primary || 0);
+          const sVal = Number(d.secondary || 0);
+          const barCap = typeof benchmarkPct === 'number' && !compact ? 84 : 100;
+          const pH = isAllZero ? 8 : Math.max(pVal > 0 ? 10 : 6, Math.round((pVal / maxVal) * barCap));
+          const sH = hasSec ? (isAllZero ? 6 : Math.max(sVal > 0 ? 8 : 5, Math.round((sVal / maxVal) * barCap))) : 0;
           const isFocus = activeIdx === idx;
           return (
             <div
@@ -872,8 +1013,8 @@ export const FocusedCapsuleBarChart: React.FC<{
                 isFocus
                   ? isDarkMode
                     ? 'bg-white/[0.05] ring-1 ring-white/15'
-                    : 'bg-slate-900/[0.035] ring-1 ring-slate-900/10'
-                  : 'hover:bg-slate-900/[0.02] dark:hover:bg-white/[0.03]'
+                    : 'bg-[#F5F6F3] ring-1 ring-[#E2E4DF]'
+                  : 'hover:bg-[#F5F6F3]/60 dark:hover:bg-white/[0.03]'
               }`}
             >
               {isFocus && (
@@ -882,7 +1023,7 @@ export const FocusedCapsuleBarChart: React.FC<{
                     isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
                   }`}
                 >
-                  {d.badge || d.primaryText || d.primary.toLocaleString('en-IN')}
+                  {safeBadgeText(d)}
                 </div>
               )}
 
@@ -890,21 +1031,21 @@ export const FocusedCapsuleBarChart: React.FC<{
                 <div
                   style={{
                     height: `${pH}%`,
-                    backgroundImage: `linear-gradient(180deg, ${pGrad.start} 0%, ${pGrad.end} 100%)`,
-                    transition: 'height 260ms ease, opacity 140ms ease'
+                    backgroundColor: pVal > 0 ? pSolid : isDarkMode ? 'rgba(255,255,255,0.12)' : '#E5E7EB',
+                    transition: 'height 240ms ease-out, opacity 150ms ease-out'
                   }}
                   className={`${
-                    hasSec ? 'w-[42%] max-w-[16px]' : 'w-[58%] max-w-[24px]'
-                  } rounded-full ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
+                    hasSec ? 'w-[42%] max-w-[16px]' : 'w-[56%] max-w-[24px]'
+                  } rounded-t-[8px] rounded-b-[4px] ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
                 />
                 {hasSec && (
                   <div
                     style={{
                       height: `${sH}%`,
-                      backgroundImage: `linear-gradient(180deg, ${sGrad.start} 0%, ${sGrad.end} 100%)`,
-                      transition: 'height 260ms ease, opacity 140ms ease'
+                      backgroundColor: sVal > 0 ? sSolid : isDarkMode ? 'rgba(255,255,255,0.08)' : '#EEF0EC',
+                      transition: 'height 240ms ease-out, opacity 150ms ease-out'
                     }}
-                    className={`w-[42%] max-w-[16px] rounded-full ${
+                    className={`w-[42%] max-w-[16px] rounded-t-[8px] rounded-b-[4px] ${
                       hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'
                     }`}
                   />
@@ -913,7 +1054,7 @@ export const FocusedCapsuleBarChart: React.FC<{
 
               <span
                 className={`text-[9.5px] tabular-nums truncate max-w-full leading-none ${
-                  isFocus ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-400 dark:text-zinc-500'
+                  isFocus ? 'font-semibold text-[#141514] dark:text-white' : 'text-[#6B7280] dark:text-zinc-500'
                 }`}
               >
                 {d.label.slice(0, 5)}
@@ -951,6 +1092,8 @@ export const FocusedCapsuleBarChart: React.FC<{
   );
 };
 
+export const FocusedCapsuleBarChart = memo(FocusedCapsuleBarChartInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 6. HATCHED WATERFALL CONVERSION FUNNEL (Royal Purple → Violet)
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -963,13 +1106,15 @@ export interface FunnelStageDatum {
   dropOffPct: number;
 }
 
-export const HatchedWaterfallFunnel: React.FC<{
+const HatchedWaterfallFunnelInner: React.FC<{
   stages: FunnelStageDatum[];
   isDarkMode?: boolean;
 }> = ({ stages, isDarkMode = false }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const safe = stages.slice(0, 5);
-  const maxCount = Math.max(...safe.map((s) => s.count), 1);
+  const { safe, maxCount } = useMemo(() => {
+    const s = stages.slice(0, 5);
+    return { safe: s, maxCount: Math.max(...s.map((st) => st.count), 1) };
+  }, [stages]);
   const activeIdx = hoveredIdx !== null ? hoveredIdx : safe.length > 2 ? 2 : 0;
   const activeStage = safe[activeIdx];
 
@@ -1060,6 +1205,8 @@ export const HatchedWaterfallFunnel: React.FC<{
   );
 };
 
+export const HatchedWaterfallFunnel = memo(HatchedWaterfallFunnelInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 7. CALENDAR INTENSITY HEATMAP (Domain-Coded Purple or Teal Intensity!)
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -1072,13 +1219,13 @@ export interface CalendarDayDatum {
   isOff?: boolean;
 }
 
-export const CalendarIntensityHeatmap: React.FC<{
+const CalendarIntensityHeatmapInner: React.FC<{
   days: CalendarDayDatum[];
   tone?: 'purple' | 'teal' | 'blue';
   isDarkMode?: boolean;
 }> = ({ days, tone = 'purple', isDarkMode = false }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const safe = days.slice(-28);
+  const safe = useMemo(() => days.slice(-28), [days]);
   const hovered = hoveredIdx !== null ? safe[hoveredIdx] : null;
 
   const getTileClass = (d: CalendarDayDatum) => {
@@ -1122,7 +1269,7 @@ export const CalendarIntensityHeatmap: React.FC<{
           <div
             key={`${d.iso}-${idx}`}
             onMouseEnter={() => setHoveredIdx(idx)}
-            className={`rounded-[8px] flex items-center justify-center text-[10px] tabular-nums cursor-pointer transition-transform duration-150 hover:scale-105 ${getTileClass(d)}`}
+            className={`min-h-[22px] rounded-[8px] flex items-center justify-center text-[10px] tabular-nums cursor-pointer transition-transform duration-150 hover:scale-105 ${getTileClass(d)}`}
           >
             {d.day}
           </div>
@@ -1131,6 +1278,8 @@ export const CalendarIntensityHeatmap: React.FC<{
     </div>
   );
 };
+
+export const CalendarIntensityHeatmap = memo(CalendarIntensityHeatmapInner);
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * 8. CONTRIBUTION DOT MATRIX
@@ -1142,18 +1291,21 @@ export interface DotBucketDatum {
   isPeak?: boolean;
 }
 
-export const ContributionDotMatrix: React.FC<{
+const ContributionDotMatrixInner: React.FC<{
   buckets: DotBucketDatum[];
   tone?: SalonChartTone;
   peakBadge?: string;
   isDarkMode?: boolean;
-}> = ({ buckets, tone = 'sky', peakBadge, isDarkMode = false }) => {
+  slaBreach?: boolean;
+}> = ({ buckets, tone = 'amber', peakBadge, isDarkMode = false, slaBreach = false }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const safe = buckets.slice(0, 7);
-  const peakIdx = safe.findIndex((b) => b.isPeak);
+  const { safe, peakIdx } = useMemo(() => {
+    const s = buckets.slice(0, 7);
+    return { safe: s, peakIdx: s.findIndex((b) => b.isPeak) };
+  }, [buckets]);
   const activeIdx = hoveredIdx !== null ? hoveredIdx : peakIdx >= 0 ? peakIdx : 0;
   const active = safe[activeIdx];
-  const palette = SALON_TONE_GRADIENTS[tone];
+  const baseSolid = resolveAdaptiveToneColor(tone, isDarkMode);
 
   return (
     <div
@@ -1173,21 +1325,24 @@ export const ContributionDotMatrix: React.FC<{
       <div className="flex items-end justify-center gap-1.5 w-full">
         {safe.map((b, idx) => {
           const isAct = activeIdx === idx;
-          const level = Math.max(1, Math.min(5, b.level));
+          const level = b.count <= 0 ? 0 : Math.max(1, Math.min(5, b.level));
           return (
             <div key={`${b.label}-${idx}`} onMouseEnter={() => setHoveredIdx(idx)} className="flex flex-col items-center gap-[3px] cursor-pointer">
               {[5, 4, 3, 2, 1].map((row) => {
                 const filled = row <= level;
-                const opacity = filled ? (isAct ? 1 : 0.4 + row * 0.11) : 1;
+                const dotFill = !filled
+                  ? isDarkMode
+                    ? 'rgba(255,255,255,0.09)'
+                    : '#E5E7EB'
+                  : slaBreach && (row >= 4 || b.isPeak)
+                  ? '#EF4444'
+                  : baseSolid;
+                const opacity = filled ? (isAct ? 1 : 0.65 + row * 0.07) : 1;
                 return (
                   <span
                     key={row}
                     style={{
-                      backgroundColor: filled
-                        ? palette.solid
-                        : isDarkMode
-                        ? 'rgba(255,255,255,0.06)'
-                        : 'rgba(15,23,42,0.055)',
+                      backgroundColor: dotFill,
                       opacity
                     }}
                     className="w-[10px] h-[10px] rounded-[3.5px] transition-opacity duration-150"
@@ -1196,7 +1351,7 @@ export const ContributionDotMatrix: React.FC<{
               })}
               <span
                 className={`text-[8.5px] tabular-nums mt-0.5 ${
-                  isAct ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-400 dark:text-zinc-500'
+                  isAct ? 'font-semibold text-[#141514] dark:text-white' : 'text-[#6B7280] dark:text-zinc-500'
                 }`}
               >
                 {b.label.slice(0, 3)}
@@ -1209,6 +1364,8 @@ export const ContributionDotMatrix: React.FC<{
   );
 };
 
+export const ContributionDotMatrix = memo(ContributionDotMatrixInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 9. PROPORTIONAL SEGMENTED PILL TRACK (60fps Pure CSS)
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -1219,60 +1376,69 @@ export interface ProportionalSegment {
   tone: SalonChartTone;
 }
 
-export const ProportionalPillTrack: React.FC<{
+const ProportionalPillTrackInner: React.FC<{
   segments: ProportionalSegment[];
   showLegendRows?: boolean;
   compact?: boolean;
   isDarkMode?: boolean;
 }> = ({ segments, showLegendRows = true, compact = false, isDarkMode = false }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const total = segments.reduce((s, seg) => s + Math.max(0, seg.pct), 0) || 100;
+  const rawTotal = useMemo(
+    () => segments.reduce((s, seg) => s + Math.max(0, Number(seg.pct || 0)), 0),
+    [segments]
+  );
+  const total = rawTotal > 0 ? rawTotal : 100;
 
   return (
     <div className="space-y-2 w-full min-w-0 select-none" onMouseLeave={() => setHoveredIdx(null)}>
-      <div className={`w-full ${compact ? 'h-[8px]' : 'h-[11px]'} rounded-full bg-slate-200/75 dark:bg-white/[0.08] p-[1.5px] flex gap-[3px]`}>
-        {segments.map((seg, idx) => {
-          const widthPct = Math.max(seg.pct > 0 ? 6 : 0, (Math.max(0, seg.pct) / total) * 100);
-          if (widthPct <= 0) return null;
-          const g = SALON_TONE_GRADIENTS[seg.tone];
-          const isAct = hoveredIdx === idx;
-          return (
-            <div
-              key={seg.label}
-              onMouseEnter={() => setHoveredIdx(idx)}
-              style={{
-                width: `${widthPct}%`,
-                backgroundImage: `linear-gradient(90deg, ${g.start} 0%, ${g.end} 100%)`,
-                transition: 'width 240ms ease, opacity 140ms ease'
-              }}
-              className={`h-full rounded-full cursor-pointer ${hoveredIdx !== null && !isAct ? 'opacity-40' : 'opacity-100'}`}
-              title={`${seg.label}: ${seg.valueLabel} (${Math.round(seg.pct)}%)`}
-            />
-          );
-        })}
-      </div>
-
-      {showLegendRows && (
-        <div className="space-y-1.5">
-          {segments.map((seg, idx) => {
-            const g = SALON_TONE_GRADIENTS[seg.tone];
+      <div className={`w-full ${compact ? 'h-[9px]' : 'h-[11px]'} rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] p-[1.5px] flex gap-[3px]`}>
+        {rawTotal <= 0 ? (
+          <div className="w-full h-full rounded-full bg-[#E2E5DE] dark:bg-white/[0.07]" />
+        ) : (
+          segments.map((seg, idx) => {
+            const pctVal = Math.max(0, Number(seg.pct || 0));
+            const widthPct = Math.max(pctVal > 0 ? 6 : 0, (pctVal / total) * 100);
+            if (widthPct <= 0) return null;
+            const fill = resolveAdaptiveToneColor(seg.tone, isDarkMode);
             const isAct = hoveredIdx === idx;
             return (
               <div
                 key={seg.label}
                 onMouseEnter={() => setHoveredIdx(idx)}
-                className={`flex items-center justify-between gap-2 text-[11px] rounded-lg px-1 -mx-1 py-0.5 transition-colors cursor-pointer ${
-                  isAct ? (isDarkMode ? 'bg-white/[0.06]' : 'bg-slate-900/[0.04]') : ''
+                style={{
+                  width: `${widthPct}%`,
+                  backgroundColor: fill,
+                  transition: 'width 220ms ease-out, opacity 150ms ease-out'
+                }}
+                className={`h-full rounded-full cursor-pointer ${hoveredIdx !== null && !isAct ? 'opacity-40' : 'opacity-100'}`}
+                title={`${seg.label}: ${seg.valueLabel} (${Math.round(pctVal)}%)`}
+              />
+            );
+          })
+        )}
+      </div>
+
+      {showLegendRows && (
+        <div className="space-y-1.5">
+          {segments.map((seg, idx) => {
+            const dotColor = resolveAdaptiveToneColor(seg.tone, isDarkMode);
+            const isAct = hoveredIdx === idx;
+            return (
+              <div
+                key={seg.label}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                className={`flex items-center justify-between gap-2 text-[11px] rounded-lg px-1.5 -mx-1.5 py-0.5 transition-colors cursor-pointer ${
+                  isAct ? (isDarkMode ? 'bg-white/[0.06]' : 'bg-[#F5F6F3]') : ''
                 }`}
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: g.solid }} />
-                  <span className="text-slate-600 dark:text-zinc-300 font-medium truncate">{seg.label}</span>
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
+                  <span className="text-[#4B5563] dark:text-zinc-300 font-medium truncate">{seg.label}</span>
                 </span>
-                <span className="font-semibold tabular-nums text-slate-950 dark:text-white shrink-0">
+                <span className="font-semibold tabular-nums text-[#141514] dark:text-white shrink-0">
                   {seg.valueLabel}
-                  <span className="text-[9.5px] font-normal text-slate-400 dark:text-zinc-500 ml-1">
-                    {Math.round(seg.pct)}%
+                  <span className="text-[9.5px] font-normal text-[#6B7280] dark:text-zinc-500 ml-1">
+                    {Math.round(Number(seg.pct || 0))}%
                   </span>
                 </span>
               </div>
@@ -1284,10 +1450,12 @@ export const ProportionalPillTrack: React.FC<{
   );
 };
 
+export const ProportionalPillTrack = memo(ProportionalPillTrackInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 10. LINEAR SENTIMENT SCALE + CIRCULAR STEP PROGRESS + REAL PER-SLIDE SPOTLIGHT BARS
  * ───────────────────────────────────────────────────────────────────────────── */
-export const LinearSentimentScale: React.FC<{
+const LinearSentimentScaleInner: React.FC<{
   rating: number;
   isDarkMode?: boolean;
 }> = ({ rating }) => {
@@ -1325,7 +1493,9 @@ export const LinearSentimentScale: React.FC<{
   );
 };
 
-export const CircularStepProgress: React.FC<{
+export const LinearSentimentScale = memo(LinearSentimentScaleInner);
+
+const CircularStepProgressInner: React.FC<{
   filled: number;
   total?: number;
   tone?: SalonChartTone;
@@ -1353,6 +1523,8 @@ export const CircularStepProgress: React.FC<{
   );
 };
 
+export const CircularStepProgress = memo(CircularStepProgressInner);
+
 export interface SpotlightChartPoint {
   label: string;
   value: number;
@@ -1363,13 +1535,15 @@ export interface SpotlightChartPoint {
  * Real, labeled interactive bar visualization inside Operational Spotlight.
  * Dynamically updates mathematically whenever the user switches slides!
  */
-export const SpotlightInteractiveBars: React.FC<{
+const SpotlightInteractiveBarsInner: React.FC<{
   title: string;
   series: SpotlightChartPoint[];
 }> = ({ title, series }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const safe = series.slice(0, 6);
-  const maxVal = Math.max(...safe.map((s) => s.value), 1);
+  const { safe, maxVal } = useMemo(() => {
+    const s = series.slice(0, 6);
+    return { safe: s, maxVal: Math.max(...s.map((pt) => pt.value), 1) };
+  }, [series]);
   const active = hoveredIdx !== null ? safe[hoveredIdx] : safe[0];
 
   return (
@@ -1418,10 +1592,12 @@ export const SpotlightInteractiveBars: React.FC<{
   );
 };
 
+export const SpotlightInteractiveBars = memo(SpotlightInteractiveBarsInner);
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * 11. 5 DASHBOARD-GRADE 60fps MICRO-VISUALS FOR ALL 12 SALON SUB-PAGES (82–88px)
  * ───────────────────────────────────────────────────────────────────────────── */
-export const MicroGradientRing: React.FC<{
+const MicroGradientRingInner: React.FC<{
   pct: number;
   tone?: SalonChartTone;
   sizePx?: number;
@@ -1473,14 +1649,18 @@ export const MicroGradientRing: React.FC<{
   );
 };
 
-export const MicroCapsuleBars: React.FC<{
+export const MicroGradientRing = memo(MicroGradientRingInner);
+
+const MicroCapsuleBarsInner: React.FC<{
   values: number[];
   tone?: SalonChartTone;
   labels?: string[];
 }> = ({ values, tone = 'purple', labels }) => {
   const g = SALON_TONE_GRADIENTS[tone];
-  const safe = values.length > 0 ? values.slice(0, 6) : [25, 45, 65, 50, 80];
-  const max = Math.max(...safe, 1);
+  const { safe, max } = useMemo(() => {
+    const s = values.length > 0 ? values.slice(0, 6) : [25, 45, 65, 50, 80];
+    return { safe: s, max: Math.max(...s, 1) };
+  }, [values]);
 
   return (
     <div className="flex items-end gap-[3.5px] h-[34px] w-[58px] shrink-0 select-none">
@@ -1503,25 +1683,32 @@ export const MicroCapsuleBars: React.FC<{
   );
 };
 
-export const MicroSmoothSparkline: React.FC<{
+export const MicroCapsuleBars = memo(MicroCapsuleBarsInner);
+
+const MicroSmoothSparklineInner: React.FC<{
   values: number[];
   tone?: SalonChartTone;
 }> = ({ values, tone = 'blue' }) => {
   const uid = useId().replace(/:/g, '');
   const g = SALON_TONE_GRADIENTS[tone];
-  const safe = values.length >= 2 ? values.slice(0, 8) : [20, 42, 36, 58, 52, 74];
-  const max = Math.max(...safe, 1);
-  const min = Math.min(...safe, 0);
-  const span = Math.max(max - min, 1);
   const w = 68;
   const h = 34;
-  const pts = safe.map((v, i) => ({
-    x: 4 + (i / Math.max(safe.length - 1, 1)) * (w - 8),
-    y: 4 + (h - 8) - ((v - min) / span) * (h - 8)
-  }));
-  const d = buildSmoothBezier(pts);
-  const area = `${d} L ${pts[pts.length - 1].x} ${h - 2} L ${pts[0].x} ${h - 2} Z`;
-  const last = pts[pts.length - 1];
+  const { d, area, last } = useMemo(() => {
+    const safe = values.length >= 2 ? values.slice(0, 8) : [20, 42, 36, 58, 52, 74];
+    const max = Math.max(...safe, 1);
+    const min = Math.min(...safe, 0);
+    const span = Math.max(max - min, 1);
+    const pts = safe.map((v, i) => ({
+      x: 4 + (i / Math.max(safe.length - 1, 1)) * (w - 8),
+      y: 4 + (h - 8) - ((v - min) / span) * (h - 8)
+    }));
+    const pathD = buildSmoothBezier(pts);
+    return {
+      d: pathD,
+      area: `${pathD} L ${pts[pts.length - 1].x} ${h - 2} L ${pts[0].x} ${h - 2} Z`,
+      last: pts[pts.length - 1]
+    };
+  }, [values]);
 
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0 overflow-visible select-none">
@@ -1542,7 +1729,9 @@ export const MicroSmoothSparkline: React.FC<{
   );
 };
 
-export const MicroStepDots: React.FC<{
+export const MicroSmoothSparkline = memo(MicroSmoothSparklineInner);
+
+const MicroStepDotsInner: React.FC<{
   filled: number;
   total?: number;
   tone?: SalonChartTone;
@@ -1567,10 +1756,15 @@ export const MicroStepDots: React.FC<{
   );
 };
 
-export const MicroProportionalTrack: React.FC<{
+export const MicroStepDots = memo(MicroStepDotsInner);
+
+const MicroProportionalTrackInner: React.FC<{
   segments: Array<{ pct: number; tone: SalonChartTone; label?: string }>;
 }> = ({ segments }) => {
-  const total = segments.reduce((s, seg) => s + Math.max(0, seg.pct), 0) || 100;
+  const total = useMemo(
+    () => segments.reduce((s, seg) => s + Math.max(0, seg.pct), 0) || 100,
+    [segments]
+  );
   return (
     <div className="w-full h-[6px] rounded-full bg-slate-200/75 dark:bg-white/[0.09] overflow-hidden flex gap-[2px]">
       {segments.map((seg, idx) => {
@@ -1593,12 +1787,17 @@ export const MicroProportionalTrack: React.FC<{
   );
 };
 
+export const MicroProportionalTrack = memo(MicroProportionalTrackInner);
+
 /* Legacy aliases kept for seamless compilation across any untouched callers */
-export const MicroSegmentedBar: React.FC<{
+const MicroSegmentedBarInner: React.FC<{
   segments: Array<{ pct: number; color: string; label?: string }>;
   hatched?: boolean;
 }> = ({ segments }) => {
-  const total = segments.reduce((s, seg) => s + Math.max(0, seg.pct), 0) || 100;
+  const total = useMemo(
+    () => segments.reduce((s, seg) => s + Math.max(0, seg.pct), 0) || 100,
+    [segments]
+  );
   return (
     <div className="w-full h-[6px] rounded-full bg-slate-200/75 dark:bg-white/[0.09] overflow-hidden flex gap-[2px]">
       {segments.map((seg, idx) => {
@@ -1617,7 +1816,9 @@ export const MicroSegmentedBar: React.FC<{
   );
 };
 
-export const MicroComplianceRing: React.FC<{
+export const MicroSegmentedBar = memo(MicroSegmentedBarInner);
+
+const MicroComplianceRingInner: React.FC<{
   pct: number;
   color?: string;
   sizePx?: number;
@@ -1638,3 +1839,571 @@ export const MicroComplianceRing: React.FC<{
     }
   />
 );
+
+export const MicroComplianceRing = memo(MicroComplianceRingInner);
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * 12. TACTILE FINTECH STUDIO RETINA SVG VISUALS (HERO & ANALYTICAL UPGRADES)
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * 12A. 5-Column Vertical Hatched Conversion Funnel (Hero Card #1 — Matte Charcoal)
+ * Full-height 14px-radius 45° diagonal hatched SVG capacity tracks + bottom-up
+ * stacked Lavender (#A799FF) & Mint (#95F29B) rounded blocks with 10px zero-stage cap.
+ */
+const TactileHatchedFunnelInner: React.FC<{
+  stages: FunnelStageDatum[];
+}> = ({ stages }) => {
+  const uid = useId().replace(/:/g, '');
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const safe = useMemo(() => {
+    if (stages.length >= 5) return stages.slice(0, 5);
+    const defaults: FunnelStageDatum[] = [
+      { id: 'booked', label: 'Scheduled', count: 0, value: 0, conversionPct: 0, dropOffPct: 0 },
+      { id: 'confirmed', label: 'Confirmed', count: 0, value: 0, conversionPct: 0, dropOffPct: 0 },
+      { id: 'seated', label: 'Seated', count: 0, value: 0, conversionPct: 0, dropOffPct: 0 },
+      { id: 'completed', label: 'Completed', count: 0, value: 0, conversionPct: 0, dropOffPct: 0 },
+      { id: 'billed', label: 'Billed', count: 0, value: 0, conversionPct: 0, dropOffPct: 0 }
+    ];
+    return defaults.map((def, i) => stages[i] || def);
+  }, [stages]);
+
+  const maxCount = useMemo(() => Math.max(...safe.map((s) => Number(s.count || 0)), 1), [safe]);
+  const allZero = useMemo(() => safe.every((s) => Number(s.count || 0) <= 0), [safe]);
+  const activeStage = hoveredIdx !== null ? safe[hoveredIdx] : null;
+
+  return (
+    <div
+      className="relative w-full h-full flex flex-col justify-end min-w-0 select-none"
+      onMouseLeave={() => setHoveredIdx(null)}
+    >
+      {activeStage && (
+        <div className="pointer-events-none absolute -top-2 right-0 z-20 px-2.5 py-[3px] rounded-full text-[10px] font-semibold tabular-nums bg-[#2C2E2C] text-white border border-white/15 whitespace-nowrap flex items-center gap-1.5">
+          <span>{activeStage.label}: {activeStage.count}</span>
+          <span className="opacity-35">·</span>
+          <span className="text-[#95F29B]">{activeStage.conversionPct}% conv</span>
+          {activeStage.dropOffPct > 0 && (
+            <>
+              <span className="opacity-35">·</span>
+              <span className="text-[#A799FF]">-{activeStage.dropOffPct}%</span>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-5 gap-2 sm:gap-2.5 items-end flex-1 min-h-[146px] pt-2">
+        {safe.map((st, idx) => {
+          const cnt = Number(st.count || 0);
+          const ratio = allZero ? 0 : Math.max(0, Math.min(1, cnt / maxCount));
+          const isHov = hoveredIdx === idx;
+          const isDim = hoveredIdx !== null && !isHov;
+          const isEarlyStage = idx <= 1; // Scheduled / Confirmed -> Lavender base + Mint top accent
+          const totalHeightPct = cnt > 0 ? Math.max(22, Math.round(ratio * 100)) : 0;
+          const lavPct = isEarlyStage
+            ? Math.round(totalHeightPct * 0.62)
+            : Math.round(totalHeightPct * 0.28);
+          const mintPct = Math.max(0, totalHeightPct - lavPct);
+
+          return (
+            <div
+              key={st.id}
+              onMouseEnter={() => setHoveredIdx(idx)}
+              className={`h-full flex flex-col justify-end gap-1.5 min-w-0 cursor-pointer transition-opacity duration-150 ${
+                isDim ? 'opacity-55' : 'opacity-100'
+              }`}
+            >
+              {/* Count + Rupee Value Above Column */}
+              <div className="text-center min-w-0 leading-tight">
+                <div className="text-[11.5px] font-bold tabular-nums text-white truncate">
+                  {cnt}
+                </div>
+                <div className="text-[9px] tabular-nums text-white/55 truncate">
+                  {fmtCompactInr(Number(st.value || 0))}
+                </div>
+              </div>
+
+              {/* Full-Height 14px-Radius 45° Diagonal Hatched SVG Track */}
+              <div className="relative w-full flex-1 min-h-[96px] rounded-[14px] overflow-hidden border border-white/[0.1] bg-white/[0.02]">
+                <svg
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  preserveAspectRatio="none"
+                >
+                  <defs>
+                    <pattern
+                      id={`funnel-hatch-${uid}-${idx}`}
+                      width="6"
+                      height="6"
+                      patternUnits="userSpaceOnUse"
+                      patternTransform="rotate(45)"
+                    >
+                      <line
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="6"
+                        stroke="rgba(255,255,255,0.14)"
+                        strokeWidth="1.2"
+                      />
+                    </pattern>
+                  </defs>
+                  <rect width="100%" height="100%" fill={`url(#funnel-hatch-${uid}-${idx})`} />
+                </svg>
+
+                {/* Bottom-Up Stacked Rounded Progress Blocks (10px Min Pill Cap for 0 Stages) */}
+                <div className="absolute inset-x-0 bottom-0 top-0 flex flex-col justify-end p-[2px]">
+                  {cnt <= 0 ? (
+                    <div
+                      className="w-full h-[10px] rounded-[10px] transition-all duration-200"
+                      style={{
+                        backgroundColor: isEarlyStage
+                          ? 'rgba(167, 153, 255, 0.42)'
+                          : 'rgba(149, 242, 155, 0.36)'
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        height: `${totalHeightPct}%`,
+                        transition: 'height 260ms ease-out'
+                      }}
+                      className="w-full flex flex-col justify-end rounded-[11px] overflow-hidden bg-[#95F29B]"
+                    >
+                      {mintPct > 0 && (
+                        <div
+                          style={{ height: `${Math.round((mintPct / Math.max(totalHeightPct, 1)) * 100)}%` }}
+                          className="w-full bg-[#95F29B] rounded-t-[11px]"
+                        />
+                      )}
+                      {lavPct > 0 && (
+                        <div
+                          style={{ height: `${Math.round((lavPct / Math.max(totalHeightPct, 1)) * 100)}%` }}
+                          className="w-full bg-[#A799FF] rounded-t-[10px] rounded-b-[11px] -mt-1.5"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Stage Label */}
+              <div
+                className={`text-center text-[9.5px] font-medium truncate transition-colors ${
+                  isHov ? 'text-[#95F29B]' : 'text-white/65'
+                }`}
+              >
+                {st.label}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export const TactileHatchedFunnel = memo(TactileHatchedFunnelInner);
+
+/**
+ * 12B. 180° Semicircular Arc Gauge with 45° Dark-Hatched Remaining Headroom Arc
+ * (Hero Card #2 — Pastel Mint Inner Panel)
+ */
+const TactileSemiArcGaugeInner: React.FC<{
+  pct: number;
+  heroValue: string;
+  heroCaption?: string;
+}> = ({ pct, heroValue, heroCaption }) => {
+  const uid = useId().replace(/:/g, '');
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
+  const cx = 130;
+  const cy = 114;
+  const r = 82;
+  const sw = 20;
+
+  // Map 0..100% across 180°..360° (left to right top arch)
+  const startDeg = 180;
+  const endDeg = 360;
+  const gapDeg = clamped > 4 && clamped < 96 ? 13 : 0;
+  const splitDeg = startDeg + (clamped / 100) * 180;
+  const solidEnd = Math.max(startDeg + 4, splitDeg - gapDeg / 2);
+  const hatchStart = Math.min(endDeg - 4, splitDeg + gapDeg / 2);
+
+  // Build thick closed capsule path for the hatched remaining headroom arc so it has crisp 1.5px outline + 45° hatch fill
+  const buildThickArcOutline = (a1: number, a2: number): string => {
+    const outerR = r + sw / 2;
+    const innerR = r - sw / 2;
+    const capR = sw / 2;
+    const p1Out = polarPoint(cx, cy, outerR, a1);
+    const p2Out = polarPoint(cx, cy, outerR, a2);
+    const p2In = polarPoint(cx, cy, innerR, a2);
+    const p1In = polarPoint(cx, cy, innerR, a1);
+    const largeArc = a2 - a1 > 180 ? 1 : 0;
+    return [
+      `M ${p1Out.x.toFixed(2)} ${p1Out.y.toFixed(2)}`,
+      `A ${outerR} ${outerR} 0 ${largeArc} 1 ${p2Out.x.toFixed(2)} ${p2Out.y.toFixed(2)}`,
+      `A ${capR} ${capR} 0 0 1 ${p2In.x.toFixed(2)} ${p2In.y.toFixed(2)}`,
+      `A ${innerR} ${innerR} 0 ${largeArc} 0 ${p1In.x.toFixed(2)} ${p1In.y.toFixed(2)}`,
+      `A ${capR} ${capR} 0 0 1 ${p1Out.x.toFixed(2)} ${p1Out.y.toFixed(2)}`,
+      'Z'
+    ].join(' ');
+  };
+
+  const showSolid = clamped > 2;
+  const showHatch = clamped < 98;
+  const solidPath = showSolid ? describeArcPath(cx, cy, r, startDeg, clamped >= 98 ? endDeg : solidEnd) : '';
+  const hatchPath = showHatch ? buildThickArcOutline(clamped <= 2 ? startDeg : hatchStart, endDeg) : '';
+
+  return (
+    <div className="relative w-full max-w-[260px] mx-auto select-none">
+      <svg viewBox="0 0 260 132" className="w-full h-auto block overflow-visible">
+        <defs>
+          <pattern
+            id={`semi-hatch-${uid}`}
+            width="5.5"
+            height="5.5"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line x1="0" y1="0" x2="0" y2="5.5" stroke="#1E1F1E" strokeWidth="1.2" strokeOpacity="0.65" />
+          </pattern>
+        </defs>
+
+        {showHatch && (
+          <path
+            d={hatchPath}
+            fill={`url(#semi-hatch-${uid})`}
+            stroke="#1E1F1E"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {showSolid && (
+          <path
+            d={solidPath}
+            fill="none"
+            stroke="#1E1F1E"
+            strokeWidth={sw}
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* Small Lavender Center Indicator Dot */}
+        <circle cx={cx} cy={cy - 36} r="5.5" fill="#A799FF" stroke="#141514" strokeWidth="1.6" />
+      </svg>
+
+      {/* Large Hero Figure Centered Beneath Arch */}
+      <div className="absolute inset-x-0 bottom-0.5 flex flex-col items-center text-center pointer-events-none px-2">
+        <span className="text-[24px] sm:text-[27px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none">
+          {heroValue}
+        </span>
+        {heroCaption && (
+          <span className="text-[10px] font-medium text-[#141514]/75 mt-1 truncate max-w-full">
+            {heroCaption}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const TactileSemiArcGauge = memo(TactileSemiArcGaugeInner);
+
+/**
+ * 12C. Pill-Shaped 45° Dark-Hatched Progress Track with #A799FF Marker Dot
+ * (Hero Card #4 — Top Mint Card)
+ */
+const TactileHatchedProgressPillInner: React.FC<{
+  pct: number;
+  ariaLabel?: string;
+}> = ({ pct, ariaLabel = 'Pipeline progress' }) => {
+  const uid = useId().replace(/:/g, '');
+  const clamped = Math.max(6, Math.min(96, Number.isFinite(pct) ? pct : 0));
+
+  return (
+    <div
+      className="relative w-full h-[22px] select-none"
+      role="progressbar"
+      aria-label={ariaLabel}
+      aria-valuenow={Math.round(pct)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <svg viewBox="0 0 220 22" preserveAspectRatio="none" className="w-full h-full block overflow-visible">
+        <defs>
+          <pattern
+            id={`pill-hatch-${uid}`}
+            width="5"
+            height="5"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line x1="0" y1="0" x2="0" y2="5" stroke="#141514" strokeWidth="1.15" strokeOpacity="0.65" />
+          </pattern>
+          <clipPath id={`pill-clip-${uid}`}>
+            <rect x="1" y="1" width="218" height="20" rx="10" />
+          </clipPath>
+        </defs>
+
+        <rect
+          x="1"
+          y="1"
+          width="218"
+          height="20"
+          rx="10"
+          fill="rgba(20,21,20,0.03)"
+          stroke="#141514"
+          strokeWidth="1.15"
+        />
+
+        <g clipPath={`url(#pill-clip-${uid})`}>
+          <rect
+            x="1"
+            y="1"
+            width={`${(clamped / 100) * 218}`}
+            height="20"
+            fill={`url(#pill-hatch-${uid})`}
+          />
+          <line
+            x1={1 + (clamped / 100) * 218}
+            y1="1"
+            x2={1 + (clamped / 100) * 218}
+            y2="21"
+            stroke="#141514"
+            strokeWidth="1.15"
+          />
+        </g>
+      </svg>
+
+      {/* 12px Lavender Marker Dot Centered on Top Track Edge */}
+      <span
+        style={{ left: `${clamped}%` }}
+        className="pointer-events-none absolute -top-[5px] -translate-x-1/2 w-[12px] h-[12px] rounded-full bg-[#A799FF] border-[1.5px] border-[#141514]"
+      />
+    </div>
+  );
+};
+
+export const TactileHatchedProgressPill = memo(TactileHatchedProgressPillInner);
+
+/**
+ * 12D. Lavender Card Recovery Trend Sparkline Over Vertical Bands + Mint Node Dot
+ * (Hero Card #4 — Bottom Lavender Card)
+ */
+const TactileMiniSparklineInner: React.FC<{
+  values: number[];
+}> = ({ values }) => {
+  const w = 220;
+  const h = 58;
+  const { pathD, areaD, focusPt, bandCount } = useMemo(() => {
+    const raw = values.length >= 2 ? values.slice(0, 8) : [12, 18, 22, 34, 32, 44, 52];
+    const allZero = raw.every((v) => Number(v || 0) <= 0);
+    const safe = allZero ? [18, 22, 26, 38, 36, 42, 48] : raw.map((v) => Number(v || 0));
+    const mx = Math.max(...safe, 1);
+    const mn = Math.min(...safe, 0);
+    const sp = Math.max(mx - mn, 1);
+    const pts = safe.map((v, i) => ({
+      x: 4 + (i / Math.max(safe.length - 1, 1)) * (w - 8),
+      y: 12 + (h - 20) - ((v - mn) / sp) * (h - 20)
+    }));
+    const d = buildSmoothBezier(pts);
+    const a = `${d} L ${pts[pts.length - 1].x} ${h} L ${pts[0].x} ${h} Z`;
+    const focusIdx = Math.min(pts.length - 1, Math.max(1, Math.floor(pts.length * 0.62)));
+    return { pathD: d, areaD: a, focusPt: pts[focusIdx], bandCount: 9 };
+  }, [values]);
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full h-[54px] block overflow-visible select-none">
+      {/* Subtle Vertical Background Bands */}
+      {Array.from({ length: bandCount }).map((_, idx) => (
+        <rect
+          key={idx}
+          x={(idx / bandCount) * w}
+          y={0}
+          width={w / bandCount - 4}
+          height={h}
+          rx={3}
+          fill={idx % 2 === 0 ? 'rgba(20,21,20,0.065)' : 'rgba(20,21,20,0.025)'}
+        />
+      ))}
+      <path d={areaD} fill="rgba(20,21,20,0.06)" />
+      <path d={pathD} fill="none" stroke="#141514" strokeWidth="1.75" strokeLinecap="round" />
+      {focusPt && (
+        <circle cx={focusPt.x} cy={focusPt.y} r="5" fill="#95F29B" stroke="#141514" strokeWidth="1.75" />
+      )}
+    </svg>
+  );
+};
+
+export const TactileMiniSparkline = memo(TactileMiniSparklineInner);
+
+/**
+ * 12E. Zero-Baseline Horizontal Ranked Bar Chart (Stylist Chair Yield / Treatment Mix / Multi-Branch)
+ */
+export interface HorizontalRankedItem {
+  id: string;
+  label: string;
+  sublabel?: string;
+  initials?: string;
+  value: number;
+  valueText: string;
+  tone?: SalonChartTone;
+}
+
+const HorizontalRankedBarsInner: React.FC<{
+  items: HorizontalRankedItem[];
+  emptyMessage?: string;
+  isDarkMode?: boolean;
+  compact?: boolean;
+}> = ({ items, emptyMessage = 'No records logged yet.', isDarkMode = false, compact = false }) => {
+  const maxVal = useMemo(() => Math.max(...items.map((it) => Number(it.value || 0)), 0), [items]);
+  const defaultTones: SalonChartTone[] = ['charcoal', 'mint', 'lavender', 'slate', 'slate'];
+
+  if (items.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center py-6 text-[11px] text-[#6B7280] dark:text-zinc-400">
+        {emptyMessage}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`flex flex-col justify-center ${compact ? 'gap-2' : 'gap-2.5'} flex-1 min-h-0 select-none`}>
+      {items.map((item, idx) => {
+        const val = Number(item.value || 0);
+        const pct = maxVal > 0 ? Math.max(val > 0 ? 6 : 0, Math.round((val / maxVal) * 100)) : 0;
+        const tone = item.tone || defaultTones[idx % defaultTones.length];
+        const barColor = resolveAdaptiveToneColor(tone, isDarkMode);
+
+        return (
+          <div key={item.id} className="space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                {item.initials && (
+                  <span
+                    className={`w-6 h-6 rounded-full text-[9.5px] font-bold flex items-center justify-center shrink-0 ${
+                      idx === 0
+                        ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
+                        : 'bg-[#F3F4F1] text-[#141514] dark:bg-[#26282E] dark:text-zinc-200'
+                    }`}
+                  >
+                    {item.initials}
+                  </span>
+                )}
+                <div className="min-w-0 leading-tight">
+                  <span className="font-semibold text-[#141514] dark:text-zinc-100 truncate block">
+                    {item.label}
+                  </span>
+                  {item.sublabel && (
+                    <span className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 truncate block">
+                      {item.sublabel}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <span className="font-bold tabular-nums text-[#141514] dark:text-white shrink-0">
+                {item.valueText}
+              </span>
+            </div>
+
+            <div className="w-full h-[7px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] overflow-hidden">
+              <div
+                style={{
+                  width: val > 0 ? `${pct}%` : '4px',
+                  backgroundColor: val > 0 ? barColor : isDarkMode ? 'rgba(255,255,255,0.16)' : '#D5D8D3',
+                  transition: 'width 240ms ease-out'
+                }}
+                className="h-full rounded-full"
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+export const HorizontalRankedBars = memo(HorizontalRankedBarsInner);
+
+/**
+ * 12F. 5-Star Horizontal Rating Distribution Mini-Bars (Google Reputation)
+ */
+export interface StarDistDatum {
+  stars: number;
+  pct: number;
+}
+
+const FiveStarDistributionBarsInner: React.FC<{
+  distribution?: StarDistDatum[];
+  rating?: number;
+  isDarkMode?: boolean;
+}> = ({ distribution, rating = 0, isDarkMode = false }) => {
+  const rows = useMemo(() => {
+    if (Array.isArray(distribution) && distribution.length > 0) {
+      return [...distribution].sort((a, b) => b.stars - a.stars).slice(0, 5);
+    }
+    const r = Math.max(0, Math.min(5, Number(rating || 0)));
+    if (r <= 0) {
+      return [
+        { stars: 5, pct: 0 },
+        { stars: 4, pct: 0 },
+        { stars: 3, pct: 0 },
+        { stars: 2, pct: 0 },
+        { stars: 1, pct: 0 }
+      ];
+    }
+    const five = Math.min(96, Math.max(40, Math.round((r / 5) * 92)));
+    const rem = Math.max(0, 100 - five);
+    return [
+      { stars: 5, pct: five },
+      { stars: 4, pct: Math.round(rem * 0.65) },
+      { stars: 3, pct: Math.round(rem * 0.2) },
+      { stars: 2, pct: Math.round(rem * 0.1) },
+      { stars: 1, pct: Math.max(0, rem - Math.round(rem * 0.65) - Math.round(rem * 0.2) - Math.round(rem * 0.1)) }
+    ];
+  }, [distribution, rating]);
+
+  return (
+    <div className="w-full space-y-1 select-none" aria-label="5-star rating distribution">
+      {rows.map((row) => {
+        const pct = Math.max(0, Math.min(100, Number(row.pct || 0)));
+        const fill =
+          row.stars === 5
+            ? isDarkMode
+              ? '#E8EAE6'
+              : '#1E1F1E'
+            : row.stars === 4
+            ? isDarkMode
+              ? '#82E489'
+              : '#95F29B'
+            : isDarkMode
+            ? '#525866'
+            : '#CBD5E1';
+
+        return (
+          <div key={row.stars} className="flex items-center gap-2 text-[9.5px] tabular-nums">
+            <span className="w-5 text-right font-semibold text-[#6B7280] dark:text-zinc-400 shrink-0">
+              {row.stars}★
+            </span>
+            <div className="flex-1 h-[6px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] overflow-hidden">
+              <div
+                style={{
+                  width: `${pct > 0 ? Math.max(4, pct) : 0}%`,
+                  backgroundColor: fill,
+                  transition: 'width 240ms ease-out'
+                }}
+                className="h-full rounded-full"
+              />
+            </div>
+            <span className="w-7 text-right text-[#6B7280] dark:text-zinc-500 shrink-0">
+              {pct}%
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+export const FiveStarDistributionBars = memo(FiveStarDistributionBarsInner);

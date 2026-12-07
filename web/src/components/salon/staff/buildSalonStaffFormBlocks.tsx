@@ -27,10 +27,10 @@ import {
 import { StaffDocumentPreviewTarget } from './SalonDocumentPreviewModal';
 
 const SLATE_INPUT_CLASS =
-  'w-full h-9 px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white';
+  'w-full min-w-0 h-9 px-3 py-1.5 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white';
 
 const COMPACT_SLATE_INPUT_CLASS =
-  'w-full h-8 px-2.5 py-1 rounded-xl text-xs bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums';
+  'w-full min-w-0 h-8 px-2.5 py-1 rounded-xl text-base sm:text-xs bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums';
 
 const FALLBACK_SERVICE_CATEGORIES = [
   'Haircuts & Styling',
@@ -117,7 +117,7 @@ const SalonStaffCommissionRuleBuilder: React.FC<{
         </span>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_68px_auto] gap-1.5 items-center">
+      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_68px_auto] gap-1.5 items-stretch sm:items-center">
         <SalonSelect
           value={selectedValue}
           onChange={(e) => setSelectedValue(e.target.value)}
@@ -164,7 +164,7 @@ const SalonStaffCommissionRuleBuilder: React.FC<{
           type="button"
           onClick={handleAddRule}
           disabled={!selectedValue || draftRate.trim() === ''}
-          className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 disabled:opacity-45 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+          className="tahoe-touch-target min-h-[40px] sm:min-h-0 h-auto py-1.5 sm:py-0 sm:h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 disabled:opacity-45 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
         >
           <Plus className="w-3 h-3" />
           <span>Add</span>
@@ -189,7 +189,7 @@ const SalonStaffCommissionRuleBuilder: React.FC<{
                 type="button"
                 onClick={() => onRemoveRule(idx)}
                 aria-label={`Remove ${rule.targetName} rule`}
-                className="p-0.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                className="tahoe-touch-target w-6 h-6 sm:w-auto sm:h-auto inline-flex items-center justify-center p-0.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 transition cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -386,7 +386,7 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p1-gender-blood',
       pageGroup: 0,
       content: (
-        <div className="grid grid-cols-2 gap-2.5 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Gender
@@ -446,7 +446,7 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p1-emergency',
       pageGroup: 0,
       content: (
-        <div className="grid grid-cols-3 gap-2 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <div className="flex flex-col justify-end">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Emergency Contact
@@ -533,7 +533,7 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p2-employment-join',
       pageGroup: 1,
       content: (
-        <div className="grid grid-cols-2 gap-2.5 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Employment Type
@@ -590,8 +590,8 @@ export function buildSalonStaffFormBlocks(params: {
               {netHrs}h/day · {weeklyProjected}h/wk
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2 items-end">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+            <div className="min-w-0">
               <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                 Start Time
               </label>
@@ -600,7 +600,7 @@ export function buildSalonStaffFormBlocks(params: {
                 onValueChange={(val) => setFormData((p) => ({ ...p, shiftStart: val }))}
                 step={900}
                 aria-label="Shift start time"
-                className="w-full h-9 px-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                className="w-full min-w-0 h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
               />
             </div>
             <div>
@@ -644,8 +644,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p2-email-empcode',
       pageGroup: 1,
       content: (
-        <div className="grid grid-cols-3 gap-2 items-end">
-          <div className="col-span-2 flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+          <div className="sm:col-span-2 flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Work Email
             </label>
@@ -676,8 +676,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p2-specialties-break',
       pageGroup: 1,
       content: (
-        <div className="grid grid-cols-3 gap-2 items-end">
-          <div className="col-span-2 flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+          <div className="sm:col-span-2 flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Specialties (Comma Separated)
             </label>
@@ -717,8 +717,8 @@ export function buildSalonStaffFormBlocks(params: {
       pageGroup: 2,
       pageTitle: 'Salary, Bank & KYC',
       content: (
-        <div className="grid grid-cols-2 gap-2.5 items-end">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div className="min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Monthly Gross (₹)
             </label>
@@ -801,12 +801,12 @@ export function buildSalonStaffFormBlocks(params: {
             <button
               type="button"
               onClick={applyStandardSplit}
-              className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline shrink-0 cursor-pointer"
+              className="tahoe-touch-target text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline shrink-0 cursor-pointer"
             >
               {isBasicBelowFloor ? 'Apply 50%' : '50/30/20'}
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-2 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
             <div>
               <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                 Basic Wage (₹)
@@ -854,8 +854,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p3-bank-ifsc',
       pageGroup: 2,
       content: (
-        <div className="grid grid-cols-2 gap-2.5 items-end">
-          <div className="flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div className="flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Bank Name
             </label>
@@ -888,8 +888,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p3-account-upi',
       pageGroup: 2,
       content: (
-        <div className="grid grid-cols-2 gap-2.5 items-end">
-          <div className="flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div className="flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Account Number
             </label>
@@ -920,8 +920,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p3-aadhaar-pan',
       pageGroup: 2,
       content: (
-        <div className="grid grid-cols-2 gap-2.5 items-end">
-          <div className="flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div className="flex flex-col justify-end min-w-0">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Aadhaar Number *
             </label>
@@ -961,7 +961,7 @@ export function buildSalonStaffFormBlocks(params: {
       pageGroup: 3,
       pageTitle: 'Tax, Leaves & Docs',
       content: (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 sm:grid-cols-4 gap-2 items-end">
           <div>
             <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Prof. Tax (₹)
@@ -1024,8 +1024,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p4-leaves',
       pageGroup: 3,
       content: (
-        <div className="grid grid-cols-3 gap-2 items-end">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+          <div className="min-w-0">
             <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
               Earned Leave / Yr
             </label>
@@ -1074,8 +1074,8 @@ export function buildSalonStaffFormBlocks(params: {
       id: 'staff-p4-salon-background',
       pageGroup: 3,
       content: (
-        <div className="grid grid-cols-3 gap-2 items-end">
-          <div className="flex flex-col justify-end">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+          <div className="flex flex-col justify-end min-w-0">
             <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Academy / Cert
             </label>
@@ -1131,7 +1131,7 @@ export function buildSalonStaffFormBlocks(params: {
               Upload &amp; preview inline
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {DOC_SLOT_DEFINITIONS.map((slot) => {
               const doc = formData.documents?.[slot.key];
               const hasDoc = Boolean(doc?.fileName);
@@ -1165,7 +1165,7 @@ export function buildSalonStaffFormBlocks(params: {
                         }
                         aria-label={`Preview ${slot.label}`}
                         data-tahoe-tooltip="Preview Document"
-                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                        className="tahoe-touch-target w-8 h-8 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
                       >
                         <FileSearch className="w-3.5 h-3.5" />
                       </button>
@@ -1173,7 +1173,7 @@ export function buildSalonStaffFormBlocks(params: {
                     <label
                       aria-label={hasDoc ? `Replace ${slot.label}` : `Upload ${slot.label}`}
                       data-tahoe-tooltip={hasDoc ? 'Replace File' : 'Upload File'}
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.1] transition cursor-pointer"
+                      className="tahoe-touch-target w-8 h-8 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.1] transition cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <input

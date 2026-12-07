@@ -825,8 +825,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     isRightInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 240,
+    gridCardHeight: 255,
+    mobileCardHeight: 140,
     maxGridCols: 4,
+    containerRef: staffCanvasRef,
+    gridBreakpoints: [
+      { minWidth: 520, cols: 2 },
+      { minWidth: 860, cols: 3 },
+      { minWidth: 1180, cols: 4 },
+    ],
+    layoutKey: activeTab,
   });
 
   useSalonAnchorPage({
@@ -1694,7 +1702,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     </p>
                   </div>
                 ) : rosterViewMode === 'atlas' ? (
-                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonSemanticAtlas
                       layoutId="salon-staff-atlas"
                       domainLabel="Role"
@@ -1736,7 +1744,146 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     />
                   </div>
                 ) : rosterViewMode === 'table' ? (
-                  <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                  <div ref={staffCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
+                    <div className="md:hidden space-y-2 pb-2">
+                      {paginatedStaff.map((st) => {
+                        const isPresent = st.status === 'available' || st.status === 'in_chair';
+                        const floorMeta = getFloorStatusDisplay(st.status);
+                        const kycOk = isStaffKycVerified(st);
+                        const earnedLeft = Math.max(0, (st.leaveLedger?.earnedTotal ?? 15) - (st.leaveLedger?.earnedUsed ?? 0));
+                        const casualLeft = Math.max(0, (st.leaveLedger?.casualTotal ?? 12) - (st.leaveLedger?.casualUsed ?? 0));
+                        const isSelected = selectedStaff?._id === st._id && panelMode !== null;
+
+                        return (
+                          <div
+                            key={`mob-staff-${st._id}`}
+                            onClick={() => handleOpenDossier(st)}
+                            className={`p-3 rounded-2xl salon-tahoe-grid-card space-y-2.5 cursor-pointer ${
+                              isSelected
+                                ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                                : ''
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
+                                  <Image
+                                    src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
+                                    alt={st.name}
+                                    width={36}
+                                    height={36}
+                                    unoptimized
+                                    className="w-9 h-9 rounded-xl object-cover shrink-0 border border-slate-200/80 dark:border-white/10"
+                                  />
+                                ) : (
+                                  <div
+                                    className={`w-9 h-9 rounded-xl ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-xs flex items-center justify-center shrink-0`}
+                                  >
+                                    {st.name
+                                      .split(' ')
+                                      .map((p) => p[0])
+                                      .join('')
+                                      .slice(0, 2)}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                    {st.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words">
+                                    {st.role} · {st.phone}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className={`inline-flex items-center justify-center text-[10px] font-semibold px-2 py-0.5 rounded-lg border shrink-0 ${floorMeta.badgeClass}`}
+                              >
+                                {floorMeta.shimmer ? (
+                                  <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
+                                ) : (
+                                  floorMeta.label
+                                )}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5 text-[11px] tabular-nums salon-tahoe-inset-well p-2.5 rounded-xl">
+                              <div>
+                                <span className="text-slate-500">Station:</span>{' '}
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                                  {st.chairNumber} ({st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'})
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Salary:</span>{' '}
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                                  ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500">KYC:</span>{' '}
+                                <span className={`font-semibold ${kycOk ? 'text-emerald-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                                  {kycOk ? 'Verified' : 'Pending'}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Leaves:</span>{' '}
+                                <span className="font-medium text-slate-700 dark:text-zinc-300">
+                                  EL {earnedLeft} · CL {casualLeft}
+                                </span>
+                              </div>
+                            </div>
+                            <div
+                              className="flex flex-wrap items-center justify-between gap-2 pt-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {isPresent ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClockOut(st._id, st.name)}
+                                  className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] cursor-pointer"
+                                >
+                                  Clock Out
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClockIn(st._id, st.name)}
+                                  className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-teal-700 text-white cursor-pointer"
+                                >
+                                  Clock In
+                                </button>
+                              )}
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDossier(st)}
+                                  aria-label={`View dossier for ${st.name}`}
+                                  className="tahoe-touch-target relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                                >
+                                  <ListChecks className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEdit(st)}
+                                  aria-label={`Edit ${st.name}`}
+                                  className="tahoe-touch-target relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                                >
+                                  <Edit2 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
+                                  aria-label={`Remove ${st.name}`}
+                                  className="tahoe-touch-target relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                                >
+                                  <TrashIcon className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                     <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -1873,7 +2020,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       onClick={() => handleOpenDossier(st)}
                                       data-tahoe-tooltip="View Staff Dossier"
                                       aria-label={`View dossier for ${st.name}`}
-                                      className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                     >
                                       <ListChecks className="w-3.5 h-3.5" />
                                     </button>
@@ -1881,7 +2028,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockOut(st._id, st.name)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
+                                        className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                       >
                                         Clock Out
                                       </button>
@@ -1889,7 +2036,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockIn(st._id, st.name)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
+                                        className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                       >
                                         Clock In
                                       </button>
@@ -1899,7 +2046,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       onClick={() => handleOpenEdit(st)}
                                       data-tahoe-tooltip="Edit Profile"
                                       aria-label={`Edit ${st.name}`}
-                                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                     >
                                       <Edit2 className="w-3.5 h-3.5" />
                                     </button>
@@ -1908,7 +2055,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
                                       data-tahoe-tooltip="Remove Stylist"
                                       aria-label={`Remove ${st.name}`}
-                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
                                     >
                                       <TrashIcon className="w-3.5 h-3.5" />
                                     </button>
@@ -1921,10 +2068,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       </table>
                     </div>
                   </div>
+                  </div>
                 ) : (
-                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonZoomCanvas modeKey="staff-roster-grid">
-                    <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3.5">
+                    <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3">
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);
@@ -1938,7 +2086,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <div
                             key={st._id}
                             onClick={() => handleOpenDossier(st)}
-                            className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
+                            className={`p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
                               isSelected
                                 ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
                                 : ''
@@ -1987,7 +2135,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 </span>
                               </div>
 
-                              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] salon-tahoe-inset-well p-2.5 rounded-xl tabular-nums">
+                              <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] salon-tahoe-inset-well p-2 rounded-xl tabular-nums">
                                 <div>
                                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Station &amp; Off</span>
                                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words block">
@@ -2028,7 +2176,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               </div>
 
                               {st.specialties && st.specialties.length > 0 && (
-                                <div className="mt-2 max-h-14 overflow-y-auto overscroll-contain scrollbar-none flex items-center gap-1 flex-wrap">
+                                <div className="mt-1.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none flex items-center gap-1 flex-wrap">
                                   {st.specialties.slice(0, 4).map((spec, i) => (
                                     <span
                                       key={i}
@@ -2042,7 +2190,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             </div>
 
                             <div
-                              className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
+                              className="mt-auto pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <div className="flex items-center gap-1">
@@ -2050,7 +2198,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleClockOut(st._id, st.name)}
-                                    className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
+                                    className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                   >
                                     Clock Out
                                   </button>
@@ -2058,7 +2206,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleClockIn(st._id, st.name)}
-                                    className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
+                                    className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                   >
                                     Clock In
                                   </button>
@@ -2071,7 +2219,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={() => handleOpenDossier(st)}
                                   data-tahoe-tooltip="View Staff Dossier"
                                   aria-label={`View dossier for ${st.name}`}
-                                  className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <ListChecks className="w-3.5 h-3.5" />
                                 </button>
@@ -2080,7 +2228,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={() => handleOpenEdit(st)}
                                   data-tahoe-tooltip="Edit Profile"
                                   aria-label={`Edit ${st.name}`}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
@@ -2089,7 +2237,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
                                   data-tahoe-tooltip="Remove Stylist"
                                   aria-label={`Remove ${st.name}`}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
                                 >
                                   <TrashIcon className="w-3.5 h-3.5" />
                                 </button>
@@ -2107,8 +2255,130 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
             {/* TAB 2: ATTENDANCE, SHIFTS & LEAVE LEDGER */}
             {activeTab === 'attendance' && (
-              <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-                <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+              <div ref={staffCanvasRef} className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+                <div className="md:hidden space-y-2 pb-2">
+                  {filteredAttendance.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
+                      No attendance records match the selected date or filters
+                    </div>
+                  ) : (
+                    paginatedAttendance.map((rec) => {
+                      const isOff =
+                        rec.status === 'Absent' ||
+                        rec.status === 'On_Leave' ||
+                        rec.status === 'Weekly_Off';
+                      const checkInFormatted =
+                        !isOff && rec.checkInTime
+                          ? new Date(rec.checkInTime).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '-';
+                      const checkOutFormatted = isOff
+                        ? '-'
+                        : rec.checkOutTime
+                        ? new Date(rec.checkOutTime).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : rec.checkInTime
+                        ? 'In Progress'
+                        : '-';
+                      const effectiveHours = isOff ? 0 : Number(rec.workingHours || 0);
+                      const overtimeHrs = isOff
+                        ? 0
+                        : Number(rec.overtimeHours ?? Math.max(0, Math.round((effectiveHours - 9) * 10) / 10));
+                      const statusMeta = getAttendanceStatusDisplay(rec.status, rec.leaveType);
+
+                      return (
+                        <div
+                          key={`mob-att-${rec._id}`}
+                          onClick={() => handleOpenAttendanceInspector(rec)}
+                          className="p-3 rounded-2xl salon-tahoe-grid-card space-y-2.5 cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words">
+                                {rec.staffName}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {rec.staffRole || 'Stylist'} · {formatIsoToDisplay(rec.date)}
+                              </div>
+                            </div>
+                            <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                              <SalonSelect
+                                value={rec.status}
+                                onChange={(e) =>
+                                  handleUpdateAttendanceStatus(
+                                    rec,
+                                    e.target.value as SalonAttendanceStatus
+                                  )
+                                }
+                                className={`text-[10.5px] font-bold px-2.5 py-1.5 min-h-[38px] rounded-xl border cursor-pointer ${statusMeta.badgeClass}`}
+                              >
+                                <option value="Present">Present</option>
+                                <option value="Late">Late</option>
+                                <option value="Half_Day">Half Day</option>
+                                <option value="On_Leave">
+                                  {rec.leaveType ? `On Leave (${rec.leaveType})` : 'On Leave'}
+                                </option>
+                                <option value="Weekly_Off">Weekly Off</option>
+                                <option value="Absent">Absent</option>
+                              </SalonSelect>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5 text-[11px] tabular-nums salon-tahoe-inset-well p-2.5 rounded-xl">
+                            <div>
+                              <span className="text-slate-500">Check-In:</span>{' '}
+                              <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkInFormatted}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500">Check-Out:</span>{' '}
+                              <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkOutFormatted}</span>
+                            </div>
+                            <div className="min-[340px]:col-span-2">
+                              <span className="text-slate-500">Hours:</span>{' '}
+                              <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                                {effectiveHours.toFixed(1)} hrs{overtimeHrs > 0 ? ` (+${overtimeHrs}h OT)` : ''}
+                              </span>
+                            </div>
+                          </div>
+                          <div
+                            className="flex items-center justify-end gap-2 pt-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAttendanceInspector(rec)}
+                              className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-white/85 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <ListChecks className="w-3.5 h-3.5" />
+                              <span>Timecard</span>
+                            </button>
+                            {isOff || !rec.checkInTime || Boolean(rec.checkOutTime) ? (
+                              <button
+                                type="button"
+                                onClick={() => handleClockIn(rec.staffId, rec.staffName, rec.date)}
+                                className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-emerald-600 text-white cursor-pointer"
+                              >
+                                {rec.checkOutTime ? 'Re-Clock In' : 'Clock In'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleClockOut(rec.staffId, rec.staffName, rec.date)}
+                                className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-slate-800 text-white cursor-pointer"
+                              >
+                                Clock Out
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                   <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -2226,7 +2496,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                         e.target.value as SalonAttendanceStatus
                                       )
                                     }
-                                    className={`text-[10.5px] font-bold px-2 py-1 min-h-[28px] rounded-lg border cursor-pointer mx-auto ${statusMeta.badgeClass}`}
+                                    className={`text-[10.5px] font-bold px-2 py-1 min-h-[28px] [@media(pointer:coarse)]:min-h-[38px] rounded-lg border cursor-pointer mx-auto ${statusMeta.badgeClass}`}
                                   >
                                     <option value="Present">Present</option>
                                     <option value="Late">Late</option>
@@ -2248,7 +2518,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       onClick={() => handleOpenAttendanceInspector(rec)}
                                       data-tahoe-tooltip="Edit Timecard & Leave Ledger"
                                       aria-label={`Inspect timecard for ${rec.staffName}`}
-                                      className="p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
                                     >
                                       <ListChecks className="w-3.5 h-3.5" />
                                     </button>
@@ -2256,7 +2526,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockIn(rec.staffId, rec.staffName, rec.date)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60 transition cursor-pointer"
+                                        className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60 transition cursor-pointer"
                                       >
                                         {rec.checkOutTime ? 'Re-Clock In' : 'Clock In'}
                                       </button>
@@ -2264,7 +2534,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockOut(rec.staffId, rec.staffName, rec.date)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 dark:bg-[#22242c] dark:text-slate-300 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                                        className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 dark:bg-[#22242c] dark:text-slate-300 dark:hover:bg-rose-950/50 transition cursor-pointer"
                                       >
                                         Clock Out
                                       </button>

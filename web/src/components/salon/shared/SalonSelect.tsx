@@ -115,7 +115,7 @@ function normalizeTriggerClass(cls?: string, isOpen = false): string {
   const focusClasses = isOpen
     ? 'ring-1 ring-slate-400 dark:ring-slate-500'
     : 'focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500';
-  return `${needsFlex ? 'inline-flex ' : ''}flex-nowrap items-center justify-between gap-2 overflow-hidden text-left select-none ${base} ${focusClasses}`.trim();
+  return `${needsFlex ? 'inline-flex ' : ''}flex-nowrap items-center justify-between gap-2 overflow-hidden text-left select-none [@media(pointer:coarse)]:min-h-[44px] ${base} ${focusClasses}`.trim();
 }
 
 export const SalonSelect: React.FC<SalonSelectProps> = ({
@@ -174,7 +174,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
 
   const computeAlignedLeft = useCallback((rect: DOMRect, menuWidth: number) => {
     const margin = 12;
-    const vw = window.innerWidth;
+    const vw = window.visualViewport?.width || window.innerWidth;
     if (rect.left + menuWidth <= vw - margin) {
       return Math.max(margin, rect.left);
     }
@@ -189,17 +189,19 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     const btn = triggerRef.current;
     if (!btn || typeof window === 'undefined') return;
     const rect = btn.getBoundingClientRect();
+    const vvH = window.visualViewport?.height || window.innerHeight;
+    const vvW = window.visualViewport?.width || window.innerWidth;
 
     const groupCount = new Set(options.map((o) => o.group).filter(Boolean)).size;
     const estHeight = Math.min(340, options.length * 34 + groupCount * 28 + 16);
-    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceBelow = vvH - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
     const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(160, Math.min(340, openUp ? spaceAbove : spaceBelow));
+    const maxHeight = Math.max(120, Math.min(340, openUp ? spaceAbove : spaceBelow));
 
     // Allow the menu to expand wider than narrow triggers so option labels fit cleanly;
     // cap generously (460px or trigger width) and wrap paragraph-length options neatly.
-    const viewportMax = Math.max(220, window.innerWidth - 24);
+    const viewportMax = Math.max(200, vvW - 24);
     const minWidth = Math.min(viewportMax, Math.max(rect.width, 190));
     const maxWidth = Math.min(viewportMax, Math.max(460, rect.width));
 
@@ -237,10 +239,11 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     const triggerRect = triggerRef.current.getBoundingClientRect();
     const menuRect = menuRef.current.getBoundingClientRect();
     const nextLeft = computeAlignedLeft(triggerRect, menuRect.width);
-    const spaceBelow = window.innerHeight - triggerRect.bottom - 12;
+    const vvH = window.visualViewport?.height || window.innerHeight;
+    const spaceBelow = vvH - triggerRect.bottom - 12;
     const spaceAbove = triggerRect.top - 12;
     const shouldOpenUp = spaceBelow < menuRect.height && spaceAbove > spaceBelow;
-    const nextMaxHeight = Math.max(160, Math.min(340, shouldOpenUp ? spaceAbove : spaceBelow));
+    const nextMaxHeight = Math.max(120, Math.min(340, shouldOpenUp ? spaceAbove : spaceBelow));
 
     if (
       Math.abs(nextLeft - menuPosition.left) >= 1 ||
@@ -572,7 +575,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                   if (!option.disabled) setHighlightedIdx(index);
                 }}
                 onClick={() => commitSelection(option)}
-                className={`w-full flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-xs leading-snug text-left transition-colors select-none ${
+                className={`w-full [@media(pointer:coarse)]:min-h-[44px] flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-xs leading-snug text-left transition-colors select-none ${
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
                     : effectiveHoverTone === 'mint'

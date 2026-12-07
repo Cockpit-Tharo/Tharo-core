@@ -280,6 +280,9 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   } fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0`}
               >
                 <motion.div
+                  data-adaptive-right-inspector="true"
+                  data-inspector-mode="sheet"
+                  data-salon-os-sheet={workspaceId === 'salon-os-workspace' ? 'true' : undefined}
                   data-paged-form-root="true"
                   initial={{ y: '100%' }}
                   animate={{ y: 0 }}
@@ -296,13 +299,13 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className={`w-full h-fit max-h-[86dvh] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none ${
+                  className={`w-full md:max-w-[540px] md:mx-auto h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-1rem)] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none ${
                     surface === 'glass'
                       ? 'salon-tahoe-drawer-glass'
                       : surface === 'slate'
                       ? 'bg-[#f4f6fa]/97 dark:bg-[#14151a]/97 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl'
                       : 'bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl'
-                    } overflow-hidden pb-[env(safe-area-inset-bottom)]`}
+                    } overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]`}
                 >
                   {/* Apple HIG Sheet Grabber */}
                   <div
@@ -312,7 +315,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   >
                     <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
                   </div>
-                  <div className="flex flex-col flex-initial min-h-0 max-h-[calc(86dvh-1.75rem)] overflow-hidden">
+                  <div className="flex flex-col flex-initial min-h-0 max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2.75rem)] overflow-hidden">
                     {children}
                   </div>
                 </motion.div>

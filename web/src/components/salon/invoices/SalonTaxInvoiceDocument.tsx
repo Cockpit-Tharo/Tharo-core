@@ -554,7 +554,7 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
   const padY = compact ? 'py-3' : 'py-4';
 
   return (
-    <div className="rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/90 dark:border-white/10 shadow-2xs overflow-hidden text-xs text-slate-800 dark:text-slate-200">
+    <div className="w-full max-w-[794px] mx-auto salon-print-sheet @container rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/90 dark:border-white/10 shadow-2xs overflow-hidden text-xs text-slate-800 dark:text-slate-200">
       {/* ── TOP LETTERHEAD BAND ── */}
       <div
         className={`${padX} ${padY} bg-slate-50/90 dark:bg-white/[0.03] border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-start justify-between gap-3`}
@@ -598,7 +598,7 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
           )}
         </div>
 
-        <div className="text-right shrink-0 space-y-1">
+        <div className="text-left sm:text-right shrink-0 space-y-1 max-w-full">
           <div className="text-[10px] font-bold tracking-[0.12em] text-teal-700 dark:text-teal-400">
             {isTaxInvoice ? 'TAX INVOICE' : 'INVOICE'}
           </div>
@@ -686,8 +686,58 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
         </div>
       </div>
 
+      {/* ── ITEMIZED LINE ITEMS: COMPACT PHONE CARDS (< 420px) + TABLE (>= 420px & PRINT) ── */}
+      <div className="@[420px]:hidden print:hidden divide-y divide-slate-100 dark:divide-white/[0.06] border-b border-slate-200/80 dark:border-white/10">
+        {(invoice.lineItems || []).map((item, idx) => {
+          const qty = Math.max(1, Number(item.quantity) || 1);
+          const isPkg = item.itemType === 'package';
+          const isProd = item.itemType === 'product';
+          const hsnSac = item.hsnSac || (isProd ? '3305' : '999721');
+
+          return (
+            <div key={`card_${item.id || `${item.itemId}_${idx}`}`} className={`${padX} py-2.5 space-y-1 text-[11px]`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                  {isPkg ? (
+                    <Gift className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  ) : isProd ? (
+                    <Package className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                      {idx + 1}. {item.name}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug mt-0.5">
+                      <span>{isPkg ? 'Package' : isProd ? 'Retail' : 'Service'}</span>
+                      {isPkg && item.sessionsCount ? (
+                        <span className="tabular-nums">
+                          {' '}
+                          · {item.sessionsCount * qty} sessions · {item.validityDays || 90}d validity
+                        </span>
+                      ) : null}
+                      {item.staffName ? <span> · {item.staffName}</span> : null}
+                      <span className="tabular-nums"> · {isProd ? 'HSN' : 'SAC'} {hsnSac}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right tabular-nums shrink-0">
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    {formatInrCurrency(Number(item.totalPrice || 0))}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {qty} × {formatInrCurrency(Number(item.unitPrice || 0))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       {/* ── ITEMIZED LINE ITEMS TABLE ── */}
-      <div className="overflow-x-auto border-b border-slate-200/80 dark:border-white/10">
+      <div className="hidden @[420px]:block print:block overflow-x-auto border-b border-slate-200/80 dark:border-white/10">
         <table className="w-full text-left border-collapse text-[11px]">
           <thead>
             <tr className="bg-slate-50/80 dark:bg-white/[0.03] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSelect } from '../shared/SalonSelect';
+import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import {
   SalonValidationPopover,
   SalonValidationError,
@@ -70,6 +71,7 @@ interface SalonPublicBookingPageProps {
 }
 
 export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: SalonPublicBookingPageProps) {
+  useMobileKeyboardViewport();
   const [salonName, setSalonName] = useState('Tharo Salon & Spa');
   const [workingHours, setWorkingHours] = useState('09:00 - 20:00 (Asia/Kolkata)');
   const [businessHours, setBusinessHours] = useState<{ start: string; end: string; timezone?: string }>({
@@ -371,6 +373,19 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
 
   const minBookingDate = hasAnyOpenSlotToday ? todayIso : tomorrowIso;
 
+  const selectedStylistBusyIntervals = useMemo(() => {
+    if (!selectedStylist) return [];
+    const intervals: Array<{ start: number; end: number }> = [];
+    for (const b of bookedSlots) {
+      if (b.stylistName !== selectedStylist || b.status === 'cancelled') continue;
+      const d = new Date(b.scheduledTime);
+      const bStart = d.getHours() * 60 + d.getMinutes();
+      const bEnd = bStart + (Number(b.durationMinutes) || 45);
+      intervals.push({ start: bStart, end: bEnd });
+    }
+    return intervals;
+  }, [bookedSlots, selectedStylist]);
+
   const isPublicIntervalBlocked = (startMin: number, durationMin: number = activeDuration) => {
     if (isClosedDate) return true;
     if (selectedDate < todayIso) return true;
@@ -384,13 +399,9 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
       if (wEnd > wStart && startMin < wEnd && endMin > wStart) return true;
     }
     if (!selectedStylist) return false;
-    return bookedSlots.some(b => {
-      if (b.stylistName !== selectedStylist || b.status === 'cancelled') return false;
-      const d = new Date(b.scheduledTime);
-      const bStart = d.getHours() * 60 + d.getMinutes();
-      const bEnd = bStart + (Number(b.durationMinutes) || 45);
-      return startMin < bEnd && endMin > bStart;
-    });
+    return selectedStylistBusyIntervals.some(
+      (b) => startMin < b.end && endMin > b.start
+    );
   };
 
   const checkHourBusy = (hour: number) =>
@@ -551,24 +562,24 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
   const hasAnyOpenSlotForSelection = !isClosedDate && !isSelectedStylistAbsent && operatingHours.some(h => !checkHourBusy(h));
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 py-8 px-4">
+    <div className="public-scroll-page min-h-[100dvh] bg-slate-50 text-slate-900 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(max(1.5rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:py-8 sm:px-4">
       <div className="max-w-xl mx-auto space-y-4">
         {/* Salon Header */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
               <Scissors className="w-5 h-5" />
             </div>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900">{salonName}</h1>
-              <p className="text-xs text-slate-500">{workingHours}</p>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 break-words leading-snug">{salonName}</h1>
+              <p className="text-xs text-slate-500 break-words">{workingHours}</p>
             </div>
           </div>
           {loading && <RefreshCw className="w-4 h-4 text-slate-400 animate-spin shrink-0" />}
         </div>
 
         {waitlistConfirmation ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4 text-center">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
               <Clock className="w-6 h-6" />
             </div>
@@ -581,11 +592,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               </p>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-left text-xs space-y-2">
-              <div className="flex justify-between"><span className="text-slate-500">Client</span><span className="font-bold">{waitlistConfirmation.clientName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Service</span><span className="font-bold">{waitlistConfirmation.serviceName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Preferred Stylist</span><span className="font-bold">{waitlistConfirmation.stylistName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Requested Date</span><span className="tabular-nums font-bold">{waitlistConfirmation.requestedDate}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Time Window</span><span className="font-bold">{waitlistConfirmation.preferredTime}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Client</span><span className="font-bold text-right min-w-0 break-words">{waitlistConfirmation.clientName}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Service</span><span className="font-bold text-right min-w-0 break-words">{waitlistConfirmation.serviceName}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Preferred Stylist</span><span className="font-bold text-right min-w-0 break-words">{waitlistConfirmation.stylistName}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Requested Date</span><span className="tabular-nums font-bold text-right">{waitlistConfirmation.requestedDate}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Time Window</span><span className="font-bold text-right min-w-0 break-words">{waitlistConfirmation.preferredTime}</span></div>
             </div>
             <button
               type="button"
@@ -593,13 +604,13 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 setWaitlistConfirmation(null);
                 setShowWaitlistForm(false);
               }}
-              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              className="tahoe-touch-target relative min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
             >
               Back to Slot Availability
             </button>
           </div>
         ) : confirmedAppt ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4 text-center">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" />
             </div>
@@ -610,16 +621,16 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               </p>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-left text-xs space-y-2">
-              <div className="flex justify-between"><span className="text-slate-500">Client</span><span className="font-bold">{confirmedAppt.clientName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Service</span><span className="font-bold">{confirmedAppt.serviceName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Stylist</span><span className="font-bold">{confirmedAppt.stylistName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Date & Time</span><span className="tabular-nums font-bold">{confirmedAppt.date} · {confirmedAppt.timeStr}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Total</span><span className="tabular-nums font-bold">₹{confirmedAppt.price}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Client</span><span className="font-bold text-right min-w-0 break-words">{confirmedAppt.clientName}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Service</span><span className="font-bold text-right min-w-0 break-words">{confirmedAppt.serviceName}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Stylist</span><span className="font-bold text-right min-w-0 break-words">{confirmedAppt.stylistName}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Date & Time</span><span className="tabular-nums font-bold text-right">{confirmedAppt.date} · {confirmedAppt.timeStr}</span></div>
+              <div className="flex items-start justify-between gap-3"><span className="text-slate-500 shrink-0">Total</span><span className="tabular-nums font-bold text-right">₹{confirmedAppt.price}</span></div>
             </div>
             <button
               type="button"
               onClick={() => setConfirmedAppt(null)}
-              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              className="tahoe-touch-target relative min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
             >
               Book Another Appointment
             </button>
@@ -629,7 +640,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             ref={bookingFormRef}
             noValidate
             onSubmit={handleSubmit}
-            className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4 text-xs"
+            className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-4 text-xs"
           >
             {waitlistId && (
               <div className="p-3 rounded-xl bg-teal-50/80 border border-teal-200 text-teal-900 flex items-center gap-2">
@@ -663,7 +674,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="flex flex-col justify-end">
+              <div className="flex flex-col justify-end min-w-0">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <User className="w-3 h-3 inline mr-1" />Your Name *
                 </label>
@@ -673,10 +684,10 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   placeholder="Priya Sharma"
                   value={clientName}
                   onChange={e => setClientName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
-              <div className="flex flex-col justify-end">
+              <div className="flex flex-col justify-end min-w-0">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <Phone className="w-3 h-3 inline mr-1" />WhatsApp Phone *
                 </label>
@@ -687,12 +698,12 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   placeholder="+91 98765 43210"
                   value={clientPhone}
                   onChange={e => setClientPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                 Select Service *
               </label>
@@ -700,7 +711,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 value={selectedServiceId}
                 onChange={e => setSelectedServiceId(e.target.value)}
                 required
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs text-slate-900"
               >
                 {services.map(srv => {
                   const id = srv._id || srv.id || srv.name;
@@ -714,7 +725,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="flex flex-col justify-end">
+              <div className="flex flex-col justify-end min-w-0">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   Select Stylist *
                 </label>
@@ -722,7 +733,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   value={selectedStylist}
                   onChange={e => setSelectedStylist(e.target.value)}
                   required
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                  className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs text-slate-900"
                 >
                   {stylists.map(st => (
                     <option key={st._id || st.id || st.name} value={st.name} disabled={st.status === 'off_duty'}>
@@ -731,7 +742,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   ))}
                 </SalonSelect>
               </div>
-              <div className="flex flex-col justify-end">
+              <div className="flex flex-col justify-end min-w-0">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <Calendar className="w-3 h-3 inline mr-1" />Preferred Date *
                 </label>
@@ -742,13 +753,13 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   onChange={e => setSelectedDate(e.target.value)}
                   getDateStatus={getPublicPickerDateStatus}
                   align="right"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs tabular-nums focus:outline-none cursor-pointer"
+                  className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs tabular-nums focus:outline-none cursor-pointer"
                 />
               </div>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
                 <label className="text-[11px] font-semibold text-slate-700">
                   <Clock className="w-3 h-3 inline mr-1" />Available Time Slots *
                 </label>
@@ -764,7 +775,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  <div className="grid grid-cols-2 min-[340px]:grid-cols-3 sm:grid-cols-6 gap-1.5">
                     {operatingHours.map(hour => {
                       const defaultStr = `${String(hour).padStart(2, '0')}:00`;
                       const busy = checkHourBusy(hour);
@@ -776,7 +787,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                         return (
                           <div
                             key={hour}
-                            className="py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums bg-slate-100 text-slate-400 line-through select-none cursor-not-allowed border border-slate-200/60"
+                            className="min-h-[44px] sm:min-h-[34px] py-1.5 px-2 rounded-lg flex items-center justify-center text-center text-[11px] sm:text-[10.5px] tabular-nums bg-slate-100 text-slate-400 line-through select-none cursor-not-allowed border border-slate-200/60"
                           >
                             {defaultStr}
                           </div>
@@ -787,7 +798,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                           key={hour}
                           type="button"
                           onClick={() => setSelectedTimeStr(firstOpen || defaultStr)}
-                          className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums font-semibold border cursor-pointer transition ${
+                          className={`tahoe-touch-target relative min-h-[44px] sm:min-h-[34px] py-1.5 px-2 rounded-lg text-center text-[11px] sm:text-[10.5px] tabular-nums font-semibold border cursor-pointer transition ${
                             isSelected
                               ? 'bg-slate-900 text-white border-slate-900'
                               : hasSomeBooking
@@ -806,13 +817,13 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                     const activeHour = Math.floor(startMin / 60);
                     return (
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                           <span className="font-semibold text-slate-600">Select Start Interval</span>
                           <span className="font-semibold text-teal-700 tabular-nums">
                             {formatTimeRangeFromMinutes(startMin, activeDuration)} ({activeDuration}m)
                           </span>
                         </div>
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 min-[340px]:grid-cols-4 gap-1.5">
                           {QUARTER_OFFSETS.map(qMin => {
                             const candMin = activeHour * 60 + qMin;
                             const candStr = formatMinutesToHHMM(candMin);
@@ -824,7 +835,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                                 type="button"
                                 disabled={qBlocked}
                                 onClick={() => setSelectedTimeStr(candStr)}
-                                className={`h-8 rounded-lg text-[11px] font-semibold tabular-nums border transition ${
+                                className={`tahoe-touch-target relative min-h-[44px] sm:min-h-0 sm:h-8 rounded-lg text-[11px] font-semibold tabular-nums border transition ${
                                   qBlocked
                                     ? 'bg-slate-100 border-slate-200/60 text-slate-400 line-through cursor-not-allowed'
                                     : qSelected
@@ -863,7 +874,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                     <button
                       type="button"
                       onClick={() => setShowWaitlistForm(prev => !prev)}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-400 text-[11px] font-semibold text-slate-800 cursor-pointer shrink-0"
+                      className="tahoe-touch-target relative min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-400 text-[11px] font-semibold text-slate-800 cursor-pointer shrink-0"
                     >
                       {showWaitlistForm ? 'Hide Waitlist' : 'Join Standby Waitlist'}
                     </button>
@@ -878,7 +889,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                         <SalonSelect
                           value={waitlistPreferredTime}
                           onChange={e => setWaitlistPreferredTime(e.target.value)}
-                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+                          className="w-full min-w-0 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-base sm:text-xs text-slate-900"
                         >
                           <option value="Morning (10:00 AM - 1:00 PM)">Morning (10:00 AM - 1:00 PM)</option>
                           <option value="Afternoon (1:00 PM - 5:00 PM)">Afternoon (1:00 PM - 5:00 PM)</option>
@@ -890,7 +901,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                         type="button"
                         disabled={joiningWaitlist}
                         onClick={handleJoinPublicWaitlist}
-                        className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                        className="tahoe-touch-target relative min-h-[44px] sm:min-h-0 px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
                       >
                         {joiningWaitlist ? 'Joining' : 'Notify Me When Open'}
                       </button>
@@ -900,18 +911,18 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               )}
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] font-semibold text-slate-700 block mb-1">Notes (Optional)</label>
               <input
                 type="text"
                 placeholder="Style preference or scalp sensitivity..."
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none"
+                className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs focus:outline-none"
               />
             </div>
 
-            <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-slate-500">Total: </span>
                 <span className="tabular-nums font-bold text-slate-900">
@@ -927,7 +938,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   !activeService ||
                   isPublicIntervalBlocked(parseHHMMToMinutes(selectedTimeStr), activeDuration)
                 }
-                className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                className="tahoe-touch-target relative min-h-[44px] w-full min-[360px]:w-auto px-5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
               >
                 {submitting ? 'Booking...' : 'Confirm Appointment'}
               </button>

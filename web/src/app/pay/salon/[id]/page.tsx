@@ -13,13 +13,15 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { generateQrMatrix, generateUpiUri } from '@/lib/qrCode';
+import { generateUpiUri } from '@/lib/qrCode';
 import { SalonInvoice, SalonInvoiceSalonSnapshot } from '@/types/salon';
 import {
   SalonTaxInvoiceDocument,
   formatInrCurrency,
   printSalonTaxInvoice,
 } from '@/components/salon/invoices/SalonTaxInvoiceDocument';
+import { SalonQrSvg } from '@/components/salon/shared/SalonQrSvg';
+import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 
 interface PublicSalonInvoicePayload {
   success: boolean;
@@ -28,6 +30,7 @@ interface PublicSalonInvoicePayload {
 }
 
 function PublicSalonPayContent() {
+  useMobileKeyboardViewport();
   const params = useParams<{ id: string }>();
   const invoiceId = params?.id ? String(params.id) : '';
 
@@ -80,8 +83,6 @@ function PublicSalonPayContent() {
     });
   }, [payload]);
 
-  const qrMatrix = useMemo(() => (upiUri ? generateQrMatrix(upiUri) : []), [upiUri]);
-
   const handleConfirmOnlinePayment = async () => {
     if (!payload) return;
     setCapturing(true);
@@ -125,7 +126,7 @@ function PublicSalonPayContent() {
   );
 
   return (
-    <div className="min-h-screen bg-[#f0f2f5] text-slate-900 py-8 px-4 font-sans">
+    <div className="public-scroll-page min-h-[100dvh] bg-[#f0f2f5] text-slate-900 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(max(2rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:py-8 sm:px-4 font-sans">
       <div className="max-w-4xl mx-auto space-y-5">
         {/* Top Brand Strip */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
@@ -138,18 +139,18 @@ function PublicSalonPayContent() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
             {payload?.invoice && (
               <button
                 type="button"
                 onClick={() => printSalonTaxInvoice(payload.invoice, payload.salon, 'a4')}
-                className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                className="tahoe-touch-target relative min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print / PDF</span>
               </button>
             )}
-            <span className="h-9 px-3 rounded-xl bg-white border border-slate-200/90 text-[11.5px] font-semibold text-emerald-700 inline-flex items-center gap-1.5 shadow-2xs">
+            <span className="min-h-[36px] sm:h-9 px-3 rounded-xl bg-white border border-slate-200/90 text-[11.5px] font-semibold text-emerald-700 inline-flex items-center gap-1.5 shadow-2xs">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>Verified Invoice</span>
             </span>
@@ -228,7 +229,7 @@ function PublicSalonPayContent() {
                   <button
                     type="button"
                     onClick={() => printSalonTaxInvoice(payload.invoice, payload.salon, 'a4')}
-                    className="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-2xs transition cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[44px] w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-2xs transition cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
                     <span>Download / Print Tax Invoice</span>
@@ -240,9 +241,9 @@ function PublicSalonPayContent() {
                   <p>This invoice has been voided by the salon and requires no further payment.</p>
                 </div>
               ) : (
-                <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
-                  <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
-                    <div>
+                <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div className="min-w-0 flex-1">
                       <h2 className="text-sm font-bold text-slate-950">Complete Payment Online</h2>
                       <p className="text-[11.5px] text-slate-500 mt-0.5">
                         {hasPackages
@@ -256,11 +257,11 @@ function PublicSalonPayContent() {
                   </div>
 
                   {/* Mode Selector */}
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setSelectedMode('upi')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      className={`tahoe-touch-target relative min-h-[44px] py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                         selectedMode === 'upi'
                           ? 'bg-teal-50 border-teal-600 text-teal-800'
                           : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -272,7 +273,7 @@ function PublicSalonPayContent() {
                     <button
                       type="button"
                       onClick={() => setSelectedMode('card')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      className={`tahoe-touch-target relative min-h-[44px] py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                         selectedMode === 'card'
                           ? 'bg-teal-50 border-teal-600 text-teal-800'
                           : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -283,43 +284,28 @@ function PublicSalonPayContent() {
                     </button>
                   </div>
 
-                  {selectedMode === 'upi' && qrMatrix.length > 0 && (
+                  {selectedMode === 'upi' && upiUri && (
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col items-center text-center space-y-2.5">
-                      <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                        <svg
-                          width="136"
-                          height="136"
-                          viewBox={`0 0 ${qrMatrix.length} ${qrMatrix.length}`}
-                          className="shape-rendering-crispEdges"
-                        >
-                          {qrMatrix.map((row, rIdx) =>
-                            row.map((cell, cIdx) =>
-                              cell ? (
-                                <rect
-                                  key={`${rIdx}-${cIdx}`}
-                                  x={cIdx}
-                                  y={rIdx}
-                                  width="1"
-                                  height="1"
-                                  fill="#0f172a"
-                                />
-                              ) : null
-                            )
-                          )}
-                        </svg>
+                      <div className="p-2.5 bg-white rounded-xl border border-slate-200 max-w-full flex items-center justify-center">
+                        <SalonQrSvg
+                          value={upiUri}
+                          size={136}
+                          className="w-[min(136px,45vw)] h-auto aspect-square"
+                          ariaLabel="UPI Payment QR Code"
+                        />
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0 max-w-full">
                         <div className="text-xs font-semibold text-slate-900">
                           Scan with GPay, PhonePe, Paytm or BHIM
                         </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
+                        <div className="text-[11px] text-slate-500 tabular-nums break-all">
                           UPI ID: <strong className="text-slate-800">{payload.salon.upiVpa}</strong>
                         </div>
                       </div>
                       {upiUri && (
                         <a
                           href={upiUri}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
+                          className="tahoe-touch-target relative min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
                         >
                           <span>Open UPI App</span>
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -338,7 +324,7 @@ function PublicSalonPayContent() {
                     type="button"
                     disabled={capturing}
                     onClick={handleConfirmOnlinePayment}
-                    className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[44px] w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {capturing ? (
                       <>
@@ -368,7 +354,7 @@ export default function PublicSalonPayPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#f0f2f5] text-slate-500 text-sm">
+        <div className="public-scroll-page min-h-[100dvh] flex items-center justify-center bg-[#f0f2f5] pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-slate-500 text-sm">
           Loading invoice portal
         </div>
       }

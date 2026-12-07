@@ -42,7 +42,7 @@ export function useDashboardWidgets({
   skipTelemetryFetch = false
 }: UseDashboardWidgetsProps) {
   const storageKey =
-    vertical === 'salon' ? 'tharo_widgets_v5_salon' : `tharo_widgets_v3_${vertical}`;
+    vertical === 'salon' ? 'tharo_widgets_v6_salon' : `tharo_widgets_v3_${vertical}`;
 
   const [widgets, setWidgets] = useState<UserWidgetConfig[]>([]);
   const [telemetry, setTelemetry] = useState<Record<string, unknown>>({});

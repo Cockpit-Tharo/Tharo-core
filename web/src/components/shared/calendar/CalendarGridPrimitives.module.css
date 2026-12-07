@@ -59,3 +59,15 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Reveal hover-only calendar slot & quick-add triggers cleanly on coarse touch devices */
+@media (hover: none), (pointer: coarse) {
+  .coarseTouchReveal {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  .coarseQuarterReveal {
+    opacity: 0.78 !important;
+  }
+}

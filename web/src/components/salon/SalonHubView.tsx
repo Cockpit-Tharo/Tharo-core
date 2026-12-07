@@ -18,6 +18,7 @@ import {
   resolveSalonActorIdentity,
 } from '@/lib/salonDashboardGreeting';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
+import { SalonDashboardHero } from '@/components/widgets/SalonDashboardHero';
 import bentoStyles from '@/components/widgets/SalonBento.module.css';
 import {
   CalendarDays,
@@ -923,11 +924,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     };
     loadTelemetry();
     window.addEventListener('salon-data-updated', loadTelemetry);
+    window.addEventListener('salon-inventory-updated', loadTelemetry);
     window.addEventListener('tharo:branch_changed', loadTelemetry);
     window.addEventListener('tharo:auth_changed', loadTelemetry);
     return () => {
       active = false;
       window.removeEventListener('salon-data-updated', loadTelemetry);
+      window.removeEventListener('salon-inventory-updated', loadTelemetry);
       window.removeEventListener('tharo:branch_changed', loadTelemetry);
       window.removeEventListener('tharo:auth_changed', loadTelemetry);
     };
@@ -1247,7 +1250,25 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     const observer = new ResizeObserver(syncHeight);
     observer.observe(headerEl);
     return () => observer.disconnect();
-  }, [currentSubTab, activeGreetingSlide.id, isPipoOpen]);
+  }, [currentSubTab, isPipoOpen, activeGreetingSlide.id]);
+
+  const widgetHandlers = useMemo(
+    () => ({
+      onNavigateSubTab: handleWidgetSubTabNavigate,
+      onUpdateSalonApptStatus: handleUpdateApptStatus,
+      onSeatSalonWaitlist: handleSeatWaitlistClient,
+      onOpenGoogleConfig: () => setIsGoogleConfigOpen((prev) => !prev),
+      onCopyReviewLink: handleCopyReviewLink,
+      copiedReviewLink,
+    }),
+    [
+      handleWidgetSubTabNavigate,
+      handleUpdateApptStatus,
+      handleSeatWaitlistClient,
+      handleCopyReviewLink,
+      copiedReviewLink,
+    ]
+  );
 
   return (
     <div
@@ -1272,13 +1293,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={activeGreetingSlide.id}
-                    initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                    initial={isHubCompact ? { opacity: 0, y: 6 } : { opacity: 0, y: 8, filter: 'blur(4px)' }}
+                    animate={isHubCompact ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    exit={isHubCompact ? { opacity: 0, y: -4 } : { opacity: 0, y: -6, filter: 'blur(4px)' }}
                     transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
                   >
                     <h1
-                      className={`${salonGreetingDisplayFont.className} text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
+                      className={`${salonGreetingDisplayFont.className} text-[20px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
                     >
                       {activeGreetingSlide.headline}
                     </h1>
@@ -1286,7 +1307,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-                      className={`${salonGreetingBodyFont.className} text-[13.5px] sm:text-[15px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`}
+                      className={`${salonGreetingBodyFont.className} text-[13.5px] sm:text-[15px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug line-clamp-2 sm:line-clamp-none mobile-landscape-hide`}
                     >
                       {activeGreetingSlide.subtitle}
                     </motion.p>
@@ -1312,7 +1333,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 {currentSubTab === 'inventory' && 'Inventory & Stock'}
               </h1>
               {SALON_MODULE_DESCRIPTIONS[currentSubTab] && (
-                <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
+                <p className="hidden sm:block mobile-landscape-hide text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
                   {SALON_MODULE_DESCRIPTIONS[currentSubTab]}
                 </p>
               )}
@@ -1327,7 +1348,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               layoutId="salon-hub-time-scope"
               ariaLabel="Dashboard time horizon"
               compact={isHubCompact}
-              className="shrink-0"
+              className="shrink-0 max-w-full overflow-x-auto scrollbar-none"
               buttonClassName="px-3"
               value={timeScope}
               onChange={setTimeScope}
@@ -1342,7 +1363,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           )}
 
           {/* Unified Header Date Stepper + Picker (replaces schedule-level date stepper) */}
-          <div className="flex items-center gap-1.5">
+          <div
+            className={
+              ['services', 'clients', 'loyalty', 'reviews', 'forms', 'inventory'].includes(currentSubTab)
+                ? 'hidden sm:flex items-center gap-1.5'
+                : 'flex items-center gap-1.5'
+            }
+          >
             <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200">
               <button
                 type="button"
@@ -1355,7 +1382,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                       : 'Previous Day'
                 }
                 aria-label="Previous date"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                className="tahoe-touch-target relative w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -1383,7 +1410,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                       : 'Next Day'
                 }
                 aria-label="Next date"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                className="tahoe-touch-target relative w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -1423,7 +1450,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 data-tahoe-tooltip={widgetTooltipLabel}
                 title={widgetTooltipLabel}
                 aria-label={widgetTooltipLabel}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 ${!tabHasKpiWidgets
+                className={`tahoe-touch-target relative px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 ${!tabHasKpiWidgets
                   ? 'border border-slate-200/75 dark:border-white/[0.06] bg-slate-100/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
                   : showKpiWidgets
                     ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer'
@@ -1465,20 +1492,29 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         <div
           className={
             currentSubTab !== 'dashboard'
-              ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4 space-y-3 lg:space-y-0 scrollbar-none'
-              : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pb-5 sm:pb-6 space-y-3 scrollbar-none'
+              ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-4 space-y-3 lg:space-y-0 scrollbar-none'
+              : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pb-[max(1.25rem,calc(1.25rem+env(safe-area-inset-bottom)))] md:pb-6 space-y-3 scrollbar-none'
           }
           style={
             currentSubTab === 'dashboard'
-              ? { paddingTop: `${dashboardHeaderHeight + 12}px` }
+              ? { paddingTop: `${dashboardHeaderHeight + 16}px` }
               : undefined
           }
         >
           {/* Subtab: Dashboard */}
           {currentSubTab === 'dashboard' && (
             <div className="flex items-start min-w-0">
-              <div className="flex-1 min-w-0 space-y-3 animate-in fade-in duration-200">
-                {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
+              <div className="flex-1 min-w-0 space-y-4 animate-in fade-in duration-200">
+                {/* ── SIGNATURE 4-CARD TACTILE FINTECH BENTO HERO COMMAND CLUSTER ── */}
+                <SalonDashboardHero
+                  liveData={salonLiveData}
+                  handlers={widgetHandlers}
+                  isSuperAdmin={isSuperAdmin}
+                  timeScope={timeScope}
+                  isDarkMode={isDarkMode}
+                />
+
+                {/* ── MODULAR SUPPORTING OPERATIONAL WIDGET GRID (S/M/L/XL, STACKS & GALLERY) ── */}
                 <DashboardWidgetGrid
                   vertical="salon"
                   isSuperAdmin={isSuperAdmin}
@@ -1487,14 +1523,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   timeScope={timeScope}
                   isDarkMode={isDarkMode}
                   liveData={salonLiveData}
-                  handlers={{
-                    onNavigateSubTab: handleWidgetSubTabNavigate,
-                    onUpdateSalonApptStatus: handleUpdateApptStatus,
-                    onSeatSalonWaitlist: handleSeatWaitlistClient,
-                    onOpenGoogleConfig: () => setIsGoogleConfigOpen((prev) => !prev),
-                    onCopyReviewLink: handleCopyReviewLink,
-                    copiedReviewLink,
-                  }}
+                  handlers={widgetHandlers}
                 />
               </div>
 
@@ -1525,7 +1554,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsGoogleConfigOpen(false)}
-                      className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.08] transition"
+                      aria-label="Close Google Business Profile"
+                      className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.08] transition"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1551,7 +1581,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                           Auto-Detects Reviews
                         </span>
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap sm:flex-nowrap gap-2">
                         <input
                           type="url"
                           value={googleMapsUrl}
@@ -1563,13 +1593,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             }
                           }}
                           placeholder="Paste link here (e.g. https://maps.app.goo.gl/... or https://g.page/r/...)"
-                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+                          className="flex-1 min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                         />
                         <button
                           type="button"
                           onClick={() => handleAutoFetchGoogleData()}
                           disabled={isFetchingGoogle || !googleMapsUrl.trim()}
-                          className="px-3 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer disabled:opacity-40"
+                          className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1.5 shrink-0 shadow-2xs cursor-pointer disabled:opacity-40"
                         >
                           {isFetchingGoogle ? (
                             <>

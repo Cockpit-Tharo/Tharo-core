@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { ArrowRight, CalendarOff, Plus, X } from 'lucide-react';
@@ -28,6 +28,7 @@ export interface CalendarQuarterSlotState {
   disabled?: boolean;
   label?: string;
   availableCount?: number;
+  isBusy?: boolean;
 }
 
 interface CalendarTimeAxisProps {
@@ -42,7 +43,7 @@ interface CalendarTimeAxisProps {
  * Sticky left vertical time axis rendered with tabular numerals (zero monospaced fonts).
  * Optionally anchors the macOS/Apple Calendar live HH:MM capsule pill along the axis edge.
  */
-export const CalendarTimeAxis: React.FC<CalendarTimeAxisProps> = ({
+const CalendarTimeAxisBase: React.FC<CalendarTimeAxisProps> = ({
   hours,
   hourHeightPx = HOUR_ROW_HEIGHT_PX,
   showNowIndicator = false,
@@ -75,7 +76,7 @@ export const CalendarTimeAxis: React.FC<CalendarTimeAxisProps> = ({
 
   return (
     <div
-      className={`sticky left-0 z-20 w-[68px] shrink-0 border-r border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#121216] select-none ${className}`}
+      className={`sticky left-0 z-20 w-[68px] shrink-0 border-r border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#121216] shadow-[4px_0_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[4px_0_12px_-4px_rgba(0,0,0,0.42)] select-none ${className}`}
     >
       {hours.map(hour => {
         const hh = String(hour).padStart(2, '0');
@@ -111,6 +112,8 @@ export const CalendarTimeAxis: React.FC<CalendarTimeAxisProps> = ({
   );
 };
 
+export const CalendarTimeAxis = memo(CalendarTimeAxisBase);
+
 interface CalendarProportionalColumnProps<T> {
   hours: number[];
   hourHeightPx?: number;
@@ -133,7 +136,7 @@ interface CalendarProportionalColumnProps<T> {
  * Single timeline column supporting 4 x 15-min interactive hover snap bands (:00/:15/:30/:45)
  * per hour row and Google Calendar sweep-line proportional event placement + parallel overlap lanes.
  */
-export function CalendarProportionalColumn<T>({
+function CalendarProportionalColumnBase<T>({
   hours,
   hourHeightPx = HOUR_ROW_HEIGHT_PX,
   events,
@@ -167,6 +170,18 @@ export function CalendarProportionalColumn<T>({
       }),
     [events, getId, getStartMin, getDurationMin, startHour, endHour, hourHeightPx]
   );
+
+  const hourHasEventsSet = useMemo(() => {
+    const activeHours = new Set<number>();
+    for (const l of layouts) {
+      const startH = Math.floor(l.startMin / 60);
+      const endH = Math.floor(Math.max(l.startMin, l.endMin - 1) / 60);
+      for (let h = startH; h <= endH; h += 1) {
+        activeHours.add(h);
+      }
+    }
+    return activeHours;
+  }, [layouts]);
 
   // Compute current minute indicator if isToday
   const [nowMinutes, setNowMinutes] = useState<number>(() => {
@@ -210,10 +225,7 @@ export function CalendarProportionalColumn<T>({
       {/* Background 15-min snap bands per hour row */}
       {hours.map(hour => {
         const hourStartMin = hour * 60;
-        const hourEndMin = (hour + 1) * 60;
-        const hourHasEvents = layouts.some(
-          l => l.startMin < hourEndMin && l.endMin > hourStartMin
-        );
+        const hourHasEvents = hourHasEventsSet.has(hour);
         const needleNearTop =
           showNowNeedle && nowMinutes >= hourStartMin && nowMinutes < hourStartMin + 22;
         const hourStr = String(hour).padStart(2, '0');
@@ -272,14 +284,18 @@ export function CalendarProportionalColumn<T>({
                     }
                     aria-label={`Schedule at ${timeStr}`}
                     style={{ height: `${quarterHeightPx}px` }}
-                    className={`group/qslot relative w-full flex items-center justify-center px-1 transition-colors ${dividerClass} ${
+                    className={`group/qslot relative w-full flex items-center justify-center px-1 touch-manipulation transition-colors ${dividerClass} ${
                       disabled
                         ? 'cursor-default opacity-50'
                         : 'cursor-pointer hover:bg-teal-500/[0.08] dark:hover:bg-teal-400/[0.12] focus-visible:bg-teal-500/[0.12] focus-visible:outline-none'
                     }`}
                   >
                     {!disabled && (
-                      <span className="opacity-0 group-hover/qslot:opacity-100 group-focus-visible/qslot:opacity-100 transition-opacity duration-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/95 dark:bg-[#1E1E24]/95 border border-teal-500/35 text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shadow-2xs truncate max-w-[calc(100%-8px)]">
+                      <span
+                        className={`opacity-0 group-hover/qslot:opacity-100 group-focus-visible/qslot:opacity-100 ${
+                          hourHasEvents && !slotState.isBusy ? styles.coarseQuarterReveal : ''
+                        } transition-opacity duration-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/95 dark:bg-[#1E1E24]/95 border border-teal-500/35 text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shadow-2xs truncate max-w-[calc(100%-8px)]`}
+                      >
                         <Plus className="w-3 h-3 shrink-0" />
                         <span className="truncate">
                           {compactLabels ? timeStr : `Book ${timeStr}`}
@@ -362,6 +378,10 @@ export function CalendarProportionalColumn<T>({
   );
 }
 
+export const CalendarProportionalColumn = memo(
+  CalendarProportionalColumnBase
+) as typeof CalendarProportionalColumnBase;
+
 export interface MonthCalendarDayItem<T> {
   iso: string;
   dayNumber: number;
@@ -388,12 +408,184 @@ interface CalendarMonthGridProps<T> {
   maxVisibleEvents?: number;
 }
 
+interface CalendarMonthDayCellProps<T> {
+  day: MonthCalendarDayItem<T>;
+  maxVisibleEvents: number;
+  getId: (item: T) => string;
+  getStartTimeLabel: (item: T) => string;
+  getDurationMinutes: (item: T) => number;
+  getTitle: (item: T) => string;
+  getStripToneClass?: (item: T) => string;
+  onSelectDay: (day: MonthCalendarDayItem<T>) => void;
+  onQuickBookDay?: (day: MonthCalendarDayItem<T>) => void;
+  onSelectEvent: (item: T) => void;
+  onOpenOverflow: (dayIso: string, rect: { top: number; left: number; right: number; bottom: number }) => void;
+}
+
+function CalendarMonthDayCellBase<T>({
+  day,
+  maxVisibleEvents,
+  getId,
+  getStartTimeLabel,
+  getDurationMinutes,
+  getTitle,
+  getStripToneClass,
+  onSelectDay,
+  onQuickBookDay,
+  onSelectEvent,
+  onOpenOverflow
+}: CalendarMonthDayCellProps<T>) {
+  const visibleEvents = day.holidayLabel ? [] : day.events.slice(0, maxVisibleEvents);
+  const hiddenCount = day.holidayLabel ? 0 : Math.max(0, day.events.length - maxVisibleEvents);
+
+  return (
+    <div
+      onClick={() => onSelectDay(day)}
+      className={`@container relative min-h-[120px] h-full min-w-0 p-1.5 sm:p-2 flex flex-col justify-between overflow-hidden transition-colors cursor-pointer group select-none ${
+        day.holidayLabel
+          ? 'bg-slate-100/95 dark:bg-white/[0.045] text-slate-400 dark:text-slate-500'
+          : !day.isCurrentMonth
+          ? 'bg-slate-50/50 dark:bg-[#18181D]/60 text-slate-400 dark:text-slate-600'
+          : 'bg-white dark:bg-[#121216]'
+      } ${
+        day.isToday
+          ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08] ring-1 ring-inset ring-teal-500/35 dark:ring-teal-400/30'
+          : day.isSelected
+          ? 'ring-1 ring-inset ring-slate-400/50 dark:ring-white/25'
+          : ''
+      } hover:bg-slate-100/80 dark:hover:bg-white/[0.05]`}
+    >
+      {/* Header row inside cell */}
+      <div className="flex items-center justify-between gap-1 shrink-0 min-w-0">
+        <span
+          className={`w-6 h-6 rounded-md flex items-center justify-center text-xs tabular-nums shrink-0 ${
+            day.isToday
+              ? 'bg-teal-600 text-white font-bold shadow-2xs'
+              : day.holidayLabel
+              ? 'font-medium text-slate-400 dark:text-slate-500'
+              : day.isCurrentMonth
+              ? 'font-semibold text-slate-800 dark:text-slate-200'
+              : 'font-medium text-slate-400 dark:text-slate-600'
+          }`}
+        >
+          {day.dayNumber}
+        </span>
+
+        <div className="flex items-center gap-1 min-w-0">
+          {day.holidayLabel ? (
+            <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[84px]">
+              {day.holidayLabel}
+            </span>
+          ) : day.halfDayLabel ? (
+            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300 truncate max-w-[90px]">
+              {day.halfDayLabel}
+            </span>
+          ) : (
+            <div
+              className={`flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-100 shrink-0 ${styles.coarseTouchReveal}`}
+            >
+              {onQuickBookDay && (
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onQuickBookDay(day);
+                  }}
+                  title={`Add appointment on ${day.iso}`}
+                  aria-label={`Add appointment on ${day.iso}`}
+                  className="tahoe-touch-target relative w-6 h-6 rounded-md flex items-center justify-center text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <span
+                aria-hidden="true"
+                className="hidden @[128px]:flex text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 px-1 py-0.5 items-center gap-0.5"
+              >
+                <span>Day</span>
+                <ArrowRight className="w-2.5 h-2.5" />
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Body: Timed Event Strips (strictly contained & stack cleanly below @110px) */}
+      <div className="mt-1.5 flex-1 min-h-0 overflow-hidden space-y-1">
+        {day.holidayLabel ? (
+          <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+            <CalendarOff className="w-3 h-3 shrink-0" />
+            <span className="truncate">Closed</span>
+          </div>
+        ) : (
+          visibleEvents.map(item => {
+            const durationMin = getDurationMinutes(item);
+            const tone =
+              getStripToneClass?.(item) ||
+              'bg-slate-100/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-slate-200';
+            return (
+              <button
+                key={getId(item)}
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  onSelectEvent(item);
+                }}
+                title={`${getStartTimeLabel(item)} (${formatCompactDurationLabel(durationMin)}) · ${getTitle(item)}`}
+                className={`w-full text-left px-1 @[72px]:px-1.5 py-0.5 rounded-md text-[10px] @[110px]:text-[11px] leading-tight border flex flex-col items-start gap-0 @[110px]:flex-row @[110px]:items-center @[110px]:gap-1 min-w-0 overflow-hidden transition hover:brightness-95 dark:hover:brightness-110 cursor-pointer ${tone}`}
+              >
+                <span className="font-semibold tabular-nums shrink-0 opacity-85 text-[9.5px] @[110px]:text-[11px]">
+                  {getStartTimeLabel(item)}
+                </span>
+                <span className="font-semibold truncate w-full @[110px]:w-auto @[110px]:flex-1 min-w-0">
+                  {getTitle(item)}
+                </span>
+                <span className="hidden @[135px]:inline text-[10px] tabular-nums opacity-70 shrink-0">
+                  {formatCompactDurationLabel(durationMin)}
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      {/* Footer: +N more trigger (never clipped by adjacent rows) */}
+      <div className="h-5 flex items-center justify-between gap-1 shrink-0 pt-0.5">
+        {hiddenCount > 0 ? (
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              onOpenOverflow(day.iso, {
+                top: rect.top - 100,
+                left: rect.left,
+                right: rect.right,
+                bottom: rect.bottom
+              });
+            }}
+            className="tahoe-touch-target relative text-[10.5px] @[110px]:text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/12 px-1 @[110px]:px-1.5 py-0.5 rounded-md transition tabular-nums cursor-pointer truncate max-w-full"
+          >
+            +{hiddenCount} more
+          </button>
+        ) : (
+          <span aria-hidden="true" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const CalendarMonthDayCell = memo(
+  CalendarMonthDayCellBase
+) as typeof CalendarMonthDayCellBase;
+
 /**
  * Contained 5-or-6 row Google/Apple Calendar Month Grid.
  * Fixes row overflow/bleed cleanly with explicit track minimums and overflow-hidden cells,
  * plus an anchored macOS Tahoe Liquid Glass Day Agenda Popover for "+N more".
  */
-export function CalendarMonthGrid<T>({
+function CalendarMonthGridBase<T>({
   days,
   getId,
   getStartTimeLabel,
@@ -413,6 +605,12 @@ export function CalendarMonthGrid<T>({
     left: number;
     right: number;
     bottom: number;
+  } | null>(null);
+  const [viewportRect, setViewportRect] = useState<{
+    width: number;
+    height: number;
+    offsetLeft: number;
+    offsetTop: number;
   } | null>(null);
   const [isDark, setIsDark] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -434,6 +632,17 @@ export function CalendarMonthGrid<T>({
 
   useEffect(() => {
     if (!expandedDay) return;
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      setViewportRect({
+        width: vv?.width ?? window.innerWidth,
+        height: vv?.height ?? window.innerHeight,
+        offsetLeft: vv?.offsetLeft ?? 0,
+        offsetTop: vv?.offsetTop ?? 0
+      });
+    };
+    syncViewport();
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setExpandedDayIso(null);
     };
@@ -443,9 +652,15 @@ export function CalendarMonthGrid<T>({
       }
     };
     window.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', syncViewport);
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    window.visualViewport?.addEventListener('scroll', syncViewport);
     document.addEventListener('pointerdown', handlePointerDown);
     return () => {
       window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('scroll', syncViewport);
       document.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [expandedDay]);
@@ -454,26 +669,42 @@ export function CalendarMonthGrid<T>({
     if (!anchorRect || typeof window === 'undefined') {
       return { top: '20%', left: '50%', transform: 'translateX(-50%)' };
     }
-    const width = 336;
-    const maxHeight = 390;
-    const pad = 16;
-    const left = Math.max(
-      pad,
-      Math.min(anchorRect.left, window.innerWidth - width - pad)
-    );
-    const spaceBelow = window.innerHeight - anchorRect.bottom - pad;
-    const top =
-      spaceBelow >= 220
-        ? Math.min(anchorRect.top, window.innerHeight - Math.min(maxHeight, spaceBelow) - pad)
-        : Math.max(pad, anchorRect.bottom - maxHeight);
+    const vvWidth = viewportRect?.width ?? window.visualViewport?.width ?? window.innerWidth;
+    const vvHeight = viewportRect?.height ?? window.visualViewport?.height ?? window.innerHeight;
+    const vvLeft = viewportRect?.offsetLeft ?? window.visualViewport?.offsetLeft ?? 0;
+    const vvTop = viewportRect?.offsetTop ?? window.visualViewport?.offsetTop ?? 0;
+
+    const pad = 12;
+    const width = Math.min(336, Math.max(220, vvWidth - pad * 2));
+    const maxHeight = Math.min(390, Math.max(180, vvHeight - pad * 2));
+    const minLeft = vvLeft + pad;
+    const maxLeft = Math.max(minLeft, vvLeft + vvWidth - width - pad);
+    const left = Math.max(minLeft, Math.min(anchorRect.left, maxLeft));
+
+    const spaceBelow = vvTop + vvHeight - anchorRect.bottom - pad;
+    const minTop = vvTop + pad;
+    const maxTop = Math.max(minTop, vvTop + vvHeight - maxHeight - pad);
+    const preferredTop =
+      spaceBelow >= 200
+        ? Math.min(anchorRect.top, vvTop + vvHeight - Math.min(maxHeight, spaceBelow) - pad)
+        : anchorRect.bottom - maxHeight;
+    const top = Math.max(minTop, Math.min(preferredTop, maxTop));
 
     return {
-      top: `${Math.max(pad, top)}px`,
+      top: `${top}px`,
       left: `${left}px`,
-      width: `${Math.min(width, window.innerWidth - pad * 2)}px`,
-      maxHeight: `${Math.min(maxHeight, window.innerHeight - pad * 2)}px`
+      width: `${width}px`,
+      maxHeight: `${maxHeight}px`
     };
-  }, [anchorRect]);
+  }, [anchorRect, viewportRect]);
+
+  const handleOpenOverflow = React.useCallback(
+    (dayIso: string, rect: { top: number; left: number; right: number; bottom: number }) => {
+      setAnchorRect(rect);
+      setExpandedDayIso(dayIso);
+    },
+    []
+  );
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -481,7 +712,7 @@ export function CalendarMonthGrid<T>({
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(label => (
           <div
             key={label}
-            className="py-2 text-center text-xs font-semibold text-slate-600 dark:text-slate-400"
+            className="py-2 text-center text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400"
           >
             {label}
           </div>
@@ -489,150 +720,25 @@ export function CalendarMonthGrid<T>({
       </div>
 
       <div
-        style={{ gridTemplateRows: `repeat(${rowCount}, minmax(116px, 1fr))` }}
+        style={{ gridTemplateRows: `repeat(${rowCount}, minmax(120px, 1fr))` }}
         className="flex-1 min-h-0 grid grid-cols-7 border-b border-slate-200 dark:border-white/10 divide-x divide-y divide-slate-100 dark:divide-white/10 overflow-y-auto overscroll-contain scrollbar-none"
       >
-        {days.map(day => {
-          const visibleEvents = day.holidayLabel ? [] : day.events.slice(0, maxVisibleEvents);
-          const hiddenCount = day.holidayLabel ? 0 : Math.max(0, day.events.length - maxVisibleEvents);
-
-          return (
-            <div
-              key={day.iso}
-              onClick={() => onSelectDay(day)}
-              className={`relative min-h-[116px] h-full p-2 flex flex-col justify-between overflow-hidden transition-colors cursor-pointer group select-none ${
-                day.holidayLabel
-                  ? 'bg-slate-100/95 dark:bg-white/[0.045] text-slate-400 dark:text-slate-500'
-                  : !day.isCurrentMonth
-                  ? 'bg-slate-50/50 dark:bg-[#18181D]/60 text-slate-400 dark:text-slate-600'
-                  : 'bg-white dark:bg-[#121216]'
-              } ${
-                day.isToday
-                  ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08] ring-1 ring-inset ring-teal-500/35 dark:ring-teal-400/30'
-                  : day.isSelected
-                  ? 'ring-1 ring-inset ring-slate-400/50 dark:ring-white/25'
-                  : ''
-              } hover:bg-slate-100/80 dark:hover:bg-white/[0.05]`}
-            >
-              {/* Header row inside cell */}
-              <div className="flex items-center justify-between gap-1 shrink-0 min-w-0">
-                <span
-                  className={`w-6 h-6 rounded-md flex items-center justify-center text-xs tabular-nums shrink-0 ${
-                    day.isToday
-                      ? 'bg-teal-600 text-white font-bold shadow-2xs'
-                      : day.holidayLabel
-                      ? 'font-medium text-slate-400 dark:text-slate-500'
-                      : day.isCurrentMonth
-                      ? 'font-semibold text-slate-800 dark:text-slate-200'
-                      : 'font-medium text-slate-400 dark:text-slate-600'
-                  }`}
-                >
-                  {day.dayNumber}
-                </span>
-
-                <div className="flex items-center gap-1 min-w-0">
-                  {day.holidayLabel ? (
-                    <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[84px]">
-                      {day.holidayLabel}
-                    </span>
-                  ) : day.halfDayLabel ? (
-                    <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300 truncate max-w-[90px]">
-                      {day.halfDayLabel}
-                    </span>
-                  ) : (
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-100 shrink-0">
-                      {onQuickBookDay && (
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            onQuickBookDay(day);
-                          }}
-                          title={`Add appointment on ${day.iso}`}
-                          aria-label={`Add appointment on ${day.iso}`}
-                          className="w-6 h-6 rounded-md flex items-center justify-center text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <span
-                        aria-hidden="true"
-                        className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 px-1 py-0.5 flex items-center gap-0.5"
-                      >
-                        <span>Day</span>
-                        <ArrowRight className="w-2.5 h-2.5" />
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Body: Timed Event Strips (strictly contained) */}
-              <div className="mt-1.5 flex-1 min-h-0 overflow-hidden space-y-1">
-                {day.holidayLabel ? (
-                  <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
-                    <CalendarOff className="w-3 h-3 shrink-0" />
-                    <span className="truncate">Closed</span>
-                  </div>
-                ) : (
-                  visibleEvents.map(item => {
-                    const durationMin = getDurationMinutes(item);
-                    const tone =
-                      getStripToneClass?.(item) ||
-                      'bg-slate-100/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-slate-200';
-                    return (
-                      <button
-                        key={getId(item)}
-                        type="button"
-                        onClick={e => {
-                          e.stopPropagation();
-                          onSelectEvent(item);
-                        }}
-                        title={`${getStartTimeLabel(item)} (${formatCompactDurationLabel(durationMin)}) · ${getTitle(item)}`}
-                        className={`w-full text-left px-1.5 py-0.5 rounded-md text-[11px] leading-tight border flex items-center gap-1 min-w-0 overflow-hidden transition hover:brightness-95 dark:hover:brightness-110 cursor-pointer ${tone}`}
-                      >
-                        <span className="font-semibold tabular-nums shrink-0 opacity-85">
-                          {getStartTimeLabel(item)}
-                        </span>
-                        <span className="font-semibold truncate flex-1 min-w-0">
-                          {getTitle(item)}
-                        </span>
-                        <span className="text-[10px] tabular-nums opacity-70 shrink-0">
-                          {formatCompactDurationLabel(durationMin)}
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Footer: +N more trigger (never clipped by adjacent rows) */}
-              <div className="h-5 flex items-center justify-between gap-1 shrink-0 pt-0.5">
-                {hiddenCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={e => {
-                      e.stopPropagation();
-                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      setAnchorRect({
-                        top: rect.top - 100,
-                        left: rect.left,
-                        right: rect.right,
-                        bottom: rect.bottom
-                      });
-                      setExpandedDayIso(day.iso);
-                    }}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/12 px-1.5 py-0.5 rounded-md transition tabular-nums cursor-pointer"
-                  >
-                    +{hiddenCount} more
-                  </button>
-                ) : (
-                  <span aria-hidden="true" />
-                )}
-              </div>
-            </div>
-          );
-        })}
+        {days.map(day => (
+          <CalendarMonthDayCell
+            key={day.iso}
+            day={day}
+            maxVisibleEvents={maxVisibleEvents}
+            getId={getId}
+            getStartTimeLabel={getStartTimeLabel}
+            getDurationMinutes={getDurationMinutes}
+            getTitle={getTitle}
+            getStripToneClass={getStripToneClass}
+            onSelectDay={onSelectDay}
+            onQuickBookDay={onQuickBookDay}
+            onSelectEvent={onSelectEvent}
+            onOpenOverflow={handleOpenOverflow}
+          />
+        ))}
       </div>
 
       {/* macOS Tahoe Day Agenda Overflow Popover (Zero backdrop dimming) */}
@@ -654,7 +760,7 @@ export function CalendarMonthGrid<T>({
                     isDark ? styles.popoverSurfaceDark : styles.popoverSurfaceLight
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {expandedDay.dateObj.toLocaleDateString('en-US', {
@@ -672,13 +778,13 @@ export function CalendarMonthGrid<T>({
                       type="button"
                       onClick={() => setExpandedDayIso(null)}
                       aria-label="Close day schedule"
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                      className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {onQuickBookDay && (
                       <button
                         type="button"
@@ -687,7 +793,7 @@ export function CalendarMonthGrid<T>({
                           setExpandedDayIso(null);
                           onQuickBookDay(target);
                         }}
-                        className="flex-1 h-8 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+                        className="flex-1 min-h-[40px] sm:min-h-0 sm:h-8 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Booking</span>
@@ -700,14 +806,14 @@ export function CalendarMonthGrid<T>({
                         setExpandedDayIso(null);
                         onSelectDay(target);
                       }}
-                      className="h-8 px-3 rounded-xl border border-slate-200/80 dark:border-white/15 bg-white/70 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/12 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1 transition cursor-pointer"
+                      className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-xl border border-slate-200/80 dark:border-white/15 bg-white/70 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/12 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1 transition cursor-pointer"
                     >
                       <span>Open Day</span>
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   </div>
 
-                  <div className="overflow-y-auto overscroll-contain max-h-[250px] space-y-1.5 pr-0.5 scrollbar-none">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-1.5 pr-0.5 scrollbar-none">
                     {expandedDay.events.map(item => {
                       const durationMin = getDurationMinutes(item);
                       const tone =
@@ -721,7 +827,7 @@ export function CalendarMonthGrid<T>({
                             setExpandedDayIso(null);
                             onSelectEvent(item);
                           }}
-                          className={`w-full text-left px-2.5 py-2 rounded-xl border text-xs transition hover:brightness-95 dark:hover:brightness-110 cursor-pointer flex items-start justify-between gap-2 ${tone}`}
+                          className={`w-full min-h-[44px] sm:min-h-0 text-left px-2.5 py-2 rounded-xl border text-xs transition hover:brightness-95 dark:hover:brightness-110 cursor-pointer flex items-start justify-between gap-2 ${tone}`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="font-semibold truncate">{getTitle(item)}</div>
@@ -753,6 +859,10 @@ export function CalendarMonthGrid<T>({
   );
 }
 
+export const CalendarMonthGrid = memo(
+  CalendarMonthGridBase
+) as typeof CalendarMonthGridBase;
+
 export interface QuarterHourIntervalPickerProps {
   timeStr: string;
   durationMinutes: number;
@@ -764,19 +874,19 @@ export interface QuarterHourIntervalPickerProps {
  * Single-row 15-minute (:00 / :15 / :30 / :45) quick-snap interval picker with
  * live range preview and overlap highlighting.
  */
-export const QuarterHourIntervalPicker: React.FC<QuarterHourIntervalPickerProps> = ({
+export const QuarterHourIntervalPicker: React.FC<QuarterHourIntervalPickerProps> = memo(function QuarterHourIntervalPicker({
   timeStr,
   durationMinutes,
   onChangeTime,
   isQuarterBusy,
-}) => {
+}) {
   const startMin = parseHHMMToMinutes(timeStr);
   const activeHour = Math.floor(startMin / 60);
   const activeMinute = startMin % 60;
 
   return (
     <div className="space-y-1.5 text-xs">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
           Quarter-hour interval
         </span>
@@ -797,7 +907,7 @@ export const QuarterHourIntervalPicker: React.FC<QuarterHourIntervalPickerProps>
               key={qMin}
               type="button"
               onClick={() => onChangeTime(candidateStr)}
-              className={`h-8 rounded-lg text-[11px] font-semibold tabular-nums border transition cursor-pointer flex items-center justify-center gap-1 ${
+              className={`min-h-[44px] sm:min-h-0 sm:h-8 rounded-lg text-[11px] font-semibold tabular-nums border transition cursor-pointer flex items-center justify-center gap-1 ${
                 selected
                   ? 'bg-teal-600 text-white border-teal-600'
                   : busy
@@ -813,7 +923,7 @@ export const QuarterHourIntervalPicker: React.FC<QuarterHourIntervalPickerProps>
       </div>
     </div>
   );
-};
+});
 
 export interface DurationPresetPickerProps {
   durationMinutes: number;
@@ -824,24 +934,24 @@ export interface DurationPresetPickerProps {
 /**
  * Modular appointment duration preset grid (10m–2h) with expandable custom minutes entry.
  */
-export const DurationPresetPicker: React.FC<DurationPresetPickerProps> = ({
+export const DurationPresetPicker: React.FC<DurationPresetPickerProps> = memo(function DurationPresetPicker({
   durationMinutes,
   onChangeDuration,
-  inputClassName = 'w-full h-9 px-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1E1E24] text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500',
-}) => {
+  inputClassName = 'w-full h-10 sm:h-9 px-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1E1E24] text-base sm:text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500',
+}) {
   const isPresetDuration = (DURATION_PRESET_MINUTES as readonly number[]).includes(durationMinutes);
   const [showCustomDuration, setShowCustomDuration] = useState(!isPresetDuration);
 
   return (
     <div className="space-y-1.5 text-xs">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
           Duration (10–240 mins)
         </span>
         <button
           type="button"
           onClick={() => setShowCustomDuration(prev => !prev)}
-          className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+          className="tahoe-touch-target relative min-h-[28px] sm:min-h-0 inline-flex items-center text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
         >
           {showCustomDuration ? 'Hide custom' : 'Custom mins'}
         </button>
@@ -858,7 +968,7 @@ export const DurationPresetPicker: React.FC<DurationPresetPickerProps> = ({
                 setShowCustomDuration(false);
                 onChangeDuration(mins);
               }}
-              className={`h-7 px-2 rounded-lg text-[11px] font-semibold tabular-nums border transition cursor-pointer ${
+              className={`tahoe-touch-target relative min-h-[36px] sm:min-h-0 sm:h-7 px-1.5 sm:px-2 rounded-lg text-[11px] font-semibold tabular-nums border transition cursor-pointer ${
                 selected
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white'
                   : 'bg-slate-50 dark:bg-[#1E1E24] border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:border-slate-400'
@@ -871,7 +981,7 @@ export const DurationPresetPicker: React.FC<DurationPresetPickerProps> = ({
       </div>
 
       {(showCustomDuration || !isPresetDuration) && (
-        <div className="flex items-center gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <input
             type="number"
             min={10}
@@ -885,7 +995,7 @@ export const DurationPresetPicker: React.FC<DurationPresetPickerProps> = ({
               }
             }}
             aria-label="Custom duration in minutes"
-            className={`${inputClassName} tabular-nums w-28`}
+            className={`${inputClassName} tabular-nums w-28 text-base sm:text-xs`}
           />
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
             minutes (10–240)
@@ -894,7 +1004,7 @@ export const DurationPresetPicker: React.FC<DurationPresetPickerProps> = ({
       )}
     </div>
   );
-};
+});
 
 interface SubHourTimeSnapControlsProps {
   timeStr: string;
@@ -909,14 +1019,14 @@ interface SubHourTimeSnapControlsProps {
  * Reusable sub-hour Start Time (:00/:15/:30/:45 quick-snap + exact HH:MM input)
  * and Duration (10-240m presets + Custom numeric field) controls for both OS drawers.
  */
-export const SubHourScheduleControls: React.FC<SubHourTimeSnapControlsProps> = ({
+export const SubHourScheduleControls: React.FC<SubHourTimeSnapControlsProps> = memo(function SubHourScheduleControls({
   timeStr,
   durationMinutes,
   onChangeTime,
   onChangeDuration,
   isQuarterBusy,
-  inputClassName = 'w-full h-9 px-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1E1E24] text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500'
-}) => {
+  inputClassName = 'w-full h-10 sm:h-9 px-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#1E1E24] text-base sm:text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500'
+}) {
   return (
     <div className="space-y-2.5 text-xs">
       <QuarterHourIntervalPicker
@@ -932,4 +1042,4 @@ export const SubHourScheduleControls: React.FC<SubHourTimeSnapControlsProps> = (
       />
     </div>
   );
-};
+});

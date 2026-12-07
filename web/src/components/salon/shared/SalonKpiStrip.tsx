@@ -37,8 +37,8 @@ export const SalonKpiStrip: React.FC<SalonKpiStripProps> = ({
 }) => {
   const gridClass =
     columns === 5
-      ? 'grid gap-2 @[640px]:gap-2.5 grid-cols-2 @[480px]:grid-cols-3 @[760px]:grid-cols-5'
-      : 'grid gap-2 @[640px]:gap-3 grid-cols-2 @[580px]:grid-cols-4';
+      ? 'grid gap-2 @[640px]:gap-2.5 grid-cols-1 min-[320px]:grid-cols-2 @[480px]:grid-cols-3 @[760px]:grid-cols-5'
+      : 'grid gap-2 @[640px]:gap-3 grid-cols-1 min-[320px]:grid-cols-2 @[580px]:grid-cols-4';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -185,7 +185,7 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
                 {subtext}
               </div>
               {onClick && (
-                <ArrowUpRight className="w-3 h-3 shrink-0 text-slate-400 dark:text-zinc-500 opacity-0 group-hover:opacity-80 transition-opacity" />
+                <ArrowUpRight className="w-3 h-3 shrink-0 text-slate-400 dark:text-zinc-500 opacity-0 group-hover:opacity-80 [@media(pointer:coarse)]:opacity-70 transition-opacity" />
               )}
             </div>
           ) : null}

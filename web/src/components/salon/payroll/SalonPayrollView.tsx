@@ -529,8 +529,15 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     isRightInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 245,
+    gridCardHeight: 196,
+    mobileCardHeight: 140,
     maxGridCols: 4,
+    containerRef: payrollCanvasRef,
+    gridBreakpoints: [
+      { minWidth: 520, cols: 2 },
+      { minWidth: 860, cols: 3 },
+      { minWidth: 1180, cols: 4 },
+    ],
   });
 
   useSalonAnchorPage({
@@ -983,7 +990,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 </p>
               </div>
             ) : viewMode === 'atlas' ? (
-              <div ref={payrollCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+              <div ref={payrollCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                 <SalonSemanticAtlas
                   layoutId="salon-payroll-atlas"
                   domainLabel="Status"
@@ -1027,7 +1034,94 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 />
               </div>
             ) : viewMode === 'table' ? (
-              <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+              <div ref={payrollCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
+                <div className="md:hidden space-y-2 pb-2">
+                  {pagedItems.map((rec) => {
+                    const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
+                    const statusMeta = getPayrollStatusBadge(rec.status);
+                    const isSel = selectedRecord?._id === rec._id;
+                    return (
+                      <div
+                        key={`mob-${rec._id}`}
+                        onClick={() => handleOpenInspector(rec)}
+                        className={`p-3 rounded-2xl salon-tahoe-grid-card space-y-2.5 cursor-pointer ${
+                          isSel
+                            ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                            : ''
+                        } ${highlightedPayrollId === rec._id ? 'salon-atlas-target-ring' : ''}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words">
+                              {rec.staffName}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words">
+                              {rec.role} · {rec.bankDetails?.bankName || 'UPI'}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 space-y-1">
+                            <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 tabular-nums">
+                              ₹{rec.netPayable.toLocaleString('en-IN')}
+                            </div>
+                            <span
+                              className={`inline-flex items-center justify-center text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${statusMeta.cls}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5 text-[11px] tabular-nums salon-tahoe-inset-well p-2.5 rounded-xl">
+                          <div className="flex justify-between min-[340px]:block">
+                            <span className="text-slate-500">Fixed:</span>{' '}
+                            <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                              ₹{rec.salaryBase.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex justify-between min-[340px]:block">
+                            <span className="text-slate-500">Comm:</span>{' '}
+                            <span className="font-semibold text-teal-700 dark:text-teal-300">
+                              +₹{totalComm.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex justify-between min-[340px]:block">
+                            <span className="text-slate-500">Deductions:</span>{' '}
+                            <span className="font-semibold text-slate-700 dark:text-zinc-300">
+                              -₹{rec.totalDeductions.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex justify-between min-[340px]:block">
+                            <span className="text-slate-500">Attendance:</span>{' '}
+                            <span className="font-medium text-slate-700 dark:text-zinc-300">
+                              {rec.presentDays + rec.lateDays}d · {rec.lopDays} LOP
+                            </span>
+                          </div>
+                        </div>
+                        <div
+                          className="flex items-center justify-end gap-2 pt-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInspector(rec)}
+                            className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-white/85 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <ListChecks className="w-3.5 h-3.5" />
+                            <span>Inspect</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintPayslip(rec)}
+                            className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-teal-700 text-white inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Payslip</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                 <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -1132,7 +1226,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                   onClick={() => handleOpenInspector(rec)}
                                   data-tahoe-tooltip="Inspect Payslip & Disburse"
                                   aria-label={`Inspect payslip for ${rec.staffName}`}
-                                  className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <ListChecks className="w-3.5 h-3.5" />
                                 </button>
@@ -1141,7 +1235,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                   onClick={() => handlePrintPayslip(rec)}
                                   data-tahoe-tooltip="Print Indian Payslip"
                                   aria-label={`Print payslip for ${rec.staffName}`}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
@@ -1154,10 +1248,11 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   </table>
                 </div>
               </div>
+              </div>
             ) : (
-              <div ref={payrollCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+              <div ref={payrollCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                 <SalonZoomCanvas modeKey="payroll-grid">
-                <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3">
                   {pagedItems.map((rec) => {
                     const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
                     const statusMeta = getPayrollStatusBadge(rec.status);
@@ -1166,7 +1261,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       <div
                         key={rec._id}
                         onClick={() => handleOpenInspector(rec)}
-                        className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
+                        className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 cursor-pointer ${
                           isSel
                             ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
                             : ''
@@ -1188,7 +1283,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               {statusMeta.label}
                             </span>
                           </div>
-                          <div className="mt-2.5 p-2.5 rounded-xl salon-tahoe-inset-well space-y-1 text-[11px] tabular-nums">
+                          <div className="mt-2 p-2 rounded-xl salon-tahoe-inset-well space-y-1 text-[11px] tabular-nums">
                             <div className="flex justify-between">
                               <span className="text-slate-500">Fixed (50% Basic)</span>
                               <span className="font-semibold text-slate-800 dark:text-zinc-200">
@@ -1215,7 +1310,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         </div>
 
                         <div
-                          className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                          className="mt-auto pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <span className="text-[10.5px] text-slate-500 tabular-nums whitespace-normal break-words">
@@ -1227,7 +1322,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               onClick={() => handleOpenInspector(rec)}
                               data-tahoe-tooltip="Inspect Payslip"
                               aria-label={`Inspect payslip for ${rec.staffName}`}
-                              className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                             >
                               <ListChecks className="w-3.5 h-3.5" />
                             </button>
@@ -1236,7 +1331,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               onClick={() => handlePrintPayslip(rec)}
                               data-tahoe-tooltip="Print Payslip"
                               aria-label={`Print payslip for ${rec.staffName}`}
-                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
                             </button>
@@ -1276,7 +1371,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     type="button"
                     onClick={() => setSelectedRecord(null)}
                     aria-label="Close payslip inspector"
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
+                    className="tahoe-touch-target relative p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1445,7 +1540,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                             Bonus / Incentive (₹)
@@ -1456,7 +1551,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             disabled={selectedRecord.status === 'paid'}
                             value={adjustForm.bonus}
                             onChange={(e) => setAdjustForm((p) => ({ ...p, bonus: Number(e.target.value) }))}
-                            className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
+                            className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
                           />
                         </div>
                         <div>
@@ -1469,7 +1564,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             disabled={selectedRecord.status === 'paid'}
                             value={adjustForm.advanceDeduction}
                             onChange={(e) => setAdjustForm((p) => ({ ...p, advanceDeduction: Number(e.target.value) }))}
-                            className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
+                            className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
                           />
                         </div>
                         <div>
@@ -1482,7 +1577,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             disabled={selectedRecord.status === 'paid'}
                             value={adjustForm.overtimePay}
                             onChange={(e) => setAdjustForm((p) => ({ ...p, overtimePay: Number(e.target.value) }))}
-                            className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
+                            className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
                           />
                         </div>
                         <div>
@@ -1496,7 +1591,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             disabled={selectedRecord.status === 'paid'}
                             value={adjustForm.tdsRate}
                             onChange={(e) => setAdjustForm((p) => ({ ...p, tdsRate: Number(e.target.value) }))}
-                            className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
+                            className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white disabled:opacity-60"
                           />
                         </div>
                       </div>
@@ -1522,14 +1617,14 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleSaveAdjustments('approved')}
-                          className="w-full h-8 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-slate-200 transition cursor-pointer"
+                          className="w-full min-h-[40px] md:min-h-0 h-auto md:h-8 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-slate-200 transition cursor-pointer"
                         >
                           Save Adjustments &amp; Approve
                         </button>
                       )}
 
                       <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-2">
-                        <div className="grid grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                               Payment Mode
@@ -1542,7 +1637,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                   paymentMode: e.target.value as SalonPayrollPaymentMode,
                                 }))
                               }
-                              className="w-full h-9 px-2.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+                              className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-2.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
                             >
                               <option value="NEFT/IMPS">NEFT / IMPS</option>
                               <option value="UPI">UPI Transfer</option>
@@ -1561,7 +1656,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               onChange={(e) =>
                                 setAdjustForm((p) => ({ ...p, transactionRef: e.target.value }))
                               }
-                              className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white"
+                              className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-900 dark:text-white"
                             />
                           </div>
                         </div>
@@ -1574,7 +1669,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             placeholder="Settlement remarks for expense ledger"
                             value={adjustForm.notes}
                             onChange={(e) => setAdjustForm((p) => ({ ...p, notes: e.target.value }))}
-                            className="w-full px-3 py-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
+                            className="w-full px-3 py-2 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
                           />
                         </div>
                       </div>
@@ -1583,11 +1678,11 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 </div>
 
                 {/* Seamless Borderless Slate Footer */}
-                <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
                   <button
                     type="button"
                     onClick={() => handlePrintPayslip(selectedRecord)}
-                    className="h-8 px-3 rounded-xl bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+                    className="min-h-[40px] md:min-h-0 h-auto md:h-8 px-3 rounded-xl bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>Print Payslip</span>
@@ -1596,7 +1691,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setInspectorTab('disburse')}
-                      className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                      className="min-h-[40px] md:min-h-0 h-auto md:h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer ml-auto"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>{selectedRecord.status === 'paid' ? 'View Settlement' : 'Settle & Pay'}</span>
@@ -1606,7 +1701,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       type="submit"
                       form="payroll-disburse-form"
                       disabled={isBusy}
-                      className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60"
+                      className="min-h-[40px] md:min-h-0 h-auto md:h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60 ml-auto"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>

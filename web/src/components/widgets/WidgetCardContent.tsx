@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { WidgetCategory, WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import {
   Calendar,
@@ -768,7 +768,7 @@ const CompactSparkBarChart: React.FC<{
   );
 };
 
-export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
+const WidgetCardContentInner: React.FC<WidgetCardContentProps> = ({
   definition,
   size,
   data,
@@ -782,7 +782,18 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
   const [salonQueueFilter, setSalonQueueFilter] = useState<string>('all');
   const [brokerDealFilter, setBrokerDealFilter] = useState<'all' | 'token' | 'agreement' | 'closing'>('all');
 
-  if (definition.vertical === 'salon') {
+  const d: WidgetPayload = useMemo(
+    () => ((data && typeof data === 'object' ? data : {}) as WidgetPayload),
+    [data]
+  );
+  const isSalon = definition.vertical === 'salon';
+  const listRows = useMemo(() => (isSalon ? [] : normalizeListItems(d)), [isSalon, d]);
+  const supplementalMetrics = useMemo(
+    () => (isSalon ? [] : getSupplementalMetrics(d, definition)),
+    [isSalon, d, definition]
+  );
+
+  if (isSalon) {
     return (
       <SalonBentoCardContent
         definition={definition}
@@ -795,13 +806,10 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
     );
   }
 
-  const d: WidgetPayload = (data && typeof data === 'object' ? data : {}) as WidgetPayload;
   const primaryValue = extractPrimaryValue(d);
   const secondaryLine = extractSecondaryLine(d, definition);
   const squircleColor = CATEGORY_SQUIRCLE_COLORS[definition.category];
   const subTileClass = isDarkMode ? styles.subTileDark : styles.subTileLight;
-  const listRows = normalizeListItems(d);
-  const supplementalMetrics = getSupplementalMetrics(d, definition);
 
   const renderOpenAction = (label = 'Open') => {
     if (isPreview || !definition.targetSubTab || !handlers?.onNavigateSubTab) return null;
@@ -812,7 +820,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           e.stopPropagation();
           handlers.onNavigateSubTab?.(definition.targetSubTab!);
         }}
-        className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer shrink-0"
+        className={`tahoe-touch-target relative ${styles.widgetTouchPill} inline-flex items-center gap-0.5 text-[11px] font-medium text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer shrink-0`}
       >
         <span>{label}</span>
         <ArrowUpRight className="w-3 h-3" />
@@ -827,7 +835,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
   ) => (
     <div className="flex-1 flex flex-col justify-between gap-2.5 min-w-0">
       {tiles && tiles.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 @[400px]:grid-cols-4 gap-2">
           {tiles.map((t) => (
             <div key={t.label} className={`px-2.5 py-2 rounded-xl text-center min-w-0 ${subTileClass}`}>
               <div className={`text-[14px] font-semibold tabular-nums ${t.cls || 'text-slate-900 dark:text-white'}`}>
@@ -838,7 +846,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           ))}
         </div>
       )}
-      <div className={`flex-1 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${subTileClass}`}>
+      <div className={`flex-1 rounded-2xl p-3.5 flex flex-col @[360px]:flex-row @[360px]:items-center justify-between gap-3 ${subTileClass}`}>
         <div className="min-w-0">
           <div className="text-[12.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
             {title}
@@ -851,7 +859,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           <button
             type="button"
             onClick={() => handlers.onNavigateSubTab?.(definition.targetSubTab!)}
-            className="px-3 py-1.5 rounded-xl bg-[#008069] hover:bg-[#006e5a] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer self-start sm:self-auto"
+            className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-3 py-1.5 rounded-xl bg-[#008069] hover:bg-[#006e5a] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer self-start @[360px]:self-auto`}
           >
             <span>{ctaLabel}</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -927,7 +935,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
 
         {/* Specialized Medium Body Layouts */}
         {Array.isArray(d.chairs) && d.chairs.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 min-w-0">
+          <div className="grid grid-cols-2 @[400px]:grid-cols-4 gap-1.5 pt-2 min-w-0">
             {d.chairs.slice(0, 4).map((chair) => {
               const st = chair.statusLabel || chair.status;
               const isBusy = st === 'in_procedure';
@@ -953,7 +961,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             })}
           </div>
         ) : Array.isArray(d.stations) && d.stations.length > 0 ? (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-2 min-w-0">
+          <div className="grid grid-cols-2 @[320px]:grid-cols-3 @[400px]:grid-cols-6 gap-1.5 pt-2 min-w-0">
             {d.stations.slice(0, 6).map((st) => (
               <div key={st.station} className={`p-1.5 rounded-xl text-center min-w-0 ${subTileClass}`}>
                 <div className="text-[11px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
@@ -970,7 +978,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             ))}
           </div>
         ) : d.breakdown && !['clinic_live_queue', 'salon_live_floor_queue'].includes(definition.id) ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 my-auto pt-1 min-w-0">
+          <div className="flex flex-col @[400px]:flex-row @[400px]:items-center justify-between gap-3 my-auto pt-1 min-w-0">
             <div className="min-w-0">
               <div className="text-[20px] font-semibold tabular-nums text-slate-900 dark:text-white leading-tight truncate">
                 {primaryValue}
@@ -979,7 +987,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 {secondaryLine}
               </div>
             </div>
-            <div className="grid grid-cols-4 gap-1.5 shrink-0">
+            <div className="grid grid-cols-2 @[400px]:grid-cols-4 gap-1.5 shrink-0">
               {[
                 { label: 'Done', val: d.breakdown.done, cls: 'text-emerald-600 dark:text-emerald-400' },
                 { label: 'Chair', val: d.breakdown.inChair, cls: 'text-amber-600 dark:text-amber-400' },
@@ -1003,7 +1011,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 {d.serviceSplit ? `${d.serviceSplit} · ${d.retailSplit}` : d.channels}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-1 @[340px]:grid-cols-3 gap-1.5">
               {d.tenders.slice(0, 3).map((t) => (
                 <div key={t.label} className={`p-1.5 rounded-xl min-w-0 ${subTileClass}`}>
                   <div className="flex items-center justify-between text-[10.5px] gap-1">
@@ -1018,7 +1026,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             </div>
           </div>
         ) : Array.isArray(d.slices) && d.slices.length > 0 ? (
-          <div className="flex items-center gap-3 my-auto pt-1 min-w-0">
+          <div className="flex flex-col @[320px]:flex-row @[320px]:items-center gap-3 my-auto pt-1 min-w-0">
             <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
               <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
                 {(() => {
@@ -1046,7 +1054,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 })()}
               </svg>
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1 flex-1 min-w-0">
+            <div className="grid grid-cols-1 @[320px]:grid-cols-2 gap-x-3 gap-y-1 flex-1 min-w-0">
               {d.slices.slice(0, 4).map((sl) => (
                 <div key={sl.id} className="flex items-center justify-between text-[10.5px] min-w-0">
                   <span className="flex items-center gap-1 min-w-0">
@@ -1061,7 +1069,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             </div>
           </div>
         ) : Array.isArray(d.points) && d.points.length > 0 ? (
-          <div className="flex items-end justify-between gap-3 my-auto pt-1 h-24 min-w-0 overflow-hidden">
+          <div className="flex flex-col @[320px]:flex-row @[320px]:items-end justify-between gap-2 @[320px]:gap-3 my-auto pt-1 min-h-24 @[320px]:h-24 min-w-0 overflow-hidden">
             <div className="min-w-0 w-[108px] shrink-0 pb-1">
               <div className="text-[19px] font-semibold tabular-nums text-slate-900 dark:text-white leading-tight truncate">
                 {primaryValue}
@@ -1109,7 +1117,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
               <div style={{ width: `${d.newPct ?? 35}%` }} className="h-full bg-[#008069]" />
               <div style={{ width: `${d.recallPct ?? 65}%` }} className="h-full bg-indigo-500" />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 @[300px]:grid-cols-2 gap-2">
               {d.cohorts.slice(0, 2).map((c) => (
                 <div key={c.cohort} className={`px-2.5 py-1 rounded-lg flex items-center justify-between text-[10.5px] min-w-0 ${subTileClass}`}>
                   <span className="text-slate-600 dark:text-zinc-300 truncate">{c.cohort}</span>
@@ -1119,7 +1127,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             </div>
           </div>
         ) : definition.id === 'broker_tax_tds_ledger' ? (
-          <div className="grid grid-cols-3 gap-2 my-auto pt-1 min-w-0">
+          <div className="grid grid-cols-1 @[340px]:grid-cols-3 gap-2 my-auto pt-1 min-w-0">
             <div className={`p-2 rounded-xl min-w-0 ${subTileClass}`}>
               <div className="text-[13.5px] font-semibold tabular-nums text-slate-900 dark:text-white truncate">
                 {d.gstLiability || primaryValue}
@@ -1140,7 +1148,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             </div>
           </div>
         ) : definition.id === 'salon_google_reputation' ? (
-          <div className="grid grid-cols-3 gap-2 my-auto pt-1 min-w-0">
+          <div className="grid grid-cols-1 @[340px]:grid-cols-3 gap-2 my-auto pt-1 min-w-0">
             <div className={`p-2 rounded-xl min-w-0 ${subTileClass}`}>
               <div className="flex items-center gap-1 text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
                 <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
@@ -1188,8 +1196,8 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : (
           /* Purposeful Medium Analytic Layout (KPI + Gauge / Supplemental Metrics) */
           <div className="flex flex-col justify-between gap-2 my-auto pt-1 min-w-0">
-            <div className="grid grid-cols-12 gap-2.5 items-stretch min-w-0">
-              <div className={`col-span-5 p-2.5 rounded-xl min-w-0 ${subTileClass}`}>
+            <div className="grid grid-cols-1 @[400px]:grid-cols-12 gap-2.5 items-stretch min-w-0">
+              <div className={`col-span-1 @[400px]:col-span-5 p-2.5 rounded-xl min-w-0 ${subTileClass}`}>
                 <div className="text-[19px] font-semibold tabular-nums text-slate-900 dark:text-white leading-tight truncate">
                   {primaryValue}
                 </div>
@@ -1197,7 +1205,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                   {secondaryLine}
                 </div>
               </div>
-              <div className="col-span-7 grid grid-cols-2 gap-2 min-w-0">
+              <div className="col-span-1 @[400px]:col-span-7 grid grid-cols-2 gap-2 min-w-0">
                 {supplementalMetrics.slice(0, 2).map((m) => (
                   <div key={m.label} className={`p-2 rounded-xl flex flex-col justify-center min-w-0 ${subTileClass}`}>
                     <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{m.label}</div>
@@ -1252,8 +1260,8 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           definition.id === 'broker_brokerage_velocity_trend') &&
         Array.isArray(d.points) &&
         d.points.length > 0 ? (
-          <div className={`h-full grid gap-3 min-w-0 ${isXl ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'}`}>
-            <div className={`${isXl ? 'lg:col-span-8' : ''} flex flex-col justify-between gap-2 min-w-0`}>
+          <div className={`h-full grid gap-3 min-w-0 ${isXl ? 'grid-cols-1 @[560px]:grid-cols-12' : 'grid-cols-1'}`}>
+            <div className={`${isXl ? '@[560px]:col-span-8' : ''} flex flex-col justify-between gap-2 min-w-0`}>
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="min-w-0">
                   <div className="text-[18px] font-semibold tabular-nums text-slate-900 dark:text-white leading-none truncate">
@@ -1274,7 +1282,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                   <button
                     type="button"
                     onClick={() => setChartMode('primary')}
-                    className={`px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
+                    className={`tahoe-touch-target relative ${styles.widgetTouchPill} px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
                       chartMode === 'primary'
                         ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
                         : 'text-slate-500 dark:text-zinc-400'
@@ -1285,7 +1293,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                   <button
                     type="button"
                     onClick={() => setChartMode('secondary')}
-                    className={`px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
+                    className={`tahoe-touch-target relative ${styles.widgetTouchPill} px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
                       chartMode === 'secondary'
                         ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
                         : 'text-slate-500 dark:text-zinc-400'
@@ -1364,7 +1372,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             </div>
 
             {isXl && (
-              <div className="lg:col-span-4 flex flex-col justify-between gap-2 min-w-0">
+              <div className="@[560px]:col-span-4 flex flex-col justify-between gap-2 min-w-0">
                 <div className={`p-3 rounded-xl space-y-0.5 ${subTileClass}`}>
                   <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
                     {definition.id === 'broker_brokerage_velocity_trend' ? 'Gross Brokerage' : 'Gross Period Volume'}
@@ -1400,8 +1408,8 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : Array.isArray(d.slices) && d.slices.length > 0 ? (
           /* B. CLINICAL SPECIALTY DONUT CHART */
           <div className="h-full flex flex-col justify-between gap-3 min-w-0">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4 my-auto min-w-0">
-              <div className="relative w-28 h-28 shrink-0 flex items-center justify-center mx-auto sm:mx-0">
+            <div className="flex flex-col @[360px]:flex-row @[360px]:items-center gap-4 my-auto min-w-0">
+              <div className="relative w-28 h-28 shrink-0 flex items-center justify-center mx-auto @[360px]:mx-0">
                 <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
                   {(() => {
                     const r = 38;
@@ -1521,7 +1529,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           </div>
         ) : Array.isArray(d.chairs) && d.chairs.length > 0 ? (
           /* E. OPERATORY CHAIRS MATRIX (LARGE / XL) */
-          <div className={`grid gap-2.5 min-w-0 ${isXl ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
+          <div className={`grid gap-2.5 min-w-0 ${isXl ? 'grid-cols-1 @[300px]:grid-cols-2 @[540px]:grid-cols-4' : 'grid-cols-1 @[300px]:grid-cols-2'}`}>
             {d.chairs.map((chair) => {
               const st = chair.statusLabel || chair.status;
               const isBusy = st === 'in_procedure';
@@ -1589,7 +1597,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
 
             return (
               <div className="h-full flex flex-col justify-between gap-2.5 min-w-0">
-                <div className="grid grid-cols-4 gap-2 shrink-0">
+                <div className="grid grid-cols-2 @[400px]:grid-cols-4 gap-2 shrink-0">
                   {qStageTiles.map((tile) => (
                     <div key={tile.label} className={`px-2 py-1.5 rounded-xl text-center min-w-0 ${subTileClass}`}>
                       <div className={`text-[13.5px] font-semibold tabular-nums ${tile.cls}`}>{tile.value}</div>
@@ -1597,7 +1605,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                     </div>
                   ))}
                 </div>
-                <div className={`grid gap-2 ${isXl ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                <div className={`grid gap-2 ${isXl ? 'grid-cols-1 @[520px]:grid-cols-2' : 'grid-cols-1'}`}>
                   {qItems.slice(0, isXl ? 6 : 4).map((appt) => (
                     <div
                       key={appt.id || appt._id}
@@ -1628,7 +1636,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                 });
                                 handlers.onNavigateSubTab?.('odontogram');
                               }}
-                              className="px-2 py-1 rounded-lg text-[11px] font-medium bg-[#008069]/12 text-[#008069] dark:text-emerald-400 hover:bg-[#008069]/20 transition-colors cursor-pointer"
+                              className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2 py-1 rounded-lg text-[11px] font-medium bg-[#008069]/12 text-[#008069] dark:text-emerald-400 hover:bg-[#008069]/20 transition-colors cursor-pointer`}
                             >
                               Chart
                             </button>
@@ -1643,7 +1651,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                   phone: appt.patientPhone || ''
                                 })
                               }
-                              className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/12 transition-colors cursor-pointer"
+                              className={`tahoe-touch-target relative ${styles.widgetTouchAction} p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/12 transition-colors cursor-pointer flex items-center justify-center`}
                               title="Open WhatsApp conversation"
                               aria-label={`Chat with ${appt.patientName}`}
                             >
@@ -1680,7 +1688,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
 
             return (
               <div className="h-full flex flex-col justify-between gap-2.5 min-w-0">
-                <div className="grid grid-cols-3 gap-2 shrink-0">
+                <div className="grid grid-cols-1 @[340px]:grid-cols-3 gap-2 shrink-0">
                   {summaryTiles.map((tile) => (
                     <div key={tile.label} className={`px-2.5 py-1.5 rounded-xl text-center min-w-0 ${subTileClass}`}>
                       <div className={`text-[13px] font-semibold tabular-nums truncate ${tile.cls || 'text-slate-900 dark:text-white'}`}>
@@ -1690,7 +1698,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                     </div>
                   ))}
                 </div>
-                <div className={`grid gap-2 ${isXl ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                <div className={`grid gap-2 ${isXl ? 'grid-cols-1 @[520px]:grid-cols-2' : 'grid-cols-1'}`}>
                   {patientsList.slice(0, isXl ? 6 : 4).map((pat, idx: number) => (
                     <div
                       key={`${pat.name}-${idx}`}
@@ -1729,7 +1737,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                 });
                                 handlers.onNavigateSubTab?.('odontogram');
                               }}
-                              className="px-2 py-1 rounded-lg text-[11px] font-medium bg-[#008069]/12 text-[#008069] dark:text-emerald-400 cursor-pointer"
+                              className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2 py-1 rounded-lg text-[11px] font-medium bg-[#008069]/12 text-[#008069] dark:text-emerald-400 cursor-pointer`}
                             >
                               Chart
                             </button>
@@ -1744,7 +1752,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                   phone: pat.phone || ''
                                 })
                               }
-                              className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/12 cursor-pointer"
+                              className={`tahoe-touch-target relative ${styles.widgetTouchAction} p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/12 cursor-pointer flex items-center justify-center`}
                               aria-label={`Chat with ${pat.name}`}
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
@@ -1796,7 +1804,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => setSalonQueueFilter(t.id)}
-                        className={`px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
+                        className={`tahoe-touch-target relative ${styles.widgetTouchPill} px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
                           salonQueueFilter === t.id
                             ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
                             : 'text-slate-500 dark:text-zinc-400'
@@ -1814,7 +1822,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 {filtered.length === 0 ? (
                   renderEmptyOperationalCard('No bookings match this filter stage', 'View Schedule')
                 ) : (
-                  <div className={`grid gap-2 ${isXl ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} flex-1`}>
+                  <div className={`grid gap-2 ${isXl ? 'grid-cols-1 @[520px]:grid-cols-2' : 'grid-cols-1'} flex-1`}>
                     {filtered.slice(0, isXl ? 6 : 4).map((q) => (
                       <div
                         key={q.id}
@@ -1836,7 +1844,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handlers?.onNavigateSubTab?.('pos')}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
+                                className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer`}
                               >
                                 Bill in POS
                               </button>
@@ -1844,7 +1852,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                               <button
                                 type="button"
                                 onClick={() => q.id && handlers?.onUpdateSalonApptStatus?.(q.id, 'in_chair')}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-500/12 text-sky-700 dark:text-sky-300 cursor-pointer"
+                                className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-500/12 text-sky-700 dark:text-sky-300 cursor-pointer`}
                               >
                                 Seat in Chair
                               </button>
@@ -1852,7 +1860,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                               <button
                                 type="button"
                                 onClick={() => q.id && handlers?.onUpdateSalonApptStatus?.(q.id, 'checked_in')}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-900/8 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                                className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-900/8 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer`}
                               >
                                 Check In
                               </button>
@@ -1909,7 +1917,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                             waitTime: w.waitTime || ''
                           })
                         }
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer shrink-0"
+                        className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer shrink-0`}
                       >
                         Seat in Chair
                       </button>
@@ -1922,7 +1930,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : definition.id === 'salon_google_reputation' ? (
           /* J. SALON GOOGLE REPUTATION & REVIEW INTERCEPTOR */
           <div className="h-full flex flex-col justify-between gap-3 min-w-0">
-            <div className={`grid gap-2.5 ${isXl ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
+            <div className={`grid gap-2.5 ${isXl ? 'grid-cols-1 @[300px]:grid-cols-2 @[520px]:grid-cols-4' : 'grid-cols-1 @[300px]:grid-cols-2'}`}>
               <div className={`p-3 rounded-xl min-w-0 ${subTileClass}`}>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Average Rating</div>
                 <div className="flex items-center gap-1.5 text-[18px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5">
@@ -1955,11 +1963,11 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             </div>
 
             {!isPreview && (
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => handlers?.onOpenGoogleConfig?.()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300 cursor-pointer"
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300 cursor-pointer`}
                 >
                   <Settings className="w-3.5 h-3.5" />
                   <span>Configure Link</span>
@@ -1967,7 +1975,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 <button
                   type="button"
                   onClick={() => handlers?.onCopyReviewLink?.()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-[#008069] text-white cursor-pointer"
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-[#008069] text-white cursor-pointer`}
                 >
                   {handlers?.copiedReviewLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{handlers?.copiedReviewLink ? 'Copied' : 'Copy Review Link'}</span>
@@ -1977,7 +1985,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
           </div>
         ) : Array.isArray(d.stations) && d.stations.length > 0 ? (
           /* K. SALON STATION MATRIX (LARGE) */
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 my-auto min-w-0">
+          <div className="grid grid-cols-1 @[300px]:grid-cols-2 @[480px]:grid-cols-3 gap-2.5 my-auto min-w-0">
             {d.stations.map((st) => (
               <div key={st.station} className={`p-2.5 rounded-xl min-w-0 ${subTileClass}`}>
                 <div className="flex items-center justify-between text-[12px] font-semibold text-slate-900 dark:text-white gap-1">
@@ -2071,7 +2079,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => setBrokerDealFilter(t.id)}
-                        className={`px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
+                        className={`tahoe-touch-target relative ${styles.widgetTouchPill} px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
                           brokerDealFilter === t.id
                             ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
                             : 'text-slate-500 dark:text-zinc-400'
@@ -2089,7 +2097,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 {filteredDeals.length === 0 ? (
                   renderEmptyOperationalCard('No deals match this stage filter', 'Open Deals')
                 ) : (
-                  <div className={`grid gap-2 ${isXl ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} flex-1`}>
+                  <div className={`grid gap-2 ${isXl ? 'grid-cols-1 @[520px]:grid-cols-2' : 'grid-cols-1'} flex-1`}>
                     {filteredDeals.slice(0, isXl ? 6 : 4).map((dl, idx) => {
                       const dealId = dl.id || dl._id;
                       const transition = getNextBrokerDealStage(dl.stage);
@@ -2131,7 +2139,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                     e.stopPropagation();
                                     handlers.onAdvanceBrokerDealStage?.(dealId, transition.nextStage);
                                   }}
-                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer whitespace-nowrap"
+                                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer whitespace-nowrap`}
                                 >
                                   {transition.ctaLabel}
                                 </button>
@@ -2143,7 +2151,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                     e.stopPropagation();
                                     handlers.onOpenBrokerInspector?.('split_lock');
                                   }}
-                                  className="p-1.5 rounded-lg bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} p-1.5 rounded-lg bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer flex items-center justify-center`}
                                   title="Lock Co-Broking Split"
                                   aria-label="Lock Co-Broking Split"
                                 >
@@ -2208,7 +2216,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                               e.stopPropagation();
                               handlers.onUpdateBrokerVisitStatus?.(visitId, 'Completed');
                             }}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer shrink-0"
+                            className={`tahoe-touch-target relative ${styles.widgetTouchAction} px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer shrink-0`}
                           >
                             Mark Visited
                           </button>
@@ -2227,7 +2235,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : definition.id === 'broker_tax_tds_ledger' ? (
           /* H4. CHANNEL PARTNER TAXATION, TDS 194H & RIGHT-INSPECTOR WORKFLOW DECK */
           <div className="h-full flex flex-col justify-between gap-3 min-w-0">
-            <div className={`grid gap-2.5 ${isXl ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
+            <div className={`grid gap-2.5 ${isXl ? 'grid-cols-1 @[300px]:grid-cols-2 @[520px]:grid-cols-4' : 'grid-cols-1 @[300px]:grid-cols-2'}`}>
               <div className={`p-3 rounded-xl min-w-0 ${subTileClass}`}>
                 <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">GST 18% Output Liability</div>
                 <div className="text-[16px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
@@ -2267,7 +2275,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                       e.stopPropagation();
                       handlers.onOpenBrokerInspector?.('tally');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                    className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer`}
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>Tally XML</span>
@@ -2278,7 +2286,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                       e.stopPropagation();
                       handlers.onOpenBrokerInspector?.('split_lock');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                    className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>Split Lock</span>
@@ -2289,7 +2297,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                       e.stopPropagation();
                       handlers.onOpenBrokerInspector?.('brochure');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                    className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer`}
                   >
                     <Building2 className="w-3.5 h-3.5" />
                     <span>Branded Brochure</span>
@@ -2301,7 +2309,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                     e.stopPropagation();
                     handlers.onOpenBrokerInspector?.('parser');
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Parse WhatsApp</span>
@@ -2360,7 +2368,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                   dealNumber: tr.dealNumber,
                                 });
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                              className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer`}
                             >
                               <Send className="w-3 h-3" />
                               <span>Nudge</span>
@@ -2373,7 +2381,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                                 e.stopPropagation();
                                 handlers.onOpenBrokerInspector?.('split_lock');
                               }}
-                              className="p-1.5 rounded-lg bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                              className={`tahoe-touch-target relative ${styles.widgetTouchAction} p-1.5 rounded-lg bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer flex items-center justify-center`}
                               title="Split Lock"
                               aria-label="Split Lock"
                             >
@@ -2410,14 +2418,14 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
               ))}
             </div>
             {!isPreview && handlers?.onOpenBrokerInspector && (
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handlers.onOpenBrokerInspector?.('brochure');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer`}
                 >
                   <Building2 className="w-3.5 h-3.5" />
                   <span>Branded Brochure</span>
@@ -2428,7 +2436,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                     e.stopPropagation();
                     handlers.onOpenBrokerInspector?.('parser');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#008069] text-white cursor-pointer"
+                  className={`tahoe-touch-target relative ${styles.widgetTouchAction} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#008069] text-white cursor-pointer`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Parse WhatsApp</span>
@@ -2448,7 +2456,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
               </span>
             </div>
 
-            <div className={`grid gap-2 flex-1 min-h-0 ${isXl ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+            <div className={`grid gap-2 flex-1 min-h-0 ${isXl ? 'grid-cols-1 @[520px]:grid-cols-2' : 'grid-cols-1'}`}>
               {listRows.slice(0, isXl ? 6 : 4).map((row, i) => (
                 <div
                   key={i}
@@ -2475,14 +2483,14 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
         ) : (
           /* N. FULL ANALYTICAL LARGE / XL KPI & VISUALIZATION DECK (Never empty/sparse!) */
           <div className="h-full flex flex-col justify-between gap-3 min-w-0">
-            <div className={`p-3 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-3 ${subTileClass}`}>
+            <div className={`p-3 rounded-2xl grid grid-cols-1 @[360px]:grid-cols-2 gap-3 ${subTileClass}`}>
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{definition.sublabel}</div>
                 <div className="text-[24px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5 leading-tight truncate">
                   {primaryValue}
                 </div>
               </div>
-              <div className="sm:border-l sm:border-slate-200/70 dark:sm:border-white/10 sm:pl-3 flex flex-col justify-center min-w-0">
+              <div className="@[360px]:border-l @[360px]:border-slate-200/70 dark:@[360px]:border-white/10 @[360px]:pl-3 flex flex-col justify-center min-w-0">
                 <div className="text-[13px] font-semibold text-[#008069] dark:text-emerald-400 truncate">{secondaryLine}</div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                   {extractSmallFooter(d, definition)}
@@ -2492,7 +2500,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
 
             {/* Middle Visual: Breakdown Tiles OR Period Bar Spark Chart OR Progress Gauge */}
             {d.breakdown ? (
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 @[400px]:grid-cols-4 gap-2">
                 {[
                   { label: 'Completed', val: d.breakdown.done, cls: 'text-emerald-600 dark:text-emerald-400' },
                   { label: 'In Chair', val: d.breakdown.inChair, cls: 'text-amber-600 dark:text-amber-400' },
@@ -2516,7 +2524,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 <CompactSparkBarChart points={d.points} heightClass="h-20" />
               </div>
             ) : (
-              <div className={`p-3 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-2 ${subTileClass}`}>
+              <div className={`p-3 rounded-xl grid grid-cols-1 @[280px]:grid-cols-2 @[440px]:grid-cols-3 gap-2 ${subTileClass}`}>
                 {supplementalMetrics.map((m) => (
                   <div key={m.label} className="min-w-0">
                     <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">{m.label}</div>
@@ -2548,3 +2556,5 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
     </div>
   );
 };
+
+export const WidgetCardContent = memo(WidgetCardContentInner);

@@ -77,21 +77,21 @@ export const SalonNoticeToast: React.FC<SalonNoticeToastProps> = ({ notice, onDi
             exit={{ opacity: 0, y: -8, scale: 0.97 }}
             transition={{ duration: 0.16 }}
             role="status"
-            className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl salon-liquid-glass px-3.5 py-2.5 flex items-center gap-2.5"
+            className="fixed top-[max(1rem,env(safe-area-inset-top))] left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] sm:left-auto z-50 sm:max-w-sm rounded-2xl salon-liquid-glass px-3.5 py-2.5 flex items-center gap-2.5"
           >
             {notice.tone === 'error' ? (
               <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
             ) : (
               <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             )}
-            <p className="text-xs font-medium text-slate-800 dark:text-slate-100 leading-snug flex-1">
+            <p className="text-xs font-medium text-slate-800 dark:text-slate-100 leading-snug flex-1 min-w-0">
               {notice.message}
             </p>
             <button
               type="button"
               onClick={onDismiss}
               aria-label="Dismiss message"
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              className="tahoe-touch-target p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>

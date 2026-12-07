@@ -1,0 +1,888 @@
+'use client';
+
+import React, { memo, useMemo, useState } from 'react';
+import {
+  Activity,
+  Armchair,
+  ArrowDownRight,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  MoreVertical,
+  Sparkles,
+  TrendingUp,
+  Users
+} from 'lucide-react';
+import type { WidgetInteractionHandlers } from './WidgetCardContent';
+import {
+  FunnelStageDatum,
+  TactileHatchedFunnel,
+  TactileHatchedProgressPill,
+  TactileMiniSparkline,
+  TactileSemiArcGauge
+} from './SalonBentoCharts';
+import bentoStyles from './SalonBento.module.css';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyRecord = Record<string, any>;
+const EMPTY_REC: AnyRecord = {};
+
+interface SalonDashboardHeroProps {
+  liveData: Record<string, unknown>;
+  handlers?: WidgetInteractionHandlers;
+  isSuperAdmin: boolean;
+  timeScope: string;
+  isDarkMode?: boolean;
+}
+
+function fmtCompactInr(val: number): string {
+  const n = Number(val || 0);
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(2)}Cr`;
+  if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(2)}L`;
+  if (abs >= 10000) return `${sign}₹${(abs / 1000).toFixed(1)}k`;
+  return `${sign}₹${Math.round(abs).toLocaleString('en-IN')}`;
+}
+
+function getInitials(name?: string): string {
+  if (!name) return 'CL';
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+function formatScopeLabel(scope: string): string {
+  if (scope === 'day') return "Today's";
+  if (scope === 'week') return "This week's";
+  if (scope === 'month') return "This month's";
+  if (scope === 'quarter') return "This quarter's";
+  if (scope === 'year') return "This year's";
+  return "Today's";
+}
+
+const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
+  liveData,
+  handlers,
+  isSuperAdmin,
+  timeScope
+}) => {
+  const [financeSlideIdx, setFinanceSlideIdx] = useState(0);
+  const [queueFilter, setQueueFilter] = useState<'all' | 'in_chair' | 'checked_in'>('all');
+  const [ticketCursor, setTicketCursor] = useState(0);
+  const [rescueSlideIdx, setRescueSlideIdx] = useState(0);
+  const [activeTimelineIdx, setActiveTimelineIdx] = useState<number | null>(null);
+  const [showFloorMenu, setShowFloorMenu] = useState(false);
+
+  const bookings = (liveData?.salon_total_bookings || EMPTY_REC) as AnyRecord;
+  const gross = (liveData?.salon_gross_earnings || EMPTY_REC) as AnyRecord;
+  const net = (liveData?.salon_net_profit || EMPTY_REC) as AnyRecord;
+  const floor = (liveData?.salon_live_floor_queue || EMPTY_REC) as AnyRecord;
+  const waitlist = (liveData?.salon_walkin_waitlist || EMPTY_REC) as AnyRecord;
+  const waiting = (liveData?.salon_avg_waiting_time || EMPTY_REC) as AnyRecord;
+  const spotlight = (liveData?.salon_operational_spotlight || EMPTY_REC) as AnyRecord;
+  const retention = (liveData?.salon_rebook_retention_prompt || EMPTY_REC) as AnyRecord;
+  const chairUtil = (liveData?.salon_chair_utilization || EMPTY_REC) as AnyRecord;
+  const trend = (liveData?.salon_revenue_expense_trend || EMPTY_REC) as AnyRecord;
+
+  // ── Card 1 Data: Booking-to-Bill Conversion ──
+  const funnelStages: FunnelStageDatum[] = useMemo(() => {
+    if (Array.isArray(bookings.funnelStages) && bookings.funnelStages.length > 0) {
+      return bookings.funnelStages;
+    }
+    const br = (bookings.breakdown || {}) as AnyRecord;
+    const total = Number(bookings.total || 0);
+    const done = Number(br.done || 0);
+    const seated = Number(br.inChair || 0) + done;
+    return [
+      { id: 'booked', label: 'Scheduled', count: total, value: 0, conversionPct: total > 0 ? 100 : 0, dropOffPct: 0 },
+      { id: 'confirmed', label: 'Confirmed', count: total, value: 0, conversionPct: total > 0 ? 100 : 0, dropOffPct: 0 },
+      { id: 'seated', label: 'Seated', count: seated, value: 0, conversionPct: total > 0 ? Math.round((seated / total) * 100) : 0, dropOffPct: 0 },
+      { id: 'completed', label: 'Completed', count: done, value: 0, conversionPct: total > 0 ? Math.round((done / total) * 100) : 0, dropOffPct: 0 },
+      { id: 'billed', label: 'Billed', count: done, value: 0, conversionPct: Number(bookings.conversionPct || 0), dropOffPct: 0 }
+    ];
+  }, [bookings]);
+
+  const conversionPct = Number(bookings.conversionPct || 0);
+  const unbilledCount = Number(bookings.unbilledCompletedCount || 0);
+  const scheduledValue = Number(funnelStages[0]?.value || 0);
+  const heroConversionDisplay =
+    conversionPct > 0 || scheduledValue <= 0 ? `${conversionPct}%` : fmtCompactInr(scheduledValue);
+  const heroConversionCaption =
+    conversionPct > 0 || scheduledValue <= 0 ? 'Billed conversion' : 'Scheduled value';
+
+  // ── Card 2 Data: Gross Earnings & Net Margin (SuperAdmin) OR Chair Load & Shift Pulse (Staff) ──
+  const financeCards = useMemo(() => {
+    if (!isSuperAdmin) {
+      const occPct = Number(chairUtil.occupancyPct || 0);
+      const peakPct = Number(chairUtil.peakLoadPct || 0);
+      const covPct = Number(chairUtil.staffCoveragePct || 0);
+      return [
+        {
+          id: 'occ',
+          title: 'Chair Load & Shift Pulse',
+          modeLabel: 'Occupied Now',
+          heroValue: `${occPct}%`,
+          heroCaption: `${String(chairUtil.formatted || '0/6')} stations busy`,
+          gaugePct: occPct,
+          badgePct: `${peakPct}%`,
+          metaLine: `Peak: ${String(chairUtil.peakWindowLabel || '5–7 PM')} · Open: ${String(chairUtil.idleWindowLabel || '1–3 PM')}`,
+          targetSubTab: 'schedule'
+        },
+        {
+          id: 'peak',
+          title: 'Chair Load & Shift Pulse',
+          modeLabel: 'Peak Window',
+          heroValue: `${peakPct}%`,
+          heroCaption: String(chairUtil.peakWindowLabel || '5–7 PM'),
+          gaugePct: peakPct,
+          badgePct: `${occPct}%`,
+          metaLine: `Live stations ${String(chairUtil.formatted || '0/6')} · Staff coverage ${covPct}%`,
+          targetSubTab: 'schedule'
+        },
+        {
+          id: 'coverage',
+          title: 'Chair Load & Shift Pulse',
+          modeLabel: 'Staff Coverage',
+          heroValue: `${covPct}%`,
+          heroCaption: 'On-duty stylists',
+          gaugePct: covPct,
+          badgePct: `${occPct}%`,
+          metaLine: `Open capacity: ${String(chairUtil.idleWindowLabel || '1–3 PM')}`,
+          targetSubTab: 'staff'
+        }
+      ];
+    }
+
+    const grossAmt = Number(gross.amount || 0);
+    const netAmt = Number(net.amount || 0);
+    const avgTicket = Number(gross.avgTicket || 0);
+    const marginNum = Number(net.marginNum ?? gross.percentage ?? 0);
+    const healthScore = Number(net.healthScore ?? marginNum ?? 0);
+    const totalLeakage = Number(net.totalLeakage || 0);
+    const billsLabel = typeof gross.change === 'string' && gross.change.includes('bill')
+      ? gross.change
+      : `${Number(bookings.breakdown?.done || 0)} bills`;
+    const leakageLabel = totalLeakage > 0 ? `${fmtCompactInr(totalLeakage)} leaked` : 'Zero leakage';
+
+    return [
+      {
+        id: 'gross',
+        title: 'Gross Earnings & Margin',
+        modeLabel: 'Gross Earnings',
+        heroValue: fmtCompactInr(grossAmt),
+        heroCaption: 'Settled revenue',
+        gaugePct:
+          grossAmt > 0
+            ? Math.max(
+                22,
+                Math.min(
+                  94,
+                  marginNum > 0
+                    ? marginNum
+                    : Number(net.healthScore || 28)
+                )
+              )
+            : 0,
+        badgePct: `${marginNum}%`,
+        isNegative: marginNum < 0,
+        metaLine: `Avg ticket: ${fmtCompactInr(avgTicket)} · ${billsLabel} · ${leakageLabel}`,
+        targetSubTab: 'invoices'
+      },
+      {
+        id: 'net',
+        title: 'Gross Earnings & Margin',
+        modeLabel: 'Net Margin',
+        heroValue: fmtCompactInr(netAmt),
+        heroCaption: String(net.margin || `${marginNum}% margin`),
+        gaugePct: Math.max(0, Math.min(100, healthScore)),
+        badgePct: `${marginNum}%`,
+        isNegative: marginNum < 0 || netAmt < 0,
+        metaLine: `Health ${healthScore}/100 · ${leakageLabel} · Gross ${fmtCompactInr(grossAmt)}`,
+        targetSubTab: 'expenses'
+      },
+      {
+        id: 'ticket',
+        title: 'Gross Earnings & Margin',
+        modeLabel: 'Avg Ticket',
+        heroValue: fmtCompactInr(avgTicket),
+        heroCaption: 'Per settled bill',
+        gaugePct: avgTicket > 0 ? Math.min(100, Math.max(18, Math.round((avgTicket / 2500) * 100))) : 0,
+        badgePct: String(gross.change || `${marginNum}%`),
+        isNegative: String(gross.change || '').trim().startsWith('-'),
+        metaLine: `Services ${fmtCompactInr(Number(gross.serviceAmount || 0))} · Retail ${fmtCompactInr(Number(gross.retailAmount || 0))}`,
+        targetSubTab: 'pos'
+      }
+    ];
+  }, [isSuperAdmin, chairUtil, gross, net, bookings]);
+
+  const activeFinance = financeCards[financeSlideIdx % financeCards.length];
+
+  // ── Card 3 Data: Live Floor & Walk-In Queue ──
+  const floorItems: Array<{
+    id: string;
+    clientName: string;
+    service: string;
+    stylist: string;
+    station?: string;
+    price: number;
+    time: string;
+    status: string;
+    isUnbilled?: boolean;
+  }> = useMemo(() => (Array.isArray(floor.items) ? floor.items : []), [floor.items]);
+
+  const waitlistItems: Array<{
+    id: string;
+    clientName: string;
+    service: string;
+    stylist?: string;
+    waitMins?: number;
+    waitTime?: string;
+  }> = useMemo(() => (Array.isArray(waitlist.items) ? waitlist.items : []), [waitlist.items]);
+
+  const filteredFloorTickets = useMemo(() => {
+    if (queueFilter === 'all') return floorItems;
+    if (queueFilter === 'in_chair') return floorItems.filter((it) => it.status === 'in_chair');
+    return floorItems.filter((it) => it.status === 'checked_in' || it.status === 'confirmed');
+  }, [floorItems, queueFilter]);
+
+  const activeTicket =
+    filteredFloorTickets.length > 0
+      ? filteredFloorTickets[ticketCursor % filteredFloorTickets.length]
+      : null;
+
+  const waitingCount = Number(waitlist.currentlyWaiting ?? waiting.currentlyWaiting ?? waitlistItems.length ?? 0);
+  const avgWaitMins = Number(waiting.avgMinutes || 0);
+
+  const avatarPeople = useMemo(() => {
+    const names = [
+      ...floorItems.map((i) => i.clientName),
+      ...waitlistItems.map((w) => w.clientName)
+    ].filter(Boolean);
+    const unique = Array.from(new Set(names));
+    return unique.slice(0, 3);
+  }, [floorItems, waitlistItems]);
+
+  // ── Card 4 Data: Revenue Rescue & Retention Pipeline (4 Live MongoDB Slides Preserved!) ──
+  const slides: Array<{
+    id: string;
+    tag: string;
+    heroValue: string;
+    headline: string;
+    detail: string;
+    chartTitle?: string;
+    chartSeries?: Array<{ label: string; value: number; valueLabel: string }>;
+    kpis?: Array<{ label: string; value: string }>;
+    ctaLabel?: string;
+    targetSubTab?: string;
+  }> = useMemo(() => {
+    if (Array.isArray(spotlight.slides) && spotlight.slides.length > 0) {
+      return spotlight.slides;
+    }
+    return [
+      {
+        id: 'recovery',
+        tag: 'Revenue Rescue',
+        heroValue: '₹0',
+        headline: `${Number(retention.recallPct || 0)}% returning client base`,
+        detail: 'Pipeline synced in real time across billing, passes & CRM.',
+        chartTitle: 'Recoverable pipeline',
+        chartSeries: [
+          { label: 'Unpaid', value: 0, valueLabel: '₹0' },
+          { label: 'Expiring', value: 0, valueLabel: '₹0' },
+          { label: '45d+ VIP', value: Number(retention.atRiskSpendTotal || 0), valueLabel: fmtCompactInr(Number(retention.atRiskSpendTotal || 0)) },
+          { label: 'Wallet', value: 0, valueLabel: '₹0' }
+        ],
+        kpis: [
+          { label: 'Pending Bills', value: '₹0' },
+          { label: 'Expiring Passes', value: '₹0' }
+        ],
+        ctaLabel: 'Renew Passes',
+        targetSubTab: 'loyalty'
+      }
+    ];
+  }, [spotlight.slides, retention.recallPct, retention.atRiskSpendTotal]);
+
+  const safeRescueIdx = rescueSlideIdx % slides.length;
+  const activeSlide = slides[safeRescueIdx];
+  const timelineBuckets = useMemo(() => {
+    const raw = Array.isArray(activeSlide.chartSeries) ? activeSlide.chartSeries.slice(0, 4) : [];
+    if (raw.length > 0) return raw;
+    return [
+      { label: 'Unpaid', value: 0, valueLabel: '₹0' },
+      { label: 'Expiring', value: 0, valueLabel: '₹0' },
+      { label: '45d+ VIP', value: 0, valueLabel: '₹0' },
+      { label: 'Wallet', value: 0, valueLabel: '₹0' }
+    ];
+  }, [activeSlide.chartSeries]);
+
+  const highestBucketIdx = useMemo(() => {
+    let best = -1;
+    let bestVal = 0;
+    timelineBuckets.forEach((b, idx) => {
+      if (Number(b.value || 0) > bestVal) {
+        bestVal = Number(b.value || 0);
+        best = idx;
+      }
+    });
+    return best;
+  }, [timelineBuckets]);
+
+  const focusedTimelineIdx = activeTimelineIdx !== null ? activeTimelineIdx : highestBucketIdx;
+  const repeatPct = Number(retention.recallPct || 0);
+  const atRiskCount = Number(retention.atRiskCount || 0);
+  const atRiskSpendTotal = Number(retention.atRiskSpendTotal || 0);
+
+  const pipelineProgressPct = useMemo(() => {
+    if (safeRescueIdx === 0) {
+      return repeatPct > 0 ? Math.min(95, Math.max(12, repeatPct)) : 54;
+    }
+    const vals = timelineBuckets.map((b) => Number(b.value || 0));
+    const avg = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 50;
+    return Math.min(95, Math.max(14, Math.round(avg > 100 ? 64 : avg)));
+  }, [safeRescueIdx, repeatPct, timelineBuckets]);
+
+  const sparkValues = useMemo(() => {
+    const pts = Array.isArray(trend.points) ? trend.points : [];
+    const revSeries = pts.map((p: AnyRecord) => Number(p.revenue || 0));
+    if (revSeries.some((v: number) => v > 0)) return revSeries;
+    const bucketVals = timelineBuckets.map((b) => Number(b.value || 0));
+    if (bucketVals.some((v) => v > 0)) return bucketVals;
+    return [18, 22, 26, 38, 36, 42, 48];
+  }, [trend.points, timelineBuckets]);
+
+  const kpiPair = Array.isArray(activeSlide.kpis) && activeSlide.kpis.length >= 2
+    ? activeSlide.kpis.slice(0, 2)
+    : [
+        { label: 'Pending Bills', value: '₹0' },
+        { label: 'Expiring Passes', value: '₹0' }
+      ];
+
+  return (
+    <section
+      aria-label="Salon Operations Command Spotlight"
+      className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0"
+    >
+      {/* ═════════════════════════════════════════════════════════════════════
+          LEFT COLUMN (lg:col-span-6): Card 1 (Charcoal Funnel) + Card 2 (Mint Arc Gauge)
+         ═════════════════════════════════════════════════════════════════════ */}
+      <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
+        {/* 1. TOP-LEFT — BOOKING-TO-BILL CONVERSION (Matte Charcoal #1E1F1E) */}
+        <article
+          onClick={() => handlers?.onNavigateSubTab?.('schedule')}
+          className={`${bentoStyles.heroCharcoal} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer min-w-0 flex-1`}
+        >
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3 min-w-0">
+            <div className="min-w-0">
+              <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-[-0.02em] text-white leading-tight truncate">
+                Booking-to-Bill Conversion
+              </h2>
+              <p className="text-[12px] text-white/55 mt-0.5 truncate">
+                {formatScopeLabel(timeScope)} funnel · live sync
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 bg-white/[0.08] border border-white/15 text-white">
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: unbilledCount > 0 ? '#F59E0B' : '#95F29B' }}
+              />
+              <span>{unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}</span>
+            </span>
+          </div>
+
+          {/* Body: Left Anchor Metric + Right 5-Stage Hatched Funnel */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end flex-1 min-w-0">
+            <div className="sm:col-span-4 flex flex-col justify-end gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 text-[11.5px] text-white/65 font-medium">
+                <span>{heroConversionCaption}</span>
+                <span className="w-6 h-6 rounded-full bg-[#95F29B] text-[#141514] inline-flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.25]" />
+                </span>
+              </div>
+              <div className="text-[34px] sm:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white leading-none">
+                {heroConversionDisplay}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-white/55 tabular-nums pt-1 border-t border-white/10">
+                <span>WhatsApp: <strong className="text-white/90">{Number(bookings.whatsappConfirmedCount || 0)}</strong></span>
+                <span>Online: <strong className="text-white/90">{Number(bookings.onlineBookedCount || 0)}</strong></span>
+                <span>Cancel loss: <strong className="text-white/90">{fmtCompactInr(Number(bookings.lostCancelValue || 0))}</strong></span>
+              </div>
+            </div>
+
+            <div className="sm:col-span-8 min-w-0 h-full flex flex-col justify-end">
+              <TactileHatchedFunnel stages={funnelStages} />
+            </div>
+          </div>
+        </article>
+
+        {/* 2. BOTTOM-LEFT — GROSS EARNINGS & MARGIN (Alabaster Shell + Opaque Pastel Mint Arc Panel) */}
+        <article
+          onClick={() => handlers?.onNavigateSubTab?.(activeFinance.targetSubTab)}
+          className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer min-w-0`}
+        >
+          {/* Outer Alabaster Header */}
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="min-w-0">
+              <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-[-0.02em] leading-tight truncate">
+                {activeFinance.title}
+              </h2>
+              <p className="text-[11px] text-[#5A5E5A] dark:text-zinc-400 truncate mt-0.5">
+                {activeFinance.modeLabel}
+              </p>
+            </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center gap-1.5 shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => setFinanceSlideIdx((p) => (p - 1 + financeCards.length) % financeCards.length)}
+                className={`tahoe-touch-target relative ${bentoStyles.heroArrowBtn}`}
+                aria-label="Previous financial metric"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFinanceSlideIdx((p) => (p + 1) % financeCards.length)}
+                className={`tahoe-touch-target relative ${bentoStyles.heroArrowBtn}`}
+                aria-label="Next financial metric"
+              >
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Inner Opaque Pastel Mint Card (#95F29B / #82E489) */}
+          <div className={`${bentoStyles.heroMintPanel} p-[20px] sm:p-[22px] flex flex-col sm:flex-row sm:items-stretch justify-between gap-4 min-w-0`}>
+            <div className="flex flex-col justify-between gap-4 sm:max-w-[44%] min-w-0">
+              <div className="flex items-center gap-2.5">
+                <span className="w-[38px] h-[38px] rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
+                  {isSuperAdmin ? (
+                    <TrendingUp className="w-[18px] h-[18px] stroke-[2.1]" />
+                  ) : (
+                    <Armchair className="w-[18px] h-[18px] stroke-[2.1]" />
+                  )}
+                </span>
+                <span className="text-[11px] font-semibold text-[#141514]/80 uppercase tracking-[0.04em]">
+                  {activeFinance.modeLabel}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="text-[20px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none">
+                    {activeFinance.badgePct}
+                  </span>
+                  <span className="w-5 h-5 rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
+                    {'isNegative' in activeFinance && activeFinance.isNegative ? (
+                      <ArrowDownRight className="w-3 h-3 stroke-[2.4]" />
+                    ) : (
+                      <ArrowUpRight className="w-3 h-3 stroke-[2.4]" />
+                    )}
+                  </span>
+                </div>
+                <p className="text-[11px] font-medium text-[#141514]/80 leading-snug tabular-nums">
+                  {activeFinance.metaLine}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex-1 flex items-center justify-center min-w-0">
+              <TactileSemiArcGauge
+                pct={activeFinance.gaugePct}
+                heroValue={activeFinance.heroValue}
+                heroCaption={activeFinance.heroCaption}
+              />
+            </div>
+          </div>
+        </article>
+      </div>
+
+      {/* ═════════════════════════════════════════════════════════════════════
+          RIGHT COLUMN (lg:col-span-6): Card 3 (Compact Live Floor) + Card 4 (Split Revenue Rescue)
+         ═════════════════════════════════════════════════════════════════════ */}
+      <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
+        {/* 3. TOP-RIGHT — LIVE FLOOR & WALK-IN QUEUE (Compact Warm Alabaster #F3F4F1) */}
+        <article
+          onClick={() => handlers?.onNavigateSubTab?.('schedule')}
+          className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer min-w-0 relative`}
+        >
+          {/* Header Row */}
+          <div className="flex items-center justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-[40px] h-[40px] rounded-full bg-[#1E1F1E] dark:bg-[#F3F4F1] text-white dark:text-[#141514] inline-flex items-center justify-center shrink-0">
+                <CalendarClock className="w-[18px] h-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] leading-tight truncate">
+                  Live Floor &amp; Queue
+                </h2>
+                <p className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 tabular-nums truncate mt-0.5">
+                  {waitingCount} waiting · {avgWaitMins}m avg wait · {String(floor.formatted || '0 In Chair')}
+                </p>
+              </div>
+            </div>
+
+            {/* Overlapping Client / Stylist Avatars */}
+            <div className="flex items-center -space-x-2 shrink-0">
+              {avatarPeople.length > 0 ? (
+                avatarPeople.map((person, idx) => (
+                  <span
+                    key={`${person}-${idx}`}
+                    title={person}
+                    className={`w-9 h-9 rounded-full ring-2 ring-[#F3F4F1] dark:ring-[#222428] text-[11px] font-bold inline-flex items-center justify-center ${
+                      idx === 0
+                        ? 'bg-[#95F29B] text-[#141514]'
+                        : idx === 1
+                        ? 'bg-[#A799FF] text-[#141514]'
+                        : 'bg-[#1E1F1E] text-white dark:bg-[#E8EAE6] dark:text-[#141514]'
+                    }`}
+                  >
+                    {getInitials(person)}
+                  </span>
+                ))
+              ) : (
+                <span className="w-9 h-9 rounded-full bg-[#E6E8E3] dark:bg-[#2B2E34] text-[#5A5E5A] dark:text-zinc-300 inline-flex items-center justify-center">
+                  <Users className="w-4 h-4" />
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Inset Rounded Status Strip */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`${bentoStyles.heroInsetStrip} px-3 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 min-w-0`}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="w-2 h-2 rounded-full shrink-0 bg-[#10B981]" />
+              {activeTicket ? (
+                <div className="min-w-0 text-[12px] text-[#141514] dark:text-zinc-100 truncate tabular-nums">
+                  <strong className="font-semibold">{activeTicket.clientName}</strong>
+                  <span className="text-[#5A5E5A] dark:text-zinc-400">
+                    {' · '}{activeTicket.service}{' · '}{fmtCompactInr(activeTicket.price)}{' · '}{activeTicket.time}
+                  </span>
+                </div>
+              ) : (
+                <span className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 truncate">
+                  Floor is clear for this filter — tap to open live schedule
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Crisp All / Chair / Lobby Switcher */}
+              <div className="inline-flex items-center p-[2px] rounded-full bg-white/80 dark:bg-[#17181B] border border-[#D8DCD4] dark:border-[#3A3E47] text-[10px] font-semibold">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'in_chair', label: 'Chair' },
+                    { id: 'checked_in', label: 'Lobby' }
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setQueueFilter(tab.id);
+                      setTicketCursor(0);
+                    }}
+                    className={`tahoe-touch-target relative px-2 py-[2px] rounded-full transition-colors cursor-pointer ${
+                      queueFilter === tab.id
+                        ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
+                        : 'text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {activeTicket && (activeTicket.status === 'in_chair' || activeTicket.isUnbilled) && handlers?.onNavigateSubTab && (
+                <button
+                  type="button"
+                  onClick={() => handlers.onNavigateSubTab?.('pos')}
+                  className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer"
+                >
+                  POS
+                </button>
+              )}
+
+              {activeTicket && (activeTicket.status === 'checked_in' || activeTicket.status === 'confirmed') && handlers?.onUpdateSalonApptStatus && (
+                <button
+                  type="button"
+                  onClick={() => handlers.onUpdateSalonApptStatus?.(activeTicket.id, 'in_chair')}
+                  className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#95F29B] hover:bg-[#82E489] text-[#141514] transition-colors cursor-pointer"
+                >
+                  Seat
+                </button>
+              )}
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filteredFloorTickets.length > 1) {
+                      setTicketCursor((c) => (c + 1) % filteredFloorTickets.length);
+                    } else {
+                      setShowFloorMenu((v) => !v);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setShowFloorMenu((v) => !v);
+                  }}
+                  aria-label="Next ticket or floor options"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-[#141514] dark:text-zinc-200 cursor-pointer transition-colors"
+                >
+                  <MoreVertical className="w-3.5 h-3.5" />
+                </button>
+                {showFloorMenu && (
+                  <div className="absolute right-0 top-8 z-30 w-40 rounded-[14px] p-1.5 bg-white dark:bg-[#1E2024] border border-[#E2E4DF] dark:border-[#34373F] shadow-lg text-[11.5px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFloorMenu(false);
+                        handlers?.onNavigateSubTab?.('schedule');
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+                    >
+                      Open Schedule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFloorMenu(false);
+                        handlers?.onNavigateSubTab?.('waitlist');
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+                    >
+                      Open Waitlist
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFloorMenu(false);
+                        handlers?.onNavigateSubTab?.('pos');
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+                    >
+                      Open POS
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </article>
+
+        {/* 4. BOTTOM-RIGHT — REVENUE RESCUE & RETENTION PIPELINE (White/Alabaster Split Bento) */}
+        <article className={`${bentoStyles.heroWhiteSplit} p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0`}>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 flex-1 min-w-0">
+            {/* Left Column (~42%): Vertical Timeline + 4-Slide Switcher */}
+            <div className="sm:col-span-5 flex flex-col justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-[40px] h-[40px] rounded-full bg-[#95F29B] dark:bg-[#82E489] text-[#141514] inline-flex items-center justify-center shrink-0">
+                  {safeRescueIdx === 0 ? (
+                    <Sparkles className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Activity className="w-[18px] h-[18px]" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[16px] font-semibold tracking-[-0.02em] leading-snug">
+                    {activeSlide.tag}
+                  </h2>
+                  <p className="text-[10.5px] text-[#6B7280] dark:text-zinc-400">
+                    Slide {safeRescueIdx + 1} of {slides.length}
+                  </p>
+                </div>
+              </div>
+
+              {/* Continuous 1.5px Vertical Node-and-Line Timeline */}
+              <div className="relative pl-5 py-1 space-y-3 flex-1 flex flex-col justify-center">
+                <span
+                  aria-hidden="true"
+                  className="absolute left-[7px] top-3 bottom-3 w-[1.5px] bg-[#D4D7D2] dark:bg-[#353840]"
+                />
+                {timelineBuckets.map((bucket, idx) => {
+                  const valNum = Number(bucket.value || 0);
+                  const isSolid = idx === focusedTimelineIdx || (valNum > 0 && idx === highestBucketIdx);
+                  const isVipHighlight =
+                    safeRescueIdx === 0 && bucket.label.toLowerCase().includes('vip') && atRiskCount > 0;
+                  const subText = isVipHighlight
+                    ? `${atRiskCount} guests · ${fmtCompactInr(atRiskSpendTotal)} LTV`
+                    : bucket.valueLabel || fmtCompactInr(valNum);
+
+                  return (
+                    <button
+                      key={`${bucket.label}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveTimelineIdx(idx)}
+                      onMouseEnter={() => setActiveTimelineIdx(idx)}
+                      className="relative w-full text-left flex flex-col gap-0.5 cursor-pointer group"
+                    >
+                      <span
+                        className={`absolute -left-[18px] top-[3px] w-[11px] h-[11px] rounded-full transition-colors ${
+                          isSolid
+                            ? 'bg-[#1E1F1E] dark:bg-[#95F29B] border-[1.5px] border-[#1E1F1E] dark:border-[#95F29B]'
+                            : 'bg-white dark:bg-[#1B1D21] border-[1.5px] border-[#A3A8A2] dark:border-zinc-500 group-hover:border-[#1E1F1E] dark:group-hover:border-white'
+                        }`}
+                      />
+                      <span
+                        className={`text-[12.5px] font-semibold leading-tight truncate ${
+                          isSolid
+                            ? 'text-[#141514] dark:text-white'
+                            : 'text-[#4B5563] dark:text-zinc-300'
+                        }`}
+                      >
+                        {bucket.label}
+                      </span>
+                      <span className="text-[10.5px] tabular-nums text-[#6B7280] dark:text-zinc-400 truncate">
+                        {subText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Clean Footer Pager Controls (Prevents Title Truncation) */}
+              {slides.length > 1 && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ECEEE9] dark:border-white/[0.07]">
+                  <div className="flex items-center gap-1">
+                    {slides.map((sl, i) => (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        onClick={() => {
+                          setRescueSlideIdx(i);
+                          setActiveTimelineIdx(null);
+                        }}
+                        aria-label={sl.tag}
+                        className="p-1 cursor-pointer"
+                      >
+                        <span
+                          className={`block h-[4px] rounded-full transition-all ${
+                            i === safeRescueIdx
+                              ? 'w-4 bg-[#1E1F1E] dark:bg-[#95F29B]'
+                              : 'w-1.5 bg-[#D4D7D2] dark:bg-white/20 hover:bg-[#9CA3AF]'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRescueSlideIdx((p) => (p - 1 + slides.length) % slides.length);
+                        setActiveTimelineIdx(null);
+                      }}
+                      className="tahoe-touch-target relative w-7 h-7 rounded-full border border-[#E2E4DF] dark:border-[#34373F] hover:bg-[#F3F4F1] dark:hover:bg-white/8 inline-flex items-center justify-center cursor-pointer transition-colors"
+                      aria-label="Previous operational insight"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRescueSlideIdx((p) => (p + 1) % slides.length);
+                        setActiveTimelineIdx(null);
+                      }}
+                      className="tahoe-touch-target relative w-7 h-7 rounded-full border border-[#E2E4DF] dark:border-[#34373F] hover:bg-[#F3F4F1] dark:hover:bg-white/8 inline-flex items-center justify-center cursor-pointer transition-colors"
+                      aria-label="Next operational insight"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Column (~58%): Two Stacked 20px-Radius Opaque Pastel Cards */}
+            <div className="sm:col-span-7 flex flex-col gap-3 min-w-0">
+              {/* Top Card — Opaque Pastel Mint (#95F29B / #82E489) */}
+              <div
+                onClick={() => activeSlide.targetSubTab && handlers?.onNavigateSubTab?.(activeSlide.targetSubTab)}
+                className={`${bentoStyles.heroMintPanel} p-4 flex flex-col justify-between gap-3 cursor-pointer flex-1 min-w-0`}
+              >
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-[#141514]/75 truncate">
+                      {safeRescueIdx === 0 ? 'Recoverable pipeline' : activeSlide.tag}
+                    </div>
+                    <div className="text-[26px] sm:text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none mt-1">
+                      {activeSlide.heroValue}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (activeSlide.targetSubTab) {
+                        handlers?.onNavigateSubTab?.(activeSlide.targetSubTab);
+                      }
+                    }}
+                    className="tahoe-touch-target relative inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-[#141514]/10 hover:bg-[#141514]/16 text-[#141514] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <span>{activeSlide.ctaLabel || 'Renew Passes'}</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-[#141514]/85 truncate">
+                    {safeRescueIdx === 0
+                      ? `${repeatPct}% returning client base`
+                      : activeSlide.headline}
+                  </div>
+                  <TactileHatchedProgressPill
+                    pct={pipelineProgressPct}
+                    ariaLabel={`${activeSlide.tag} progress`}
+                  />
+                </div>
+              </div>
+
+              {/* Bottom Card — Opaque Soft Lavender (#A799FF / #9D8FFF) */}
+              <div
+                onClick={() => handlers?.onNavigateSubTab?.(safeRescueIdx === 0 ? 'invoices' : activeSlide.targetSubTab || 'schedule')}
+                className={`${bentoStyles.heroLavenderPanel} p-4 flex flex-col justify-between gap-2 cursor-pointer flex-1 min-w-0`}
+              >
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="grid grid-cols-2 gap-3 flex-1 min-w-0">
+                    {kpiPair.map((kpi) => (
+                      <div key={kpi.label} className="min-w-0">
+                        <div className="text-[10.5px] font-semibold text-[#141514]/75 truncate">
+                          {kpi.label}
+                        </div>
+                        <div className="text-[20px] sm:text-[22px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-tight mt-0.5 truncate">
+                          {kpi.value}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <span className="w-6 h-6 rounded-full bg-[#141514]/10 text-[#141514] inline-flex items-center justify-center shrink-0">
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+
+                <TactileMiniSparkline values={sparkValues} />
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+  );
+};
+
+export const SalonDashboardHero = memo(SalonDashboardHeroInner);

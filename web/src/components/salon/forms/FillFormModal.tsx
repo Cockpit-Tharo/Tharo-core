@@ -185,7 +185,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+    <div className="flex flex-col flex-initial min-h-0 w-full max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-var(--keyboard-inset,0px)-1rem)] lg:max-h-full overflow-hidden overscroll-contain pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] [[data-inspector-mode=sheet]_&]:pl-0 [[data-inspector-mode=sheet]_&]:pr-0">
       {/* Header */}
       <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -204,7 +204,8 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+          aria-label="Close consultation form"
+          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -241,7 +242,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                  <div className="space-y-1 flex flex-col justify-end">
+                  <div className="space-y-1 flex flex-col justify-end min-w-0">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       Client Full Name *
                     </label>
@@ -251,11 +252,11 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       onChange={(e) => setClientName(e.target.value)}
                       placeholder="e.g. Kavita Sundaram"
                       required
-                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      className="w-full min-w-0 px-3 py-1.5 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
 
-                  <div className="space-y-1 flex flex-col justify-end">
+                  <div className="space-y-1 flex flex-col justify-end min-w-0">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       WhatsApp Phone *
                     </label>
@@ -266,11 +267,11 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       placeholder="e.g. +91 98201 11223"
                       required
                       data-salon-phone="true"
-                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                      className="w-full min-w-0 px-3 py-1.5 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
                     />
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       Email Address
                     </label>
@@ -279,18 +280,18 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       value={clientEmail}
                       onChange={(e) => setClientEmail(e.target.value)}
                       placeholder="client@example.com"
-                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      className="w-full min-w-0 px-3 py-1.5 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       Attending Stylist
                     </label>
                     <SalonSelect
                       value={stylistName}
                       onChange={(e) => setStylistName(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                      className="w-full min-w-0 px-3 py-1.5 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                     >
                       {stylists.length === 0 ? (
                         <option value="Floor Stylist">Floor Stylist</option>
@@ -309,7 +310,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                 </div>
 
                 {template.requiresPatchTest && (
-                  <div className="pt-2 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <div className="pt-2 border-t border-slate-200/60 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-semibold text-[11px] min-w-0">
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                       <span className="break-words">Patch Test Verified Date</span>
@@ -318,7 +319,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       value={patchTestDate}
                       onChange={(e) => setPatchTestDate(e.target.value)}
                       align="right"
-                      className="px-2 py-1 text-xs rounded-lg border border-amber-300 dark:border-amber-800 bg-white/85 dark:bg-white/[0.06] tabular-nums text-slate-900 dark:text-white cursor-pointer"
+                      className="w-full sm:w-auto min-w-0 px-2 py-1 text-base sm:text-xs rounded-lg border border-amber-300 dark:border-amber-800 bg-white/85 dark:bg-white/[0.06] tabular-nums text-slate-900 dark:text-white cursor-pointer"
                     />
                   </div>
                 )}
@@ -336,7 +337,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       : 'bg-white/75 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col min-[420px]:flex-row min-[420px]:items-start justify-between gap-2.5 min-w-0">
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
                         <span>{f.label}</span>
@@ -357,7 +358,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setAnswers({ ...answers, [f.id]: true })}
-                          className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                          className={`tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                             answers[f.id] === true
                               ? f.isAllergyTrigger
                                 ? 'bg-rose-600 text-white shadow-2xs'
@@ -370,7 +371,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setAnswers({ ...answers, [f.id]: false })}
-                          className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                          className={`tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                             answers[f.id] === false
                               ? 'bg-emerald-600 text-white shadow-2xs'
                               : 'bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white'
@@ -386,7 +387,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         type="checkbox"
                         checked={Boolean(answers[f.id])}
                         onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.checked })}
-                        className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-600 cursor-pointer"
+                        className="tahoe-touch-target relative mt-0.5 w-5 h-5 sm:w-4 sm:h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-600 cursor-pointer shrink-0"
                       />
                     )}
 
@@ -394,7 +395,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       <SalonSelect
                         value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
                         onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
-                        className="px-2.5 py-1 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 cursor-pointer max-w-[160px]"
+                        className="px-2.5 py-1 text-base sm:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 cursor-pointer w-full min-[420px]:w-auto min-[420px]:max-w-[160px] min-w-0"
                       >
                         {f.options.map((opt) => (
                           <option key={opt} value={opt}>
@@ -409,7 +410,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
                         onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
                         align="right"
-                        className="px-2.5 py-1 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 tabular-nums cursor-pointer"
+                        className="px-2.5 py-1 text-base sm:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 tabular-nums cursor-pointer w-full min-[420px]:w-auto min-w-0"
                       />
                     )}
 
@@ -420,7 +421,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
                         onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
                         placeholder="Type response"
-                        className="px-2.5 py-1 text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white flex-1 max-w-[180px]"
+                        className="px-2.5 py-1 text-base sm:text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white w-full min-[420px]:flex-1 min-[420px]:max-w-[180px] min-w-0"
                       />
                     )}
                   </div>
@@ -432,7 +433,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
                       onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
                       placeholder="Enter response"
-                      className="mt-2 w-full px-2.5 py-1.5 text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
+                      className="mt-2 w-full min-w-0 px-2.5 py-1.5 text-base sm:text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
                     />
                   )}
                 </div>
@@ -442,7 +443,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
           {
             id: 'fill-notes',
             content: (
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 min-w-0">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   Stylist Notes &amp; Recommendations
                 </label>
@@ -451,7 +452,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="e.g. Formula: 30ml 7.1 + 10ml 6.0 with 20 Vol"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                  className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                 />
               </div>
             ),
@@ -476,7 +477,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         type="button"
                         disabled={isSendingToPhone}
                         onClick={handleSendLinkToPhone}
-                        className="w-full py-2 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55"
+                        className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 w-full py-2 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55"
                       >
                         {isSendingToPhone ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />

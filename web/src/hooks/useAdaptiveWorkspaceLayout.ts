@@ -69,6 +69,7 @@ export interface AdaptiveWorkspaceInput {
   hasTableOverflow?: boolean;
   rightDockMinPx?: number;
   leftDockMinPx?: number;
+  isSalonWorkspace?: boolean;
 }
 
 export interface AdaptiveWorkspaceComputedState {
@@ -97,6 +98,7 @@ export function computeWorkspaceLayoutState({
   isLeftFilterDockedOpen,
   rightDockMinPx = RIGHT_DOCK_MIN_WORKSPACE_PX,
   leftDockMinPx = LEFT_DOCK_MIN_WORKSPACE_PX,
+  isSalonWorkspace = false,
 }: AdaptiveWorkspaceInput): AdaptiveWorkspaceComputedState {
   const safeWidth = workspaceWidth > 0 ? workspaceWidth : 1280;
 
@@ -123,8 +125,8 @@ export function computeWorkspaceLayoutState({
   const isToolbarCompact = Boolean(
     isPipoOpen ||
       (isLeftDocked && isRightDocked) ||
-      effectiveContentWidth < 880 ||
-      safeWidth < 1060
+      effectiveContentWidth < (isSalonWorkspace && !isDesktopViewport ? 680 : 880) ||
+      ((!isSalonWorkspace || isDesktopViewport) && safeWidth < 1060)
   );
   const canOverlaysCoexist = safeWidth >= COEXIST_OVERLAY_MIN_PX;
 
@@ -181,6 +183,7 @@ export interface UseAdaptiveWorkspaceLayoutOptions {
   isLeftFilterDockedOpen?: boolean;
   rightDockMinPx?: number;
   leftDockMinPx?: number;
+  isSalonWorkspace?: boolean;
 }
 
 export interface UseAdaptiveWorkspaceLayoutResult extends AdaptiveWorkspaceComputedState {
@@ -196,6 +199,141 @@ export interface UseAdaptiveWorkspaceLayoutResult extends AdaptiveWorkspaceCompu
  * Observes workspace container dimensions, drawer states, and global Pipo AI drawer visibility
  * across both Dental OS (Clinic OS) and Salon OS.
  */
+interface WorkspaceObserverSnapshot {
+  workspaceEl: HTMLElement | null;
+  workspaceWidth: number;
+  isDesktopViewport: boolean;
+  isPipoOpen: boolean;
+}
+
+interface WorkspaceObserverStore {
+  snapshot: WorkspaceObserverSnapshot;
+  listeners: Set<(snap: WorkspaceObserverSnapshot) => void>;
+  cleanup: () => void;
+}
+
+const workspaceObserverStores = new Map<WorkspaceId, WorkspaceObserverStore>();
+
+function subscribeWorkspaceObserver(
+  workspaceId: WorkspaceId,
+  listener: (snap: WorkspaceObserverSnapshot) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  let store = workspaceObserverStores.get(workspaceId);
+  if (!store) {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const computeSnapshot = (): WorkspaceObserverSnapshot => {
+      const target =
+        document.getElementById(workspaceId) ||
+        document.getElementById('tharo-bento-viewport');
+      const measured = target
+        ? Math.round(target.getBoundingClientRect().width)
+        : Math.round(window.innerWidth);
+      return {
+        workspaceEl: target,
+        workspaceWidth: measured > 0 ? measured : 1280,
+        isDesktopViewport: mq.matches,
+        isPipoOpen: readPipoOpenFromDom(),
+      };
+    };
+
+    const currentStore: WorkspaceObserverStore = {
+      snapshot: computeSnapshot(),
+      listeners: new Set(),
+      cleanup: () => {},
+    };
+
+    let rafId = 0;
+    const emit = (forcedPipo?: boolean) => {
+      const next = computeSnapshot();
+      if (typeof forcedPipo === 'boolean') next.isPipoOpen = forcedPipo;
+      const prev = currentStore.snapshot;
+      if (
+        prev.workspaceEl === next.workspaceEl &&
+        prev.workspaceWidth === next.workspaceWidth &&
+        prev.isDesktopViewport === next.isDesktopViewport &&
+        prev.isPipoOpen === next.isPipoOpen
+      ) {
+        return;
+      }
+      currentStore.snapshot = next;
+      currentStore.listeners.forEach((cb) => cb(next));
+    };
+
+    const scheduleEmit = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        emit();
+      });
+    };
+
+    const handlePipoEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ isOpen?: boolean }>).detail;
+      emit(typeof detail?.isOpen === 'boolean' ? detail.isOpen : readPipoOpenFromDom());
+    };
+    const handleBreakpoint = () => emit();
+
+    const targetEl =
+      document.getElementById(workspaceId) ||
+      document.getElementById('tharo-bento-viewport');
+    let resizeObserver: ResizeObserver | null = null;
+    if (targetEl && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleEmit);
+      resizeObserver.observe(targetEl);
+    }
+
+    const bentoEl = document.getElementById('tharo-bento-viewport');
+    const pipoEl = document.querySelector('[data-testid="pipo-ai-drawer"]');
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined' && (bentoEl || pipoEl)) {
+      mutationObserver = new MutationObserver(() => emit());
+      if (bentoEl) {
+        mutationObserver.observe(bentoEl, {
+          attributes: true,
+          attributeFilter: ['data-pipo-open'],
+        });
+      }
+      if (pipoEl) {
+        mutationObserver.observe(pipoEl, {
+          attributes: true,
+          attributeFilter: ['data-open'],
+        });
+      }
+    }
+
+    window.addEventListener('resize', scheduleEmit);
+    window.addEventListener(PIPO_STATE_EVENT, handlePipoEvent);
+    mq.addEventListener('change', handleBreakpoint);
+
+    currentStore.cleanup = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      window.removeEventListener('resize', scheduleEmit);
+      window.removeEventListener(PIPO_STATE_EVENT, handlePipoEvent);
+      mq.removeEventListener('change', handleBreakpoint);
+    };
+
+    workspaceObserverStores.set(workspaceId, currentStore);
+    store = currentStore;
+  }
+
+  store.listeners.add(listener);
+  listener(store.snapshot);
+
+  return () => {
+    const active = workspaceObserverStores.get(workspaceId);
+    if (!active) return;
+    active.listeners.delete(listener);
+    if (active.listeners.size === 0) {
+      active.cleanup();
+      workspaceObserverStores.delete(workspaceId);
+    }
+  };
+}
+
 export function useAdaptiveWorkspaceLayout(
   workspaceId: WorkspaceId,
   options: UseAdaptiveWorkspaceLayoutOptions = {}
@@ -236,36 +374,17 @@ export function useAdaptiveWorkspaceLayout(
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const syncAll = () => {
-      const target =
-        document.getElementById(workspaceId) ||
-        document.getElementById('tharo-bento-viewport');
-      setWorkspaceEl(target);
-      const nextWidth = target
-        ? Math.round(target.getBoundingClientRect().width)
-        : Math.round(window.innerWidth);
-      if (nextWidth > 0) {
-        setWorkspaceWidth(nextWidth);
-      }
-      setIsDesktopViewport(mq.matches);
-      setIsPipoOpen(readPipoOpenFromDom());
-      setSyncedDrawers(workspaceDrawerSyncMap.get(workspaceId) || {});
-    };
-
     const rafId = window.requestAnimationFrame(() => {
       setIsMounted(true);
-      syncAll();
+      setSyncedDrawers(workspaceDrawerSyncMap.get(workspaceId) || {});
     });
 
-    const handlePipoEvent = (e: Event) => {
-      const detail = (e as CustomEvent<{ isOpen?: boolean }>).detail;
-      if (typeof detail?.isOpen === 'boolean') {
-        setIsPipoOpen(detail.isOpen);
-      } else {
-        setIsPipoOpen(readPipoOpenFromDom());
-      }
-    };
+    const unsubObserver = subscribeWorkspaceObserver(workspaceId, (snap) => {
+      setWorkspaceEl(snap.workspaceEl);
+      setWorkspaceWidth(snap.workspaceWidth);
+      setIsDesktopViewport(snap.isDesktopViewport);
+      setIsPipoOpen(snap.isPipoOpen);
+    });
 
     const handleDrawerSync = (e: Event) => {
       const detail = (
@@ -279,58 +398,20 @@ export function useAdaptiveWorkspaceLayout(
       }
     };
 
-    const handleBreakpoint = () => setIsDesktopViewport(mq.matches);
-
-    const targetEl =
-      document.getElementById(workspaceId) ||
-      document.getElementById('tharo-bento-viewport');
-
-    let resizeObserver: ResizeObserver | null = null;
-    if (targetEl && typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(syncAll);
-      resizeObserver.observe(targetEl);
-    }
-
-    const bentoEl = document.getElementById('tharo-bento-viewport');
-    const pipoEl = document.querySelector('[data-testid="pipo-ai-drawer"]');
-    let mutationObserver: MutationObserver | null = null;
-    if (typeof MutationObserver !== 'undefined' && (bentoEl || pipoEl)) {
-      mutationObserver = new MutationObserver(() => {
-        setIsPipoOpen(readPipoOpenFromDom());
-      });
-      if (bentoEl) {
-        mutationObserver.observe(bentoEl, {
-          attributes: true,
-          attributeFilter: ['data-pipo-open'],
-        });
-      }
-      if (pipoEl) {
-        mutationObserver.observe(pipoEl, {
-          attributes: true,
-          attributeFilter: ['data-open'],
-        });
-      }
-    }
-
-    window.addEventListener('resize', syncAll);
-    window.addEventListener(PIPO_STATE_EVENT, handlePipoEvent);
     window.addEventListener(WORKSPACE_DRAWER_SYNC_EVENT, handleDrawerSync);
-    mq.addEventListener('change', handleBreakpoint);
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      resizeObserver?.disconnect();
-      mutationObserver?.disconnect();
-      window.removeEventListener('resize', syncAll);
-      window.removeEventListener(PIPO_STATE_EVENT, handlePipoEvent);
+      unsubObserver();
       window.removeEventListener(WORKSPACE_DRAWER_SYNC_EVENT, handleDrawerSync);
-      mq.removeEventListener('change', handleBreakpoint);
     };
   }, [workspaceId]);
 
   const effectiveRightOpen = explicitRightOpen ?? Boolean(syncedDrawers.rightOpen);
   const effectiveLeftDockedOpen =
     explicitLeftDockedOpen ?? Boolean(syncedDrawers.leftDockedIntent);
+
+  const isSalonWorkspace = workspaceId === 'salon-os-workspace';
 
   const computed = useMemo(
     () =>
@@ -342,6 +423,7 @@ export function useAdaptiveWorkspaceLayout(
         isLeftFilterDockedOpen: effectiveLeftDockedOpen,
         rightDockMinPx,
         leftDockMinPx,
+        isSalonWorkspace,
       }),
     [
       workspaceWidth,
@@ -351,6 +433,7 @@ export function useAdaptiveWorkspaceLayout(
       effectiveLeftDockedOpen,
       rightDockMinPx,
       leftDockMinPx,
+      isSalonWorkspace,
     ]
   );
 

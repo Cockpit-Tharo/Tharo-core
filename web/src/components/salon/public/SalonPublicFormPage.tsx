@@ -27,6 +27,7 @@ import {
   isPhoneOrTabletDevice,
   SalonLandscapeSignaturePad,
 } from '../forms/SalonLandscapeSignaturePad';
+import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 
 interface FormFieldDef {
   id: string;
@@ -68,6 +69,7 @@ interface SubmissionPayload {
 }
 
 export const SalonPublicFormPage: React.FC = () => {
+  useMobileKeyboardViewport();
   const searchParams = useSearchParams();
   const idParam = searchParams.get('id') || '';
   const templateParam = searchParams.get('template') || '';
@@ -269,7 +271,7 @@ export const SalonPublicFormPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="public-scroll-page min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
         <div className="rounded-2xl bg-white border border-slate-200/80 px-6 py-5 shadow-sm flex items-center gap-3 text-slate-700 text-sm font-medium">
           <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
           <span>Loading consultation form</span>
@@ -280,7 +282,7 @@ export const SalonPublicFormPage: React.FC = () => {
 
   if (errorMsg && !template && !submission) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="public-scroll-page min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
         <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/80 p-6 shadow-sm text-center space-y-2.5">
           <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
           <h1 className="text-base font-bold text-slate-900">Link Unavailable</h1>
@@ -292,8 +294,8 @@ export const SalonPublicFormPage: React.FC = () => {
 
   if (submittedRecord) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-5">
-        <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/80 p-7 shadow-sm text-center space-y-4">
+      <div className="public-scroll-page min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4 sm:p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/80 p-6 sm:p-7 shadow-sm text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-6 h-6" />
           </div>
@@ -342,8 +344,8 @@ export const SalonPublicFormPage: React.FC = () => {
   // Strictly block desktop browsers from signing — instruct user to open link on phone/tablet
   if (!isMobileOrTablet) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/85 p-7 shadow-sm text-center space-y-5">
+      <div className="public-scroll-page min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4 sm:p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/85 p-6 sm:p-7 shadow-sm text-center space-y-5">
           <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center mx-auto">
             <Smartphone className="w-6 h-6 -rotate-90" />
           </div>
@@ -357,8 +359,8 @@ export const SalonPublicFormPage: React.FC = () => {
 
           {currentUrl && (
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col items-center gap-3">
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                <SalonQrSvg value={currentUrl} size={164} />
+              <div className="p-2.5 bg-white rounded-xl border border-slate-200 shadow-2xs max-w-full flex items-center justify-center">
+                <SalonQrSvg value={currentUrl} size={164} className="w-[min(164px,55vw)] h-auto aspect-square" />
               </div>
               <p className="text-[11px] text-slate-500">
                 Scan with your phone camera to open &amp; sign horizontally
@@ -366,11 +368,11 @@ export const SalonPublicFormPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard.writeText(currentUrl);
+                  navigator.clipboard.writeText(currentUrl).catch(() => {});
                   setCopiedDesktopUrl(true);
                   setTimeout(() => setCopiedDesktopUrl(false), 3000);
                 }}
-                className="w-full h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="tahoe-touch-target relative min-h-[44px] w-full h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 {copiedDesktopUrl ? (
                   <>
@@ -394,11 +396,11 @@ export const SalonPublicFormPage: React.FC = () => {
   const flaggedCount = fields.filter((f) => f.isAllergyTrigger && answers[f.id] === true).length;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-5 px-4 sm:px-6">
+    <div className="public-scroll-page min-h-[100dvh] bg-slate-50 pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:py-6 sm:px-6">
       <div className="max-w-lg mx-auto rounded-2xl border border-slate-200/85 bg-white shadow-sm overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
               <Scissors className="w-5 h-5" />
             </div>
@@ -415,7 +417,7 @@ export const SalonPublicFormPage: React.FC = () => {
 
         {/* Step 1: Review & Fill Consultation Details */}
         {step === 'review' ? (
-          <form ref={reviewFormRef} noValidate onSubmit={handleProceedToSign} className="p-5 space-y-4">
+          <form ref={reviewFormRef} noValidate onSubmit={handleProceedToSign} className="p-4 sm:p-5 space-y-4">
             {template?.description && (
               <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
                 {template.description}
@@ -430,7 +432,7 @@ export const SalonPublicFormPage: React.FC = () => {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Full Name *</label>
                 <input
                   type="text"
@@ -439,11 +441,11 @@ export const SalonPublicFormPage: React.FC = () => {
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="Your full name"
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
+                  className="w-full min-w-0 h-11 sm:h-10 px-3.5 rounded-xl border border-slate-200 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">WhatsApp Phone *</label>
                 <input
                   type="tel"
@@ -453,19 +455,19 @@ export const SalonPublicFormPage: React.FC = () => {
                   value={clientPhone}
                   onChange={(e) => setClientPhone(e.target.value)}
                   placeholder="+91 98200 11223"
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
+                  className="w-full min-w-0 h-11 sm:h-10 px-3.5 rounded-xl border border-slate-200 text-base sm:text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
                 />
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Address (optional)</label>
               <input
                 type="email"
                 value={clientEmail}
                 onChange={(e) => setClientEmail(e.target.value)}
                 placeholder="name@email.com"
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+                className="w-full min-w-0 h-11 sm:h-10 px-3.5 rounded-xl border border-slate-200 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
               />
             </div>
 
@@ -479,7 +481,7 @@ export const SalonPublicFormPage: React.FC = () => {
                   value={patchTestDate}
                   onChange={(e) => setPatchTestDate(e.target.value)}
                   align="right"
-                  className="px-3 py-1.5 text-xs rounded-xl border border-amber-300 bg-white text-slate-900 tabular-nums cursor-pointer"
+                  className="w-full sm:w-auto min-w-0 px-3 py-1.5 text-base sm:text-xs rounded-xl border border-amber-300 bg-white text-slate-900 tabular-nums cursor-pointer"
                 />
               </div>
             )}
@@ -505,7 +507,7 @@ export const SalonPublicFormPage: React.FC = () => {
                   </div>
 
                   {field.type === 'boolean' && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {[
                         { label: 'Yes', val: true },
                         { label: 'No', val: false },
@@ -517,7 +519,7 @@ export const SalonPublicFormPage: React.FC = () => {
                             setAnswers((prev) => ({ ...prev, [field.id]: opt.val }));
                             if (errorMsg) setErrorMsg(null);
                           }}
-                          className={`px-4 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          className={`tahoe-touch-target relative min-h-[44px] sm:min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                             answers[field.id] === opt.val
                               ? opt.val && field.isAllergyTrigger
                                 ? 'bg-rose-600 border-rose-600 text-white'
@@ -532,12 +534,12 @@ export const SalonPublicFormPage: React.FC = () => {
                   )}
 
                   {field.type === 'checkbox' && (
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="tahoe-touch-target relative min-h-[44px] flex items-center gap-3 text-xs text-slate-700 cursor-pointer py-1">
                       <input
                         type="checkbox"
                         checked={Boolean(answers[field.id])}
                         onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.checked }))}
-                        className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                        className="w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0"
                       />
                       <span>I confirm / Yes</span>
                     </label>
@@ -550,7 +552,7 @@ export const SalonPublicFormPage: React.FC = () => {
                           key={opt}
                           type="button"
                           onClick={() => setAnswers((prev) => ({ ...prev, [field.id]: opt }))}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          className={`tahoe-touch-target relative min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                             answers[field.id] === opt
                               ? 'bg-teal-700 border-teal-700 text-white'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -567,7 +569,7 @@ export const SalonPublicFormPage: React.FC = () => {
                       required={field.required}
                       value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
                       onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                      className="w-full min-w-0 h-11 sm:h-9 px-3 rounded-xl border border-slate-200 bg-white text-base sm:text-xs text-slate-900"
                     >
                       <option value="">Select an option</option>
                       {(field.options || []).map((opt) => (
@@ -583,7 +585,7 @@ export const SalonPublicFormPage: React.FC = () => {
                       value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
                       onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
                       placeholder="Select date"
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 tabular-nums cursor-pointer"
+                      className="w-full min-w-0 h-11 sm:h-9 px-3 rounded-xl border border-slate-200 bg-white text-base sm:text-xs text-slate-900 tabular-nums cursor-pointer"
                     />
                   )}
 
@@ -594,7 +596,7 @@ export const SalonPublicFormPage: React.FC = () => {
                       value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
                       onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
                       placeholder="Enter details"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-base sm:text-xs text-slate-900"
                     />
                   )}
 
@@ -605,27 +607,27 @@ export const SalonPublicFormPage: React.FC = () => {
                       value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
                       onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
                       placeholder="Enter response"
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                      className="w-full min-w-0 h-11 sm:h-9 px-3 rounded-xl border border-slate-200 bg-white text-base sm:text-xs text-slate-900"
                     />
                   )}
                 </div>
               ))}
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Additional Notes</label>
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Share allergies, medication, or comfort preferences"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+                className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 text-base sm:text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full h-11 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+              className="tahoe-touch-target relative w-full h-11 min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Next: Sign in Landscape</span>
               <ArrowRight className="w-4 h-4" />
@@ -633,9 +635,9 @@ export const SalonPublicFormPage: React.FC = () => {
           </form>
         ) : (
           /* Step 2: Landscape E-Sign & Final Submit */
-          <form noValidate onSubmit={handleFinalSubmit} className="p-5 space-y-5">
+          <form noValidate onSubmit={handleFinalSubmit} className="p-4 sm:p-5 space-y-5">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-900">Review Summary</span>
                 <button
                   type="button"
@@ -643,7 +645,7 @@ export const SalonPublicFormPage: React.FC = () => {
                     setErrorMsg(null);
                     setStep('review');
                   }}
-                  className="text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="tahoe-touch-target relative min-h-[36px] text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Edit Details</span>
@@ -681,7 +683,7 @@ export const SalonPublicFormPage: React.FC = () => {
               required
             />
 
-            <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
+            <label className="tahoe-touch-target relative min-h-[44px] flex items-start gap-3 text-xs text-slate-600 cursor-pointer py-1">
               <input
                 type="checkbox"
                 required
@@ -691,21 +693,21 @@ export const SalonPublicFormPage: React.FC = () => {
                   if (errorMsg) setErrorMsg(null);
                 }}
                 data-field-label="Consent Agreement"
-                className="mt-0.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                className="mt-0.5 w-5 h-5 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0"
               />
               <span>
                 I confirm that the health and allergy information provided above is accurate and consent to my scheduled salon service.
               </span>
             </label>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setErrorMsg(null);
                   setStep('review');
                 }}
-                className="h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="tahoe-touch-target relative h-11 min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back</span>
@@ -713,7 +715,7 @@ export const SalonPublicFormPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 h-11 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="tahoe-touch-target relative flex-1 min-w-[160px] h-11 min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
                 <span>{submitting ? 'Submitting' : 'Submit Consultation Form'}</span>

@@ -1,5 +1,13 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface ISalonServiceConsumable {
+  productId: string;
+  productName: string;
+  sku: string;
+  qtyPerService: number;
+  unit: string;
+}
+
 export interface ISalonService extends Document {
   tenantId: string;
   branchId?: string;
@@ -10,6 +18,7 @@ export interface ISalonService extends Document {
   price: number;
   costPrice?: number;
   commissionRate: number; // e.g. 15 for 15%
+  consumables?: ISalonServiceConsumable[];
   isActive: boolean;
   bufferTimeMinutes?: number;
   createdAt: Date;
@@ -27,6 +36,18 @@ const SalonServiceSchema = new Schema<ISalonService>(
     price: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, default: 0 },
     commissionRate: { type: Number, default: 0, min: 0, max: 100 },
+    consumables: {
+      type: [
+        {
+          productId: { type: String, required: true, trim: true },
+          productName: { type: String, required: true, trim: true },
+          sku: { type: String, trim: true, default: '' },
+          qtyPerService: { type: Number, required: true, min: 0.01 },
+          unit: { type: String, trim: true, default: 'pcs' },
+        },
+      ],
+      default: [],
+    },
     isActive: { type: Boolean, default: true, index: true },
     bufferTimeMinutes: { type: Number, default: 5 }
   },

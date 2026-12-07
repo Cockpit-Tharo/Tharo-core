@@ -220,7 +220,7 @@ export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> =
       aria-expanded={effectiveOpen}
       aria-label={resolvedLabel}
       data-tahoe-tooltip={resolvedLabel}
-      className={`relative h-8 ${
+      className={`tahoe-touch-target relative h-8 ${
         effectiveOpen ? 'w-8 px-0' : isCompact ? 'px-2.5' : 'px-3'
       } rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all duration-150 shrink-0 select-none ${
         disabled
@@ -382,7 +382,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[84dvh] flex flex-col rounded-t-[24px] salon-tahoe-drawer-glass overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            className="w-full h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-1rem)] min-h-0 flex flex-col rounded-t-[24px] salon-tahoe-drawer-glass overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]"
           >
             <div
               onPointerDown={(e) => dragControls.start(e)}
@@ -391,7 +391,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
             >
               <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
             </div>
-            <div className="flex flex-col flex-1 min-h-0 max-h-[calc(84dvh-1.75rem)] overflow-hidden">
+            <div className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2.75rem)] overflow-y-auto overscroll-contain">
               {children}
             </div>
           </motion.div>
@@ -464,7 +464,9 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
       >
         <div
           className={`p-2 rounded-2xl salon-tahoe-toolbar flex ${
-            isBarCompact || nowrap ? 'flex-nowrap' : 'flex-wrap @[680px]:flex-nowrap'
+            (isBarCompact && measuredWidth >= 460) || nowrap
+              ? 'flex-nowrap'
+              : 'flex-wrap @[680px]:flex-nowrap'
           } items-center justify-between gap-2 min-w-0 max-w-full ${sanitized}`}
         >
           {children}
@@ -542,7 +544,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
         }}
         data-tahoe-tooltip={ariaLabel || cleanPlaceholder}
         aria-label={ariaLabel || cleanPlaceholder}
-        className="h-8 w-8 rounded-xl salon-tahoe-search-trigger inline-flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white"
+        className="tahoe-touch-target relative h-8 w-8 rounded-xl salon-tahoe-search-trigger inline-flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white"
       >
         <Search className="w-3.5 h-3.5" />
       </button>
@@ -579,7 +581,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
         aria-label={ariaLabel || cleanPlaceholder}
         className={`w-full h-full pl-8 ${
           value || isCompact ? 'pr-7' : 'pr-3'
-        } rounded-xl bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none font-sans`}
+        } rounded-xl bg-transparent border-0 text-base md:text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none font-sans`}
       />
       {(value || isCompact) && (
         <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
@@ -592,7 +594,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
             }}
             aria-label={value ? 'Clear search' : 'Close search'}
             data-tahoe-tooltip={value ? 'Clear search' : 'Close search'}
-            className="w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer"
+            className="tahoe-touch-target relative w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-2.5 h-2.5 stroke-[2.5]" />
           </button>
@@ -637,7 +639,7 @@ export const SalonToolbarIconButton: React.FC<SalonToolbarIconButtonProps> = ({
       aria-label={title || label}
       data-tahoe-tooltip={title || label}
       aria-pressed={isActive || undefined}
-      className={`relative h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed after:content-[''] after:absolute after:-inset-1.5 md:after:hidden ${
+      className={`tahoe-touch-target relative h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
         isActive
           ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
           : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
@@ -1130,6 +1132,11 @@ export const SalonToolbarPrimaryButton: React.FC<SalonToolbarPrimaryButtonProps>
 
 export const SALON_LIST_PAGE_SIZE = 15;
 
+export interface SalonGridBreakpointRule {
+  minWidth: number;
+  cols: number;
+}
+
 export interface SalonDynamicPageSizeOptions {
   viewMode?: 'table' | 'grid' | 'list' | 'atlas';
   isFilterRailDocked?: boolean;
@@ -1139,12 +1146,295 @@ export interface SalonDynamicPageSizeOptions {
   tableRowHeight?: number;
   gridCardHeight?: number;
   maxGridCols?: 2 | 3 | 4;
+  /** Live canvas element housing the grid or table for true container-measured pagination. */
+  containerRef?: React.RefObject<HTMLElement | null>;
+  /** Exact CSS `@container` min-width -> column count thresholds matching the rendered grid. */
+  gridBreakpoints?: readonly SalonGridBreakpointRule[];
+  /** Fallback card height when `< md` (768px) stacked mobile list cards render instead of desktop table rows. */
+  mobileCardHeight?: number;
+  /** Minimum grid rows to preserve before dropping below 2 rows when space reasonably permits. */
+  minRows?: number;
+  /** Fraction of an extra grid row's pitch allowed as slight vertical scroll to avoid empty half-pages. */
+  rowFillTolerance?: number;
+  /** Fallback bottom chrome height reserved for pagination footer when sibling measurement is unavailable. */
+  footerReservePx?: number;
+  /** Optional tab/subview key so ResizeObserver re-attaches cleanly when switching sub-views. */
+  layoutKey?: string | number;
+}
+
+interface MeasuredCanvasMetrics {
+  layoutSig: string;
+  containerWidth: number | null;
+  containerHeight: number | null;
+  viewportWidth: number;
+  viewportHeight: number;
+  itemHeight: number | null;
+  tableHeaderHeight: number | null;
+  gapY: number;
+  padY: number;
+  actualGridCols: number | null;
+}
+
+function getMedianNumber(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function resolveColsFromBreakpoints(
+  width: number,
+  maxGridCols: 2 | 3 | 4,
+  gridBreakpoints?: readonly SalonGridBreakpointRule[]
+): number {
+  if (gridBreakpoints && gridBreakpoints.length > 0) {
+    let matchedCols = 1;
+    for (const rule of gridBreakpoints) {
+      if (width >= rule.minWidth && rule.cols > matchedCols) {
+        matchedCols = rule.cols;
+      }
+    }
+    return Math.min(maxGridCols, Math.max(1, matchedCols));
+  }
+  if (maxGridCols === 2) {
+    return width >= 560 ? 2 : 1;
+  }
+  if (maxGridCols === 4) {
+    return width >= 1140 ? 4 : width >= 860 ? 3 : width >= 520 ? 2 : 1;
+  }
+  return width >= 860 ? 3 : width >= 520 ? 2 : 1;
+}
+
+function findVisibleGridElement(root: HTMLElement): HTMLElement | null {
+  const queue: HTMLElement[] = [root];
+  let visited = 0;
+  while (queue.length > 0 && visited < 24) {
+    const node = queue.shift()!;
+    visited += 1;
+    const style = window.getComputedStyle(node);
+    if (style.display === 'none') continue;
+    if (node !== root && style.display === 'grid' && node.offsetHeight > 0) {
+      return node;
+    }
+    for (let i = 0; i < node.children.length; i += 1) {
+      const child = node.children[i];
+      if (child instanceof HTMLElement) queue.push(child);
+    }
+  }
+  return null;
+}
+
+function sampleCanvasDomMetrics(
+  container: HTMLElement | null,
+  isGridView: boolean,
+  tableRowHeight: number,
+  gridCardHeight: number,
+  mobileCardHeight: number,
+  layoutSig: string
+): MeasuredCanvasMetrics {
+  const viewport = document.getElementById('tharo-bento-viewport');
+  const vpRect = viewport?.getBoundingClientRect();
+  const viewportWidth = vpRect && vpRect.width > 0 ? Math.round(vpRect.width) : window.innerWidth;
+  const viewportHeight = vpRect && vpRect.height > 0 ? Math.round(vpRect.height) : window.innerHeight;
+
+  if (!container || !container.isConnected) {
+    return {
+      layoutSig,
+      containerWidth: null,
+      containerHeight: null,
+      viewportWidth,
+      viewportHeight,
+      itemHeight: null,
+      tableHeaderHeight: null,
+      gapY: 12,
+      padY: 0,
+      actualGridCols: null,
+    };
+  }
+
+  const rect = container.getBoundingClientRect();
+  if (rect.width <= 0) {
+    return {
+      layoutSig,
+      containerWidth: null,
+      containerHeight: null,
+      viewportWidth,
+      viewportHeight,
+      itemHeight: null,
+      tableHeaderHeight: null,
+      gapY: 12,
+      padY: 0,
+      actualGridCols: null,
+    };
+  }
+
+  const cs = window.getComputedStyle(container);
+  const padL = parseFloat(cs.paddingLeft) || 0;
+  const padR = parseFloat(cs.paddingRight) || 0;
+  const padT = parseFloat(cs.paddingTop) || 0;
+  const padB = parseFloat(cs.paddingBottom) || 0;
+  const containerWidth = Math.max(0, Math.round(container.clientWidth - padL - padR));
+
+  // Derive available vertical height from viewport/workspace top-to-bottom bounds so < lg natural
+  // flow never oscillates with child scrollHeight, while respecting >= lg bounded flex containers.
+  const workspaceEl = document.getElementById('salon-os-workspace');
+  const wsRect = workspaceEl?.getBoundingClientRect();
+  const vpTop = vpRect ? vpRect.top : 0;
+  const vpBottom = vpRect && vpRect.height > 0 ? Math.min(vpRect.bottom, window.innerHeight) : window.innerHeight;
+  const shellBottom =
+    wsRect && wsRect.height > 0 ? Math.min(vpBottom, Math.round(wsRect.bottom)) : vpBottom;
+  const siblingFooter = container.nextElementSibling instanceof HTMLElement ? container.nextElementSibling : null;
+  const siblingH = siblingFooter ? siblingFooter.getBoundingClientRect().height : 0;
+  const footerReserve = siblingH > 20 && siblingH < 110 ? Math.round(siblingH + 8) : 14;
+  const topRelativeToVp = rect.top - vpTop + (viewport?.scrollTop ?? 0);
+  const effectiveTopOffset =
+    window.innerWidth >= 1024
+      ? Math.max(0, rect.top)
+      : Math.min(Math.max(110, topRelativeToVp), Math.round(viewportHeight * 0.56));
+  const boundedVpHeight = Math.max(
+    220,
+    Math.round(
+      (window.innerWidth >= 1024 ? shellBottom : window.innerHeight) - effectiveTopOffset - footerReserve
+    )
+  );
+  const isBoundedFlexScroller =
+    window.innerWidth >= 1024 &&
+    (cs.overflowY === 'auto' ||
+      cs.overflowY === 'scroll' ||
+      (cs.overflowY === 'hidden' && parseFloat(cs.flexGrow || '0') > 0)) &&
+    container.clientHeight > 120 &&
+    container.clientHeight <= boundedVpHeight + 24;
+  const containerHeight = isBoundedFlexScroller ? Math.round(container.clientHeight) : boundedVpHeight;
+
+  let itemHeight: number | null = null;
+  let tableHeaderHeight: number | null = null;
+  let gapY = isGridView ? 12 : 0;
+  let padY = Math.round(padT + padB);
+  let actualGridCols: number | null = null;
+
+  if (isGridView) {
+    const gridEl = findVisibleGridElement(container);
+    if (gridEl) {
+      const gridStyle = window.getComputedStyle(gridEl);
+      gapY = Math.round(parseFloat(gridStyle.rowGap) || parseFloat(gridStyle.gap) || 12);
+      const gridPadT = parseFloat(gridStyle.paddingTop) || 0;
+      const gridPadB = parseFloat(gridStyle.paddingBottom) || 0;
+      const parentEl = gridEl.parentElement;
+      const wrapperPadY =
+        parentEl && parentEl !== container
+          ? (parseFloat(window.getComputedStyle(parentEl).paddingTop) || 0) +
+            (parseFloat(window.getComputedStyle(parentEl).paddingBottom) || 0)
+          : 0;
+      padY = Math.round(padT + padB + gridPadT + gridPadB + wrapperPadY);
+
+      const templateCols = gridStyle.gridTemplateColumns?.trim();
+      if (templateCols && templateCols !== 'none') {
+        const trackCount = templateCols.split(/\s+/).filter(Boolean).length;
+        if (trackCount >= 1 && trackCount <= 6) {
+          actualGridCols = trackCount;
+        }
+      }
+
+      const rawHeights: number[] = [];
+      for (let i = 0; i < gridEl.children.length; i += 1) {
+        const child = gridEl.children[i];
+        if (!(child instanceof HTMLElement)) continue;
+        const h = child.getBoundingClientRect().height;
+        const w = child.getBoundingClientRect().width;
+        if (h >= 72 && h <= 420 && (actualGridCols === 1 || w < gridEl.clientWidth * 0.85)) {
+          rawHeights.push(Math.round(h));
+        }
+      }
+      const medianH = getMedianNumber(rawHeights);
+      if (medianH !== null) {
+        const minClamp = Math.max(96, Math.round((gridCardHeight || 190) * 0.72));
+        const maxClamp = Math.round((gridCardHeight || 190) * 1.65);
+        itemHeight = Math.min(maxClamp, Math.max(minClamp, medianH));
+      }
+    }
+  } else {
+    const isMobileList = window.innerWidth < 768;
+    if (isMobileList) {
+      gapY = 10;
+      const mobileCardHeights: number[] = [];
+      const findCards = (node: HTMLElement, depth: number) => {
+        if (depth > 3) return;
+        const style = window.getComputedStyle(node);
+        if (style.display === 'none') return;
+        for (let i = 0; i < node.children.length; i += 1) {
+          const child = node.children[i];
+          if (!(child instanceof HTMLElement)) continue;
+          const childStyle = window.getComputedStyle(child);
+          if (childStyle.display === 'none' || child.tagName === 'TABLE') continue;
+          const h = child.getBoundingClientRect().height;
+          if (h >= 72 && h <= 260 && child.children.length >= 1) {
+            mobileCardHeights.push(Math.round(h));
+          } else if (child.children.length > 0) {
+            const cg = parseFloat(childStyle.rowGap) || parseFloat(childStyle.gap) || 0;
+            if (cg >= 6 && cg <= 20) gapY = Math.round(cg);
+            findCards(child, depth + 1);
+          }
+        }
+      };
+      findCards(container, 0);
+      const medianMobileH = getMedianNumber(mobileCardHeights);
+      const fallbackMob = mobileCardHeight || Math.max(122, (tableRowHeight || 60) * 2);
+      itemHeight =
+        medianMobileH !== null
+          ? Math.min(220, Math.max(84, medianMobileH))
+          : fallbackMob;
+    } else {
+      const table = container.querySelector('table');
+      if (table && table.offsetHeight > 0) {
+        const thead = table.querySelector('thead');
+        if (thead) {
+          const th = Math.round(thead.getBoundingClientRect().height);
+          if (th >= 28 && th <= 84) tableHeaderHeight = th;
+        }
+        const rows = Array.from(table.querySelectorAll('tbody tr'));
+        const rowHeights = rows
+          .map((row) => Math.round(row.getBoundingClientRect().height))
+          .filter((h) => h >= 36 && h <= 160);
+        const medianRowH = getMedianNumber(rowHeights);
+        if (medianRowH !== null) {
+          itemHeight = Math.min(
+            Math.round((tableRowHeight || 60) * 2.1),
+            Math.max(40, medianRowH)
+          );
+        }
+      } else {
+        tableHeaderHeight = 0;
+        const divRows = Array.from(container.children)
+          .filter((node): node is HTMLElement => node instanceof HTMLElement && node.offsetHeight > 0)
+          .map((node) => Math.round(node.getBoundingClientRect().height))
+          .filter((h) => h >= 44 && h <= 180);
+        const medianDivH = getMedianNumber(divRows);
+        if (medianDivH !== null) {
+          itemHeight = Math.min(180, Math.max(44, medianDivH));
+        }
+      }
+    }
+  }
+
+  return {
+    layoutSig,
+    containerWidth,
+    containerHeight,
+    viewportWidth,
+    viewportHeight,
+    itemHeight,
+    tableHeaderHeight,
+    gapY,
+    padY,
+    actualGridCols,
+  };
 }
 
 /**
  * Dynamically calculates how many rows or cards comfortably fit in the active
- * viewport space based on Pipo AI drawer width, filter rail docking, split
- * inspector state, and table vs grid view mode.
+ * canvas container across drawer states (filters, add/edit inspector, feature rail,
+ * Pipo AI), KPI toggles, sub-tabs, and mobile card lists.
  */
 export function useSalonDynamicPageSize({
   viewMode = 'table',
@@ -1155,70 +1445,177 @@ export function useSalonDynamicPageSize({
   tableRowHeight = 60,
   gridCardHeight = 190,
   maxGridCols = 3,
+  containerRef,
+  gridBreakpoints,
+  mobileCardHeight = 128,
+  minRows = 2,
+  rowFillTolerance = 0.16,
+  footerReservePx = 56,
+  layoutKey,
 }: SalonDynamicPageSizeOptions = {}): number {
-  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
-    width: 1280,
-    height: 800,
+  const isGridView = viewMode === 'grid' || viewMode === 'atlas';
+  const breakpointKey = gridBreakpoints
+    ? gridBreakpoints.map((rule) => `${rule.minWidth}:${rule.cols}`).join(',')
+    : '';
+  const layoutSig = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${isFilterRailDocked ? 1 : 0}|${isRightInspectorOpen ? 1 : 0}`;
+
+  const [metrics, setMetrics] = useState<MeasuredCanvasMetrics>({
+    layoutSig,
+    containerWidth: null,
+    containerHeight: null,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    itemHeight: null,
+    tableHeaderHeight: null,
+    gapY: isGridView ? 12 : 0,
+    padY: 0,
+    actualGridCols: null,
   });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const viewport = document.getElementById('tharo-bento-viewport');
-    const measure = () => {
-      const rect = viewport?.getBoundingClientRect();
-      const width = rect && rect.width > 0 ? Math.round(rect.width) : window.innerWidth;
-      const height = rect && rect.height > 0 ? Math.round(rect.height) : window.innerHeight;
-      setViewportSize((prev) =>
-        prev.width === width && prev.height === height ? prev : { width, height }
-      );
-    };
-    const rafId = window.requestAnimationFrame(measure);
-    let observer: ResizeObserver | null = null;
-    if (viewport && typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(measure);
-      observer.observe(viewport);
-    }
-    window.addEventListener('resize', measure);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, []);
+    const container = containerRef?.current ?? null;
+    let rafId: number | null = null;
+    let settleTimerA: number | null = null;
+    let settleTimerB: number | null = null;
 
-  const { width: viewportWidth, height: viewportHeight } = viewportSize;
-  const availableWidth = Math.max(
+    const commitMeasurement = () => {
+      rafId = null;
+      const next = sampleCanvasDomMetrics(
+        containerRef?.current ?? null,
+        isGridView,
+        tableRowHeight,
+        gridCardHeight,
+        mobileCardHeight,
+        layoutSig
+      );
+      setMetrics((prev) => {
+        const unchanged =
+          prev.layoutSig === next.layoutSig &&
+          prev.viewportWidth === next.viewportWidth &&
+          prev.viewportHeight === next.viewportHeight &&
+          prev.actualGridCols === next.actualGridCols &&
+          Math.abs((prev.containerWidth ?? -1) - (next.containerWidth ?? -1)) <= 2 &&
+          Math.abs((prev.containerHeight ?? -1) - (next.containerHeight ?? -1)) <= 4 &&
+          Math.abs((prev.itemHeight ?? -1) - (next.itemHeight ?? -1)) <= 4 &&
+          Math.abs((prev.tableHeaderHeight ?? -1) - (next.tableHeaderHeight ?? -1)) <= 2 &&
+          prev.gapY === next.gapY &&
+          prev.padY === next.padY;
+        return unchanged ? prev : next;
+      });
+    };
+
+    const scheduleMeasure = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(commitMeasurement);
+    };
+
+    scheduleMeasure();
+    // Re-sample once springs/CSS transitions (rail, inspector, Pipo AI) finish settling
+    settleTimerA = window.setTimeout(scheduleMeasure, 140);
+    settleTimerB = window.setTimeout(scheduleMeasure, 340);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(scheduleMeasure);
+      if (viewport) observer.observe(viewport);
+      if (container) observer.observe(container);
+      const workspaceShell = document.getElementById('salon-os-workspace');
+      if (workspaceShell && workspaceShell !== viewport) observer.observe(workspaceShell);
+    }
+
+    window.addEventListener('resize', scheduleMeasure);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (settleTimerA !== null) window.clearTimeout(settleTimerA);
+      if (settleTimerB !== null) window.clearTimeout(settleTimerB);
+      observer?.disconnect();
+      window.removeEventListener('resize', scheduleMeasure);
+    };
+  }, [
+    containerRef,
+    isGridView,
+    isFilterRailDocked,
+    isRightInspectorOpen,
+    hasKpiRow,
+    extraTopOffset,
+    tableRowHeight,
+    gridCardHeight,
+    mobileCardHeight,
+    maxGridCols,
+    breakpointKey,
+    layoutKey,
+    layoutSig,
+  ]);
+
+  const isSameLayoutSig = metrics.layoutSig === layoutSig;
+  const {
+    containerWidth,
+    containerHeight,
+    viewportWidth,
+    viewportHeight,
+    itemHeight: rawItemHeight,
+    tableHeaderHeight: rawTableHeaderHeight,
+    gapY,
+    padY,
+    actualGridCols,
+  } = metrics;
+  // Avoid bleeding a previous sub-tab/mode's row or card height into the first paint of a new tab
+  const itemHeight = isSameLayoutSig ? rawItemHeight : null;
+  const tableHeaderHeight = isSameLayoutSig ? rawTableHeaderHeight : (isGridView ? 0 : 40);
+
+  const fallbackWidth = Math.max(
     320,
     viewportWidth -
       (isFilterRailDocked ? 266 : 0) -
       (isRightInspectorOpen ? Math.min(420, Math.round(viewportWidth * 0.42)) : 0) -
       32
   );
-  const toolbarHeight = availableWidth < 580 ? 88 : 48;
-  const chromeHeight = 56 + (hasKpiRow ? 104 : 0) + toolbarHeight + (extraTopOffset || 0) + 56;
-  const availableHeight = Math.max(240, viewportHeight - chromeHeight);
+  const effectiveWidth =
+    containerWidth !== null && containerWidth > 0 ? containerWidth : fallbackWidth;
 
-  if (viewMode === 'grid' || viewMode === 'atlas') {
-    let cols = 1;
-    if (maxGridCols === 2) {
-      cols = availableWidth >= 560 ? 2 : 1;
-    } else if (maxGridCols === 4) {
-      cols =
-        availableWidth >= 1140
-          ? 4
-          : availableWidth >= 860
-          ? 3
-          : availableWidth >= 520
-          ? 2
-          : 1;
-    } else {
-      cols = availableWidth >= 860 ? 3 : availableWidth >= 520 ? 2 : 1;
-    }
-    const rows = Math.max(2, Math.min(6, Math.floor(availableHeight / (gridCardHeight || 190))));
-    return cols * rows;
+  const toolbarHeight = effectiveWidth < 580 ? 88 : 48;
+  const fallbackChromeHeight =
+    56 + (hasKpiRow ? 104 : 0) + toolbarHeight + (extraTopOffset || 0) + footerReservePx;
+  const fallbackHeight = Math.max(240, viewportHeight - fallbackChromeHeight);
+  const effectiveHeight =
+    containerHeight !== null && containerHeight > 0 ? containerHeight : fallbackHeight;
+  const innerHeight = Math.max(180, effectiveHeight - padY);
+
+  if (isGridView) {
+    const computedCols = resolveColsFromBreakpoints(effectiveWidth, maxGridCols, gridBreakpoints);
+    const cols =
+      containerWidth !== null && actualGridCols !== null && gridBreakpoints
+        ? Math.min(maxGridCols, actualGridCols)
+        : computedCols;
+
+    const cardH = itemHeight ?? (gridCardHeight || 190);
+    const rowPitch = cardH + (gapY || 12);
+    const rawRows = (innerHeight + (gapY || 12)) / Math.max(80, rowPitch);
+    const safeMinRows = innerHeight < 300 ? 1 : minRows;
+    const minGate = rawRows >= 1.74 && innerHeight >= 300 ? safeMinRows : 1;
+    const rows = Math.max(
+      minGate,
+      Math.min(6, Math.floor(rawRows + Math.max(rowFillTolerance, 0.2)))
+    );
+    return Math.max(cols, cols * rows);
   }
 
-  return Math.max(4, Math.min(18, Math.floor(availableHeight / (tableRowHeight || 60))));
+  const isMobileListViewport =
+    containerWidth !== null ? viewportWidth < 768 : effectiveWidth < 540;
+  if (isMobileListViewport) {
+    const mobH = itemHeight ?? (mobileCardHeight || Math.max(122, (tableRowHeight || 60) * 2));
+    const mobPitch = mobH + Math.max(8, gapY || 10);
+    const mobRows = Math.floor((innerHeight + gapY + mobH * 0.14) / Math.max(80, mobPitch));
+    return Math.max(4, Math.min(8, mobRows));
+  }
+
+  const rowH = itemHeight ?? (tableRowHeight || 60);
+  const headerH = containerWidth !== null ? tableHeaderHeight ?? 44 : 0;
+  const bodyHeight = Math.max(140, innerHeight - headerH);
+  const rows = Math.floor((bodyHeight + rowH * 0.06) / Math.max(36, rowH));
+  return Math.max(4, Math.min(20, rows));
 }
 
 /**

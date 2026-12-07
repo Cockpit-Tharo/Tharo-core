@@ -1,0 +1,414 @@
+'use client';
+
+import React from 'react';
+import {
+  Building2,
+  ClipboardCheck,
+  Edit2,
+  ListChecks,
+  PackageCheck,
+  Plus,
+  Trash2,
+  Truck,
+} from 'lucide-react';
+import { SalonPurchaseOrder, SalonSupplier } from '@/types/salon';
+import { formatInr, formatShortDate, getPoStatusMeta } from './inventoryHelpers';
+
+interface InventoryOrdersViewProps {
+  ordersSection: 'purchase_orders' | 'suppliers';
+  onChangeOrdersSection: (next: 'purchase_orders' | 'suppliers') => void;
+  purchaseOrders: SalonPurchaseOrder[];
+  paginatedOrders: SalonPurchaseOrder[];
+  suppliers: SalonSupplier[];
+  paginatedSuppliers: SalonSupplier[];
+  activeOrderId: string | null;
+  canvasRef: React.RefObject<HTMLDivElement | null>;
+  onInspectOrder: (po: SalonPurchaseOrder) => void;
+  onReceiveOrder: (po: SalonPurchaseOrder) => void;
+  onCreateOrder: (supplier?: SalonSupplier) => void;
+  onCreateSupplier: () => void;
+  onEditSupplier: (supplier: SalonSupplier) => void;
+  onDeleteSupplier: (supplier: SalonSupplier, anchorEl: HTMLElement) => void;
+}
+
+export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
+  ordersSection,
+  onChangeOrdersSection,
+  purchaseOrders,
+  paginatedOrders,
+  suppliers,
+  paginatedSuppliers,
+  activeOrderId,
+  canvasRef,
+  onInspectOrder,
+  onReceiveOrder,
+  onCreateOrder,
+  onCreateSupplier,
+  onEditSupplier,
+  onDeleteSupplier,
+}) => {
+  return (
+    <div ref={canvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col gap-2.5">
+      {/* Compact Sub-View Switcher: Purchase Orders vs Suppliers */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 shrink-0">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10">
+          <button
+            type="button"
+            onClick={() => onChangeOrdersSection('purchase_orders')}
+            className={`h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 tabular-nums ${
+              ordersSection === 'purchase_orders'
+                ? 'bg-white dark:bg-[#1c1e26] text-slate-900 dark:text-white shadow-2xs'
+                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Truck className="w-3.5 h-3.5" />
+            <span>Purchase Orders ({purchaseOrders.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeOrdersSection('suppliers')}
+            className={`h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 tabular-nums ${
+              ordersSection === 'suppliers'
+                ? 'bg-white dark:bg-[#1c1e26] text-slate-900 dark:text-white shadow-2xs'
+                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>Suppliers ({suppliers.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {ordersSection === 'purchase_orders' ? (
+        purchaseOrders.length === 0 ? (
+          <div className="p-10 text-center rounded-2xl salon-tahoe-table-shell space-y-3">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400 mx-auto flex items-center justify-center">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                No purchase orders yet
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+                Create a purchase order for low-stock SKUs, mark it ordered, and confirm physical deliveries via GRN to update stock and log expenses automatically
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onCreateOrder()}
+              className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Purchase Order</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Mobile PO Cards */}
+            <div className="md:hidden space-y-2 pb-2">
+              {paginatedOrders.map((po) => {
+                const statusMeta = getPoStatusMeta(po.status);
+                const orderedUnits = po.items.reduce((s, i) => s + Number(i.orderedQty || 0), 0);
+                const receivedUnits = po.items.reduce((s, i) => s + Number(i.receivedQty || 0), 0);
+                const canReceive = po.status === 'ordered' || po.status === 'partially_received' || po.status === 'draft';
+                return (
+                  <div
+                    key={`mob_po_${po._id}`}
+                    onClick={() => onInspectOrder(po)}
+                    className="p-3.5 rounded-2xl salon-tahoe-grid-card space-y-2 cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                          {po.poNumber}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                          {po.supplierName}
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold border shrink-0 ${statusMeta.cls}`}>
+                        {statusMeta.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                      <span>
+                        {po.items.length} SKU{po.items.length === 1 ? '' : 's'} · {receivedUnits}/{orderedUnits} received
+                      </span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {formatInr(po.totalAmount)}
+                      </span>
+                    </div>
+                    <div
+                      className="pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        ETA: {formatShortDate(po.expectedDeliveryDate)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {canReceive && (
+                          <button
+                            type="button"
+                            onClick={() => onReceiveOrder(po)}
+                            className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <PackageCheck className="w-3 h-3" />
+                            <span>Receive GRN</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onInspectOrder(po)}
+                          aria-label={`Inspect ${po.poNumber}`}
+                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-white/12 text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ListChecks className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop PO Table */}
+            <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
+              <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                    <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        PO &amp; Supplier
+                      </th>
+                      <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                        Line Items
+                      </th>
+                      <th className="hidden @[780px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                        Expected Delivery
+                      </th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                        Status
+                      </th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                        Total Amount
+                      </th>
+                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                    {paginatedOrders.map((po) => {
+                      const statusMeta = getPoStatusMeta(po.status);
+                      const orderedUnits = po.items.reduce((s, i) => s + Number(i.orderedQty || 0), 0);
+                      const receivedUnits = po.items.reduce((s, i) => s + Number(i.receivedQty || 0), 0);
+                      const canReceive =
+                        po.status === 'draft' ||
+                        po.status === 'ordered' ||
+                        po.status === 'partially_received';
+
+                      return (
+                        <tr
+                          key={po._id}
+                          onClick={() => onInspectOrder(po)}
+                          className={`cursor-pointer transition ${
+                            activeOrderId === po._id
+                              ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                              : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                            <div className="font-semibold text-[13px] text-slate-900 dark:text-white tabular-nums">
+                              {po.poNumber}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words mt-0.5">
+                              {po.supplierName}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 @[640px]:hidden">
+                              <span className="font-semibold">Items:</span> {po.items.length} SKUs ({receivedUnits}/{orderedUnits})
+                            </div>
+                          </td>
+
+                          <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle tabular-nums">
+                            <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                              {po.items.length} SKU{po.items.length === 1 ? '' : 's'}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                              {receivedUnits} / {orderedUnits} units received
+                            </div>
+                          </td>
+
+                          <td className="hidden @[780px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle tabular-nums text-slate-600 dark:text-zinc-300">
+                            <div>{formatShortDate(po.expectedDeliveryDate)}</div>
+                            <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                              Created {formatShortDate(po.createdAt)}
+                            </div>
+                          </td>
+
+                          <td className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${statusMeta.cls}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </td>
+
+                          <td className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle tabular-nums">
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {formatInr(po.totalAmount)}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                              {po.linkedExpenseId ? 'Expense linked' : `GST ${formatInr(po.taxAmount)}`}
+                            </div>
+                          </td>
+
+                          <td
+                            className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                              {canReceive && (
+                                <button
+                                  type="button"
+                                  onClick={() => onReceiveOrder(po)}
+                                  data-tahoe-tooltip="Verify & Receive GRN"
+                                  aria-label={`Receive GRN for ${po.poNumber}`}
+                                  className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  <ClipboardCheck className="w-3 h-3" />
+                                  <span>GRN</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onInspectOrder(po)}
+                                data-tahoe-tooltip="Inspect Purchase Order"
+                                aria-label={`Inspect ${po.poNumber}`}
+                                className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
+                              >
+                                <ListChecks className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )
+      ) : suppliers.length === 0 ? (
+        <div className="p-10 text-center rounded-2xl salon-tahoe-table-shell space-y-3">
+          <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400 mx-auto flex items-center justify-center">
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              No suppliers saved yet
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+              Add your distributors and brand vendors to pre-fill purchase orders, track lead times, and link GSTIN details
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCreateSupplier}
+            className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add First Supplier</span>
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
+          <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    Supplier &amp; Contact
+                  </th>
+                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                    Phone &amp; Email
+                  </th>
+                  <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                    Terms &amp; Lead Time
+                  </th>
+                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                {paginatedSuppliers.map((sup) => (
+                  <tr key={sup._id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition">
+                    <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words">
+                        {sup.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                        {[sup.contactPerson, sup.gstin ? `GSTIN ${sup.gstin}` : ''].filter(Boolean).join(' · ') || 'Distributor'}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 @[640px]:hidden">
+                        <span className="font-semibold">Phone:</span> {sup.phone || '—'}
+                      </div>
+                    </td>
+
+                    <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle tabular-nums">
+                      <div className="font-medium text-slate-800 dark:text-zinc-200">{sup.phone || '—'}</div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">{sup.email || '—'}</div>
+                    </td>
+
+                    <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle tabular-nums">
+                      <div className="font-medium text-slate-800 dark:text-zinc-200">
+                        {sup.paymentTerms.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                        {sup.leadTimeDays}d delivery lead
+                      </div>
+                    </td>
+
+                    <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onCreateOrder(sup)}
+                          data-tahoe-tooltip="Create Purchase Order"
+                          aria-label={`Create purchase order for ${sup.name}`}
+                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.1] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>PO</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditSupplier(sup)}
+                          data-tahoe-tooltip="Edit Supplier"
+                          aria-label={`Edit ${sup.name}`}
+                          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => onDeleteSupplier(sup, e.currentTarget)}
+                          data-tahoe-tooltip="Archive Supplier"
+                          aria-label={`Archive ${sup.name}`}
+                          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/12 inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -572,12 +572,12 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         pageGroup: 0,
         pageTitle: 'Bill & Extras',
         content: (
-          <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-2 text-[11px]">
-            <div className="min-w-0">
+          <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="min-w-0 flex-1">
               <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                 {appointment.clientName}
               </div>
-              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-normal break-words">
                 {appointment.clientPhone} · {appointment.chairNumber}
               </div>
             </div>
@@ -594,7 +594,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         pageGroup: 0,
         content: (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="font-bold text-slate-700 dark:text-slate-300">
                 Services &amp; Retail Items ({cartItems.length})
               </span>
@@ -602,14 +602,14 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 Subtotal ₹{subtotal.toLocaleString('en-IN')}
               </span>
             </div>
-            <div className="max-h-[164px] overflow-y-auto overscroll-contain scrollbar-none space-y-1.5">
+            <div className="lg:max-h-[164px] lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-none space-y-1.5">
               {cartItems.map((item) => (
                 <div
                   key={item.id}
                   className="p-2 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-1.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-1.5 min-w-0">
+                    <div className="flex items-start gap-1.5 min-w-0 flex-1">
                       {item.itemType === 'service' ? (
                         <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
                       ) : (
@@ -624,18 +624,18 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       disabled={cartItems.length <= 1}
                       onClick={() => setCartItems((p) => p.filter((c) => c.id !== item.id))}
                       aria-label={`Remove ${item.name}`}
-                      className="p-0.5 rounded text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer shrink-0"
+                      className="tahoe-touch-target relative w-7 h-7 lg:w-5 lg:h-5 flex items-center justify-center rounded text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer shrink-0"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 basis-[155px]">
                       <SalonSelect
                         value={item.staffName || ''}
                         onChange={(e) => handleChangeLineStylist(item.id, e.target.value)}
-                        className="h-7 px-2 rounded-lg text-[10.5px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 cursor-pointer max-w-[140px]"
+                        className="h-9 lg:h-7 px-2 rounded-lg text-base lg:text-[10.5px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 cursor-pointer min-w-0 flex-1 max-w-full sm:max-w-[140px]"
                       >
                         {staffList.map((st) => (
                           <option key={st._id} value={st.name}>
@@ -648,24 +648,24 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="inline-flex items-center gap-0.5 bg-white dark:bg-[#181920]/85 border border-slate-200/80 dark:border-white/10 rounded-lg px-1 py-0.5">
+                    <div className="flex items-center gap-2 shrink-0 ml-auto">
+                      <div className="inline-flex items-center gap-1 lg:gap-0.5 bg-white dark:bg-[#181920]/85 border border-slate-200/80 dark:border-white/10 rounded-lg px-1 py-0.5">
                         <button
                           type="button"
                           onClick={() => handleQtyDelta(item.id, -1)}
                           aria-label="Decrease quantity"
-                          className="w-4 h-4 flex items-center justify-center text-slate-500 hover:text-slate-800 cursor-pointer"
+                          className="tahoe-touch-target relative w-7 h-7 lg:w-4 lg:h-4 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                         >
-                          <Minus className="w-2.5 h-2.5" />
+                          <Minus className="w-3 h-3 lg:w-2.5 lg:h-2.5" />
                         </button>
-                        <span className="text-[11px] font-bold tabular-nums px-1">{item.quantity}</span>
+                        <span className="text-[11px] font-bold tabular-nums min-w-[20px] text-center px-0.5">{item.quantity}</span>
                         <button
                           type="button"
                           onClick={() => handleQtyDelta(item.id, 1)}
                           aria-label="Increase quantity"
-                          className="w-4 h-4 flex items-center justify-center text-slate-500 hover:text-slate-800 cursor-pointer"
+                          className="tahoe-touch-target relative w-7 h-7 lg:w-4 lg:h-4 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                         >
-                          <Plus className="w-2.5 h-2.5" />
+                          <Plus className="w-3 h-3 lg:w-2.5 lg:h-2.5" />
                         </button>
                       </div>
                       <span className="text-[11.5px] font-bold tabular-nums text-slate-900 dark:text-white min-w-[46px] text-right">
@@ -692,7 +692,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
               onChange={(e) => {
                 if (e.target.value) handleAddCatalogSelection(e.target.value);
               }}
-              className="w-full h-9 px-3 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+              className="w-full h-10 lg:h-9 px-3 rounded-xl text-base lg:text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
             >
               <option value="">+ Add extra service or product to bill</option>
               {servicesCatalog.length > 0 && (
@@ -726,8 +726,8 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         pageTitle: 'Payment',
         content: (
           <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2 text-[11px] tabular-nums">
-            <div className="grid grid-cols-[1fr_auto] gap-1.5 items-center">
-              <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
                 <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Discount</span>
                 <div className="inline-flex rounded-lg border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white dark:bg-[#181920]">
                   {(['fixed', 'percentage'] as const).map((t) => (
@@ -735,7 +735,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       key={t}
                       type="button"
                       onClick={() => setDiscountType(t)}
-                      className={`px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                      className={`tahoe-touch-target relative min-h-[30px] lg:min-h-0 px-2.5 lg:px-2 py-0.5 text-[10.5px] lg:text-[10px] font-bold cursor-pointer ${
                         discountType === t
                           ? 'bg-teal-700 text-white'
                           : 'text-slate-600 dark:text-slate-400'
@@ -752,28 +752,28 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 placeholder="0"
                 value={discountValue || ''}
                 onChange={(e) => setDiscountValue(Math.max(0, Number(e.target.value) || 0))}
-                className="w-20 h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-right text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
+                className="w-24 lg:w-20 h-9 lg:h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-right text-base lg:text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
               />
             </div>
 
             <div className="space-y-1 pt-1.5 border-t border-slate-200/70 dark:border-white/10">
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-600 dark:text-slate-400">
                 <span>Subtotal ({cartItems.reduce((a, b) => a + b.quantity, 0)} items)</span>
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
                   ₹{subtotal.toLocaleString('en-IN')}
                 </span>
               </div>
               {discountAmount > 0 && (
-                <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
+                <div className="flex flex-wrap justify-between gap-x-2 text-emerald-700 dark:text-emerald-400">
                   <span>Discount</span>
                   <span>-₹{discountAmount.toLocaleString('en-IN')}</span>
                 </div>
               )}
-              <div className="flex justify-between text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-500 dark:text-slate-400">
                 <span>CGST + SGST (18%)</span>
                 <span>₹{(cgstAmount + sgstAmount).toFixed(2)}</span>
               </div>
-              <div className="flex justify-between pt-1.5 border-t border-slate-200/80 dark:border-white/10 text-xs font-bold text-slate-900 dark:text-white">
+              <div className="flex flex-wrap justify-between gap-x-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 text-xs font-bold text-slate-900 dark:text-white">
                 <span>Total Payable</span>
                 <span className="text-sm text-teal-700 dark:text-teal-300">
                   ₹{grandTotal.toLocaleString('en-IN')}
@@ -791,7 +791,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
               Payment Method
             </label>
-            <div className="grid grid-cols-5 gap-1">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-1">
               {(['upi', 'cash', 'card', 'wallet', 'split'] as const).map((m) => (
                 <button
                   key={m}
@@ -803,7 +803,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       setSplitOnline(Math.max(0, Math.round((grandTotal - Math.round(grandTotal / 2)) * 100) / 100));
                     }
                   }}
-                  className={`h-8 rounded-xl text-[11px] font-bold capitalize transition cursor-pointer ${
+                  className={`min-h-[44px] lg:min-h-0 lg:h-8 rounded-xl text-[11px] font-bold capitalize transition cursor-pointer ${
                     paymentMethod === m
                       ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
                       : 'bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-white'
@@ -816,7 +816,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
 
             {paymentMethod === 'upi' && dynamicUpiUri && (
               <div className="p-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
                     <QrCode className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                     <span className="whitespace-normal break-words">{salonMeta.upiVpa}</span>
@@ -824,7 +824,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                   <button
                     type="button"
                     onClick={() => setShowQr((v) => !v)}
-                    className="px-2 py-1 rounded-lg bg-teal-700 text-white text-[10.5px] font-semibold shrink-0 cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[32px] lg:min-h-0 px-2.5 lg:px-2 py-1 rounded-lg bg-teal-700 text-white text-[10.5px] font-semibold shrink-0 cursor-pointer"
                   >
                     {showQr ? 'Hide QR' : 'Show QR'}
                   </button>
@@ -844,8 +844,8 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             )}
 
             {paymentMethod === 'split' && (
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="min-w-0">
                   <label className="block text-[10px] font-semibold text-slate-500 mb-1">Cash (₹)</label>
                   <input
                     type="number"
@@ -857,10 +857,10 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       setSplitCash(v);
                       setSplitOnline(Math.max(0, Math.round((grandTotal - v) * 100) / 100));
                     }}
-                    className="w-full h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums"
+                    className="w-full h-10 lg:h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base lg:text-xs tabular-nums"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[10px] font-semibold text-slate-500 mb-1">UPI / Card (₹)</label>
                   <input
                     type="number"
@@ -872,7 +872,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       setSplitOnline(v);
                       setSplitCash(Math.max(0, Math.round((grandTotal - v) * 100) / 100));
                     }}
-                    className="w-full h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 tabular-nums"
+                    className="w-full h-10 lg:h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base lg:text-xs tabular-nums"
                   />
                 </div>
               </div>
@@ -925,7 +925,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             <button
               type="button"
               onClick={() => enterReviewPhase(null)}
-              className="h-7 px-2 rounded-lg text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 transition cursor-pointer"
+              className="tahoe-touch-target relative h-8 lg:h-7 px-2.5 lg:px-2 rounded-lg text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 transition cursor-pointer"
             >
               Skip Billing
             </button>
@@ -933,7 +933,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
               type="button"
               onClick={onClose}
               aria-label="Close checkout"
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+              className="tahoe-touch-target relative w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -981,30 +981,30 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
           type="button"
           onClick={onClose}
           aria-label="Close completion screen"
-          className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
+          className="tahoe-touch-target relative w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Scrollable Continuous Body: Receipt JUST ABOVE Review & Thank You */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-2 space-y-2.5 text-xs">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-2 pb-[calc(0.5rem+var(--keyboard-inset,0px))] scroll-pb-4 space-y-2.5 text-xs">
         {generatedInvoice && (
           <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-emerald-200/85 dark:border-emerald-800/60 space-y-2 tabular-nums">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 min-w-0">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Receipt · {generatedInvoice.invoiceId}</span>
+                <span className="break-words">Receipt · {generatedInvoice.invoiceId}</span>
               </span>
-              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70">
+              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70 shrink-0">
                 {generatedInvoice.paymentMethod}
               </span>
             </div>
 
             <div className="space-y-1 text-[11px] border-t border-dashed border-slate-200 dark:border-white/10 pt-1.5">
               {generatedInvoice.lineItems.map((li, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-2">
-                  <span className="text-slate-700 dark:text-slate-300 whitespace-normal break-words">
+                <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-700 dark:text-slate-300 whitespace-normal break-words min-w-0">
                     {li.quantity}x {li.name}
                   </span>
                   <span className="font-semibold text-slate-900 dark:text-white shrink-0">
@@ -1014,19 +1014,19 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
               ))}
             </div>
 
-            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/80 dark:border-white/10 font-bold text-slate-900 dark:text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 font-bold text-slate-900 dark:text-white">
               <span>Grand Total (incl. 18% GST)</span>
               <span className="text-teal-700 dark:text-teal-300">
                 ₹{Number(generatedInvoice.totalAmount || 0).toLocaleString('en-IN')}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 pt-1">
+            <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-1.5 pt-1">
               <button
                 type="button"
                 onClick={handleSendReceiptWhatsApp}
                 disabled={isSendingReceiptWa}
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition ${
+                className={`min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition ${
                   generatedInvoice.whatsappReceiptSent
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                     : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -1038,7 +1038,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
               <button
                 type="button"
                 onClick={() => handlePrintReceipt(generatedInvoice)}
-                className="h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer hover:bg-slate-50"
+                className="min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer hover:bg-slate-50"
               >
                 <Printer className="w-3 h-3" />
                 <span>Print</span>
@@ -1074,7 +1074,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 })
               );
             }}
-            className="w-full h-9 px-2.5 rounded-xl text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
+            className="w-full h-10 lg:h-9 px-2.5 rounded-xl text-base lg:text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
           >
             <option value="review_and_thank_you">Send Thank You &amp; Google Review Link</option>
             <option value="thank_you_only">Send Thank You Message Only</option>
@@ -1108,7 +1108,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                         })
                       );
                     }}
-                    className={`py-1 rounded-md text-[10.5px] font-semibold cursor-pointer ${
+                    className={`min-h-[36px] lg:min-h-0 py-1.5 lg:py-1 rounded-md text-[10.5px] font-semibold cursor-pointer ${
                       followUpPreset === preset
                         ? 'bg-white dark:bg-[#22242c] text-slate-900 dark:text-white shadow-2xs'
                         : 'text-slate-500 dark:text-slate-400'
@@ -1118,7 +1118,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <SalonDatePicker
                   min={minBookingDate}
                   disableClosedDates
@@ -1141,7 +1141,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                     );
                   }}
                   getDateStatus={getDateStatus}
-                  className="w-full h-8 px-2 rounded-lg text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
+                  className="w-full h-10 lg:h-8 px-2 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
                 />
                 <SalonTimePicker
                   step={300}
@@ -1162,7 +1162,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                     );
                   }}
                   align="right"
-                  className="w-full h-8 px-2 rounded-lg text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
+                  className="w-full h-10 lg:h-8 px-2 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
                 />
               </div>
               <input
@@ -1185,14 +1185,14 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                   );
                 }}
                 placeholder="Follow-up service"
-                className="w-full h-8 px-2.5 rounded-lg text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
+                className="w-full h-10 lg:h-8 px-2.5 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
               />
             </div>
           )}
 
           {hasReview && (
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-400">
                   Google Review Link
                 </label>
@@ -1200,7 +1200,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                   type="button"
                   disabled={isSavingReviewUrl || !reviewUrlDraft.trim()}
                   onClick={handleSaveDefaultReviewUrl}
-                  className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline disabled:opacity-45 cursor-pointer"
+                  className="tahoe-touch-target relative min-h-[28px] lg:min-h-0 inline-flex items-center text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline disabled:opacity-45 cursor-pointer"
                 >
                   {isSavingReviewUrl ? 'Saving' : 'Save default'}
                 </button>
@@ -1225,7 +1225,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                     })
                   );
                 }}
-                className="w-full h-8 px-2.5 rounded-xl text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
+                className="w-full h-10 lg:h-8 px-2.5 rounded-xl text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
               />
             </div>
           )}
@@ -1239,7 +1239,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 rows={3}
                 value={customMessage}
                 onChange={(e) => setCustomMessage(e.target.value)}
-                className="w-full p-2.5 rounded-xl text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                className="w-full p-2.5 rounded-xl text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               />
             </div>
           )}
@@ -1247,18 +1247,18 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
       </div>
 
       {/* Seamless Borderless Footer */}
-      <div className="px-4 py-3 flex items-center justify-end gap-2 shrink-0 !bg-transparent !border-t-0">
+      <div className="px-4 py-3 flex flex-wrap items-center justify-end gap-2 shrink-0 !bg-transparent !border-t-0">
         <button
           type="button"
           onClick={onClose}
-          className="h-9 px-3.5 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+          className="min-h-[44px] lg:min-h-0 lg:h-9 px-3.5 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
         >
           {generatedInvoice ? 'Done' : 'Cancel'}
         </button>
         <button
           type="submit"
           disabled={isFinalizing}
-          className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-55"
+          className="min-h-[44px] lg:min-h-0 lg:h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-55"
         >
           {isFinalizing ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
