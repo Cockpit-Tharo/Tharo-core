@@ -9,7 +9,6 @@ import { RealEstateComplianceDrawer } from '../shared/RealEstateComplianceDrawer
 import { DesktopFolderExplorer } from '../shared/DesktopFolderExplorer';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
-import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import type { RealEstateProperty } from '@/types/realEstate';
 
 const BROKER_PROPERTIES_WIDGETS_KEY = 'tharo_broker_properties_widgets_visible';
@@ -88,7 +87,6 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
   const currentSubTab = controlledSubTab === 'intelligence' ? 'dashboard' : controlledSubTab;
   const pageHeaderTitle = HEADERED_SUBTAB_TITLES[currentSubTab];
   const { isPipoOpen } = useAdaptiveWorkspaceLayout('broker-os-workspace');
-  useTenantRealtimeEvents(tenant?.id);
   const showKpiWidgets = useSyncExternalStore(
     subscribeWidgetsStorage,
     () => {

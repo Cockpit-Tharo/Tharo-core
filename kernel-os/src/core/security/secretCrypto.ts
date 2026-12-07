@@ -71,3 +71,11 @@ export function decryptSecret(value?: string | null): string {
     return '';
   }
 }
+
+/**
+ * Resolves a stored WhatsApp channel access token, transparently decrypting `enc:v1:` envelopes
+ * while preserving legacy/demo tokens.
+ */
+export function resolveChannelAccessToken(channel?: { accessToken?: string | null } | null): string {
+  return decryptSecret(channel?.accessToken);
+}

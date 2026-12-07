@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
+import type { CustomAttributeDefinition } from '@/components/shared/SmartSegmentBuilder';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -566,8 +567,26 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
     errors: CsvImportRowError[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [columnMap, setColumnMap] = useState<Record<string, string>>({});
+  const [attributeDefs, setAttributeDefs] = useState<CustomAttributeDefinition[]>([]);
 
-  const previewRowCount = useMemo(() => parseCsvRows(csvText).length, [csvText]);
+  useEffect(() => {
+    if (!tenant?.id) return;
+    apiClient<{ attributes?: CustomAttributeDefinition[] }>(`/api/customers/attributes?tenantId=${tenant.id}`)
+      .then((res) => setAttributeDefs(Array.isArray(res?.attributes) ? res.attributes : []))
+      .catch(() => setAttributeDefs([]));
+  }, [tenant?.id]);
+
+  const detectedCsvHeaders = useMemo(() => {
+    const firstLine = csvText.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+    return firstLine
+      .split(',')
+      .map((h) => h.replace(/^"|"$/g, '').trim())
+      .filter(Boolean);
+  }, [csvText]);
+
+  const rawParsedRows = useMemo(() => parseCsvRows(csvText), [csvText]);
+  const previewRowCount = rawParsedRows.length;
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -576,6 +595,7 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setCsvText(reader.result);
+        setColumnMap({});
         setError(null);
         setImportResult(null);
       }
@@ -591,7 +611,21 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
     setImportResult(null);
 
     try {
-      const rows = parseCsvRows(csvText);
+      const rows = rawParsedRows.map((rawRow) => {
+        if (Object.keys(columnMap).length === 0) return rawRow;
+        const mapped: Record<string, unknown> = { customFields: {} as Record<string, string> };
+        const cf = mapped.customFields as Record<string, string>;
+        for (const [csvCol, rawVal] of Object.entries(rawRow)) {
+          const target = columnMap[csvCol] || csvCol.toLowerCase();
+          if (target === 'ignore') continue;
+          if (target.startsWith('customFields.')) {
+            cf[target.slice('customFields.'.length)] = rawVal;
+          } else {
+            mapped[target] = rawVal;
+          }
+        }
+        return mapped;
+      });
       if (rows.length === 0) {
         setError('No contact rows detected. Ensure header includes phone and name');
         setIsImporting(false);
@@ -776,6 +810,43 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
               className={INPUT_CLASS}
             />
           </div>
+
+          {detectedCsvHeaders.length > 0 && previewRowCount > 0 && (
+            <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 space-y-2">
+              <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-200 block">
+                Map CSV Columns
+              </span>
+              <div className="grid grid-cols-1 gap-1.5">
+                {detectedCsvHeaders.slice(0, 10).map((col) => {
+                  const defaultTarget = ['name', 'phone', 'email', 'tags'].includes(col.toLowerCase())
+                    ? col.toLowerCase()
+                    : `customFields.${col.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+                  return (
+                    <div key={col} className="grid grid-cols-[1fr_140px] gap-2 items-center text-[11px]">
+                      <span className="font-medium text-slate-700 dark:text-zinc-300 truncate">{col}</span>
+                      <SalonSelect
+                        value={columnMap[col] || defaultTarget}
+                        onValueChange={(val) => setColumnMap((prev) => ({ ...prev, [col]: val }))}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="name">Name</option>
+                        <option value="phone">Phone</option>
+                        <option value="email">Email</option>
+                        <option value="tags">Tags</option>
+                        {attributeDefs.map((attr) => (
+                          <option key={attr.key} value={`customFields.${attr.key}`}>
+                            Attr: {attr.label}
+                          </option>
+                        ))}
+                        <option value={defaultTarget}>Auto ({defaultTarget})</option>
+                        <option value="ignore">Skip Column</option>
+                      </SalonSelect>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer select-none">
             <input
@@ -1436,6 +1507,25 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
   const [notes, setNotes] = useState<string>(
     typeof contact.customFields?.notes === 'string' ? contact.customFields.notes : ''
   );
+  const [attributeDefs, setAttributeDefs] = useState<CustomAttributeDefinition[]>([]);
+  const [attrValues, setAttrValues] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    if (contact.customFields && typeof contact.customFields === 'object') {
+      for (const [k, v] of Object.entries(contact.customFields)) {
+        if (k !== 'notes' && v !== undefined && v !== null) {
+          out[k] = String(v);
+        }
+      }
+    }
+    return out;
+  });
+
+  useEffect(() => {
+    if (!tenant?.id) return;
+    apiClient<{ attributes?: CustomAttributeDefinition[] }>(`/api/customers/attributes?tenantId=${tenant.id}`)
+      .then((res) => setAttributeDefs(Array.isArray(res?.attributes) ? res.attributes : []))
+      .catch(() => setAttributeDefs([]));
+  }, [tenant?.id]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1568,11 +1658,20 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
         if (Array.isArray(tagRes?.tags)) latestTags = tagRes.tags;
       }
 
+      // 5. Persist Custom Attributes via PATCH /api/customers/:id/attributes
+      if (attributeDefs.length > 0 && Object.keys(attrValues).length > 0) {
+        await apiClient(`/api/customers/${contact._id}/attributes${qs}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ attributes: attrValues }),
+        });
+      }
+
       latestCustomer = {
         ...latestCustomer,
         tags: latestTags,
         customFields: {
           ...(latestCustomer.customFields || {}),
+          ...attrValues,
           notes: notes.trim(),
         },
       };
@@ -1787,6 +1886,46 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
             )}
           </div>
 
+          {/* Custom Attributes */}
+          {attributeDefs.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <span className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
+                Custom Attributes
+              </span>
+              <div className="grid grid-cols-1 gap-2">
+                {attributeDefs.map((attr) => (
+                  <div key={attr.key}>
+                    <label className="block text-[11px] text-slate-500 dark:text-zinc-400 mb-1">
+                      {attr.label}
+                    </label>
+                    {attr.type === 'select' && (attr.options?.length || 0) > 0 ? (
+                      <SalonSelect
+                        value={attrValues[attr.key] || ''}
+                        onValueChange={(val) => setAttrValues((prev) => ({ ...prev, [attr.key]: val }))}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="">Select {attr.label}...</option>
+                        {attr.options!.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    ) : (
+                      <input
+                        type={attr.type === 'number' ? 'number' : 'text'}
+                        value={attrValues[attr.key] || ''}
+                        onChange={(e) => setAttrValues((prev) => ({ ...prev, [attr.key]: e.target.value }))}
+                        placeholder={`Enter ${attr.label}`}
+                        className={INPUT_CLASS}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Notes */}
           <div>
             <label
@@ -1824,6 +1963,369 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
           </button>
         </div>
       </form>
+    </div>
+  );
+};
+
+/* ── 6. MANAGE CUSTOM ATTRIBUTES SCHEMA DRAWER BODY ─────────────────────────── */
+export interface ManageAttributesDrawerBodyProps {
+  tenant: Tenant | null;
+  onClose: () => void;
+  onRefresh: () => void;
+  onNotice: (message: string, tone?: 'info' | 'success' | 'error') => void;
+}
+
+export const ManageAttributesDrawerBody: React.FC<ManageAttributesDrawerBodyProps> = ({
+  tenant,
+  onClose,
+  onRefresh,
+  onNotice,
+}) => {
+  const [attributes, setAttributes] = useState<Array<CustomAttributeDefinition & { _id?: string; required?: boolean }>>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+  const [labelInput, setLabelInput] = useState('');
+  const [typeInput, setTypeInput] = useState<CustomAttributeDefinition['type']>('text');
+  const [optionsInput, setOptionsInput] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const loadAttributes = async () => {
+    if (!tenant?.id) return;
+    setIsLoading(true);
+    try {
+      const res = await apiClient<{ attributes?: Array<CustomAttributeDefinition & { _id?: string }> }>(
+        `/api/customers/attributes?tenantId=${tenant.id}`
+      );
+      setAttributes(Array.isArray(res?.attributes) ? res.attributes : []);
+    } catch {
+      setAttributes([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void loadAttributes();
+    }, 0);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant?.id]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant?.id || !keyInput.trim()) return;
+    setIsSaving(true);
+    try {
+      await apiClient(`/api/customers/attributes?tenantId=${tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          key: keyInput.trim(),
+          label: labelInput.trim() || keyInput.trim(),
+          type: typeInput,
+          options: typeInput === 'select' ? optionsInput.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        }),
+      });
+      setKeyInput('');
+      setLabelInput('');
+      setOptionsInput('');
+      await loadAttributes();
+      onRefresh();
+      onNotice('Custom attribute saved', 'success');
+    } catch (err: unknown) {
+      onNotice(getErrorMessage(err, 'Failed to save custom attribute'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDelete = async (attrId: string) => {
+    if (!tenant?.id) return;
+    try {
+      await apiClient(`/api/customers/attributes/${attrId}?tenantId=${tenant.id}`, {
+        method: 'DELETE',
+      });
+      await loadAttributes();
+      onRefresh();
+      onNotice('Custom attribute deleted', 'success');
+    } catch (err: unknown) {
+      onNotice(getErrorMessage(err, 'Failed to delete attribute'), 'error');
+    }
+  };
+
+  return (
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
+            Custom Contact Attributes
+          </h2>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug truncate">
+            Define structured schema fields for segments, CSV imports, and Bot Studio
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Custom Attributes"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-4">
+        <form onSubmit={handleCreate} className="space-y-2.5 p-3 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+          <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">Add Attribute Field</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={labelInput}
+              onChange={(e) => {
+                setLabelInput(e.target.value);
+                if (!keyInput) setKeyInput(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'));
+              }}
+              placeholder="Display Label (e.g. Membership Tier)"
+              className={INPUT_CLASS}
+              required
+            />
+            <input
+              type="text"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
+              placeholder="key_slug"
+              className={`${INPUT_CLASS} font-mono`}
+              required
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-2 items-center">
+            <SalonSelect
+              value={typeInput}
+              onValueChange={(v) => setTypeInput(v as CustomAttributeDefinition['type'])}
+              className={INPUT_CLASS}
+            >
+              <option value="text">Text</option>
+              <option value="number">Number</option>
+              <option value="date">Date</option>
+              <option value="boolean">Boolean</option>
+              <option value="select">Select Options</option>
+            </SalonSelect>
+            {typeInput === 'select' ? (
+              <input
+                type="text"
+                value={optionsInput}
+                onChange={(e) => setOptionsInput(e.target.value)}
+                placeholder="Gold, Silver, Platinum"
+                className={INPUT_CLASS}
+              />
+            ) : (
+              <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Available in Smart Segments as customFields.{keyInput || 'key'}
+              </span>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isSaving || !keyInput.trim()}
+              className="h-8 px-3.5 text-xs font-semibold rounded-xl bg-teal-700 hover:bg-teal-800 text-white cursor-pointer disabled:opacity-50"
+            >
+              {isSaving ? 'Saving...' : 'Save Field'}
+            </button>
+          </div>
+        </form>
+
+        <div className="space-y-1.5">
+          <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+            Defined Attributes ({attributes.length})
+          </div>
+          {isLoading ? (
+            <div className="text-xs text-slate-500 py-4 text-center">Loading attributes...</div>
+          ) : attributes.length === 0 ? (
+            <div className="text-xs text-slate-500 dark:text-zinc-400 py-4 text-center">
+              No custom attributes configured yet
+            </div>
+          ) : (
+            attributes.map((attr) => (
+              <div
+                key={attr._id || attr.key}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">{attr.label}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
+                    {attr.key} · {attr.type}
+                    {attr.options?.length ? ` (${attr.options.join(', ')})` : ''}
+                  </div>
+                </div>
+                {attr._id && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(attr._id!)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                    aria-label={`Delete ${attr.label}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ── 7. MERGE DUPLICATE CONTACTS DRAWER BODY ───────────────────────────────── */
+export interface MergeDuplicatesDrawerBodyProps {
+  tenant: Tenant | null;
+  onClose: () => void;
+  onMerged: () => void;
+  onNotice: (message: string, tone?: 'info' | 'success' | 'error') => void;
+}
+
+export const MergeDuplicatesDrawerBody: React.FC<MergeDuplicatesDrawerBodyProps> = ({
+  tenant,
+  onClose,
+  onMerged,
+  onNotice,
+}) => {
+  const [groups, setGroups] = useState<Array<{ matchKey: string; matchType: 'phone' | 'email'; contacts: Customer[] }>>([]);
+  const [selectedPrimaryByKey, setSelectedPrimaryByKey] = useState<Record<string, string>>({});
+  const [isLoading, setIsLoading] = useState(false);
+  const [mergingKey, setMergingKey] = useState<string | null>(null);
+
+  const loadDuplicates = async () => {
+    if (!tenant?.id) return;
+    setIsLoading(true);
+    try {
+      const res = await apiClient<{ groups?: Array<{ matchKey: string; matchType: 'phone' | 'email'; contacts: Customer[] }> }>(
+        `/api/customers/duplicates?tenantId=${tenant.id}`
+      );
+      const list = Array.isArray(res?.groups) ? res.groups : [];
+      setGroups(list);
+      const defaults: Record<string, string> = {};
+      list.forEach((g) => {
+        if (g.contacts[0]?._id) defaults[`${g.matchType}:${g.matchKey}`] = g.contacts[0]._id;
+      });
+      setSelectedPrimaryByKey(defaults);
+    } catch {
+      setGroups([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void loadDuplicates();
+    }, 0);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant?.id]);
+
+  const handleMergeGroup = async (groupKey: string, contacts: Customer[]) => {
+    if (!tenant?.id) return;
+    const primaryId = selectedPrimaryByKey[groupKey] || contacts[0]?._id;
+    const secondaryIds = contacts.map((c) => c._id).filter((id) => id !== primaryId);
+    if (!primaryId || secondaryIds.length === 0) return;
+
+    setMergingKey(groupKey);
+    try {
+      const res = await apiClient<{ mergedCount?: number }>(`/api/customers/merge?tenantId=${tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ primaryId, secondaryIds }),
+      });
+      onNotice(`Merged ${res?.mergedCount || secondaryIds.length} duplicate records`, 'success');
+      await loadDuplicates();
+      onMerged();
+    } catch (err: unknown) {
+      onNotice(getErrorMessage(err, 'Failed to merge duplicates'), 'error');
+    } finally {
+      setMergingKey(null);
+    }
+  };
+
+  return (
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
+            Duplicate Contact Cleanup
+          </h2>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug truncate">
+            Combine duplicate phone/email profiles and preserve all chat threads
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Merge Duplicates"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-3">
+        {isLoading ? (
+          <div className="text-xs text-slate-500 py-8 text-center">Scanning directory for duplicates...</div>
+        ) : groups.length === 0 ? (
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-200 text-center">
+            No duplicate phone or email contacts detected
+          </div>
+        ) : (
+          groups.map((grp) => {
+            const gKey = `${grp.matchType}:${grp.matchKey}`;
+            const chosenPrimary = selectedPrimaryByKey[gKey] || grp.contacts[0]?._id;
+            return (
+              <div
+                key={gKey}
+                className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+                    Duplicate {grp.matchType}: {grp.matchKey} ({grp.contacts.length})
+                  </span>
+                  <button
+                    type="button"
+                    disabled={mergingKey === gKey}
+                    onClick={() => void handleMergeGroup(gKey, grp.contacts)}
+                    className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {mergingKey === gKey ? 'Merging...' : 'Merge Selected'}
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  {grp.contacts.map((c) => (
+                    <label
+                      key={c._id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/[0.03] dark:bg-white/[0.04] text-xs cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="radio"
+                          name={`dup_${gKey}`}
+                          checked={chosenPrimary === c._id}
+                          onChange={() => setSelectedPrimaryByKey((prev) => ({ ...prev, [gKey]: c._id }))}
+                          className="accent-teal-700"
+                        />
+                        <span className="font-medium text-slate-800 dark:text-zinc-100 truncate">
+                          {c.name || 'Unnamed'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                        {chosenPrimary === c._id ? 'Primary' : 'Will merge'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 };

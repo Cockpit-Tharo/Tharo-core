@@ -5,6 +5,7 @@ import Tenant, { ITenant, IWhatsAppChannel } from '../tenant/Tenant';
 import Customer, { ICustomer } from './Customer';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { recordSmartSavings } from './metaBillingService';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import MetaTemplate from '../templates/MetaTemplate';
 import {
@@ -26,6 +27,7 @@ import {
 import { leakyBucketPacer } from '../resilience/rateLimiter';
 import { systemLogService } from '../logging';
 import { evaluateCxSurveillance } from '../ai/aiCopilotService';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 const FREE_SERVICE_MONTHLY_LIMIT = 1000;
@@ -117,21 +119,67 @@ export interface IInteractiveSection {
   rows: IInteractiveSectionRow[];
 }
 
+export interface IInteractiveCarouselCard {
+  cardIndex?: number;
+  headerMediaUrl?: string;
+  headerMediaType?: 'image' | 'video';
+  bodyText: string;
+  ctaType?: 'cta_url' | 'quick_reply';
+  buttonText: string;
+  buttonUrl?: string;
+  buttonPayload?: string;
+}
+
+export interface IContactVCard {
+  name: {
+    formatted_name: string;
+    first_name?: string;
+    last_name?: string;
+  };
+  phones?: Array<{ phone: string; type?: string }>;
+  emails?: Array<{ email: string; type?: string }>;
+  org?: { company?: string; title?: string };
+}
+
 export interface IInteractivePayload {
-  type: 'button' | 'list' | 'flow' | 'order_details';
+  type:
+    | 'button'
+    | 'list'
+    | 'flow'
+    | 'order_details'
+    | 'cta_url'
+    | 'catalog_message'
+    | 'product'
+    | 'product_list'
+    | 'carousel'
+    | 'location_request_message'
+    | 'address_message'
+    | 'order_status';
   headerText?: string;
+  headerMediaUrl?: string;
+  headerMediaType?: 'image' | 'video' | 'document';
   bodyText: string;
   footerText?: string;
   action: {
     buttons?: IInteractiveButton[];
     buttonTitle?: string;
-    sections?: IInteractiveSection[];
+    sections?: Array<IInteractiveSection & { product_items?: Array<{ product_retailer_id: string }> }>;
     flowId?: string;
     flowCta?: string;
     flowToken?: string;
     flowActionPayload?: any;
     name?: string;
     parameters?: Record<string, any>;
+    display_text?: string;
+    url?: string;
+    thumbnail_product_retailer_id?: string;
+    catalog_id?: string;
+    product_retailer_id?: string;
+    cards?: IInteractiveCarouselCard[];
+    country?: string;
+    reference_id?: string;
+    order_status?: string;
+    description?: string;
   };
 }
 
@@ -167,14 +215,18 @@ export interface ISendMessageOptions {
   mimeType?: string;
   fileName?: string;
   mediaBuffer?: Buffer;
-  mediaType?: 'image' | 'video' | 'document' | 'audio';
+  mediaType?: 'image' | 'video' | 'document' | 'audio' | 'sticker';
   location?: {
     latitude: number;
     longitude: number;
     name?: string;
     address?: string;
   };
+  contacts?: IContactVCard[];
+  stickerUrl?: string;
+  stickerId?: string;
   interactive?: IInteractivePayload;
+  forceTemplate?: boolean;
   replyToMessageId?: string;
   replyTo?: {
     messageId?: string;
@@ -419,7 +471,11 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     mediaBuffer,
     mediaType = 'image',
     location,
+    contacts,
+    stickerUrl,
+    stickerId,
     interactive,
+    forceTemplate = false,
     replyToMessageId
   } = options;
 
@@ -543,7 +599,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }));
   }
 
-  const sendAsFreeForm = isWindowOpen;
+  const sendAsFreeForm = isWindowOpen && !(forceTemplate && templateName);
   let convertButtonToPlainMenu = false;
   let finalContent = customText || '';
   let resolvedText = customText;
@@ -624,6 +680,11 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       };
       if (interactive.headerText) {
         interPayload.header = { type: 'text', text: interactive.headerText };
+      } else if (interactive.headerMediaUrl && interactive.headerMediaType) {
+        interPayload.header = {
+          type: interactive.headerMediaType,
+          [interactive.headerMediaType]: { link: interactive.headerMediaUrl },
+        };
       }
       if (interactive.footerText) {
         interPayload.footer = { text: interactive.footerText };
@@ -643,6 +704,97 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
           sections: interactive.action.sections || []
         };
         finalContent = `[Menu] ${interactive.bodyText}`;
+      } else if (interactive.type === 'cta_url') {
+        interPayload.action = {
+          name: 'cta_url',
+          parameters: {
+            display_text: (interactive.action.display_text || interactive.action.buttonTitle || 'Open Link').slice(0, 20),
+            url: interactive.action.url || 'https://',
+          },
+        };
+        finalContent = `[CTA Link: ${interPayload.action.parameters.display_text}] ${interactive.bodyText} (${interPayload.action.parameters.url})`;
+      } else if (interactive.type === 'catalog_message') {
+        interPayload.action = {
+          name: 'catalog_message',
+          ...(interactive.action.thumbnail_product_retailer_id
+            ? { parameters: { thumbnail_product_retailer_id: interactive.action.thumbnail_product_retailer_id } }
+            : {}),
+        };
+        finalContent = `[Catalog] ${interactive.bodyText}`;
+      } else if (interactive.type === 'product') {
+        delete interPayload.header;
+        interPayload.action = {
+          catalog_id: interactive.action.catalog_id || '',
+          product_retailer_id: interactive.action.product_retailer_id || '',
+        };
+        finalContent = `[Product] ${interactive.bodyText}`;
+      } else if (interactive.type === 'product_list') {
+        interPayload.action = {
+          catalog_id: interactive.action.catalog_id || '',
+          sections: (interactive.action.sections || []).map((s) => ({
+            title: s.title,
+            product_items: s.product_items || (s.rows || []).map((r) => ({ product_retailer_id: r.id })),
+          })),
+        };
+        finalContent = `[Multi-Product Catalog] ${interactive.bodyText}`;
+      } else if (interactive.type === 'carousel') {
+        const cards = (interactive.action.cards || []).slice(0, 10);
+        interPayload.action = {
+          cards: cards.map((card, idx) => ({
+            card_index: card.cardIndex ?? idx,
+            type: 'cta_url',
+            header: {
+              type: card.headerMediaType || 'image',
+              [card.headerMediaType || 'image']: { link: card.headerMediaUrl || '' },
+            },
+            body: { text: card.bodyText || '' },
+            action:
+              card.ctaType === 'quick_reply'
+                ? {
+                    buttons: [
+                      {
+                        type: 'reply',
+                        reply: {
+                          id: card.buttonPayload || `card_${idx + 1}`,
+                          title: (card.buttonText || 'Select').slice(0, 20),
+                        },
+                      },
+                    ],
+                  }
+                : {
+                    name: 'cta_url',
+                    parameters: {
+                      display_text: (card.buttonText || 'View').slice(0, 20),
+                      url: card.buttonUrl || 'https://',
+                    },
+                  },
+          })),
+        };
+        finalContent = `[Carousel (${cards.length} cards)] ${interactive.bodyText}`;
+      } else if (interactive.type === 'location_request_message') {
+        interPayload.action = { name: 'send_location' };
+        finalContent = `[Location Request] ${interactive.bodyText}`;
+      } else if (interactive.type === 'address_message') {
+        interPayload.action = {
+          name: 'address_message',
+          parameters: {
+            country: interactive.action.country || 'IN',
+          },
+        };
+        finalContent = `[Address Request] ${interactive.bodyText}`;
+      } else if (interactive.type === 'order_status') {
+        interPayload.type = 'order_status';
+        interPayload.action = {
+          name: 'review_order',
+          parameters: {
+            reference_id: interactive.action.reference_id || `ORD-${Date.now()}`,
+            order: {
+              status: interactive.action.order_status || 'processing',
+              description: interactive.action.description || interactive.bodyText,
+            },
+          },
+        };
+        finalContent = `[Order Status: ${interactive.action.order_status || 'processing'}] ${interactive.bodyText}`;
       } else if (interactive.type === 'flow') {
         interPayload.action = {
           name: 'flow',
@@ -675,21 +827,39 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       Number.isFinite(Number(location.latitude)) &&
       Number.isFinite(Number(location.longitude))
   );
+  const hasContacts = Array.isArray(contacts) && contacts.length > 0;
+  const hasSticker = Boolean((mediaType === 'sticker' && (mediaUrl || resolvedMediaId)) || stickerUrl || stickerId);
 
-  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl || resolvedMediaId || mediaBuffer || hasValidLocation)) {
+  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl || resolvedMediaId || mediaBuffer || hasValidLocation || hasContacts || hasSticker)) {
     // ── SENDING AS FREE-FORM PLAIN TEXT, LOCATION OR MEDIA IN OPEN 24H WINDOW (₹0 META COST) ───
     const textWithMenu =
       menuOptions.length > 0 && resolvedText
         ? formatNumberedPlainTextMenu(resolvedText, menuOptions)
         : resolvedText || '';
 
+    const decryptedChToken = resolveChannelAccessToken(channel);
     const isSimulatedChannel =
-      !channel.accessToken || channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_');
+      !decryptedChToken || decryptedChToken.includes('Demo') || decryptedChToken.startsWith('mock_');
     const isPublicMediaUrl = Boolean(
       mediaUrl && /^https:\/\/(?!(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$))/i.test(mediaUrl)
     );
 
-    if (hasValidLocation) {
+    if (hasContacts) {
+      payload.type = 'contacts';
+      payload.contacts = contacts!.map((c) => ({
+        name: c.name,
+        ...(Array.isArray(c.phones) ? { phones: c.phones } : {}),
+        ...(Array.isArray(c.emails) ? { emails: c.emails } : {}),
+        ...(c.org ? { org: c.org } : {}),
+      }));
+      finalContent = `[Contact Card] ${contacts!.map((c) => c.name.formatted_name).join(', ')}`;
+    } else if (hasSticker) {
+      const sUrl = stickerUrl || mediaUrl;
+      const sId = stickerId || resolvedMediaId;
+      payload.type = 'sticker';
+      payload.sticker = sId ? { id: sId } : { link: sUrl };
+      finalContent = '[Sticker]';
+    } else if (hasValidLocation) {
       const lat = Number(location!.latitude);
       const lng = Number(location!.longitude);
       const locPayload: { latitude: number; longitude: number; name?: string; address?: string } = {
@@ -722,7 +892,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         const uploadRes = await executeWithMetaBackoff(() =>
           axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/media`, formData, {
             headers: {
-              Authorization: `Bearer ${channel.accessToken}`,
+              Authorization: `Bearer ${decryptedChToken}`,
               ...formData.getHeaders()
             },
             timeout: 15000
@@ -863,7 +1033,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
 
   // 4. Dispatch to Meta Graph API
   let wamid: string;
-  if (!channel.accessToken || channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) {
+  const sendChToken = resolveChannelAccessToken(channel);
+  if (!sendChToken || sendChToken.includes('Demo') || sendChToken.startsWith('mock_')) {
     wamid = `wamid.sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     console.log(`[Smart Interceptor (Demo Mode)] Simulated Graph API dispatch for wamid: ${wamid}`);
   } else {
@@ -875,7 +1046,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       const response = await executeWithMetaBackoff(() =>
         axios.post(url, payload, {
           headers: {
-            Authorization: `Bearer ${channel.accessToken}`,
+            Authorization: `Bearer ${sendChToken}`,
             'Content-Type': 'application/json'
           },
           timeout: 10000
@@ -889,7 +1060,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       }
 
       // Track 24-hour sliding tier capacity for WABA health
-      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId);
+      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId, cleanPhone);
     } catch (apiErr: any) {
       const errData = apiErr.response?.data?.error;
       const errorCode = errData?.code;
@@ -951,7 +1122,11 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     messageType: interactive && !convertButtonToPlainMenu
       ? 'interactive'
       : sendAsFreeForm
-      ? payload.type === 'location'
+      ? payload.type === 'contacts'
+        ? 'contacts'
+        : payload.type === 'sticker'
+        ? 'sticker'
+        : payload.type === 'location'
         ? 'location'
         : (mediaUrl || resolvedMediaId) && payload.type !== 'text'
         ? mediaType
@@ -959,6 +1134,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       : 'template',
     interactiveData: interactive && !convertButtonToPlainMenu
       ? { rawPayload: interactive }
+      : hasContacts
+      ? { kind: 'contacts', rawPayload: { contacts } }
       : menuOptions.length > 0
       ? { menuOptions }
       : undefined,
@@ -992,6 +1169,14 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         { _id: tenant._id, 'channels.phoneNumberId': channel.phoneNumberId },
         { $inc: { 'channels.$.monthlyFreeServiceUsed': 1 } }
       );
+    }
+
+    if (serviceBilling.estimatedCostInr === 0) {
+      if (serviceBilling.billingTier === 'ctwa_7d_free_entry_point') {
+        void recordSmartSavings(tenant._id, 'ctwa_72h', 0.78).catch(() => {});
+      } else if (serviceBilling.billingTier === 'waba_monthly_free_tier') {
+        void recordSmartSavings(tenant._id, 'free_service', 0.115).catch(() => {});
+      }
     }
   }
 
@@ -1157,10 +1342,11 @@ export async function sendTypingIndicator(params: {
     };
   }
 
+  const typingToken = resolveChannelAccessToken(channel);
   const isSimulatedChannel =
-    !channel.accessToken ||
-    channel.accessToken.includes('Demo') ||
-    channel.accessToken.startsWith('mock_') ||
+    !typingToken ||
+    typingToken.includes('Demo') ||
+    typingToken.startsWith('mock_') ||
     targetWamid.startsWith('wamid.sim_');
 
   if (isSimulatedChannel) {
@@ -1182,7 +1368,7 @@ export async function sendTypingIndicator(params: {
     },
     {
       headers: {
-        Authorization: `Bearer ${channel.accessToken}`,
+        Authorization: `Bearer ${typingToken}`,
         'Content-Type': 'application/json',
       },
       timeout: 8000,
@@ -1229,8 +1415,9 @@ export async function uploadMediaToMeta(params: {
   }
 
   const baseMime = String(params.mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  const uploadToken = resolveChannelAccessToken(channel);
   const isSimulatedChannel =
-    !channel.accessToken || channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_');
+    !uploadToken || uploadToken.includes('Demo') || uploadToken.startsWith('mock_');
 
   if (isSimulatedChannel) {
     return {
@@ -1250,7 +1437,7 @@ export async function uploadMediaToMeta(params: {
   const uploadRes = await executeWithMetaBackoff(() =>
     axios.post(`${GRAPH_URL}/${channel!.phoneNumberId}/media`, formData, {
       headers: {
-        Authorization: `Bearer ${channel!.accessToken}`,
+        Authorization: `Bearer ${uploadToken}`,
         ...formData.getHeaders(),
       },
       timeout: 20000,

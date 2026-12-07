@@ -13,6 +13,7 @@ import WhatsAppGroup from '../messaging/WhatsAppGroup';
 import WhatsAppFlow from '../messaging/WhatsAppFlow';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 import {
   dispatchWhatsAppTypingIndicator,
   uploadWhatsAppMedia,
@@ -130,7 +131,8 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
     updatedAt: channel.businessProfile?.updatedAt,
   };
 
-  if (!isLiveMetaToken(channel.accessToken) || !channel.phoneNumberId) {
+  const chToken = resolveChannelAccessToken(channel);
+  if (!isLiveMetaToken(chToken) || !channel.phoneNumberId) {
     return { profile: cached, syncedFromMeta: false };
   }
 
@@ -139,7 +141,7 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
       `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`,
       {
         params: { fields: 'about,address,description,email,profile_picture_url,websites,vertical' },
-        headers: { Authorization: `Bearer ${channel.accessToken}` },
+        headers: { Authorization: `Bearer ${chToken}` },
         timeout: 8000,
       }
     );
@@ -1256,7 +1258,8 @@ publicV1Router.patch('/organization/channel/profile/:integrationId', async (req:
         : d.vertical;
 
     let syncedWithMeta = false;
-    if (isLiveMetaToken(ch.accessToken) && ch.phoneNumberId) {
+    const chToken = resolveChannelAccessToken(ch);
+    if (isLiveMetaToken(chToken) && ch.phoneNumberId) {
       const metaPayload: Record<string, any> = {
         messaging_product: 'whatsapp',
       };
@@ -1274,7 +1277,7 @@ publicV1Router.patch('/organization/channel/profile/:integrationId', async (req:
           metaPayload,
           {
             headers: {
-              Authorization: `Bearer ${ch.accessToken}`,
+              Authorization: `Bearer ${chToken}`,
               'Content-Type': 'application/json',
             },
             timeout: 10000,

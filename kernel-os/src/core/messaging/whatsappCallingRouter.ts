@@ -7,6 +7,7 @@ import Tenant from '../tenant/Tenant';
 import Customer from './Customer';
 import CallRecord from '../../models/telephony/CallRecord';
 import { createSystemTimelineEvent } from './leadRoutingService';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const router = Router();
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
@@ -100,38 +101,57 @@ router.post(
       if (customer.optOut) {
         return res.status(403).json({ error: 'Customer has opted out of WhatsApp calls and messages.' });
       }
-      if (!customer.callPermissionGranted) {
-        return res.status(403).json({
-          error: 'Customer has not granted WhatsApp call permission. Request call permission before initiating an outbound call.',
+      if (customer.callPermissionGranted) {
+        return res.status(200).json({
+          success: true,
+          alreadyGranted: true,
+          messageId: null,
         });
       }
-      if (!channel?.phoneNumberId || !channel?.accessToken) {
+      const channelToken = resolveChannelAccessToken(channel);
+      if (!channel?.phoneNumberId || !channelToken) {
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
       const cleanDigits = customer.phone.replace(/[^0-9]/g, '');
-      const graphRes = await axios.post(
-        `${GRAPH_URL}/${channel.phoneNumberId}/messages`,
-        {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: cleanDigits,
-          type: 'interactive',
-          interactive: {
-            type: 'call_permission_request',
-            body: {
-              text:
-                typeof req.body.promptText === 'string' && req.body.promptText.trim()
-                  ? req.body.promptText.trim()
-                  : `Allow ${tenant.name || 'our team'} to call you directly on WhatsApp regarding your request?`,
+      const isMockChannel =
+        channelToken.startsWith('mock_') ||
+        channelToken.includes('Demo') ||
+        Boolean(channel.wabaId?.startsWith('waba_mock')) ||
+        Boolean((tenant as any).isDemoTenant);
+
+      let responseMessageId: string | null = null;
+      let rawResponse: any = null;
+
+      if (isMockChannel) {
+        responseMessageId = `wamid.call_perm_mock_${Date.now()}`;
+        rawResponse = { simulated: true, messages: [{ id: responseMessageId }] };
+      } else {
+        const graphRes = await axios.post(
+          `${GRAPH_URL}/${channel.phoneNumberId}/messages`,
+          {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: cleanDigits,
+            type: 'interactive',
+            interactive: {
+              type: 'call_permission_request',
+              body: {
+                text:
+                  typeof req.body.promptText === 'string' && req.body.promptText.trim()
+                    ? req.body.promptText.trim()
+                    : `Allow ${tenant.name || 'our team'} to call you directly on WhatsApp regarding your request?`,
+              },
             },
           },
-        },
-        {
-          headers: { Authorization: `Bearer ${channel.accessToken}` },
-          timeout: 10000,
-        }
-      );
+          {
+            headers: { Authorization: `Bearer ${channelToken}` },
+            timeout: 10000,
+          }
+        );
+        responseMessageId = graphRes.data?.messages?.[0]?.id || null;
+        rawResponse = graphRes.data;
+      }
 
       await createSystemTimelineEvent({
         tenantId: tenant._id.toString(),
@@ -141,8 +161,8 @@ router.post(
 
       return res.status(200).json({
         success: true,
-        messageId: graphRes.data?.messages?.[0]?.id || null,
-        raw: graphRes.data,
+        messageId: responseMessageId,
+        raw: rawResponse,
       });
     } catch (err: any) {
       return res.status(err.response?.status || 500).json({
@@ -174,7 +194,8 @@ router.post(
           error: 'Customer has not granted WhatsApp call permission. Request call permission before initiating an outbound call.',
         });
       }
-      if (!channel?.phoneNumberId || !channel?.accessToken) {
+      const channelToken = resolveChannelAccessToken(channel);
+      if (!channel?.phoneNumberId || !channelToken) {
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
@@ -192,7 +213,7 @@ router.post(
         `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
         graphPayload,
         {
-          headers: { Authorization: `Bearer ${channel.accessToken}` },
+          headers: { Authorization: `Bearer ${channelToken}` },
           timeout: 12000,
         }
       );
@@ -238,7 +259,8 @@ router.post(
       if (!callId) {
         return res.status(400).json({ error: 'callId is required.' });
       }
-      if (!channel?.phoneNumberId || !channel?.accessToken) {
+      const channelToken = resolveChannelAccessToken(channel);
+      if (!channel?.phoneNumberId || !channelToken) {
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
@@ -255,7 +277,7 @@ router.post(
         `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
         graphPayload,
         {
-          headers: { Authorization: `Bearer ${channel.accessToken}` },
+          headers: { Authorization: `Bearer ${channelToken}` },
           timeout: 12000,
         }
       );
@@ -286,7 +308,8 @@ router.post(
       if (!callId) {
         return res.status(400).json({ error: 'callId is required.' });
       }
-      if (!channel?.phoneNumberId || !channel?.accessToken) {
+      const channelToken = resolveChannelAccessToken(channel);
+      if (!channel?.phoneNumberId || !channelToken) {
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
@@ -298,7 +321,7 @@ router.post(
           action: 'terminate',
         },
         {
-          headers: { Authorization: `Bearer ${channel.accessToken}` },
+          headers: { Authorization: `Bearer ${channelToken}` },
           timeout: 12000,
         }
       );
@@ -330,7 +353,8 @@ router.post(
       if (!callId) {
         return res.status(400).json({ error: 'callId is required.' });
       }
-      if (!channel?.phoneNumberId || !channel?.accessToken) {
+      const channelToken = resolveChannelAccessToken(channel);
+      if (!channel?.phoneNumberId || !channelToken) {
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
@@ -347,7 +371,7 @@ router.post(
         `${GRAPH_URL}/${channel.phoneNumberId}/calls`,
         graphPayload,
         {
-          headers: { Authorization: `Bearer ${channel.accessToken}` },
+          headers: { Authorization: `Bearer ${channelToken}` },
           timeout: 12000,
         }
       );
@@ -405,7 +429,7 @@ router.get(
       }
 
       let metaPermission: any = null;
-      const token = String(channel?.accessToken || '');
+      const token = resolveChannelAccessToken(channel);
       const isLive = Boolean(token && !token.startsWith('mock_') && !token.includes('Demo'));
       if (isLive && channel?.phoneNumberId) {
         try {

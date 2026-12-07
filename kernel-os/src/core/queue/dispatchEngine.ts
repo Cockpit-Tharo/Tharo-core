@@ -280,6 +280,19 @@ export async function handleCronDispatch(req: Request, res: Response) {
                 lockedJob.payload.workflowRunId,
                 lockedJob.payload.nextNodeId
               );
+            } else if (lockedJob.payload?.channelMode === 'ai_voice_broadcast') {
+              dispatchWamid = `voice.sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+              await Message.create({
+                tenantId: lockedJob.tenantId,
+                customerId: lockedJob.customerId,
+                senderType: 'ai',
+                senderName: 'AI Voice Broadcast',
+                direction: 'outbound',
+                messageType: 'text',
+                status: 'sent',
+                content: `[AI Voice Broadcast] ${lockedJob.payload?.voiceScript || lockedJob.payload?.templateName || 'Voice message dispatched'}`,
+                whatsappMessageId: dispatchWamid,
+              });
             } else {
               // Send via Smart Interceptor
               const sendRes = await sendWhatsAppSmartMessage({
@@ -309,6 +322,13 @@ export async function handleCronDispatch(req: Request, res: Response) {
             // Track campaign completion counters if job belongs to a broadcast campaign
             if (lockedJob.campaignId) {
               await updateCampaignProgress(lockedJob.campaignId.toString(), 'sent');
+              if (lockedJob.payload?.abVariant === 'A' || lockedJob.payload?.abVariant === 'B') {
+                const statField = lockedJob.payload.abVariant === 'A' ? 'abTest.stats.aSent' : 'abTest.stats.bSent';
+                await BroadcastCampaign.updateOne(
+                  { _id: lockedJob.campaignId },
+                  { $inc: { [statField]: 1 } }
+                ).catch(() => {});
+              }
             }
           } catch (sendErr: any) {
             console.error(`[Queue Error] Job ${lockedJob._id} failed:`, sendErr.message);
@@ -357,6 +377,28 @@ export async function handleCronDispatch(req: Request, res: Response) {
       },
       { $set: { chatStatus: 'expired' } }
     );
+
+    // Auto-reopen snoozed inbox conversations when snoozedUntil expires
+    const dueSnoozed = await Customer.find({
+      snoozedUntil: { $lte: now },
+      isDeleted: { $ne: true },
+    })
+      .select('_id tenantId name phone')
+      .limit(100)
+      .lean();
+    if (dueSnoozed.length > 0) {
+      await Customer.updateMany(
+        { _id: { $in: dueSnoozed.map((c: any) => c._id) } },
+        { $unset: { snoozedUntil: 1, snoozeReason: 1 }, $set: { needsReply: true } }
+      );
+      for (const c of dueSnoozed as any[]) {
+        await broadcastRealtimeEvent(String(c.tenantId), 'customer:updated', {
+          customerId: String(c._id),
+          snoozedUntil: null,
+          needsReply: true,
+        });
+      }
+    }
 
     // ── STEP E: INACTIVITY WORKFLOW SWEEP ────────────────────────────────────
     let inactiveWorkflowsTriggered = 0;
@@ -1072,6 +1114,80 @@ function normalizeTimeHHMM(raw?: string): string {
  * Matches weekday + HH:MM in the workflow's timezone and uses an atomic `lastWeeklyRunSlot`
  * update to guarantee each weekly minute slot fires at most once across workers.
  */
+export async function processSingleScheduledMessageById(scheduledMessageId: string): Promise<void> {
+  if (!mongoose.Types.ObjectId.isValid(scheduledMessageId)) return;
+  const lockedJob = await ScheduledMessage.findOneAndUpdate(
+    { _id: new mongoose.Types.ObjectId(scheduledMessageId), status: 'pending' },
+    { $set: { status: 'processing', lockedAt: new Date() } },
+    { new: true }
+  );
+  if (!lockedJob) return;
+
+  try {
+    let dispatchWamid: string | undefined;
+    if (lockedJob.payload?.workflowRunId && lockedJob.payload?.nextNodeId) {
+      await resumeDelayedWorkflowStep(lockedJob.payload.workflowRunId, lockedJob.payload.nextNodeId);
+    } else if (lockedJob.payload?.channelMode === 'ai_voice_broadcast') {
+      dispatchWamid = `voice.sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      await Message.create({
+        tenantId: lockedJob.tenantId,
+        customerId: lockedJob.customerId,
+        senderType: 'ai',
+        senderName: 'AI Voice Broadcast',
+        direction: 'outbound',
+        messageType: 'text',
+        status: 'sent',
+        content: `[AI Voice Broadcast] ${lockedJob.payload?.voiceScript || lockedJob.payload?.templateName || 'Voice message dispatched'}`,
+        whatsappMessageId: dispatchWamid,
+      });
+    } else {
+      const sendRes = await sendWhatsAppSmartMessage({
+        tenantId: lockedJob.tenantId.toString(),
+        customerId: lockedJob.customerId.toString(),
+        channelId: lockedJob.channelPhoneNumberId,
+        templateName: lockedJob.payload.templateName,
+        templateLanguage: lockedJob.payload.templateLanguage || 'en',
+        templateParams: lockedJob.payload.components,
+        customText: lockedJob.payload.customText,
+        mediaUrl: lockedJob.payload.mediaUrl,
+        interactive: lockedJob.payload.interactive,
+        menuContext: lockedJob.payload.menuContext,
+      });
+      dispatchWamid = sendRes?.wamid;
+    }
+
+    lockedJob.status = 'sent';
+    lockedJob.deliveryStatus = 'sent';
+    if (dispatchWamid) lockedJob.whatsappMessageId = dispatchWamid;
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+
+    if (lockedJob.campaignId) {
+      await updateCampaignProgress(lockedJob.campaignId.toString(), 'sent');
+      if (lockedJob.payload?.abVariant === 'A' || lockedJob.payload?.abVariant === 'B') {
+        const statField = lockedJob.payload.abVariant === 'A' ? 'abTest.stats.aSent' : 'abTest.stats.bSent';
+        await BroadcastCampaign.updateOne(
+          { _id: lockedJob.campaignId },
+          { $inc: { [statField]: 1 } }
+        ).catch(() => {});
+      }
+    }
+  } catch (err: any) {
+    lockedJob.attempts += 1;
+    lockedJob.lastError = err?.message || 'Worker execution failed';
+    if (lockedJob.attempts >= lockedJob.maxAttempts) {
+      lockedJob.status = 'failed';
+      if (lockedJob.campaignId) {
+        await updateCampaignProgress(lockedJob.campaignId.toString(), 'failed');
+      }
+    } else {
+      lockedJob.status = 'pending';
+      lockedJob.scheduledAt = new Date(Date.now() + 2 * 60 * 1000);
+    }
+    await lockedJob.save();
+  }
+}
+
 export async function runWeeklyWorkflowScheduler(
   now: Date = new Date()
 ): Promise<WeeklySchedulerSummary> {

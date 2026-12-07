@@ -17,8 +17,8 @@ import {
 import styles from './ChatsView.module.css';
 
 export interface WhatsAppPreviewButtonItem {
-  type?: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE' | string;
-  text: string;
+  type?: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE' | 'FLOW' | 'CATALOG' | 'MPM' | string;
+  text?: string;
 }
 
 export interface WhatsAppThreadPreviewProps {

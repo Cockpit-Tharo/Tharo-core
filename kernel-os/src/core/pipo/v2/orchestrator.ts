@@ -6,24 +6,31 @@ import PipoStagedAction, {
   IStagedStepPreviewField
 } from '../PipoStagedAction';
 import PipoAuditLog from '../PipoAuditLog';
+import Tenant from '../../tenant/Tenant';
+import SalonSettings from '../../../models/salon/SalonSettings';
 import { sanitizeInput } from '../../real_estate/realEstateSecurity';
 import {
   BrokerRole,
   BrokerToolContext,
   PipoClarificationOption,
   PipoClarificationPayload,
+  PipoDomain,
   PipoV2ResponsePayload,
+  PipoV2Vertical,
   PlannedRawStep,
   RiskTier
 } from './types';
 import {
-  getBrokerTool,
+  getToolForVertical,
   isToolBlockedByKillSwitch,
-  normalizeBrokerRole,
+  normalizeRoleForVertical,
   roleSatisfiesMinRole
 } from './toolRegistry';
 import { classifyBrokerDomains, planBrokerSteps } from './domainRouter';
+import { classifySalonDomains, planSalonSteps } from './salonDomainRouter';
 import { PIPO_UNDO_MODELS, isStepRef, resolveClient, resolveProperty } from './entityResolver';
+import { resolveSalonClient } from './salonEntityResolver';
+import { buildSalonFilter, getTenantQueryValue, normalizeSalonBranchId } from '../../salon/salonHelpers';
 import { isValidIndianPhoneInput, normalizeIndianPhone } from './formatters';
 
 const RISK_ORDER: Record<RiskTier, number> = { T0: 0, T1: 1, T2: 2, T3: 3 };
@@ -89,18 +96,126 @@ function getNestedValue(obj: any, pathExpr: string): any {
   return cur;
 }
 
-function buildContextSummary(session: IPipoSession | null, reqCtx: {
-  activeSubTab?: string;
-  selectedEntityType?: string;
-  selectedEntityId?: string;
-  branchId: string;
-}): string {
-  const lines: string[] = [`Branch: ${reqCtx.branchId}`];
+async function loadTenantContextLines(
+  tenantId: string,
+  branchId: string,
+  vertical: PipoV2Vertical
+): Promise<string[]> {
+  const lines: string[] = [];
+  try {
+    const isObjId = /^[0-9a-fA-F]{24}$/.test(String(tenantId || ''));
+    const tenantDoc = (await (isObjId
+      ? Tenant.findById(tenantId)
+      : Tenant.findOne({ slug: String(tenantId).toLowerCase() })
+    )
+      .select(
+        'name settings.businessHours settings.defaultSlotDurationMinutes aiConfig.tonePreset aiConfig.knowledgeBaseText aiConfig.customHabitsText aiConfig.extraKnowledge'
+      )
+      .lean()) as any;
+
+    if (tenantDoc?.name) {
+      lines.push(`Client Workspace / Business: ${tenantDoc.name}`);
+    }
+
+    if (vertical === 'salon') {
+      const salonSettings = (await SalonSettings.findOne(
+        await buildSalonFilter(tenantId, { branchId })
+      )
+        .select('branchName businessHours defaultSlotDurationMinutes')
+        .lean()) as any;
+
+      if (salonSettings?.branchName) {
+        lines.push(`Active Salon Branch: ${salonSettings.branchName}`);
+      }
+      const bh = salonSettings?.businessHours || tenantDoc?.settings?.businessHours;
+      if (bh?.start && bh?.end) {
+        lines.push(`Salon Operating Hours: ${bh.start}-${bh.end} (${bh.timezone || 'Asia/Kolkata'})`);
+      }
+      const slotDur = salonSettings?.defaultSlotDurationMinutes || tenantDoc?.settings?.defaultSlotDurationMinutes;
+      if (slotDur) {
+        lines.push(`Default Appointment Slot: ${slotDur} mins`);
+      }
+    }
+
+    const aiCfg = tenantDoc?.aiConfig;
+    if (aiCfg) {
+      if (aiCfg.tonePreset) lines.push(`Configured Tone Preset: ${aiCfg.tonePreset}`);
+      const customSnippets: string[] = [];
+      if (aiCfg.customHabitsText?.trim()) customSnippets.push(aiCfg.customHabitsText.trim());
+      if (aiCfg.knowledgeBaseText?.trim()) customSnippets.push(aiCfg.knowledgeBaseText.trim());
+      if (Array.isArray(aiCfg.extraKnowledge)) {
+        for (const k of aiCfg.extraKnowledge) {
+          if (k?.enabled && k?.content?.trim()) {
+            customSnippets.push(`${k.title ? `${k.title}: ` : ''}${k.content.trim()}`);
+          }
+        }
+      }
+      if (customSnippets.length > 0) {
+        lines.push(`Client-Specific Knowledge & Habits: ${customSnippets.join(' | ').slice(0, 650)}`);
+      }
+    }
+  } catch {
+    // Non-blocking enrichment
+  }
+  return lines;
+}
+
+function buildScopedSessionId(
+  vertical: PipoV2Vertical,
+  branchId: string,
+  sessionId: string
+): string {
+  if (vertical === 'broker_os') return sessionId;
+  const cleanBranch = normalizeSalonBranchId(branchId || 'main');
+  return `${vertical}:${cleanBranch}:${sessionId}`;
+}
+
+function buildContextSummary(
+  session: IPipoSession | null,
+  vertical: PipoV2Vertical,
+  reqCtx: {
+    activeSubTab?: string;
+    selectedEntityType?: string;
+    selectedEntityId?: string;
+    branchId: string;
+    tenantLines?: string[];
+  }
+): string {
+  const lines: string[] = [`Tenant ID: ${session?.tenantId || 'default'}`, `Branch: ${reqCtx.branchId}`];
+  if (reqCtx.tenantLines && reqCtx.tenantLines.length > 0) {
+    lines.push(...reqCtx.tenantLines);
+  }
   const subTab = reqCtx.activeSubTab || session?.activeContext?.activeSubTab;
   if (subTab) lines.push(`Current Screen Tab: ${subTab}`);
   const entType = reqCtx.selectedEntityType || session?.activeContext?.selectedEntityType;
   const entId = reqCtx.selectedEntityId || session?.activeContext?.selectedEntityId;
   if (entType && entId) lines.push(`Selected Record on Screen: ${entType} (${entId})`);
+
+  if (vertical === 'salon') {
+    if (session?.activeContext?.lastSalonClientId) {
+      lines.push(
+        `Last Referenced Salon Client: ${session.activeContext.lastSalonClientName || ''} (${session.activeContext.lastSalonClientId})`
+      );
+    }
+    if (session?.activeContext?.lastAppointmentId) {
+      lines.push(`Last Referenced Appointment ID: ${session.activeContext.lastAppointmentId}`);
+    }
+    if (session?.activeContext?.lastServiceId) {
+      lines.push(
+        `Last Referenced Service: ${session.activeContext.lastServiceName || ''} (${session.activeContext.lastServiceId})`
+      );
+    }
+    if (session?.activeContext?.lastStylistId) {
+      lines.push(
+        `Last Referenced Stylist: ${session.activeContext.lastStylistName || ''} (${session.activeContext.lastStylistId})`
+      );
+    }
+    if (session?.activeContext?.lastProductId) {
+      lines.push(`Last Referenced Product ID: ${session.activeContext.lastProductId}`);
+    }
+    return lines.join('\n');
+  }
+
   if (session?.activeContext?.lastClientId) {
     lines.push(`Last Referenced Client: ${session.activeContext.lastClientName || ''} (${session.activeContext.lastClientId})`);
   }
@@ -136,12 +251,15 @@ async function getOrCreateSession(params: {
   tenantId: string;
   userId: string;
   sessionId: string;
+  vertical: PipoV2Vertical;
   branchId: string;
   activeSubTab?: string;
   selectedEntityType?: string;
   selectedEntityId?: string;
 }): Promise<IPipoSession> {
+  const scopedSessionId = buildScopedSessionId(params.vertical, params.branchId, params.sessionId);
   const updateCtx: Record<string, any> = {
+    vertical: params.vertical,
     branchId: params.branchId,
     expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
   };
@@ -150,13 +268,12 @@ async function getOrCreateSession(params: {
   if (params.selectedEntityId) updateCtx['activeContext.selectedEntityId'] = params.selectedEntityId;
 
   const session = await PipoSession.findOneAndUpdate(
-    { tenantId: params.tenantId, sessionId: params.sessionId },
+    { tenantId: params.tenantId, sessionId: scopedSessionId },
     {
       $setOnInsert: {
         tenantId: params.tenantId,
         userId: params.userId,
-        sessionId: params.sessionId,
-        vertical: 'broker_os'
+        sessionId: scopedSessionId
       },
       $set: updateCtx
     },
@@ -164,6 +281,15 @@ async function getOrCreateSession(params: {
   );
   return session;
 }
+
+const SALON_CLIENT_REFERENCING_WRITE_TOOLS = new Set([
+  'salon.schedule.book',
+  'salon.schedule.update_status',
+  'salon.waitlist.add',
+  'salon.clients.update_profile_or_note',
+  'salon.loyalty.adjust_points',
+  'salon.loyalty.update_tier'
+]);
 
 const CLIENT_REFERENCING_WRITE_TOOLS = new Set([
   'requirements.create',
@@ -387,12 +513,144 @@ export async function autoResolveOrCreateMissingClientSteps(
   return plannedSteps;
 }
 
+export async function autoResolveOrCreateMissingSalonClientSteps(
+  plannedSteps: PlannedRawStep[],
+  tenantId: string,
+  branchId: string,
+  transcript: string,
+  domains: string[]
+): Promise<PlannedRawStep[]> {
+  if (plannedSteps.length === 0 || plannedSteps.length >= 12) return plannedSteps;
+
+  const createSteps = plannedSteps.filter((s) => s.toolName === 'salon.clients.create');
+  if (createSteps.length > 0) {
+    const enrichedCreateSteps = createSteps.map((cs) => {
+      const cName = String(cs.args?.name || '').trim();
+      if (!isValidIndianPhoneInput(cs.args?.phone) && cName) {
+        const escapedName = cName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const inlineMatch = transcript.match(
+          new RegExp(`${escapedName}[^\\d\\n]{0,16}((?:\\+?91[\\s.-]?)?[6-9](?:[\\d\\s.-]?){9,12})`, 'i')
+        );
+        if (inlineMatch?.[1] && isValidIndianPhoneInput(inlineMatch[1])) {
+          return { ...cs, args: { ...cs.args, phone: normalizeIndianPhone(inlineMatch[1]) } };
+        }
+      }
+      return cs;
+    });
+
+    const findMatchingCreateStep = (queryVal: unknown): PlannedRawStep | undefined => {
+      if (!queryVal || isStepRef(queryVal)) return undefined;
+      const cq = String(queryVal).trim();
+      const cqLower = cq.toLowerCase();
+      const cqDigits = cq.replace(/\D/g, '').slice(-10);
+      return enrichedCreateSteps.find((cs) => {
+        const cPhoneDigits = String(cs.args?.phone || '').replace(/\D/g, '').slice(-10);
+        const cNameLower = String(cs.args?.name || '').trim().toLowerCase();
+        return (
+          (cPhoneDigits.length >= 8 && cqDigits === cPhoneDigits) ||
+          (cNameLower &&
+            (cqLower === cNameLower ||
+              cqLower.startsWith(`${cNameLower} `) ||
+              cNameLower.startsWith(`${cqLower} `)))
+        );
+      });
+    };
+
+    return plannedSteps.map((step) => {
+      const updatedCreate = enrichedCreateSteps.find((cs) => cs.stepId === step.stepId);
+      if (updatedCreate) return updatedCreate;
+      if (!step.args?.clientQuery || isStepRef(step.args.clientQuery)) return step;
+      const matched = findMatchingCreateStep(step.args.clientQuery);
+      if (!matched) return step;
+      const deps = Array.from(new Set([...(step.dependsOnStepIds || []), matched.stepId]));
+      return {
+        ...step,
+        dependsOnStepIds: deps,
+        args: { ...step.args, clientQuery: `{{${matched.stepId}.clientId}}` }
+      };
+    });
+  }
+
+  for (const step of plannedSteps) {
+    if (!SALON_CLIENT_REFERENCING_WRITE_TOOLS.has(step.toolName)) continue;
+    const rawQuery = step.args?.clientQuery;
+    if (!rawQuery || isStepRef(rawQuery)) continue;
+
+    const res = await resolveSalonClient(tenantId, branchId, String(rawQuery));
+    if (res.status !== 'NOT_FOUND') continue;
+
+    const extractedPhone =
+      extractPhoneFromText(String(step.args?.clientPhone || '')) ||
+      extractPhoneFromText(String(rawQuery)) ||
+      extractPhoneFromText(transcript);
+    if (!extractedPhone) continue;
+
+    const phoneLookup = await resolveSalonClient(tenantId, branchId, extractedPhone);
+    if (phoneLookup.status === 'FOUND' && phoneLookup.doc?._id) {
+      step.args.clientQuery = String(phoneLookup.doc._id);
+      continue;
+    }
+
+    const extractedName = extractNameNearPhone(transcript, String(rawQuery));
+    const createClientStep: PlannedRawStep = {
+      stepId: 'step_1',
+      toolName: 'salon.clients.create',
+      args: {
+        name: extractedName,
+        phone: extractedPhone
+      },
+      dependsOnStepIds: [],
+      rationale: `Add new salon client ${extractedName}`
+    };
+
+    const targetDigits = extractedPhone.replace(/\D/g, '').slice(-10);
+    const targetLower = String(rawQuery).trim().toLowerCase();
+
+    const shiftedSteps: PlannedRawStep[] = plannedSteps.map((orig, idx) => {
+      const shiftedArgs = shiftStepPlaceholdersByOne({ ...orig.args });
+      const origCq = String(shiftedArgs.clientQuery || '').trim();
+      const origDigits = origCq.replace(/\D/g, '').slice(-10);
+      const matchesTarget =
+        (targetDigits && origDigits === targetDigits) ||
+        origCq.toLowerCase() === targetLower ||
+        origCq.toLowerCase() === extractedName.toLowerCase();
+
+      const shiftedDeps = (orig.dependsOnStepIds || []).map((d) => {
+        const m = d.match(/^step_(\d+)$/);
+        return m ? `step_${Number(m[1]) + 1}` : d;
+      });
+
+      if (matchesTarget && SALON_CLIENT_REFERENCING_WRITE_TOOLS.has(orig.toolName)) {
+        shiftedArgs.clientQuery = '{{step_1.clientId}}';
+        if (!shiftedDeps.includes('step_1')) shiftedDeps.unshift('step_1');
+      }
+
+      return {
+        ...orig,
+        stepId: `step_${idx + 2}`,
+        dependsOnStepIds: shiftedDeps,
+        args: shiftedArgs
+      };
+    });
+
+    if (!domains.includes('SALON_CLIENTS')) domains.unshift('SALON_CLIENTS');
+    return [createClientStep, ...shiftedSteps];
+  }
+
+  return plannedSteps;
+}
+
 const GENERIC_FALLBACK_REPLIES = new Set([
   'show my day briefing',
   'list active leads',
   'list hot leads',
   'show today’s site visits',
-  "show today's site visits"
+  "show today's site visits",
+  'show today’s salon briefing',
+  "show today's salon briefing",
+  'show today’s schedule',
+  "show today's schedule",
+  'list low-stock products'
 ]);
 
 function isCancelReply(text: string): boolean {
@@ -410,7 +668,7 @@ function isCancelReply(text: string): boolean {
 
 function isUnrelatedTopLevelCommand(text: string): boolean {
   const cleaned = String(text || '').trim().toLowerCase();
-  return /^(show my day briefing|my day briefing|open\s+|go to\s+|navigate to\s+|list all\s+|show triage|show ai triage)/i.test(
+  return /^(show my day briefing|my day briefing|open\s+|go to\s+|navigate to\s+|list all\s+|show triage|show ai triage|show today[’']?s\s+salon\s+briefing|show today[’']?s\s+schedule|list low[\s-]?stock)/i.test(
     cleaned
   );
 }
@@ -572,6 +830,7 @@ export interface HandleBrokerCommandInput {
   userName?: string;
   rawJwtRole?: string;
   branchId: string;
+  vertical?: PipoV2Vertical;
   sessionId?: string;
   transcript: string;
   isVoice: boolean;
@@ -593,21 +852,23 @@ export interface HandleBrokerCommandInput {
 }
 
 /**
- * Main Pipo AI v2 entry point for Channel Partner OS (`broker_os`).
- * Enforces Stage 1 -> Stage 2 -> Stage 3 -> T0 immediate grounded read OR T1/T2/T3 server-signed preview card.
+ * Multi-vertical Pipo AI v2 deterministic orchestrator entry point (`broker_os` & `salon`).
  */
-export async function handleBrokerPipoV2Command(
+export async function handlePipoV2Command(
   input: HandleBrokerCommandInput
 ): Promise<{ payload: PipoV2ResponsePayload; shouldChargeCredits: boolean }> {
   const startTime = Date.now();
+  const vertical: PipoV2Vertical = input.vertical === 'salon' ? 'salon' : 'broker_os';
+  const branchId = vertical === 'salon' ? normalizeSalonBranchId(input.branchId) : input.branchId;
   const sessionId = input.sessionId?.trim() || `pipo_${crypto.randomBytes(6).toString('hex')}`;
-  const userRole: BrokerRole = normalizeBrokerRole(input.rawJwtRole);
+  const userRole: BrokerRole = normalizeRoleForVertical(vertical, input.rawJwtRole);
 
   const session = await getOrCreateSession({
     tenantId: input.tenantId,
     userId: input.userId,
     sessionId,
-    branchId: input.branchId,
+    vertical,
+    branchId,
     activeSubTab: input.activeSubTab,
     selectedEntityType: input.selectedEntityType,
     selectedEntityId: input.selectedEntityId
@@ -619,7 +880,8 @@ export async function handleBrokerPipoV2Command(
     userName: input.userName,
     userRole,
     rawJwtRole: input.rawJwtRole,
-    branchId: input.branchId,
+    branchId,
+    vertical,
     sessionId,
     activeSubTab: input.activeSubTab || session.activeContext?.activeSubTab,
     selectedEntityType: input.selectedEntityType || session.activeContext?.selectedEntityType,
@@ -627,9 +889,9 @@ export async function handleBrokerPipoV2Command(
   };
 
   let plannedSteps: PlannedRawStep[] = [];
-  let planTitle = 'Channel Partner Action Plan';
+  let planTitle = vertical === 'salon' ? 'Salon Action Plan' : 'Channel Partner Action Plan';
   let planSummary = '';
-  let domains: any[] = [];
+  let domains: PipoDomain[] = [];
   let confidence = 0.95;
   let effectiveTranscript = input.transcript;
 
@@ -709,7 +971,10 @@ export async function handleBrokerPipoV2Command(
           message: cancelSummary,
           confidence: 1,
           requiresConfirmation: false,
-          suggestedActions: ['Show my day briefing', 'List active leads', 'Show today’s site visits'],
+          suggestedActions:
+            vertical === 'salon'
+              ? ['Show today’s salon briefing', 'List today’s appointments', 'List low-stock products']
+              : ['Show my day briefing', 'List active leads', 'Show today’s site visits'],
           creditsCharged: 0,
           latencyMs: Date.now() - startTime
         }
@@ -751,20 +1016,29 @@ export async function handleBrokerPipoV2Command(
         }
       }
 
-      const contextSummary = buildContextSummary(session, {
+      const tenantLines = await loadTenantContextLines(input.tenantId, branchId, vertical);
+      const contextSummary = buildContextSummary(session, vertical, {
         activeSubTab: input.activeSubTab,
         selectedEntityType: input.selectedEntityType,
         selectedEntityId: input.selectedEntityId,
-        branchId: input.branchId
+        branchId,
+        tenantLines
       });
       const recentHistory = (session.turns || []).slice(-6).map((t) => ({
         role: t.role,
         content: t.text
       }));
 
-      // STAGE 1: Domain Classification
-      const classification = await classifyBrokerDomains(plannerTranscript, contextSummary, recentHistory);
+      // STAGE 1: Vertical-Isolated Domain Classification
+      const classification =
+        vertical === 'salon'
+          ? await classifySalonDomains(plannerTranscript, contextSummary, recentHistory)
+          : await classifyBrokerDomains(plannerTranscript, contextSummary, recentHistory);
       if (classification.isOffTopic) {
+        const defaultOffTopic =
+          vertical === 'salon'
+            ? 'I can only help with Tharo Salon & Spa OS operations (appointments, waitlist, clients, services, inventory, billing, expenses, staff, loyalty, forms).'
+            : 'I can only help with Channel Partner OS real estate brokerage tasks.';
         return {
           shouldChargeCredits: false,
           payload: {
@@ -774,11 +1048,14 @@ export async function handleBrokerPipoV2Command(
             transcript: input.transcript,
             sessionId,
             action: 'REJECT_OFF_TOPIC',
-            summary: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
-            message: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
+            summary: classification.offTopicReply || defaultOffTopic,
+            message: classification.offTopicReply || defaultOffTopic,
             confidence: classification.confidence,
             requiresConfirmation: false,
-            suggestedActions: ['Show my day briefing', 'Search 3 BHK properties', 'Show today’s site visits'],
+            suggestedActions:
+              vertical === 'salon'
+                ? ['Show today’s salon briefing', 'List today’s appointments', 'List low-stock products']
+                : ['Show my day briefing', 'Search 3 BHK properties', 'Show today’s site visits'],
             creditsCharged: 0,
             latencyMs: Date.now() - startTime
           }
@@ -787,15 +1064,27 @@ export async function handleBrokerPipoV2Command(
 
       domains = classification.domains;
 
-      // STAGE 2: Domain-Scoped Structured Step Planner (1..12 steps)
-      const plan = await planBrokerSteps({
-        transcript: plannerTranscript,
-        domains,
-        contextSummary,
-        history: recentHistory
-      });
+      // STAGE 2: Vertical-Isolated Structured Step Planner (1..12 steps)
+      const plan =
+        vertical === 'salon'
+          ? await planSalonSteps({
+              transcript: plannerTranscript,
+              domains: domains as any,
+              contextSummary,
+              history: recentHistory
+            })
+          : await planBrokerSteps({
+              transcript: plannerTranscript,
+              domains: domains as any,
+              contextSummary,
+              history: recentHistory
+            });
 
       if (plan.intentType === 'OFF_TOPIC') {
+        const offMsg =
+          vertical === 'salon'
+            ? 'I can only help with Tharo Salon & Spa OS operations.'
+            : 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.';
         return {
           shouldChargeCredits: false,
           payload: {
@@ -805,8 +1094,8 @@ export async function handleBrokerPipoV2Command(
             transcript: input.transcript,
             sessionId,
             action: 'REJECT_OFF_TOPIC',
-            summary: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
-            message: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
+            summary: offMsg,
+            message: offMsg,
             confidence: plan.confidence,
             requiresConfirmation: false,
             creditsCharged: 0,
@@ -867,15 +1156,24 @@ export async function handleBrokerPipoV2Command(
   }
 
   // STAGE 3: Deterministic RBAC, Kill-Switch, Sanitization, Validation & Entity Resolution
-  plannedSteps = await autoResolveOrCreateMissingClientSteps(
-    plannedSteps,
-    input.tenantId,
-    effectiveTranscript,
-    domains
-  );
+  plannedSteps =
+    vertical === 'salon'
+      ? await autoResolveOrCreateMissingSalonClientSteps(
+          plannedSteps,
+          input.tenantId,
+          branchId,
+          effectiveTranscript,
+          domains
+        )
+      : await autoResolveOrCreateMissingClientSteps(
+          plannedSteps,
+          input.tenantId,
+          effectiveTranscript,
+          domains
+        );
 
   for (const step of plannedSteps) {
-    const tool = getBrokerTool(step.toolName);
+    const tool = getToolForVertical(vertical, step.toolName);
     if (!tool) {
       return {
         shouldChargeCredits: false,
@@ -942,7 +1240,7 @@ export async function handleBrokerPipoV2Command(
 
   // Determine if ALL steps are Read-Only / Navigation (T0) or if ANY step writes (T1/T2/T3)
   const hasAnyWrite = plannedSteps.some((s) => {
-    const tool = getBrokerTool(s.toolName)!;
+    const tool = getToolForVertical(vertical, s.toolName)!;
     return tool.riskTier !== 'T0';
   });
 
@@ -956,7 +1254,7 @@ export async function handleBrokerPipoV2Command(
     const suggested = new Set<string>();
 
     for (const step of plannedSteps) {
-      const tool = getBrokerTool(step.toolName)!;
+      const tool = getToolForVertical(vertical, step.toolName)!;
       const sanitized = sanitizeInput(step.args || {});
       const refRes = resolveStepReferences(sanitized, stepOutputs);
       const parsed = tool.inputSchema.safeParse(refRes.resolved);
@@ -1119,20 +1417,81 @@ export async function handleBrokerPipoV2Command(
   }
 
   // CASE B: Write Plan (1..12 steps, T1/T2/T3) -> Prepare EVERY step, check disambiguation/missing info, stage server-signed Preview Card!
-  // Pre-check: Catch multi-client creates lacking genuine 10-digit phones (never invent 98XXXXXXXX) + surface DB properties together!
+  // Pre-check: Catch multi-client creates lacking genuine 10-digit phones (never invent 98XXXXXXXX)
   const missingPhoneClientNames: string[] = [];
-  for (const s of plannedSteps) {
-    if (s.toolName === 'clients.create' && !isValidIndianPhoneInput(s.args?.phone)) {
-      const cName = String(s.args?.name || '').trim();
-      if (cName) {
-        const existing = await resolveClient(input.tenantId, cName);
-        if (existing.status !== 'FOUND') {
-          missingPhoneClientNames.push(cName);
+  if (vertical === 'salon') {
+    for (const s of plannedSteps) {
+      if (s.toolName === 'salon.clients.create' && !isValidIndianPhoneInput(s.args?.phone)) {
+        const cName = String(s.args?.name || '').trim();
+        if (cName) {
+          const existing = await resolveSalonClient(input.tenantId, branchId, cName);
+          if (existing.status !== 'FOUND') {
+            missingPhoneClientNames.push(cName);
+          }
+        }
+      }
+    }
+    if (missingPhoneClientNames.length > 0) {
+      const uniqueNames = Array.from(new Set(missingPhoneClientNames));
+      const question = `I checked your Salon CRM — ${uniqueNames.join(', ')} ${uniqueNames.length > 1 ? 'are not saved yet' : 'is not saved yet'} and no valid +91 mobile number was shared. Please share ${uniqueNames.length > 1 ? 'their 10-digit phone numbers' : 'their 10-digit phone number'}.`;
+      const clarification: PipoClarificationPayload = {
+        question,
+        kind: 'missing_fields',
+        missingFields: ['phone'],
+        options: [{ label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }]
+      };
+      await PipoSession.updateOne(
+        { _id: session._id },
+        {
+          $set: {
+            pendingClarification: {
+              originalTranscript: effectiveTranscript,
+              question: clarification.question,
+              kind: clarification.kind,
+              missingFields: clarification.missingFields,
+              domains,
+              options: clarification.options,
+              createdAt: new Date()
+            }
+          }
+        }
+      );
+      await appendSessionTurns(session._id, input.transcript, clarification.question, domains);
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: true,
+          v2: true,
+          responseType: 'NEED_INFO',
+          transcript: effectiveTranscript,
+          sessionId,
+          action: 'NEED_INFO',
+          summary: clarification.question,
+          message: clarification.question,
+          domains,
+          confidence,
+          requiresConfirmation: false,
+          clarification,
+          suggestedActions: clarification.options.map((o) => o.label),
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+  } else {
+    for (const s of plannedSteps) {
+      if (s.toolName === 'clients.create' && !isValidIndianPhoneInput(s.args?.phone)) {
+        const cName = String(s.args?.name || '').trim();
+        if (cName) {
+          const existing = await resolveClient(input.tenantId, cName);
+          if (existing.status !== 'FOUND') {
+            missingPhoneClientNames.push(cName);
+          }
         }
       }
     }
   }
-  if (missingPhoneClientNames.length > 0) {
+  if (vertical === 'broker_os' && missingPhoneClientNames.length > 0) {
     // Also inspect any visit steps for DB property matches so the user gets all DB property options + phone prompt in ONE turn
     let propHintNote = '';
     const clarOptions: PipoClarificationOption[] = [];
@@ -1217,7 +1576,7 @@ export async function handleBrokerPipoV2Command(
 
   for (let i = 0; i < plannedSteps.length; i++) {
     const step = plannedSteps[i];
-    const tool = getBrokerTool(step.toolName)!;
+    const tool = getToolForVertical(vertical, step.toolName)!;
     const sanitized = sanitizeInput(step.args || {});
 
     // Validate schema (allow {{step_N.key}} placeholder strings temporarily for string fields)
@@ -1417,9 +1776,9 @@ export async function handleBrokerPipoV2Command(
     tenantId: input.tenantId,
     userId: input.userId,
     userRole,
-    branchId: input.branchId,
-    sessionId,
-    vertical: 'broker_os',
+    branchId,
+    sessionId: buildScopedSessionId(vertical, branchId, sessionId),
+    vertical,
     rawTranscript: effectiveTranscript,
     isVoice: input.isVoice,
     planTitle: stagedSteps.length > 1 ? `${planTitle} (${stagedSteps.length} tasks)` : stagedSteps[0].title,
@@ -1474,6 +1833,12 @@ export async function handleBrokerPipoV2Command(
   };
 }
 
+export async function handleBrokerPipoV2Command(
+  input: HandleBrokerCommandInput
+): Promise<{ payload: PipoV2ResponsePayload; shouldChargeCredits: boolean }> {
+  return handlePipoV2Command({ ...input, vertical: input.vertical || 'broker_os' });
+}
+
 /**
  * STAGE 4: Atomic Server-Verified Execution of a Staged Action Plan.
  * Supports selective step skipping ("let one go" via enabledStepIds), inline edits,
@@ -1491,6 +1856,7 @@ export async function confirmBrokerStagedAction(params: {
   statusCode: number;
   message: string;
   stagedActionId: string;
+  branchId?: string;
   isVoice?: boolean;
   rawTranscript?: string;
   executedCount: number;
@@ -1549,7 +1915,8 @@ export async function confirmBrokerStagedAction(params: {
   }
 
   // Enforce same-user check unless Principal/Admin
-  const currentRole = normalizeBrokerRole(params.rawJwtRole || staged.userRole);
+  const stagedVertical: PipoV2Vertical = staged.vertical === 'salon' ? 'salon' : 'broker_os';
+  const currentRole = normalizeRoleForVertical(stagedVertical, params.rawJwtRole || staged.userRole);
   if (staged.userId !== params.userId && currentRole !== 'principal') {
     await PipoStagedAction.updateOne({ _id: staged._id }, { $set: { status: 'PENDING' } });
     return {
@@ -1606,7 +1973,7 @@ export async function confirmBrokerStagedAction(params: {
       continue;
     }
 
-    const tool = getBrokerTool(step.toolName);
+    const tool = getToolForVertical(stagedVertical, step.toolName);
     if (!tool) {
       skippedOrFailedIds.add(step.stepId);
       results.push({
@@ -1681,6 +2048,7 @@ export async function confirmBrokerStagedAction(params: {
         userRole: currentRole,
         rawJwtRole: params.rawJwtRole,
         branchId: staged.branchId || 'main',
+        vertical: stagedVertical,
         sessionId: staged.sessionId,
         stepOutputs
       };
@@ -1702,17 +2070,35 @@ export async function confirmBrokerStagedAction(params: {
 
       if (execRes.outputs) {
         stepOutputs[step.stepId] = execRes.outputs;
-        if (execRes.outputs.clientId) {
-          contextUpdates['activeContext.lastClientId'] = String(execRes.outputs.clientId);
-          if (execRes.outputs.clientName) contextUpdates['activeContext.lastClientName'] = String(execRes.outputs.clientName);
+        if (stagedVertical === 'salon') {
+          if (execRes.outputs.clientId) {
+            contextUpdates['activeContext.lastSalonClientId'] = String(execRes.outputs.clientId);
+            if (execRes.outputs.clientName) contextUpdates['activeContext.lastSalonClientName'] = String(execRes.outputs.clientName);
+          }
+          if (execRes.outputs.appointmentId) contextUpdates['activeContext.lastAppointmentId'] = String(execRes.outputs.appointmentId);
+          if (execRes.outputs.stylistId) {
+            contextUpdates['activeContext.lastStylistId'] = String(execRes.outputs.stylistId);
+            if (execRes.outputs.stylistName) contextUpdates['activeContext.lastStylistName'] = String(execRes.outputs.stylistName);
+          }
+          if (execRes.outputs.serviceId) {
+            contextUpdates['activeContext.lastServiceId'] = String(execRes.outputs.serviceId);
+            if (execRes.outputs.serviceName) contextUpdates['activeContext.lastServiceName'] = String(execRes.outputs.serviceName);
+          }
+          if (execRes.outputs.productId) contextUpdates['activeContext.lastProductId'] = String(execRes.outputs.productId);
+          if (execRes.outputs.waitlistId) contextUpdates['activeContext.lastWaitlistId'] = String(execRes.outputs.waitlistId);
+        } else {
+          if (execRes.outputs.clientId) {
+            contextUpdates['activeContext.lastClientId'] = String(execRes.outputs.clientId);
+            if (execRes.outputs.clientName) contextUpdates['activeContext.lastClientName'] = String(execRes.outputs.clientName);
+          }
+          if (execRes.outputs.propertyId) {
+            contextUpdates['activeContext.lastPropertyId'] = String(execRes.outputs.propertyId);
+            if (execRes.outputs.propertyTitle) contextUpdates['activeContext.lastPropertyTitle'] = String(execRes.outputs.propertyTitle);
+          }
+          if (execRes.outputs.dealId) contextUpdates['activeContext.lastDealId'] = String(execRes.outputs.dealId);
+          if (execRes.outputs.visitId) contextUpdates['activeContext.lastVisitId'] = String(execRes.outputs.visitId);
+          if (execRes.outputs.assetId) contextUpdates['activeContext.lastAssetId'] = String(execRes.outputs.assetId);
         }
-        if (execRes.outputs.propertyId) {
-          contextUpdates['activeContext.lastPropertyId'] = String(execRes.outputs.propertyId);
-          if (execRes.outputs.propertyTitle) contextUpdates['activeContext.lastPropertyTitle'] = String(execRes.outputs.propertyTitle);
-        }
-        if (execRes.outputs.dealId) contextUpdates['activeContext.lastDealId'] = String(execRes.outputs.dealId);
-        if (execRes.outputs.visitId) contextUpdates['activeContext.lastVisitId'] = String(execRes.outputs.visitId);
-        if (execRes.outputs.assetId) contextUpdates['activeContext.lastAssetId'] = String(execRes.outputs.assetId);
       }
 
       // Generate independent persistent per-step Undo token if reversible
@@ -1826,6 +2212,7 @@ export async function confirmBrokerStagedAction(params: {
     statusCode: 200,
     message,
     stagedActionId: staged.stagedActionId,
+    branchId: staged.branchId,
     isVoice: staged.isVoice,
     rawTranscript: staged.rawTranscript,
     executedCount,
@@ -1891,16 +2278,19 @@ export async function undoBrokerPipoV2Step(params: {
     return { handled: true, success: false, message: 'This action cannot be reversed automatically.' };
   }
 
+  const isSalonModel = Boolean(log.undoModelName?.startsWith('Salon'));
+  const undoTenantMatch = isSalonModel ? await getTenantQueryValue(params.tenantId) : params.tenantId;
+
   try {
     if (log.undoOperation === 'DELETE') {
-      await Model.deleteOne({ _id: log.undoDocumentId, tenantId: params.tenantId });
+      await Model.deleteOne({ _id: log.undoDocumentId, tenantId: undoTenantMatch });
     } else if (log.undoOperation === 'RESTORE' && log.beforeSnapshot) {
       const restoreFields = { ...log.beforeSnapshot };
       delete restoreFields._id;
       delete restoreFields.__v;
       delete restoreFields.createdAt;
       await Model.updateOne(
-        { _id: log.undoDocumentId, tenantId: params.tenantId },
+        { _id: log.undoDocumentId, tenantId: undoTenantMatch },
         { $set: restoreFields }
       );
     } else {

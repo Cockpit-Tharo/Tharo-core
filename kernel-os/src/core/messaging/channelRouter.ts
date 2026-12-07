@@ -8,6 +8,7 @@ import Tenant, { invalidateTenantCache, IWhatsAppChannel } from '../tenant/Tenan
 import User from '../auth/User';
 import { syncTenantTemplates } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
+import { encryptSecret, resolveChannelAccessToken } from '../security/secretCrypto';
 
 const router = Router();
 router.use(requireAuth);
@@ -96,7 +97,8 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
     updatedAt: channel.businessProfile?.updatedAt,
   };
 
-  if (!isLiveMetaToken(channel.accessToken) || !channel.phoneNumberId) {
+  const chToken = resolveChannelAccessToken(channel);
+  if (!isLiveMetaToken(chToken) || !channel.phoneNumberId) {
     return { profile: cached, syncedFromMeta: false };
   }
 
@@ -105,7 +107,7 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
       `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(channel.phoneNumberId)}/whatsapp_business_profile`,
       {
         params: { fields: 'about,address,description,email,profile_picture_url,websites,vertical' },
-        headers: { Authorization: `Bearer ${channel.accessToken}` },
+        headers: { Authorization: `Bearer ${chToken}` },
         timeout: 8000,
       }
     );
@@ -347,7 +349,8 @@ router.patch(
       let syncedWithMeta = false;
       let resolvedHandle = d.profilePictureHandle ? d.profilePictureHandle.trim() : '';
 
-      if (!resolvedHandle && d.profilePictureUrl && d.profilePictureUrl.trim() && isLiveMetaToken(ch.accessToken) && ch.phoneNumberId) {
+      const chToken = resolveChannelAccessToken(ch);
+      if (!resolvedHandle && d.profilePictureUrl && d.profilePictureUrl.trim() && isLiveMetaToken(chToken) && ch.phoneNumberId) {
         const metaAppId = process.env.META_APP_ID || '';
         if (metaAppId) {
           try {
@@ -366,7 +369,7 @@ router.patch(
                   file_type: rawMime,
                   file_name: 'whatsapp_profile_picture',
                 },
-                headers: { Authorization: `Bearer ${ch.accessToken}` },
+                headers: { Authorization: `Bearer ${chToken}` },
                 timeout: 10000,
               }
             );
@@ -377,7 +380,7 @@ router.patch(
                 imgBuf,
                 {
                   headers: {
-                    Authorization: `OAuth ${ch.accessToken}`,
+                    Authorization: `OAuth ${chToken}`,
                     file_offset: '0',
                     'Content-Type': rawMime,
                   },
@@ -397,7 +400,7 @@ router.patch(
         }
       }
 
-      if (isLiveMetaToken(ch.accessToken) && ch.phoneNumberId) {
+      if (isLiveMetaToken(chToken) && ch.phoneNumberId) {
         const metaPayload: Record<string, any> = {
           messaging_product: 'whatsapp',
         };
@@ -416,7 +419,7 @@ router.patch(
               metaPayload,
               {
                 headers: {
-                  Authorization: `Bearer ${ch.accessToken}`,
+                  Authorization: `Bearer ${chToken}`,
                   'Content-Type': 'application/json',
                 },
                 timeout: 10000,
@@ -586,7 +589,7 @@ router.post(
         wabaId: parse.data.wabaId.trim(),
         phoneNumberId: cleanPhoneId,
         displayPhoneNumber: cleanDisplayPhone,
-        accessToken: rawToken,
+        accessToken: rawToken.startsWith('mock_') ? rawToken : encryptSecret(rawToken),
         webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
         qualityRating: verifiedQuality,
         messagingLimitTier: verifiedTier,
@@ -718,7 +721,7 @@ router.post(
         wabaId: targetWabaId,
         phoneNumberId: primaryPhone.id,
         displayPhoneNumber: primaryPhone.display_phone_number || primaryPhone.id,
-        accessToken,
+        accessToken: encryptSecret(accessToken),
         webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
         qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
         messagingLimitTier: primaryPhone.throughput?.level || 'TIER_250',

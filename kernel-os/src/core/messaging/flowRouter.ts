@@ -10,6 +10,7 @@ import WhatsAppFlow, { IFlowField } from './WhatsAppFlow';
 import { sendWhatsAppSmartMessage } from './smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { systemLogService } from '../logging';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const router = Router();
 const GRAPH_URL = 'https://graph.facebook.com/v23.0';
@@ -48,10 +49,11 @@ function resolveChannel(tenant: any, channelId?: string): IWhatsAppChannel | und
 }
 
 function isSimulatedChannel(channel?: IWhatsAppChannel): boolean {
+  const token = resolveChannelAccessToken(channel);
   return (
-    !channel?.accessToken ||
-    channel.accessToken.includes('Demo') ||
-    channel.accessToken.startsWith('mock_')
+    !token ||
+    token.includes('Demo') ||
+    token.startsWith('mock_')
   );
 }
 
@@ -356,7 +358,7 @@ router.post('/', async (req: Request, res: Response) => {
           },
           {
             headers: {
-              Authorization: `Bearer ${channel.accessToken}`,
+              Authorization: `Bearer ${resolveChannelAccessToken(channel)}`,
               'Content-Type': 'application/json',
             },
             timeout: 12000,

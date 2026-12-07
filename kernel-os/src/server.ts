@@ -8,13 +8,19 @@ import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import multer from 'multer';
 
 // Core Engine Webhook, Queue & Messaging
 import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './core/webhook/webhookRouter';
 import omnichannelRouter, { dispatchInstagramReply } from './core/webhook/omnichannelRouter';
 import whatsappCallingRouter from './core/messaging/whatsappCallingRouter';
-import { handleCronDispatch, runWeeklyWorkflowScheduler } from './core/queue/dispatchEngine';
+import { handleCronDispatch, processSingleScheduledMessageById, runWeeklyWorkflowScheduler } from './core/queue/dispatchEngine';
+import { startBullMqWorkers } from './core/queue/bullmqWorkers';
+import ShortLink from './core/campaign/ShortLink';
+import BroadcastCampaign from './core/campaign/BroadcastCampaign';
+import ScheduledMessage from './core/queue/ScheduledMessage';
+import { isSafeExternalWebhookUrl } from './core/automation/workflowValidator';
 import { sendWhatsAppSmartMessage } from './core/messaging/smartInterceptor';
 import { uploadWhatsAppMedia, validateLocationPayload } from './core/messaging/mediaAndTypingHelper';
 import { canUserViewCustomer, resolvePodUserIds } from './core/messaging/leadRoutingService';
@@ -32,7 +38,9 @@ import {
   fetchMetaTemplateLibrary,
   installLibraryTemplates,
   ensureAndSubmitSalonFixedTemplates,
-  scheduleSalonTemplatesAutoSubmissionForConnectedTenants
+  scheduleSalonTemplatesAutoSubmissionForConnectedTenants,
+  uploadMetaTemplateMediaHandle,
+  migrateTemplatesBetweenWabas,
 } from './core/templates/templateSyncService';
 import MetaTemplate, { TemplateCategory } from './core/templates/MetaTemplate';
 import {
@@ -43,6 +51,7 @@ import {
 // Auth & Security
 import authRouter from './core/auth/authRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
+import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
 import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimiter';
 
 // Feature Routers
@@ -69,8 +78,9 @@ import salonRouter from './core/salon/salonRouter';
 import { getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
-import realtimeEventRouter from './core/events/realtimeEventHub';
+import realtimeEventRouter, { subscribeTenantEvents } from './core/events/realtimeEventHub';
 import { broadcastRealtimeEvent } from './core/events/pusherService';
+import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnectorsRouter';
 
 // Tenant, Adapters & Wallet
 import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
@@ -238,10 +248,11 @@ app.use('/api/events', realtimeEventRouter);
 app.use('/api/developer', tenantApiLimiter, developerPortalRouter);
 app.use('/api/v1', publicV1Router);
 
-// ── 17H. OMNICHANNEL (IG DM + PORTAL LEADS) & WHATSAPP CALLING (BACKEND-ONLY) ──
+// ── 17H. OMNICHANNEL (IG DM + PORTAL LEADS), ECOSYSTEM & WHATSAPP CALLING ───────
 app.use('/api/webhook', omnichannelRouter);
 app.use('/api/omnichannel', omnichannelRouter);
 app.use('/api/whatsapp-calling', tenantApiLimiter, whatsappCallingRouter);
+app.use('/api/connectors/ecosystem', tenantApiLimiter, ecosystemConnectorsRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
@@ -252,6 +263,9 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
 
   // Tenant isolation check
   if (req.user!.role !== 'SUPER_ADMIN') {
+    if (!req.body.tenantId && req.user!.tenantId) {
+      req.body.tenantId = req.user!.tenantId;
+    }
     const candidateIds = [
       req.body.tenantId,
       req.query?.tenantId,
@@ -260,7 +274,7 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
     ].filter(Boolean);
 
     const hasConflict = candidateIds.some(id => id !== req.user!.tenantId);
-    if (hasConflict || req.body.tenantId !== req.user!.tenantId) {
+    if (hasConflict || !req.body.tenantId || req.body.tenantId !== req.user!.tenantId) {
       return res.status(403).json({
         error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
         code: 'TENANT_ACCESS_DENIED'
@@ -360,6 +374,44 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
           senderId: req.user?.userId,
         });
         return res.status(200).json(igResult);
+      }
+      if (targetCustomer && (targetCustomer as any).sourceChannel === 'web_widget' && !req.body.templateName) {
+        const textBody = String(req.body.customText || '').trim();
+        if (!textBody) {
+          return res.status(400).json({ error: 'Message text is required for Web Chat Widget reply.' });
+        }
+        const outboundMsg = await Message.create({
+          tenantId: req.body.tenantId,
+          customerId: targetCustomer._id,
+          channelLabel: 'Website Widget',
+          senderType: 'human_agent',
+          senderId: req.user?.userId ? new mongoose.Types.ObjectId(req.user.userId) : undefined,
+          senderName: resolvedSenderName || 'Agent',
+          direction: 'outbound',
+          messageType: 'text',
+          status: 'sent',
+          content: textBody,
+        });
+        await Customer.updateOne(
+          { _id: targetCustomer._id },
+          { $set: { needsReply: false, lastInteraction: new Date(), lastAgentRepliedAt: new Date() } }
+        );
+        await broadcastRealtimeEvent(String(req.body.tenantId), 'message:new', {
+          customer: {
+            id: targetCustomer._id,
+            name: targetCustomer.name,
+            phone: targetCustomer.phone,
+            sourceChannel: 'web_widget',
+            needsReply: false,
+          },
+          message: outboundMsg,
+        });
+        return res.status(200).json({
+          success: true,
+          channel: 'web_widget',
+          message: outboundMsg,
+          messageId: outboundMsg._id,
+        });
       }
     }
 
@@ -877,6 +929,10 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       bodyText,
       footerText,
       buttons,
+      cards,
+      limitedTimeOffer,
+      addSecurityRecommendation,
+      codeExpirationMinutes,
       autoClassifyCategory = false,
       submitToMeta = true,
       overwrite = false,
@@ -972,13 +1028,29 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     components.push({
       type: 'BODY',
       text: trimmedBody,
+      ...(requestedCat === 'AUTHENTICATION' && typeof addSecurityRecommendation === 'boolean'
+        ? { add_security_recommendation: addSecurityRecommendation }
+        : {}),
       ...(sampleRow ? { example: { body_text: [sampleRow] } } : {})
     });
+
+    if (limitedTimeOffer && typeof limitedTimeOffer === 'object' && String(limitedTimeOffer.text || '').trim()) {
+      components.push({
+        type: 'LIMITED_TIME_OFFER',
+        limited_time_offer: {
+          text: String(limitedTimeOffer.text).trim().slice(0, 16),
+          has_expiration: Boolean(limitedTimeOffer.has_expiration),
+        },
+      });
+    }
 
     if (trimmedFooter) {
       components.push({
         type: 'FOOTER',
-        text: trimmedFooter
+        text: trimmedFooter,
+        ...(requestedCat === 'AUTHENTICATION' && Number(codeExpirationMinutes) > 0
+          ? { code_expiration_minutes: Number(codeExpirationMinutes) }
+          : {}),
       });
     }
 
@@ -987,18 +1059,27 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       for (const b of buttons) {
         const btnType = String(b?.type || 'QUICK_REPLY').trim().toUpperCase();
         const btnText = String(b?.text || '').trim();
-        if (!btnText) continue;
+        if (!btnText && !['CATALOG', 'MPM'].includes(btnType)) continue;
         const btnObj: Record<string, any> = {
           type: btnType,
-          text: btnText
+          ...(btnText ? { text: btnText } : {}),
         };
         if (btnType === 'URL') {
           const urlVal = String(b?.url || '').trim();
           if (urlVal) btnObj.url = urlVal;
-          if (b?.example) btnObj.example = b.example;
+          if (b?.example) {
+            btnObj.example = Array.isArray(b.example) ? b.example : [String(b.example)];
+          }
         } else if (btnType === 'PHONE_NUMBER') {
           const phoneVal = String(b?.phone_number ?? b?.phoneNumber ?? '').trim();
           if (phoneVal) btnObj.phone_number = phoneVal;
+        } else if (btnType === 'COPY_CODE') {
+          const sampleCode = String(b?.example?.[0] || b?.code || 'SAVE20').trim();
+          btnObj.example = [sampleCode];
+        } else if (btnType === 'FLOW') {
+          if (b?.flow_id || b?.flowId) btnObj.flow_id = String(b.flow_id || b.flowId).trim();
+          if (b?.flow_action) btnObj.flow_action = String(b.flow_action);
+          if (b?.navigate_screen) btnObj.navigate_screen = String(b.navigate_screen);
         }
         normalizedButtons.push(btnObj);
       }
@@ -1008,6 +1089,15 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
           buttons: normalizedButtons
         });
       }
+    }
+
+    if (Array.isArray(cards) && cards.length > 0) {
+      components.push({
+        type: 'CAROUSEL',
+        cards: cards.map((card: any) => ({
+          components: Array.isArray(card?.components) ? card.components : [],
+        })),
+      });
     }
 
     // Dual-format open-window generation + Utility/Marketing intent analysis
@@ -1107,6 +1197,62 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     return res.status(500).json({ error: err.message });
   }
 });
+
+// Direct Meta Resumable Upload API handle generator for template headers
+app.post(
+  '/api/tenants/:slug/templates/upload-handle',
+  requireAuth,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  generalMediaUpload.single('file'),
+  async (req, res) => {
+    try {
+      const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+      if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+        return res.status(403).json({ error: 'Access denied.' });
+      }
+      const file = (req as any).file as Express.Multer.File | undefined;
+      if (!file) {
+        return res.status(400).json({ error: 'Multipart file field "file" is required.' });
+      }
+      const result = await uploadMetaTemplateMediaHandle({
+        tenant,
+        fileBuffer: file.buffer,
+        fileName: file.originalname || 'template_header',
+        mimeType: file.mimetype || 'image/jpeg',
+      });
+      return res.status(200).json(result);
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Upload handle generation failed.' });
+    }
+  }
+);
+
+// WABA-to-WABA template migration within the same tenant
+app.post(
+  '/api/tenants/:slug/templates/migrate',
+  requireAuth,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req, res) => {
+    try {
+      const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+      if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+        return res.status(403).json({ error: 'Access denied.' });
+      }
+      const { sourceWabaId, targetWabaId, templateIds } = req.body || {};
+      const result = await migrateTemplatesBetweenWabas({
+        tenant,
+        sourceWabaId: sourceWabaId ? String(sourceWabaId) : undefined,
+        targetWabaId: String(targetWabaId || '').trim(),
+        templateIds: Array.isArray(templateIds) ? templateIds.map(String) : undefined,
+      });
+      return res.status(200).json(result);
+    } catch (err: any) {
+      return res.status(400).json({ error: err.message || 'Template migration failed.' });
+    }
+  }
+);
 
 // Pre-flight Utility vs Marketing intent analyzer + dual-format preview
 app.post('/api/tenants/:slug/templates/analyze-category', requireAuth, async (req, res) => {
@@ -1344,14 +1490,16 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
     }
 
     // Best-effort Meta Graph API deletion when live WABA credentials exist
-    const isLiveChannel = (c?: { wabaId?: string; accessToken?: string }) =>
-      Boolean(
+    const isLiveChannel = (c?: { wabaId?: string; accessToken?: string }) => {
+      const token = resolveChannelAccessToken(c);
+      return Boolean(
         c?.wabaId &&
         !c.wabaId.startsWith('waba_mock') &&
-        c.accessToken &&
-        !c.accessToken.startsWith('mock_') &&
-        !c.accessToken.includes('Demo')
+        token &&
+        !token.startsWith('mock_') &&
+        !token.includes('Demo')
       );
+    };
     const liveChannel =
       tenant.channels?.find((c) => c.wabaId === tpl.wabaId && isLiveChannel(c)) ||
       tenant.channels?.find((c) => isLiveChannel(c));
@@ -1361,7 +1509,7 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
         await axios.delete(
           `https://graph.facebook.com/v22.0/${liveChannel.wabaId}/message_templates?name=${encodeURIComponent(tpl.name)}`,
           {
-            headers: { Authorization: `Bearer ${liveChannel.accessToken}` },
+            headers: { Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}` },
             timeout: 8000
           }
         );
@@ -1417,9 +1565,10 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
         submitToMeta: true
       });
     }
-    const hasLiveChannel = tenant.channels?.some(
-      (c) => c.wabaId && !c.wabaId.startsWith('waba_mock') && c.accessToken && !c.accessToken.startsWith('mock_') && !c.accessToken.includes('Demo')
-    );
+    const hasLiveChannel = tenant.channels?.some((c) => {
+      const token = resolveChannelAccessToken(c);
+      return c.wabaId && !c.wabaId.startsWith('waba_mock') && token && !token.startsWith('mock_') && !token.includes('Demo');
+    });
 
     let metaSyncResult: { synced: number; errors: number; warnings: string[] } | null = null;
     const syncWarnings: string[] = [];
@@ -2662,16 +2811,85 @@ app.get('/api/widget/:slug/embed.js', async (req, res) => {
   btn.style.cssText = 'padding:11px 18px;border:none;border-radius:999px;background:' + accent + ';color:#fff;font-weight:600;font-size:13.5px;box-shadow:0 8px 24px rgba(0,0,0,0.2);cursor:pointer;';
   btn.onclick = function(){ card.style.display = card.style.display === 'none' ? 'block' : 'none'; };
   var form = card.querySelector('form');
+  var chatThread = document.createElement('div');
+  chatThread.style.cssText = 'display:none;max-height:210px;overflow-y:auto;padding:10px 12px;background:#f8fafc;border-top:1px solid #e2e8f0;flex-direction:column;gap:6px;font-size:12.5px;';
+  var replyRow = document.createElement('div');
+  replyRow.style.cssText = 'display:none;padding:8px 10px;border-top:1px solid #e2e8f0;gap:6px;background:#fff;';
+  replyRow.innerHTML = '<input type="text" placeholder="Type a live reply..." style="flex:1;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;" /><button type="button" style="padding:7px 10px;border:none;border-radius:8px;background:' + accent + ';color:#fff;font-weight:600;font-size:12px;cursor:pointer;">Send</button>';
+  card.appendChild(chatThread);
+  card.appendChild(replyRow);
+
+  var visitorToken = '';
+  try { visitorToken = localStorage.getItem('tharo_widget_token_' + cfg.slug) || ''; } catch (e) {}
+
+  function appendBubble(dir, text) {
+    if (!text) return;
+    var row = document.createElement('div');
+    row.style.cssText = 'align-self:' + (dir === 'outbound' ? 'flex-start' : 'flex-end') + ';max-width:85%;padding:7px 10px;border-radius:10px;line-height:1.35;' + (dir === 'outbound' ? 'background:#fff;border:1px solid #e2e8f0;color:#0f172a;' : 'background:' + accent + ';color:#fff;');
+    row.textContent = text;
+    chatThread.appendChild(row);
+    chatThread.scrollTop = chatThread.scrollHeight;
+  }
+
+  function startLiveSession(token) {
+    visitorToken = token;
+    try { localStorage.setItem('tharo_widget_token_' + cfg.slug, token); } catch (e) {}
+    form.style.display = 'none';
+    chatThread.style.display = 'flex';
+    replyRow.style.display = 'flex';
+    fetch(baseUrl + '/api/widget/' + encodeURIComponent(cfg.slug) + '/messages?token=' + encodeURIComponent(token))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        chatThread.innerHTML = '';
+        (d.messages || []).forEach(function(m){ appendBubble(m.direction, m.content); });
+      }).catch(function(){});
+    if (window.EventSource) {
+      var es = new EventSource(baseUrl + '/api/widget/' + encodeURIComponent(cfg.slug) + '/stream?token=' + encodeURIComponent(token));
+      es.addEventListener('message:new', function(ev){
+        try {
+          var parsed = JSON.parse(ev.data);
+          if (parsed && parsed.message && parsed.message.direction === 'outbound') {
+            appendBubble('outbound', parsed.message.content);
+          }
+        } catch (e) {}
+      });
+    }
+  }
+
+  if (visitorToken) {
+    startLiveSession(visitorToken);
+  }
+
+  var replyInput = replyRow.querySelector('input');
+  var replySend = replyRow.querySelector('button');
+  function sendLiveReply() {
+    var msgText = (replyInput.value || '').trim();
+    if (!msgText || !visitorToken) return;
+    replyInput.value = '';
+    appendBubble('inbound', msgText);
+    fetch(baseUrl + '/api/widget/' + encodeURIComponent(cfg.slug) + '/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: visitorToken, content: msgText })
+    }).catch(function(){});
+  }
+  replySend.onclick = sendLiveReply;
+  replyInput.onkeydown = function(e){ if (e.key === 'Enter') { e.preventDefault(); sendLiveReply(); } };
+
   form.onsubmit = function(e){
     e.preventDefault();
     var fd = new FormData(form);
-    fetch(baseUrl + '/api/widget/' + encodeURIComponent(cfg.slug) + '/lead', {
+    fetch(baseUrl + '/api/widget/' + encodeURIComponent(cfg.slug) + '/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: fd.get('name'), phone: fd.get('phone'), message: fd.get('message') })
     }).then(function(r){ return r.json(); }).then(function(data){
-      if (data && data.waUrl) { window.open(data.waUrl, '_blank', 'noopener'); }
-      card.style.display = 'none';
+      if (data && data.visitorToken) {
+        startLiveSession(data.visitorToken);
+      } else if (data && data.waUrl) {
+        window.open(data.waUrl, '_blank', 'noopener');
+        card.style.display = 'none';
+      }
     }).catch(function(){
       if (cfg.whatsappDigits) { window.open('https://wa.me/' + cfg.whatsappDigits, '_blank', 'noopener'); }
     });
@@ -2804,6 +3022,305 @@ app.post('/api/widget/:slug/lead', widgetLeadLimiter, async (req, res) => {
   }
 });
 
+// ── WEB CHAT WIDGET V2 (Two-Way Live Visitor Chat + WhatsApp Handoff) ───────
+function getWidgetSigningSecret(): string {
+  return process.env.JWT_SECRET || process.env.META_APP_SECRET || 'tharo-widget-dev-secret';
+}
+
+function signWidgetVisitorToken(payload: { tenantId: string; customerId: string; slug: string }): string {
+  const encoded = Buffer.from(
+    JSON.stringify({ ...payload, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', getWidgetSigningSecret()).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyWidgetVisitorToken(
+  token: string,
+  expectedSlug?: string
+): { tenantId: string; customerId: string; slug: string } | null {
+  if (!token || !token.includes('.')) return null;
+  const [encoded, sig] = token.split('.');
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', getWidgetSigningSecret()).update(encoded).digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      tenantId: string;
+      customerId: string;
+      slug: string;
+      exp: number;
+    };
+    if (!parsed.tenantId || !parsed.customerId || parsed.exp < Date.now()) return null;
+    if (expectedSlug && parsed.slug !== expectedSlug.toLowerCase()) return null;
+    return { tenantId: parsed.tenantId, customerId: parsed.customerId, slug: parsed.slug };
+  } catch {
+    return null;
+  }
+}
+
+app.post('/api/widget/:slug/session', widgetLeadLimiter, async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').toLowerCase();
+    const tenant = await Tenant.findOne({ slug, active: { $ne: false } });
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+
+    const existingToken = String(req.body?.token || '').trim();
+    if (existingToken) {
+      const verified = verifyWidgetVisitorToken(existingToken, slug);
+      if (verified && verified.tenantId === tenant._id.toString()) {
+        return res.status(200).json({
+          success: true,
+          resumed: true,
+          customerId: verified.customerId,
+          visitorToken: existingToken,
+        });
+      }
+    }
+
+    const rawPhone = String(req.body?.phone || '').trim();
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length < 8 || digits.length > 15) {
+      return res.status(400).json({ error: 'Valid phone number is required.' });
+    }
+    const normalizedDigits = digits.length === 10 ? `91${digits}` : digits;
+    const phone = `+${normalizedDigits}`;
+    const name = String(req.body?.name || 'Website Visitor').trim().slice(0, 120) || 'Website Visitor';
+    const initialMsg = String(req.body?.message || '').trim().slice(0, 1500);
+    const now = new Date();
+
+    const candidates = Array.from(new Set([phone, normalizedDigits, rawPhone]));
+    let customer = await Customer.findOne({
+      tenantId: tenant._id,
+      phone: { $in: candidates },
+      isDeleted: { $ne: true },
+    });
+
+    const isNew = !customer;
+    if (!customer) {
+      customer = await Customer.create({
+        tenantId: tenant._id,
+        name,
+        phone,
+        sourceChannel: 'web_widget',
+        channelLabel: 'Website Widget',
+        lastMessageReceivedAt: now,
+        lastInteraction: now,
+        needsReply: true,
+        chatStatus: 'open',
+        leadStage: 'new_lead',
+        tags: ['web_widget'],
+        customFields: new Map<string, any>([['source', 'web_widget']]),
+      });
+    } else {
+      customer.lastInteraction = now;
+      customer.needsReply = true;
+      if (!customer.sourceChannel || customer.sourceChannel === 'web') {
+        customer.sourceChannel = 'web_widget';
+      }
+      if (!customer.tags.includes('web_widget')) customer.tags.push('web_widget');
+      await customer.save();
+    }
+
+    if (initialMsg) {
+      const msgDoc = await Message.create({
+        tenantId: tenant._id,
+        customerId: customer._id,
+        channelLabel: 'Website Widget',
+        senderType: 'customer',
+        senderName: customer.name,
+        direction: 'inbound',
+        messageType: 'text',
+        status: 'received',
+        content: initialMsg,
+      });
+      await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
+        customer: { id: customer._id, name: customer.name, phone: customer.phone, sourceChannel: 'web_widget' },
+        message: msgDoc,
+      });
+    }
+
+    if (isNew) {
+      await broadcastRealtimeEvent(tenant._id.toString(), 'customer:created', { customer });
+    }
+
+    const visitorToken = signWidgetVisitorToken({
+      tenantId: tenant._id.toString(),
+      customerId: customer._id.toString(),
+      slug,
+    });
+    const primaryChannel = tenant.channels?.find((c) => c.isDefault) || tenant.channels?.[0];
+    const waDigits = String(primaryChannel?.displayPhoneNumber || '').replace(/\D/g, '');
+    const waUrl = waDigits
+      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Hi ${tenant.name}, I'm ${customer.name}.`)}`
+      : null;
+
+    return res.status(isNew ? 201 : 200).json({
+      success: true,
+      isNew,
+      customerId: customer._id,
+      visitorToken,
+      waUrl,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to start web widget session.' });
+  }
+});
+
+app.get('/api/widget/:slug/messages', async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').toLowerCase();
+    const token = String(req.query.token || '').trim();
+    const verified = verifyWidgetVisitorToken(token, slug);
+    if (!verified) return res.status(401).json({ error: 'Invalid or expired widget session.' });
+
+    const messages = await Message.find({
+      tenantId: verified.tenantId,
+      customerId: verified.customerId,
+      isInternalNote: { $ne: true },
+    })
+      .sort({ createdAt: 1 })
+      .limit(100)
+      .select('direction content messageType senderName status createdAt')
+      .lean();
+
+    return res.status(200).json({ messages });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to load widget messages.' });
+  }
+});
+
+app.post('/api/widget/:slug/messages', widgetLeadLimiter, async (req, res) => {
+  try {
+    const slug = String(req.params.slug || '').toLowerCase();
+    const token = String(req.body?.token || req.headers['x-widget-token'] || '').trim();
+    const verified = verifyWidgetVisitorToken(token, slug);
+    if (!verified) return res.status(401).json({ error: 'Invalid or expired widget session.' });
+
+    const content = String(req.body?.content || '').trim().slice(0, 2000);
+    if (!content) return res.status(400).json({ error: 'Message content is required.' });
+
+    const customer = await Customer.findOne({
+      _id: verified.customerId,
+      tenantId: verified.tenantId,
+      isDeleted: { $ne: true },
+    });
+    if (!customer) return res.status(404).json({ error: 'Widget customer session not found.' });
+
+    const now = new Date();
+    customer.lastInteraction = now;
+    customer.lastMessageReceivedAt = now;
+    customer.needsReply = true;
+    await customer.save();
+
+    const msg = await Message.create({
+      tenantId: verified.tenantId,
+      customerId: customer._id,
+      channelLabel: 'Website Widget',
+      senderType: 'customer',
+      senderName: customer.name,
+      direction: 'inbound',
+      messageType: 'text',
+      status: 'received',
+      content,
+    });
+
+    await broadcastRealtimeEvent(verified.tenantId, 'message:new', {
+      customer: { id: customer._id, name: customer.name, phone: customer.phone, sourceChannel: 'web_widget' },
+      message: msg,
+    });
+    void triggerWorkflowsForEvent(verified.tenantId, 'keyword_match', customer, {
+      incomingText: content,
+      sourceChannel: 'web_widget',
+    }).catch(() => {});
+
+    return res.status(201).json({ success: true, message: msg });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to send widget message.' });
+  }
+});
+
+app.get('/api/widget/:slug/stream', (req, res) => {
+  const slug = String(req.params.slug || '').toLowerCase();
+  const token = String(req.query.token || '').trim();
+  const verified = verifyWidgetVisitorToken(token, slug);
+  if (!verified) return res.status(401).json({ error: 'Invalid or expired widget session.' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  res.write(`event: connected\ndata: ${JSON.stringify({ customerId: verified.customerId })}\n\n`);
+
+  const unsub = subscribeTenantEvents(verified.tenantId, (payload) => {
+    if (payload.eventName !== 'message:new') return;
+    const msgCustId =
+      payload.data?.customer?.id?.toString?.() ||
+      payload.data?.customer?._id?.toString?.() ||
+      payload.data?.message?.customerId?.toString?.() ||
+      '';
+    if (msgCustId !== verified.customerId) return;
+    try {
+      res.write(`event: message:new\ndata: ${JSON.stringify(payload.data)}\n\n`);
+    } catch {
+      // Socket closed
+    }
+  });
+
+  const hb = setInterval(() => {
+    try {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(hb);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(hb);
+    unsub();
+  });
+});
+
+// ── PUBLIC SHORT LINK REDIRECT & CLICK ATTRIBUTION (/r/:shortCode) ─────────
+app.get('/r/:shortCode', async (req, res) => {
+  try {
+    const code = String(req.params.shortCode || '').trim();
+    if (!code) return res.status(404).json({ error: 'Short link not found.' });
+    const now = new Date();
+    const link = await ShortLink.findOneAndUpdate(
+      { shortCode: code },
+      { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } },
+      { new: true }
+    );
+    if (!link || !isSafeExternalWebhookUrl(link.targetUrl)) {
+      return res.status(404).json({ error: 'Short link not found or unsafe target.' });
+    }
+
+    if (link.campaignId) {
+      const campUpdate: Record<string, any> = { $inc: { buttonClickCount: 1 } };
+      if (link.customerId) {
+        campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
+      }
+      await BroadcastCampaign.updateOne({ _id: link.campaignId }, campUpdate).catch(() => {});
+      await ScheduledMessage.updateMany(
+        {
+          campaignId: link.campaignId,
+          ...(link.customerId ? { customerId: link.customerId } : {}),
+        },
+        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } }
+      ).catch(() => {});
+    }
+
+    return res.redirect(302, link.targetUrl);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Short link redirect failed.' });
+  }
+});
+
 // ── 21. DEV SIMULATION & TESTING TOOLKIT ──────────────────────────────────────
 app.use('/api/dev', devRouter);
 
@@ -2863,6 +3380,7 @@ async function bootstrap() {
 
     // Initialize distributed Redis cache and rate limiting engine
     initRedis();
+    startBullMqWorkers(processSingleScheduledMessageById);
 
     // Auto-attach Meta Sandbox Test channel from .env in development for immediate live webhook & AI reply testing
     const testWabaId = process.env.META_TEST_WABA_ID;
@@ -2890,7 +3408,7 @@ async function bootstrap() {
       if (existingCh) {
         existingCh.wabaId = testWabaId;
         existingCh.displayPhoneNumber = testDisplay;
-        existingCh.accessToken = testToken;
+        existingCh.accessToken = testToken.startsWith('mock_') ? testToken : encryptSecret(testToken);
         existingCh.isDefault = true;
       } else {
         targetTenant.channels.push({
@@ -2899,7 +3417,7 @@ async function bootstrap() {
           wabaId: testWabaId,
           phoneNumberId: testPhoneId,
           displayPhoneNumber: testDisplay,
-          accessToken: testToken,
+          accessToken: testToken.startsWith('mock_') ? testToken : encryptSecret(testToken),
           webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
           qualityRating: 'GREEN',
           messagingLimitTier: 'TIER_250',

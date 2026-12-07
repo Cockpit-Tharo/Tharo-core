@@ -1313,10 +1313,11 @@ router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
           ) || tenant.channels?.[0];
 
         let transcriptOverride = event.transcription?.text;
-        if (!transcriptOverride && event.transcription?.id && matchedChannel?.accessToken) {
+        const chToken = decryptSecret(matchedChannel?.accessToken);
+        if (!transcriptOverride && event.transcription?.id && chToken) {
           transcriptOverride = await fetchMetaCallTranscript(
             event.transcription.id,
-            matchedChannel.accessToken
+            chToken
           ).catch(() => '');
         }
 

@@ -1,6 +1,9 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import User from './User';
+import UserSession from './UserSession';
+import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
 import {
   hashPassword,
   verifyPassword,
@@ -9,10 +12,47 @@ import {
   verifyRefreshToken,
   hashRefreshToken
 } from './authService';
-import { requireAuth } from './authMiddleware';
+import { requireAuth, requireRole } from './authMiddleware';
 import { systemLogService } from '../logging';
+import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
+
+function extractClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  const raw =
+    typeof fwd === 'string' && fwd.length > 0
+      ? fwd.split(',')[0].trim()
+      : Array.isArray(fwd) && fwd.length > 0
+      ? String(fwd[0]).trim()
+      : req.ip || req.socket?.remoteAddress || 'unknown';
+  return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+}
+
+function summarizeDeviceLabel(userAgent: string): string {
+  const ua = userAgent || '';
+  const browser = ua.includes('Edg')
+    ? 'Edge'
+    : ua.includes('Chrome')
+    ? 'Chrome'
+    : ua.includes('Firefox')
+    ? 'Firefox'
+    : ua.includes('Safari')
+    ? 'Safari'
+    : 'Browser';
+  const os = ua.includes('Mac')
+    ? 'macOS'
+    : ua.includes('Windows')
+    ? 'Windows'
+    : ua.includes('Linux')
+    ? 'Linux'
+    : ua.includes('iPhone') || ua.includes('iPad')
+    ? 'iOS'
+    : ua.includes('Android')
+    ? 'Android'
+    : 'Web';
+  return `${browser} on ${os}`;
+}
 
 const router = Router();
 
@@ -89,16 +129,31 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
+    const sid = crypto.randomUUID();
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+    const ipAddress = extractClientIp(req);
+
     const payload = {
       userId: user._id.toString(),
       tenantId: user.tenantId?.toString() || null,
       role: user.role,
       email: user.email,
-      assignedQueues: user.assignedQueues || []
+      assignedQueues: user.assignedQueues || [],
+      sid,
     };
 
     const accessToken = signAccessToken(payload);
     const refreshToken = signRefreshToken(payload);
+
+    await UserSession.create({
+      sid,
+      userId: user._id,
+      tenantId: user.tenantId || null,
+      ipAddress,
+      userAgent,
+      deviceLabel: summarizeDeviceLabel(userAgent),
+      lastActiveAt: new Date(),
+    }).catch(() => {});
 
     // Store hashed refresh token (rotation on next use)
     user.refreshTokenHash = hashRefreshToken(refreshToken);
@@ -129,6 +184,7 @@ router.post('/login', async (req: Request, res: Response) => {
 
     return res.status(200).json({
       accessToken,
+      sid,
       user: {
         id: user._id,
         name: user.name,
@@ -169,12 +225,24 @@ router.post('/refresh', async (req: Request, res: Response) => {
     }
 
     // Issue new token pair
+    if (payload.sid) {
+      const existingSess = await UserSession.findOne({ sid: payload.sid }).select('revokedAt').lean();
+      if (existingSess?.revokedAt) {
+        return res.status(401).json({ error: 'Session revoked. Please login again.', code: 'SESSION_REVOKED' });
+      }
+      await UserSession.updateOne(
+        { sid: payload.sid },
+        { $set: { lastActiveAt: new Date(), ipAddress: extractClientIp(req) } }
+      ).catch(() => {});
+    }
+    const sid = payload.sid || crypto.randomUUID();
     const newPayload = {
       userId: user._id.toString(),
       tenantId: user.tenantId?.toString() || null,
       role: user.role,
       email: user.email,
-      assignedQueues: user.assignedQueues || []
+      assignedQueues: user.assignedQueues || [],
+      sid,
     };
     const newAccessToken = signAccessToken(newPayload);
     const newRefreshToken = signRefreshToken(newPayload);
@@ -199,6 +267,9 @@ router.post('/refresh', async (req: Request, res: Response) => {
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
   try {
     await User.findByIdAndUpdate(req.user!.userId, { refreshTokenHash: null });
+    if (req.user?.sid) {
+      await UserSession.updateOne({ sid: req.user.sid }, { $set: { revokedAt: new Date() } }).catch(() => {});
+    }
     res.clearCookie('refreshToken');
     return res.status(200).json({ message: 'Logged out successfully.' });
   } catch (err: any) {
@@ -259,6 +330,162 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
     return res.status(200).json({ message: 'Password changed. Please login again.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/auth/sessions : Active User / Tenant Sessions ───────────────────
+router.get('/sessions', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const scopeTenant =
+      req.query.scope === 'tenant' &&
+      (req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN') &&
+      req.user?.tenantId;
+
+    const filter: Record<string, unknown> = scopeTenant
+      ? { tenantId: req.user!.tenantId, revokedAt: null }
+      : { userId: req.user!.userId, revokedAt: null };
+
+    const docs = await UserSession.find(filter)
+      .sort({ lastActiveAt: -1 })
+      .limit(25)
+      .populate('userId', 'name email role')
+      .lean();
+
+    const sessions = docs.map((s: any) => ({
+      sid: s.sid,
+      deviceLabel: s.deviceLabel || 'Browser Session',
+      ipAddress: s.ipAddress || 'unknown',
+      userAgent: s.userAgent || '',
+      lastActiveAt: s.lastActiveAt,
+      createdAt: s.createdAt,
+      isCurrent: Boolean(req.user?.sid && s.sid === req.user.sid),
+      user: s.userId && typeof s.userId === 'object' ? s.userId : undefined,
+    }));
+
+    return res.status(200).json({ sessions });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── DELETE /api/auth/sessions/:sid : Revoke Active Session ───────────────────
+router.delete('/sessions/:sid', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const sid = String(req.params.sid || '').trim();
+    if (!sid) return res.status(400).json({ error: 'Session ID is required.' });
+
+    const session = await UserSession.findOne({ sid });
+    if (!session) return res.status(404).json({ error: 'Session not found.' });
+
+    const isOwner = session.userId.toString() === req.user!.userId;
+    const isSameTenantAdmin =
+      (req.user!.role === 'TENANT_ADMIN' || req.user!.role === 'SUPER_ADMIN') &&
+      req.user!.tenantId &&
+      session.tenantId?.toString() === req.user!.tenantId;
+
+    if (!isOwner && !isSameTenantAdmin && req.user!.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Access denied to revoke this session.' });
+    }
+
+    session.revokedAt = new Date();
+    await session.save();
+    return res.status(200).json({ success: true, sid, revokedAt: session.revokedAt });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET / PUT /api/auth/security-policy : CIDR Allowlist & SSO (OIDC/SAML) ──
+router.get('/security-policy', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId =
+      req.user!.role === 'SUPER_ADMIN'
+        ? ((req.query.tenantId as string) || req.user!.tenantId)
+        : req.user!.tenantId;
+    if (!tenantId) {
+      return res.status(200).json({
+        securityPolicy: {
+          allowedCidrs: [],
+          enforceIpAllowlist: false,
+          ssoProvider: 'none',
+          ssoIssuerUrl: '',
+          ssoClientId: '',
+          ssoEntityId: '',
+          ssoEnforced: false,
+        },
+      });
+    }
+    const tenant = await Tenant.findById(tenantId).select('securityPolicy').lean();
+    return res.status(200).json({
+      securityPolicy: (tenant as any)?.securityPolicy || {
+        allowedCidrs: [],
+        enforceIpAllowlist: false,
+        ssoProvider: 'none',
+        ssoIssuerUrl: '',
+        ssoClientId: '',
+        ssoEntityId: '',
+        ssoEnforced: false,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/security-policy', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId =
+      req.user!.role === 'SUPER_ADMIN'
+        ? ((req.body?.tenantId as string) || req.user!.tenantId)
+        : req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+
+    const rawCidrs = Array.isArray(req.body?.allowedCidrs)
+      ? req.body.allowedCidrs
+      : typeof req.body?.allowedCidrs === 'string'
+      ? req.body.allowedCidrs.split(/[\n,]+/)
+      : [];
+    const allowedCidrs = rawCidrs
+      .map((s: unknown) => String(s || '').trim())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    const cidrRegex = /^(\d{1,3}\.){3}\d{1,3}(\/([0-9]|[12][0-9]|3[0-2]))?$/;
+    for (const c of allowedCidrs) {
+      if (!cidrRegex.test(c)) {
+        return res.status(400).json({ error: `Invalid IPv4 / CIDR entry: ${c}` });
+      }
+    }
+
+    const ssoProvider = ['none', 'oidc', 'saml'].includes(req.body?.ssoProvider)
+      ? req.body.ssoProvider
+      : 'none';
+    const ssoIssuerUrl = String(req.body?.ssoIssuerUrl || '').trim();
+    if (ssoIssuerUrl && !isSafeExternalWebhookUrl(ssoIssuerUrl)) {
+      return res.status(400).json({ error: 'ssoIssuerUrl must be a safe public HTTPS URL.' });
+    }
+
+    const policy = {
+      allowedCidrs,
+      enforceIpAllowlist: Boolean(req.body?.enforceIpAllowlist),
+      ssoProvider,
+      ssoIssuerUrl,
+      ssoClientId: String(req.body?.ssoClientId || '').trim(),
+      ssoEntityId: String(req.body?.ssoEntityId || '').trim(),
+      ssoEnforced: Boolean(req.body?.ssoEnforced),
+    };
+
+    const updatedTenant = await Tenant.findByIdAndUpdate(
+      tenantId,
+      { $set: { securityPolicy: policy } },
+      { new: true }
+    );
+    if (updatedTenant) {
+      await invalidateTenantCache(updatedTenant);
+    }
+    return res.status(200).json({ success: true, securityPolicy: policy });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
   }
 });
 

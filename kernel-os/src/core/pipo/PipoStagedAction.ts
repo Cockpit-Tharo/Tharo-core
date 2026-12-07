@@ -78,7 +78,7 @@ const PipoStagedActionSchema = new Schema<IPipoStagedAction>(
     userRole: { type: String, required: true, default: 'advisor' },
     branchId: { type: String, default: 'main' },
     sessionId: { type: String },
-    vertical: { type: String, default: 'broker_os' },
+    vertical: { type: String, required: true, default: 'broker_os', index: true },
     rawTranscript: { type: String, required: true },
     isVoice: { type: Boolean, default: false },
     planTitle: { type: String, required: true },

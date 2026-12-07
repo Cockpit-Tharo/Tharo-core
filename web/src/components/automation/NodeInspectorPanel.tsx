@@ -18,6 +18,7 @@ import {
 } from './AutomationTypes';
 import { WorkflowDiagnosticIssue } from './AutomationValidator';
 import { NodeIconBadge } from './NodeIconBadge';
+import { VariablePickerPopover } from './VariablePickerPopover';
 import { AlertCircle, X, Copy, Trash2, Plus } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -863,7 +864,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 placeholder="Write a personalized WhatsApp message"
                 className={inputCls}
               />
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {['{{name}}', '{{first_name}}', '{{phone}}', '{{email}}'].map((tok) => (
                   <button
                     key={tok}
@@ -874,6 +875,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                     {tok}
                   </button>
                 ))}
+                <VariablePickerPopover tenantId={tenant?.id} onInsert={(tok) => insertVariable('message', tok)} />
               </div>
             </div>
             {tenant?.channels && tenant.channels.length > 0 && (
@@ -2284,7 +2286,15 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               />
             </div>
             <div>
-              <label className={labelCls}>Custom Body JSON Template (optional)</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                  Custom Body JSON Template (optional)
+                </label>
+                <VariablePickerPopover
+                  tenantId={tenant?.id}
+                  onInsert={(tok) => insertVariable('customBodyJson', tok)}
+                />
+              </div>
               <textarea
                 rows={3}
                 value={cfg.customBodyJson || ''}
@@ -2329,6 +2339,487 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               Use <span className="font-mono">{`{{vars.${String(cfg.responseVariable || cfg.saveResponseAs || '<name>').trim() || '<name>'}}}`}</span> in downstream steps (syntax: <span className="font-mono">{'{{vars.<name>}}'}</span>).
             </p>
           </>
+        )}
+
+        {/* Phase 5 Non-CRM Trigger Inspectors */}
+        {node.type === 'trigger_attribute_changed' && (
+          <div>
+            <label className={labelCls}>Attribute Key (Optional Filter)</label>
+            <input
+              type="text"
+              value={String(cfg.attributeKey || '')}
+              onChange={(e) => setConfig({ attributeKey: e.target.value })}
+              placeholder="e.g. membership_tier (blank for any attribute)"
+              className={`${inputCls} font-mono`}
+            />
+          </div>
+        )}
+
+        {node.type === 'trigger_template_delivered' && (
+          <div>
+            <label className={labelCls}>Template Name (Optional Filter)</label>
+            <input
+              type="text"
+              value={String(cfg.templateName || '')}
+              onChange={(e) => setConfig({ templateName: e.target.value })}
+              placeholder="e.g. appointment_reminder"
+              className={`${inputCls} font-mono`}
+            />
+          </div>
+        )}
+
+        {node.type === 'trigger_flow_submitted' && (
+          <div>
+            <label className={labelCls}>Meta Flow ID (Optional Filter)</label>
+            <input
+              type="text"
+              value={String(cfg.flowId || '')}
+              onChange={(e) => setConfig({ flowId: e.target.value })}
+              placeholder="Blank triggers on any WhatsApp Flow"
+              className={`${inputCls} font-mono`}
+            />
+          </div>
+        )}
+
+        {node.type === 'trigger_google_sheets_row' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Google Spreadsheet ID</label>
+              <input
+                type="text"
+                value={String(cfg.spreadsheetId || '')}
+                onChange={(e) => setConfig({ spreadsheetId: e.target.value })}
+                placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Sheet Tab Name</label>
+              <input
+                type="text"
+                value={String(cfg.sheetName || 'Sheet1')}
+                onChange={(e) => setConfig({ sheetName: e.target.value })}
+                placeholder="Sheet1"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'trigger_inbound_webhook' && (
+          <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-1.5 text-[11px]">
+            <div className="font-semibold text-slate-800 dark:text-zinc-200">Inbound Webhook Secret Trigger</div>
+            <p className="text-slate-600 dark:text-zinc-400 leading-relaxed">
+              Save workflow to auto-generate a constant-time <span className="font-mono">hookSecret</span>. External callers POST JSON with <span className="font-mono">phone</span> to <span className="font-mono">/api/workflows/hook/&lt;workflowId&gt;/&lt;hookSecret&gt;</span>.
+            </p>
+          </div>
+        )}
+
+        {/* Phase 5 WhatsApp Rich Messaging & Utilities */}
+        {node.type === 'send_whatsapp_flow' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Meta Flow ID</label>
+              <input
+                type="text"
+                value={String(cfg.flowId || '')}
+                onChange={(e) => setConfig({ flowId: e.target.value })}
+                placeholder="Flow ID from WhatsApp Manager"
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Prompt Body Text</label>
+              <textarea
+                rows={2}
+                value={String(cfg.bodyText || '')}
+                onChange={(e) => setConfig({ bodyText: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Flow CTA Button</label>
+              <input
+                type="text"
+                maxLength={20}
+                value={String(cfg.buttonTitle || 'Open Form')}
+                onChange={(e) => setConfig({ buttonTitle: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {(node.type === 'send_carousel' || node.type === 'send_catalogue' || node.type === 'send_interactive_cta') && (
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">Card Body Copy</label>
+                <VariablePickerPopover tenantId={tenant?.id} onInsert={(tok) => insertVariable('bodyText', tok)} />
+              </div>
+              <textarea
+                rows={2}
+                value={String(cfg.bodyText || '')}
+                onChange={(e) => setConfig({ bodyText: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            {node.type === 'send_catalogue' && (
+              <div>
+                <label className={labelCls}>Thumbnail Product SKU (Optional)</label>
+                <input
+                  type="text"
+                  value={String(cfg.thumbnailProductId || '')}
+                  onChange={(e) => setConfig({ thumbnailProductId: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+            )}
+            {node.type === 'send_interactive_cta' && (
+              <>
+                <div>
+                  <label className={labelCls}>Button Label (max 20 chars)</label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={String(cfg.buttonTitle || 'Open Link')}
+                    onChange={(e) => setConfig({ buttonTitle: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Destination URL</label>
+                  <input
+                    type="url"
+                    value={String(cfg.url || '')}
+                    onChange={(e) => setConfig({ url: e.target.value })}
+                    placeholder="https://tharo.in/book"
+                    className={inputCls}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {node.type === 'send_location' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Location Title</label>
+              <input
+                type="text"
+                value={String(cfg.locationName || '')}
+                onChange={(e) => setConfig({ locationName: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Street Address</label>
+              <input
+                type="text"
+                value={String(cfg.address || '')}
+                onChange={(e) => setConfig({ address: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Latitude</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={Number(cfg.latitude ?? 19.076)}
+                  onChange={(e) => setConfig({ latitude: Number(e.target.value) })}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Longitude</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={Number(cfg.longitude ?? 72.8777)}
+                  onChange={(e) => setConfig({ longitude: Number(e.target.value) })}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {node.type === 'pass_tool_call_response' && (
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">Response Template</label>
+                <VariablePickerPopover tenantId={tenant?.id} onInsert={(tok) => insertVariable('responseTemplate', tok)} />
+              </div>
+              <textarea
+                rows={2}
+                value={String(cfg.responseTemplate || '')}
+                onChange={(e) => setConfig({ responseTemplate: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Output Variable Name</label>
+              <input
+                type="text"
+                value={String(cfg.outputVar || 'toolResponse')}
+                onChange={(e) => setConfig({ outputVar: e.target.value })}
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'format_date' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Input Date Value / Variable</label>
+              <input
+                type="text"
+                value={String(cfg.inputValue || '')}
+                onChange={(e) => setConfig({ inputValue: e.target.value })}
+                placeholder="Blank uses current date"
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Output Format</label>
+                <SalonSelect
+                  value={String(cfg.format || 'DD-MM-YYYY')}
+                  onChange={(e) => setConfig({ format: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="DD-MM-YYYY">DD-MM-YYYY</option>
+                  <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                  <option value="ISO">ISO 8601</option>
+                </SalonSelect>
+              </div>
+              <div>
+                <label className={labelCls}>Output Var</label>
+                <input
+                  type="text"
+                  value={String(cfg.outputVar || 'formattedDate')}
+                  onChange={(e) => setConfig({ outputVar: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {node.type === 'format_mobile_number' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Input Phone / Variable</label>
+              <input
+                type="text"
+                value={String(cfg.inputValue || '{{phone}}')}
+                onChange={(e) => setConfig({ inputValue: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Output Var</label>
+              <input
+                type="text"
+                value={String(cfg.outputVar || 'formattedPhone')}
+                onChange={(e) => setConfig({ outputVar: e.target.value })}
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'google_sheets_action' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Operation</label>
+                <SalonSelect
+                  value={String(cfg.operation || 'append_row')}
+                  onChange={(e) => setConfig({ operation: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="append_row">Append Row</option>
+                  <option value="lookup_row">Lookup Row</option>
+                  <option value="update_row">Update Row</option>
+                </SalonSelect>
+              </div>
+              <div>
+                <label className={labelCls}>Sheet Tab Name</label>
+                <input
+                  type="text"
+                  value={String(cfg.sheetName || 'Leads')}
+                  onChange={(e) => setConfig({ sheetName: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">Row Column Values JSON</label>
+                <VariablePickerPopover tenantId={tenant?.id} onInsert={(tok) => insertVariable('rowJson', tok)} />
+              </div>
+              <textarea
+                rows={3}
+                value={String(cfg.rowJson || '{}')}
+                onChange={(e) => setConfig({ rowJson: e.target.value })}
+                placeholder='{"name": "{{name}}", "phone": "{{phone}}"}'
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'remove_attribute' && (
+          <div>
+            <label className={labelCls}>Custom Attribute Key to Remove</label>
+            <input
+              type="text"
+              value={String(cfg.customFieldKey || '')}
+              onChange={(e) => setConfig({ customFieldKey: e.target.value })}
+              placeholder="e.g. promo_code"
+              className={`${inputCls} font-mono`}
+            />
+          </div>
+        )}
+
+        {/* Phase 5 Tharo OS Vertical Super-Nodes */}
+        {node.type === 'collect_payment' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Payment Gateway</label>
+                <SalonSelect
+                  value={String(cfg.provider || 'cashfree')}
+                  onChange={(e) => setConfig({ provider: e.target.value })}
+                  className={inputCls}
+                >
+                  <option value="cashfree">Cashfree (UPI / Card)</option>
+                  <option value="upi">Direct NPCI UPI Intent</option>
+                  <option value="razorpay">Razorpay Link</option>
+                  <option value="stripe">Stripe Checkout</option>
+                </SalonSelect>
+              </div>
+              <div>
+                <label className={labelCls}>Amount (INR)</label>
+                <input
+                  type="text"
+                  value={String(cfg.amount || '999')}
+                  onChange={(e) => setConfig({ amount: e.target.value })}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Payment Purpose</label>
+              <input
+                type="text"
+                value={String(cfg.description || 'Booking Advance')}
+                onChange={(e) => setConfig({ description: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'book_slot_action' && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Service / Consultation Name</label>
+              <input
+                type="text"
+                value={String(cfg.serviceName || 'Consultation')}
+                onChange={(e) => setConfig({ serviceName: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls}>Staff / Doctor</label>
+                <input
+                  type="text"
+                  value={String(cfg.staffName || 'Assigned Specialist')}
+                  onChange={(e) => setConfig({ staffName: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Slot Offset (Hours)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={Number(cfg.offsetHours ?? 24)}
+                  onChange={(e) => setConfig({ offsetHours: Number(e.target.value) || 24 })}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {node.type === 'send_gst_invoice_pdf' && (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={labelCls}>Invoice Item</label>
+              <input
+                type="text"
+                value={String(cfg.itemName || 'Service')}
+                onChange={(e) => setConfig({ itemName: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Gross Total (INR)</label>
+              <input
+                type="text"
+                value={String(cfg.amount || '999')}
+                onChange={(e) => setConfig({ amount: e.target.value })}
+                className={`${inputCls} tabular-nums`}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'branch_router' && (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={labelCls}>Branch ID</label>
+              <input
+                type="text"
+                value={String(cfg.branchId || 'main')}
+                onChange={(e) => setConfig({ branchId: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>WhatsApp Phone ID</label>
+              <input
+                type="text"
+                value={String(cfg.channelId || '')}
+                onChange={(e) => setConfig({ channelId: e.target.value })}
+                placeholder="Optional channel override"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {node.type === 'send_review_request' && (
+          <div>
+            <label className={labelCls}>Google Review Link Override (Optional)</label>
+            <input
+              type="url"
+              value={String(cfg.reviewUrl || '')}
+              onChange={(e) => setConfig({ reviewUrl: e.target.value })}
+              placeholder="Defaults to workspace Google Reviews link"
+              className={inputCls}
+            />
+          </div>
         )}
       </div>
     </motion.aside>

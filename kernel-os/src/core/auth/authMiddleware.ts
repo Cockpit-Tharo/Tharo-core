@@ -1,5 +1,53 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, IJwtPayload } from './authService';
+import UserSession from './UserSession';
+import Tenant from '../tenant/Tenant';
+
+function normalizeClientIp(raw: string): string {
+  const first = String(raw || '').split(',')[0].trim();
+  if (first.startsWith('::ffff:')) return first.slice(7);
+  return first;
+}
+
+function parseIpv4Int(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let acc = 0;
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p)) return null;
+    const n = Number(p);
+    if (n < 0 || n > 255) return null;
+    acc = (acc << 8) | n;
+  }
+  return acc >>> 0;
+}
+
+/**
+ * Evaluates whether clientIp matches any entry in allowedCidrs (IPv4 CIDR or exact IP).
+ * Always allows loopback addresses (127.0.0.1, ::1, localhost) and returns true if allowlist is empty.
+ */
+export function isIpAllowedByCidrs(clientIp: string, allowedCidrs: string[]): boolean {
+  if (!Array.isArray(allowedCidrs) || allowedCidrs.length === 0) return true;
+  const cleanIp = normalizeClientIp(clientIp);
+  if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1') return true;
+
+  const clientInt = parseIpv4Int(cleanIp);
+  for (const rawRule of allowedCidrs) {
+    const rule = normalizeClientIp(String(rawRule || ''));
+    if (!rule) continue;
+    if (rule === cleanIp) return true;
+    if (rule.includes('/') && clientInt !== null) {
+      const [netStr, prefixStr] = rule.split('/');
+      const netInt = parseIpv4Int(netStr);
+      const prefix = Number(prefixStr);
+      if (netInt !== null && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+        const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+        if ((clientInt & mask) === (netInt & mask)) return true;
+      }
+    }
+  }
+  return false;
+}
 
 export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER';
 
@@ -16,22 +64,59 @@ declare global {
  * requireAuth: Validates Bearer JWT on every protected route.
  * Attaches decoded payload to req.user.
  */
-export const requireAuth = (req: Request, res: Response, next: NextFunction) => {
+export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authentication required. Provide Bearer token.' });
   }
 
   const token = authHeader.slice(7);
+  let payload: IJwtPayload;
   try {
-    const payload = verifyAccessToken(token);
-    req.user = payload;
-    next();
+    payload = verifyAccessToken(token);
   } catch (err: any) {
     if (err.name === 'TokenExpiredError') {
       return res.status(401).json({ error: 'Access token expired. Please refresh.' });
     }
     return res.status(401).json({ error: 'Invalid access token.' });
+  }
+
+  try {
+    if (payload.sid) {
+      const sess = await UserSession.findOne({ sid: payload.sid }).select('revokedAt').lean();
+      if (sess?.revokedAt) {
+        return res.status(401).json({
+          error: 'Session has been revoked. Please sign in again.',
+          code: 'SESSION_REVOKED',
+        });
+      }
+    }
+
+    if (payload.tenantId && payload.role !== 'SUPER_ADMIN') {
+      const tenant = await Tenant.findById(payload.tenantId).select('securityPolicy').lean();
+      const policy = (tenant as any)?.securityPolicy;
+      if (policy?.enforceIpAllowlist && Array.isArray(policy.allowedCidrs) && policy.allowedCidrs.length > 0) {
+        const forwarded = req.headers['x-forwarded-for'];
+        const rawIp =
+          typeof forwarded === 'string' && forwarded.length > 0
+            ? forwarded
+            : Array.isArray(forwarded) && forwarded.length > 0
+            ? forwarded[0]
+            : req.ip || req.socket?.remoteAddress || '';
+        if (!isIpAllowedByCidrs(rawIp, policy.allowedCidrs)) {
+          return res.status(403).json({
+            error: 'Access denied from this IP address.',
+            code: 'IP_NOT_ALLOWED',
+          });
+        }
+      }
+    }
+
+    req.user = payload;
+    next();
+  } catch {
+    req.user = payload;
+    next();
   }
 };
 

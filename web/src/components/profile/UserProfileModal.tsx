@@ -2436,7 +2436,19 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // WhatsApp API identifiers, 24h smart cost interceptor, API registry, webhooks
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
+  const { activeDemoSize } = useBranch();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [connectedChannels, setConnectedChannels] = useState<Array<{
+    channelId: string;
+    label: string;
+    wabaId?: string;
+    phoneNumberId?: string;
+    displayPhoneNumber?: string;
+    qualityRating?: string;
+    messagingLimitTier?: string;
+    isDefault?: boolean;
+    dailyUniqueContacts24h?: number;
+  }>>([]);
   const {
     data: settingsData,
     setData: setSettingsData,
@@ -2491,11 +2503,13 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const loadDeveloperHub = useCallback(async () => {
     if (!tenant?.id) return;
     try {
-      const [keysRes, hooksRes, slaRes] = await Promise.all([
+      const [keysRes, hooksRes, slaRes, channelsRes] = await Promise.all([
         apiClient<{ keys?: typeof apiKeys }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] })),
         apiClient<{ webhooks?: typeof webhooks; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] })),
         apiClient<{ breachedCount?: number; breachedCustomers?: typeof slaBreachedCustomers }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] })),
+        apiClient<{ channels?: typeof connectedChannels }>('/api/channels').catch(() => ({ channels: [] })),
       ]);
+      setConnectedChannels(Array.isArray(channelsRes?.channels) ? channelsRes.channels : []);
       setApiKeys(Array.isArray(keysRes?.keys) ? keysRes.keys : []);
       setWebhooks(Array.isArray(hooksRes?.webhooks) ? hooksRes.webhooks : []);
       if (Array.isArray(hooksRes?.availableEvents) && hooksRes.availableEvents.length > 0) {
@@ -2647,67 +2661,112 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
         data-settings-anchor="integrations-waba"
         className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
       >
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div>
-            <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-              Meta Cloud API Production Identifiers
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              WhatsApp Business Account (WABA) identifiers linked to Tharo Kernel OS v21.0.
-            </p>
-          </div>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200">
-            Active WABA
-          </span>
-        </div>
+        {(() => {
+          const liveCh =
+            connectedChannels.find((c) => c.isDefault && c.wabaId && !String(c.wabaId).startsWith('waba_mock')) ||
+            connectedChannels.find((c) => c.wabaId && !String(c.wabaId).startsWith('waba_mock'));
+          const showDemoWaba = !liveCh && activeDemoSize !== 'no_data';
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs tabular-nums">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">WABA Account ID</div>
-            <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
-              <span>WABA-992019482019</span>
-              <button
-                type="button"
-                onClick={() => handleCopy('WABA-992019482019', 'waba')}
-                aria-label="Copy WABA Account ID"
-                data-tahoe-tooltip={copiedKey === 'waba' ? 'Copied' : 'Copy ID'}
-                className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-              >
-                {copiedKey === 'waba' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
+          if (!liveCh && !showDemoWaba) {
+            return (
+              <div className="space-y-2 py-2">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                      Meta Cloud API Production Identifiers
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      No WhatsApp Business Account (WABA) connected in empty state.
+                    </p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-dashed border-slate-200 dark:border-white/[0.1] text-xs text-slate-500 dark:text-zinc-400 text-center">
+                  Connect a WhatsApp Cloud API or CoEx number from Team &amp; Routing or Connectors to populate live WABA identifiers.
+                </div>
+              </div>
+            );
+          }
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Phone Number ID (Graph Sender)</div>
-            <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
-              <span>PNID-108293740192</span>
-              <button
-                type="button"
-                onClick={() => handleCopy('PNID-108293740192', 'pnid')}
-                aria-label="Copy Phone Number ID"
-                data-tahoe-tooltip={copiedKey === 'pnid' ? 'Copied' : 'Copy ID'}
-                className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-              >
-                {copiedKey === 'pnid' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
+          const wabaIdVal = liveCh?.wabaId || 'WABA-992019482019';
+          const pnidVal = liveCh?.phoneNumberId || 'PNID-108293740192';
+          const phoneVal = liveCh?.displayPhoneNumber || '+91 98765 43210';
+          const tierVal = liveCh?.messagingLimitTier || 'TIER_10K';
+          const qualityVal = liveCh?.qualityRating || 'GREEN';
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Verified WhatsApp Number</div>
-            <div className="flex items-center justify-between">
-              <span className="font-mono font-bold text-slate-900 dark:text-white">+91 98765 43210</span>
-              <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">OBA Approved</span>
-            </div>
-          </div>
+          return (
+            <>
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                  <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                    Meta Cloud API Production Identifiers
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {liveCh
+                      ? 'Live WhatsApp Business Account (WABA) identifiers linked to Tharo Kernel OS.'
+                      : 'Demo preview WABA identifiers linked to Tharo Kernel OS v21.0.'}
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200">
+                  {liveCh ? `Quality: ${qualityVal}` : 'Demo WABA'}
+                </span>
+              </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Meta Messaging Limit</div>
-            <div className="font-bold text-slate-900 dark:text-white">Tier 10K (10,000 / 24h)</div>
-            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">428 / 10,000 unique recipients used (4.28%)</div>
-          </div>
-        </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs tabular-nums">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">WABA Account ID</div>
+                  <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
+                    <span>{wabaIdVal}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(wabaIdVal, 'waba')}
+                      aria-label="Copy WABA Account ID"
+                      data-tahoe-tooltip={copiedKey === 'waba' ? 'Copied' : 'Copy ID'}
+                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                    >
+                      {copiedKey === 'waba' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Phone Number ID (Graph Sender)</div>
+                  <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
+                    <span>{pnidVal}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(pnidVal, 'pnid')}
+                      aria-label="Copy Phone Number ID"
+                      data-tahoe-tooltip={copiedKey === 'pnid' ? 'Copied' : 'Copy ID'}
+                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                    >
+                      {copiedKey === 'pnid' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Verified WhatsApp Number</div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">{phoneVal}</span>
+                    <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+                      {liveCh ? 'Connected' : 'OBA Approved'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Meta Messaging Limit</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{tierVal}</div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    {liveCh
+                      ? `${(liveCh.dailyUniqueContacts24h ?? 0).toLocaleString('en-IN')} unique recipients used (24h)`
+                      : '428 / 10,000 unique recipients used (4.28%)'}
+                  </div>
+                </div>
+              </div>
+            </>
+          );
+        })()}
 
         {/* Smart Cost Interceptor Card */}
         <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-500/20 text-xs text-slate-700 dark:text-slate-300 flex items-start gap-2.5">
@@ -3154,15 +3213,41 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
 // 5. SECTION: BILLING & SUBSCRIPTION (Section 11: Preserved Intact)
 // Connected to branch limits and upgrade plan modal
 // ─────────────────────────────────────────────────────────────────────────────
+interface BranchCreditAllocationItem {
+  branchId: string;
+  branchName: string;
+  balance: number;
+  allocatedTotal: number;
+  usedThisCycle: number;
+  lifetimeUsed: number;
+}
+
 interface DualWalletQuotaResponse {
+  canViewOrgQuota?: boolean;
+  canManageAllocations?: boolean;
   pipoCredits: {
-    planTierKey: string;
+    scope?: 'branch' | 'org';
+    canViewOrgQuota?: boolean;
+    canManageAllocations?: boolean;
+    planTierKey?: string;
     monthlyQuota: number;
     monthlyRemaining: number;
     topUpBalance: number;
+    unallocatedPool?: number;
+    totalAllocatedAcrossBranches?: number;
+    chainTotalAvailable?: number;
     totalAvailable: number;
     usedThisCycle: number;
     cycleResetAt?: string;
+    branchAllocationEnabled?: boolean;
+    branchAllocations?: BranchCreditAllocationItem[];
+    activeBranch?: {
+      branchId: string;
+      branchName: string;
+      balance: number;
+      allocatedTotal: number;
+      usedThisCycle: number;
+    } | null;
   };
   callingCredits: {
     didActive: boolean;
@@ -3208,6 +3293,14 @@ interface DualWalletQuotaResponse {
     lastSyncedAt?: string;
     lastWebhookAt?: string;
     billingHubUrl: string;
+    smartSavings?: {
+      savedInr: number;
+      freeServiceConversations: number;
+      ctwaFreeConversations: number;
+      attributedRevenueInr: number;
+      paymentsCollectedCount: number;
+      bookingsConvertedCount: number;
+    };
   };
 }
 
@@ -3227,10 +3320,11 @@ const CALLING_TOPUP_PACK_OPTIONS = [
 
 function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null }) {
   void _tenant;
-  const { planTier, branchLimit, branches, openUpgradeModal } = useBranch();
+  const { planTier, branchLimit, branches, selectedBranchId, currentBranch, isSuperAdmin, openUpgradeModal } = useBranch();
   const [notice, setNotice] = useState<string | null>(null);
   const [dualQuota, setDualQuota] = useState<DualWalletQuotaResponse | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [branchCreditInputs, setBranchCreditInputs] = useState<Record<string, string>>({});
   const [activeBalanceTab, setActiveBalanceTab] = useState<'ai' | 'calling' | 'meta'>('ai');
   const [pendingBillingConfirm, setPendingBillingConfirm] = useState<{
     anchorEl: HTMLElement | null;
@@ -3243,7 +3337,9 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
   useEffect(() => {
     let active = true;
-    apiClient<DualWalletQuotaResponse>('/api/pipo/quota')
+    const headers: Record<string, string> = {};
+    if (selectedBranchId && selectedBranchId !== 'all') headers['x-branch-id'] = selectedBranchId;
+    apiClient<DualWalletQuotaResponse>('/api/pipo/quota', { headers })
       .then((res) => {
         if (active && res?.pipoCredits && res?.callingCredits) {
           setDualQuota(res);
@@ -3253,7 +3349,47 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedBranchId, isSuperAdmin]);
+
+  const handleBranchCreditAction = async (
+    mode: 'allocate' | 'reclaim',
+    branchId: string,
+    branchName: string
+  ) => {
+    const rawVal = branchCreditInputs[branchId] ?? '';
+    const amount = Math.floor(Number(rawVal));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setNotice('Enter a positive credit amount to transfer.');
+      setTimeout(() => setNotice(null), 3500);
+      return;
+    }
+    if (busyAction) return;
+    const actionKey = `${mode}_${branchId}`;
+    setBusyAction(actionKey);
+    try {
+      const endpoint = mode === 'allocate' ? '/api/pipo/branches/allocate' : '/api/pipo/branches/reclaim';
+      const res = await apiClient<DualWalletQuotaResponse & { message?: string; error?: string }>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ branchId, branchName, credits: amount })
+      });
+      if (res?.pipoCredits) {
+        setDualQuota((prev) => (prev ? { ...prev, pipoCredits: res.pipoCredits } : res));
+      }
+      setBranchCreditInputs((prev) => ({ ...prev, [branchId]: '' }));
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      setNotice(
+        res?.message ||
+          (mode === 'allocate'
+            ? `Allocated ${amount.toLocaleString('en-IN')} Cr to ${branchName}.`
+            : `Reclaimed ${amount.toLocaleString('en-IN')} Cr from ${branchName}.`)
+      );
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : 'Failed to transfer branch credits.');
+    } finally {
+      setBusyAction(null);
+      setTimeout(() => setNotice(null), 4500);
+    }
+  };
 
   const handlePipoPackPurchase = async (packId: string) => {
     if (busyAction) return;
@@ -3446,55 +3582,159 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
         />
 
         {activeBalanceTab === 'ai' && (
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Pipo AI Credits
+          <div className="space-y-4">
+            {!isSuperAdmin || dualQuota?.canViewOrgQuota === false ? (
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                    {currentBranch?.name || dualQuota?.pipoCredits.activeBranch?.branchName || 'Salon'} Pipo AI Credits
+                  </div>
+                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                    Credits are allocated to this salon independently by your Super Admin. Used this cycle:{' '}
+                    <span className="font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+                      {(dualQuota?.pipoCredits.usedThisCycle ?? 0).toLocaleString('en-IN')} Cr
+                    </span>
+                  </p>
                 </div>
-                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Monthly plan quota drains first; top-up credits never expire across billing cycles.
-                </p>
+                <div className="text-right tabular-nums shrink-0">
+                  <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
+                    {(dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString('en-IN')} Cr
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Available for this salon
+                  </div>
+                </div>
               </div>
-              <div className="text-right tabular-nums shrink-0">
-                <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
-                  {(dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString()} Cr
+            ) : (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                      Super Admin Pipo Credit Pool
+                    </div>
+                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                      Recharge once into the chain pool, then divide credits across individual salons below. Individual salons only see their own balance.
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums shrink-0">
+                    <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
+                      {(dualQuota?.pipoCredits.unallocatedPool ?? dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString('en-IN')} Cr
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Unallocated Pool · Allocated {(dualQuota?.pipoCredits.totalAllocatedAcrossBranches ?? 0).toLocaleString('en-IN')} Cr · Chain Total{' '}
+                      {(dualQuota?.pipoCredits.chainTotalAvailable ?? dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString('en-IN')} Cr
+                    </div>
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Monthly {(dualQuota?.pipoCredits.monthlyRemaining ?? 0).toLocaleString()} /{' '}
-                  {(dualQuota?.pipoCredits.monthlyQuota ?? 0).toLocaleString()} · Top-Up{' '}
-                  {(dualQuota?.pipoCredits.topUpBalance ?? 0).toLocaleString()} Cr
-                </div>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-              {PIPO_TOPUP_PACK_OPTIONS.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={(e) =>
-                    setPendingBillingConfirm({
-                      anchorEl: e.currentTarget,
-                      kind: 'pipo',
-                      id: pack.id,
-                      title: 'Add AI Credits Pack?',
-                      description: `Charge ₹${pack.priceInr.toLocaleString()} to add ${pack.credits.toLocaleString()} non-expiring AI credits.`,
-                      confirmLabel: `Add ₹${pack.priceInr.toLocaleString()}`
-                    })
-                  }
-                  className="px-2.5 py-2 rounded-xl bg-slate-50/90 hover:bg-slate-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.10] text-left transition cursor-pointer disabled:opacity-50 tabular-nums"
-                >
-                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
-                    +₹{pack.priceInr.toLocaleString()}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                  {PIPO_TOPUP_PACK_OPTIONS.map((pack) => (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={(e) =>
+                        setPendingBillingConfirm({
+                          anchorEl: e.currentTarget,
+                          kind: 'pipo',
+                          id: pack.id,
+                          title: 'Recharge Chain Credit Pool?',
+                          description: `Charge ₹${pack.priceInr.toLocaleString()} to add ${pack.credits.toLocaleString()} non-expiring Pipo credits to the Super Admin pool.`,
+                          confirmLabel: `Add ₹${pack.priceInr.toLocaleString()}`
+                        })
+                      }
+                      className="px-2.5 py-2 rounded-xl bg-slate-50/90 hover:bg-slate-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.10] text-left transition cursor-pointer disabled:opacity-50 tabular-nums"
+                    >
+                      <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                        +₹{pack.priceInr.toLocaleString()}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-zinc-400">
+                        {busyAction === pack.id ? 'Crediting' : `${pack.credits.toLocaleString()} Cr to Pool`}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Per-Branch Salon Credit Distribution */}
+                {branches.length > 0 && (
+                  <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                          Per-Salon Credit Distribution
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Each salon uses an isolated Pipo context and debits only its own allocated credits
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-400 tabular-nums shrink-0">
+                        {branches.length} {branches.length === 1 ? 'Salon' : 'Salons'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {branches.map((br) => {
+                        const alloc = (dualQuota?.pipoCredits.branchAllocations || []).find(
+                          (a) => a.branchId === br.id
+                        );
+                        const branchBal = alloc?.balance ?? 0;
+                        const branchUsed = alloc?.usedThisCycle ?? 0;
+                        const inputVal = branchCreditInputs[br.id] ?? '';
+                        const isAllocBusy = busyAction === `allocate_${br.id}`;
+                        const isReclaimBusy = busyAction === `reclaim_${br.id}`;
+
+                        return (
+                          <div
+                            key={br.id}
+                            className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
+                                {br.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                Balance <span className="font-semibold text-slate-800 dark:text-zinc-200">{branchBal.toLocaleString('en-IN')} Cr</span> · Used {branchUsed.toLocaleString('en-IN')} Cr
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="number"
+                                min={1}
+                                step={50}
+                                value={inputVal}
+                                onChange={(e) =>
+                                  setBranchCreditInputs((prev) => ({ ...prev, [br.id]: e.target.value }))
+                                }
+                                placeholder="Credits"
+                                aria-label={`Credits for ${br.name}`}
+                                className="w-24 h-8 px-2.5 rounded-xl bg-white dark:bg-[#14161c]/90 border border-slate-200/85 dark:border-white/[0.12] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-slate-400/70 dark:focus:border-white/25"
+                              />
+                              <button
+                                type="button"
+                                disabled={busyAction !== null || !inputVal.trim()}
+                                onClick={() => void handleBranchCreditAction('allocate', br.id, br.name)}
+                                className="h-8 px-2.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-40"
+                              >
+                                {isAllocBusy ? 'Saving' : 'Allocate'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyAction !== null || !inputVal.trim() || branchBal <= 0}
+                                onClick={() => void handleBranchCreditAction('reclaim', br.id, br.name)}
+                                className="h-8 px-2.5 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold transition cursor-pointer disabled:opacity-40"
+                              >
+                                {isReclaimBusy ? 'Saving' : 'Reclaim'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-zinc-400">
-                    {busyAction === pack.id ? 'Crediting' : `${pack.credits.toLocaleString()} Cr`}
-                  </div>
-                </button>
-              ))}
-            </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
@@ -3650,6 +3890,41 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
               </div>
             </div>
 
+            {dualQuota?.metaBilling?.smartSavings && (
+              <div className="p-3 rounded-xl bg-emerald-50/75 dark:bg-emerald-500/[0.08] border border-emerald-200/70 dark:border-emerald-500/20 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
+                <div>
+                  <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                    Smart Interceptor Savings &amp; Attributed ROI
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5">
+                    {dualQuota.metaBilling.smartSavings.freeServiceConversations} free 24h ·{' '}
+                    {dualQuota.metaBilling.smartSavings.ctwaFreeConversations} CTWA 72h ·{' '}
+                    {dualQuota.metaBilling.smartSavings.paymentsCollectedCount} payments collected
+                  </div>
+                </div>
+                <div className="flex items-center gap-4">
+                  <div className="text-right">
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">Meta Saved</div>
+                    <div className="text-sm font-bold text-[#0f766e] dark:text-teal-400">
+                      ₹{dualQuota.metaBilling.smartSavings.savedInr.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">WA Revenue</div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">
+                      ₹{dualQuota.metaBilling.smartSavings.attributedRevenueInr.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                 {dualQuota?.metaBilling?.lastSyncedAt
@@ -3716,12 +3991,51 @@ interface UnmaskAuditLogRecord {
   createdAt: string;
 }
 
+interface AuthSessionRecord {
+  sid: string;
+  deviceLabel: string;
+  ipAddress: string;
+  userAgent?: string;
+  lastActiveAt: string;
+  isCurrent?: boolean;
+}
+
+interface SecurityPolicyState {
+  allowedCidrs: string[];
+  enforceIpAllowlist: boolean;
+  ssoProvider: 'none' | 'oidc' | 'saml';
+  ssoIssuerUrl: string;
+  ssoClientId: string;
+  ssoEntityId: string;
+  ssoEnforced: boolean;
+}
+
 function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
+  const { activeDemoSize } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
   const [unmaskLogs, setUnmaskLogs] = useState<UnmaskAuditLogRecord[]>([]);
   const [unmaskTotal, setUnmaskTotal] = useState(0);
   const [loadingUnmaskLogs, setLoadingUnmaskLogs] = useState(false);
   const [unmaskLogsError, setUnmaskLogsError] = useState<string | null>(null);
+  const [liveSessions, setLiveSessions] = useState<AuthSessionRecord[]>([]);
+  const [revokingSid, setRevokingSid] = useState<string | null>(null);
+  const [pendingRevokeSession, setPendingRevokeSession] = useState<{
+    sid: string;
+    deviceLabel: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [policyState, setPolicyState] = useState<SecurityPolicyState>({
+    allowedCidrs: [],
+    enforceIpAllowlist: false,
+    ssoProvider: 'none',
+    ssoIssuerUrl: '',
+    ssoClientId: '',
+    ssoEntityId: '',
+    ssoEnforced: false,
+  });
+  const [cidrText, setCidrText] = useState('');
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [policyNotice, setPolicyNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadUnmaskAuditLogs = useCallback(async () => {
     if (!tenant?.id) return;
@@ -3741,19 +4055,109 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
     }
   }, [tenant?.id]);
 
-  useEffect(() => {
-    const timer = Promise.resolve().then(() => {
-      void loadUnmaskAuditLogs();
-    });
-    return () => {
-      void timer;
-    };
-  }, [loadUnmaskAuditLogs]);
+  const loadEnterpriseSecurity = useCallback(async () => {
+    try {
+      const [sessRes, polRes] = await Promise.allSettled([
+        apiClient<{ sessions?: AuthSessionRecord[] }>('/api/auth/sessions'),
+        apiClient<{ securityPolicy?: Partial<SecurityPolicyState> }>('/api/auth/security-policy'),
+      ]);
+      if (sessRes.status === 'fulfilled' && Array.isArray(sessRes.value?.sessions)) {
+        setLiveSessions(sessRes.value.sessions);
+      }
+      if (polRes.status === 'fulfilled' && polRes.value?.securityPolicy) {
+        const sp = polRes.value.securityPolicy;
+        const cidrs = Array.isArray(sp.allowedCidrs) ? sp.allowedCidrs : [];
+        setPolicyState({
+          allowedCidrs: cidrs,
+          enforceIpAllowlist: Boolean(sp.enforceIpAllowlist),
+          ssoProvider:
+            sp.ssoProvider === 'oidc' || sp.ssoProvider === 'saml' ? sp.ssoProvider : 'none',
+          ssoIssuerUrl: sp.ssoIssuerUrl || '',
+          ssoClientId: sp.ssoClientId || '',
+          ssoEntityId: sp.ssoEntityId || '',
+          ssoEnforced: Boolean(sp.ssoEnforced),
+        });
+        setCidrText(cidrs.join('\n'));
+      }
+    } catch {
+      // Keep safe defaults
+    }
+  }, []);
 
-  const ACTIVE_SESSIONS = [
-    { device: 'MacBook Pro 16" (Sonoma 14.5)', browser: 'Chrome 126.0 (Apple Silicon)', ip: '103.21.144.92 (Calicut, India)', isCurrent: true, lastActive: 'Active Now' },
-    { device: 'iPhone 15 Pro Max (iOS 17.5.1)', browser: 'Mobile Safari', ip: '49.37.199.12 (Kochi, India)', isCurrent: false, lastActive: '24 mins ago' }
-  ];
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadUnmaskAuditLogs();
+      void loadEnterpriseSecurity();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [loadEnterpriseSecurity, loadUnmaskAuditLogs]);
+
+  const handleRevokeSession = async (sid: string) => {
+    setRevokingSid(sid);
+    try {
+      await apiClient(`/api/auth/sessions/${encodeURIComponent(sid)}`, { method: 'DELETE' });
+      setLiveSessions((prev) => prev.filter((s) => s.sid !== sid));
+      setPolicyNotice({ type: 'success', text: 'Session revoked immediately.' });
+    } catch (err: unknown) {
+      setPolicyNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to revoke session.',
+      });
+    } finally {
+      setRevokingSid(null);
+      setPendingRevokeSession(null);
+    }
+  };
+
+  const handleSaveSecurityPolicy = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSavingPolicy(true);
+    setPolicyNotice(null);
+    try {
+      const allowedCidrs = cidrText
+        .split(/[\n,]+/)
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const res = await apiClient<{ securityPolicy: SecurityPolicyState }>('/api/auth/security-policy', {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...policyState,
+          allowedCidrs,
+        }),
+      });
+      if (res?.securityPolicy) {
+        setPolicyState(res.securityPolicy);
+      }
+      setPolicyNotice({ type: 'success', text: 'IP Allowlist & SSO policy saved.' });
+    } catch (err: unknown) {
+      setPolicyNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save security policy.',
+      });
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const displayedSessions =
+    liveSessions.length > 0
+      ? liveSessions.map((s) => ({
+          sid: s.sid,
+          device: s.deviceLabel,
+          browser: s.userAgent ? s.userAgent.slice(0, 48) : 'Authenticated Session',
+          ip: s.ipAddress,
+          isCurrent: Boolean(s.isCurrent),
+          lastActive: new Date(s.lastActiveAt).toLocaleString(),
+          isLive: true,
+        }))
+      : activeDemoSize === 'no_data'
+      ? []
+      : [
+          { sid: 'demo-1', device: 'MacBook Pro 16" (Sonoma 14.5)', browser: 'Chrome 126.0 (Apple Silicon)', ip: '103.21.144.92 (Calicut, India)', isCurrent: true, lastActive: 'Active Now', isLive: false },
+          { sid: 'demo-2', device: 'iPhone 15 Pro Max (iOS 17.5.1)', browser: 'Mobile Safari', ip: '49.37.199.12 (Kochi, India)', isCurrent: false, lastActive: '24 mins ago', isLive: false },
+        ];
 
   const handleToggleTwoFactor = async (next: boolean) => {
     setData((prev) => ({ ...prev, settings: { ...prev.settings, twoFactorEnabled: next } }));
@@ -3851,9 +4255,13 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         </p>
 
         <div className="space-y-2 text-xs">
-          {ACTIVE_SESSIONS.map((sess, idx) => (
+          {displayedSessions.length === 0 ? (
+            <div className="p-4 rounded-xl bg-slate-50/90 dark:bg-white/[0.03] border border-dashed border-slate-200 dark:border-white/[0.08] text-center text-slate-500 dark:text-zinc-400">
+              No active login sessions recorded yet.
+            </div>
+          ) : displayedSessions.map((sess) => (
             <div
-              key={idx}
+              key={sess.sid}
               className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-3"
             >
               <div className="min-w-0">
@@ -3867,11 +4275,158 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">{sess.browser} · {sess.ip}</div>
               </div>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0 tabular-nums">{sess.lastActive}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">{sess.lastActive}</span>
+                {sess.isLive && !sess.isCurrent && (
+                  <button
+                    type="button"
+                    disabled={revokingSid === sess.sid}
+                    onClick={(e) =>
+                      setPendingRevokeSession({
+                        sid: sess.sid,
+                        deviceLabel: sess.device,
+                        anchorEl: e.currentTarget,
+                      })
+                    }
+                    className="h-7 px-2.5 rounded-lg border border-rose-200/80 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Revoke
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
       </div>
+
+      {/* Enterprise IP Allowlist & SSO (OIDC / SAML) */}
+      <form
+        onSubmit={(e) => void handleSaveSecurityPolicy(e)}
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70 dark:border-white/[0.08]">
+          <div>
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Enterprise IP Allowlist &amp; SSO (OIDC / SAML)
+              </h4>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Restrict tenant access to approved CIDR ranges and configure single sign-on metadata
+            </p>
+          </div>
+          <TahoeSwitch
+            checked={policyState.enforceIpAllowlist}
+            label="Enforce IP Allowlist"
+            size="regular"
+            accent="teal"
+            onChange={(next) => setPolicyState((p) => ({ ...p, enforceIpAllowlist: next }))}
+          />
+        </div>
+
+        {policyNotice && (
+          <div
+            className={`p-2.5 rounded-xl text-xs font-semibold ${
+              policyNotice.type === 'success'
+                ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+            }`}
+          >
+            {policyNotice.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="space-y-1 sm:col-span-2">
+            <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Allowed IPv4 / CIDR Ranges (comma or newline separated; loopback always permitted)
+            </label>
+            <textarea
+              rows={2}
+              value={cidrText}
+              onChange={(e) => setCidrText(e.target.value)}
+              placeholder="203.0.113.0/24&#10;198.51.100.42"
+              className="w-full rounded-xl px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100 outline-none"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">SSO Protocol</label>
+            <SalonSelect
+              value={policyState.ssoProvider}
+              onValueChange={(v) =>
+                setPolicyState((p) => ({ ...p, ssoProvider: v as 'none' | 'oidc' | 'saml' }))
+              }
+              className="w-full h-9 rounded-xl px-3 text-xs bg-slate-50 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100"
+            >
+              <option value="none">Disabled</option>
+              <option value="oidc">OpenID Connect (OIDC)</option>
+              <option value="saml">SAML 2.0</option>
+            </SalonSelect>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Issuer / Metadata URL (HTTPS)</label>
+            <input
+              value={policyState.ssoIssuerUrl}
+              onChange={(e) => setPolicyState((p) => ({ ...p, ssoIssuerUrl: e.target.value }))}
+              placeholder="https://accounts.google.com"
+              className="w-full h-9 rounded-xl px-3 text-xs bg-slate-50 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100 outline-none"
+            />
+          </div>
+
+          {policyState.ssoProvider === 'oidc' && (
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">OIDC Client ID</label>
+              <input
+                value={policyState.ssoClientId}
+                onChange={(e) => setPolicyState((p) => ({ ...p, ssoClientId: e.target.value }))}
+                placeholder="client_id..."
+                className="w-full h-9 rounded-xl px-3 text-xs font-mono bg-slate-50 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100 outline-none"
+              />
+            </div>
+          )}
+
+          {policyState.ssoProvider === 'saml' && (
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">SAML Entity ID</label>
+              <input
+                value={policyState.ssoEntityId}
+                onChange={(e) => setPolicyState((p) => ({ ...p, ssoEntityId: e.target.value }))}
+                placeholder="urn:example:idp"
+                className="w-full h-9 rounded-xl px-3 text-xs font-mono bg-slate-50 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100 outline-none"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="submit"
+            disabled={savingPolicy}
+            className="h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {savingPolicy ? 'Saving' : 'Save Enterprise Policy'}
+          </button>
+        </div>
+      </form>
+
+      <TahoeConfirmPopover
+        open={Boolean(pendingRevokeSession)}
+        anchorEl={pendingRevokeSession?.anchorEl ?? null}
+        title="Revoke login session?"
+        description={`"${pendingRevokeSession?.deviceLabel || ''}" will be signed out immediately on its next request.`}
+        confirmLabel="Revoke Session"
+        tone="danger"
+        isBusy={revokingSid !== null}
+        onCancel={() => setPendingRevokeSession(null)}
+        onConfirm={() => {
+          if (pendingRevokeSession) {
+            void handleRevokeSession(pendingRevokeSession.sid);
+          }
+        }}
+      />
 
       {/* Read-Only PII Unmask Audit Trail */}
       <div

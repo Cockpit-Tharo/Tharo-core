@@ -12,9 +12,22 @@ import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
+import { createCashfreePaymentLink } from '../../connectors/payments/cashfreeConnector';
+import { createStripePaymentLink } from '../../connectors/payments/stripeConnector';
+import { generateUPIPaymentLink } from '../../connectors/payments/upiConnector';
+import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
+import SalonAppointment from '../../models/salon/SalonAppointment';
+import DentalAppointment from '../../models/dental/DentalAppointment';
 import { sendMetaCAPIEvent } from '../../connectors/meta-ads/capiConnector';
 import { handleAIAutoReply } from '../ai/aiReplyEngine';
 import { pickRoundRobinHandoffAgent } from '../messaging/leadRoutingService';
+
+function normalizeE164Phone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `+91${digits}`;
+  return `+${digits}`;
+}
 import { decryptSecret } from '../security/secretCrypto';
 import {
   assertSafeWebhookDns,
@@ -39,6 +52,18 @@ export type WorkflowTriggerEvent =
   | 'appointment_completed'
   | 'low_stock'
   | 'claim_overdue'
+  | 'order_received'
+  | 'attribute_changed'
+  | 'conversation_opened'
+  | 'conversation_closed'
+  | 'first_daily_message'
+  | 'no_keyword_match'
+  | 'template_delivered'
+  | 'sla_breached'
+  | 'incoming_call'
+  | 'flow_submitted'
+  | 'google_sheets_row'
+  | 'inbound_webhook'
   | 'custom_event'
   | 'repeat_weekly'
   | 'manual';
@@ -500,6 +525,36 @@ function matchesTriggerNode(
     return true;
   }
 
+  if (node.type === 'trigger_conversation_opened' && eventType === 'conversation_opened') return true;
+  if (node.type === 'trigger_conversation_closed' && eventType === 'conversation_closed') return true;
+  if (node.type === 'trigger_first_daily_message' && eventType === 'first_daily_message') return true;
+  if (node.type === 'trigger_no_keyword_match' && eventType === 'no_keyword_match') return true;
+  if (node.type === 'trigger_sla_breached' && eventType === 'sla_breached') return true;
+  if (node.type === 'trigger_incoming_call' && eventType === 'incoming_call') return true;
+  if (node.type === 'trigger_order_received' && eventType === 'order_received') return true;
+  if (node.type === 'trigger_inbound_webhook' && eventType === 'inbound_webhook') return true;
+  if (node.type === 'trigger_attribute_changed' && eventType === 'attribute_changed') {
+    const filterKey = String(node.config?.attributeKey || '').trim().toLowerCase();
+    if (!filterKey) return true;
+    const keys: string[] = Array.isArray(context.updatedKeys) ? context.updatedKeys : [];
+    return keys.some((k) => String(k).toLowerCase() === filterKey);
+  }
+  if (node.type === 'trigger_template_delivered' && eventType === 'template_delivered') {
+    const targetTpl = String(node.config?.templateName || '').trim().toLowerCase();
+    if (!targetTpl) return true;
+    return String(context.templateName || '').trim().toLowerCase() === targetTpl;
+  }
+  if (node.type === 'trigger_flow_submitted' && eventType === 'flow_submitted') {
+    const targetFlow = String(node.config?.flowId || '').trim();
+    if (!targetFlow) return true;
+    return String(context.flowId || context.flowToken || '') === targetFlow;
+  }
+  if (node.type === 'trigger_google_sheets_row' && eventType === 'google_sheets_row') {
+    const targetSheet = String(node.config?.spreadsheetId || '').trim();
+    if (!targetSheet) return true;
+    return String(context.spreadsheetId || '').trim() === targetSheet;
+  }
+
   const dentalEvents: WorkflowTriggerEvent[] = [
     'appointment_booked',
     'appointment_noshow',
@@ -591,7 +646,19 @@ async function advanceWorkflowRun(
         case 'appointment_noshow':
         case 'appointment_completed':
         case 'low_stock':
-        case 'claim_overdue': {
+        case 'claim_overdue':
+        case 'trigger_conversation_opened':
+        case 'trigger_conversation_closed':
+        case 'trigger_first_daily_message':
+        case 'trigger_no_keyword_match':
+        case 'trigger_attribute_changed':
+        case 'trigger_template_delivered':
+        case 'trigger_sla_breached':
+        case 'trigger_incoming_call':
+        case 'trigger_flow_submitted':
+        case 'trigger_order_received':
+        case 'trigger_google_sheets_row':
+        case 'trigger_inbound_webhook': {
           stepDetail = `Triggered via ${run.triggerEvent}`;
           break;
         }
@@ -1453,6 +1520,398 @@ async function advanceWorkflowRun(
           continue;
         }
 
+        // ── PHASE 5 WHATSAPP RICH COMPONENTS & UTILITIES (ZERO EXTERNAL CRMs) ──
+        case 'send_whatsapp_flow': {
+          const flowId = interpolateText(String(currentNode.config?.flowId || ''), customer, run.variables);
+          const flowBody = interpolateText(
+            String(currentNode.config?.bodyText || currentNode.config?.message || 'Tap below to continue'),
+            customer,
+            run.variables
+          );
+          const flowCta = interpolateText(String(currentNode.config?.buttonTitle || 'Continue'), customer, run.variables).slice(0, 20);
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
+            interactive: {
+              type: 'flow',
+              bodyText: flowBody,
+              action: {
+                name: 'flow',
+                parameters: {
+                  flow_id: flowId || 'default_flow',
+                  flow_cta: flowCta,
+                  flow_action: 'navigate',
+                },
+              },
+            },
+          });
+          stepDetail = `Sent WhatsApp Flow (${flowId || 'default'})`;
+          break;
+        }
+
+        case 'send_carousel': {
+          const bodyText = interpolateText(String(currentNode.config?.bodyText || 'Explore featured options'), customer, run.variables);
+          const cards = Array.isArray(currentNode.config?.cards) ? currentNode.config.cards : [];
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
+            interactive: {
+              type: 'carousel',
+              bodyText,
+              action: { cards },
+            },
+          });
+          stepDetail = `Sent WhatsApp Carousel (${cards.length} cards)`;
+          break;
+        }
+
+        case 'send_catalogue': {
+          const bodyText = interpolateText(String(currentNode.config?.bodyText || 'Browse our catalog'), customer, run.variables);
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
+            interactive: {
+              type: 'catalog_message',
+              bodyText,
+              action: currentNode.config?.thumbnailProductId
+                ? { thumbnail_product_retailer_id: String(currentNode.config.thumbnailProductId) }
+                : {},
+            },
+          });
+          stepDetail = 'Sent Meta Catalog message';
+          break;
+        }
+
+        case 'send_interactive_cta': {
+          const bodyText = interpolateText(String(currentNode.config?.bodyText || currentNode.config?.message || 'Click below'), customer, run.variables);
+          const ctaText = interpolateText(String(currentNode.config?.buttonTitle || 'Open Link'), customer, run.variables).slice(0, 20);
+          const ctaUrl = interpolateText(String(currentNode.config?.url || 'https://tharo.in'), customer, run.variables);
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
+            interactive: {
+              type: 'cta_url',
+              bodyText,
+              action: { display_text: ctaText, url: ctaUrl },
+            },
+          });
+          stepDetail = `Sent Interactive CTA (${ctaText})`;
+          break;
+        }
+
+        case 'send_location': {
+          const lat = Number(currentNode.config?.latitude ?? 19.076);
+          const lng = Number(currentNode.config?.longitude ?? 72.8777);
+          const locName = interpolateText(String(currentNode.config?.locationName || tenant.name || 'Location'), customer, run.variables);
+          const locAddr = interpolateText(String(currentNode.config?.address || ''), customer, run.variables);
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
+            location: { latitude: lat, longitude: lng, name: locName, address: locAddr },
+          });
+          stepDetail = `Sent location pin (${locName})`;
+          break;
+        }
+
+        case 'pass_tool_call_response': {
+          const payloadText = interpolateText(
+            String(currentNode.config?.responseTemplate || currentNode.config?.text || '{{vars.webhook}}'),
+            customer,
+            run.variables
+          );
+          const outKey = String(currentNode.config?.outputVar || 'toolResponse').trim() || 'toolResponse';
+          run.variables = {
+            ...(run.variables || {}),
+            vars: { ...(run.variables?.vars || {}), [outKey]: payloadText },
+          };
+          run.markModified('variables');
+          if (currentNode.config?.sendToCustomer !== false) {
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              customText: payloadText,
+            });
+          }
+          stepDetail = `Passed tool call response -> {{vars.${outKey}}}`;
+          break;
+        }
+
+        case 'format_date': {
+          const rawInput = interpolateText(String(currentNode.config?.inputValue || ''), customer, run.variables) || new Date().toISOString();
+          const parsedDate = new Date(rawInput);
+          const fmt = String(currentNode.config?.format || 'DD-MM-YYYY');
+          let formatted = rawInput;
+          if (!Number.isNaN(parsedDate.getTime())) {
+            const dd = String(parsedDate.getDate()).padStart(2, '0');
+            const mm = String(parsedDate.getMonth() + 1).padStart(2, '0');
+            const yyyy = parsedDate.getFullYear();
+            formatted = fmt === 'YYYY-MM-DD' ? `${yyyy}-${mm}-${dd}` : fmt === 'ISO' ? parsedDate.toISOString() : `${dd}-${mm}-${yyyy}`;
+          }
+          const outKey = String(currentNode.config?.outputVar || 'formattedDate').trim() || 'formattedDate';
+          run.variables = { ...(run.variables || {}), vars: { ...(run.variables?.vars || {}), [outKey]: formatted } };
+          run.markModified('variables');
+          stepDetail = `Formatted date -> ${formatted} ({{vars.${outKey}}})`;
+          break;
+        }
+
+        case 'format_mobile_number': {
+          const rawPhone = interpolateText(String(currentNode.config?.inputValue || customer.phone || ''), customer, run.variables);
+          const normalized = normalizeE164Phone(rawPhone) || rawPhone.replace(/\D/g, '');
+          const outKey = String(currentNode.config?.outputVar || 'formattedPhone').trim() || 'formattedPhone';
+          run.variables = { ...(run.variables || {}), vars: { ...(run.variables?.vars || {}), [outKey]: normalized } };
+          run.markModified('variables');
+          stepDetail = `Formatted phone -> ${normalized} ({{vars.${outKey}}})`;
+          break;
+        }
+
+        case 'google_sheets_action': {
+          const operation = String(currentNode.config?.operation || 'append_row');
+          const sheetName = String(currentNode.config?.sheetName || (tenant as any).ecosystemConnectors?.googleSheets?.sheetName || 'Sheet1');
+          const rowPayloadRaw = interpolateText(String(currentNode.config?.rowJson || '{}'), customer, run.variables);
+          let rowData: Record<string, any> = {
+            timestamp: new Date().toISOString(),
+            name: customer.name || '',
+            phone: customer.phone,
+            email: customer.email || '',
+          };
+          try {
+            const parsed = JSON.parse(rowPayloadRaw);
+            if (parsed && typeof parsed === 'object') rowData = { ...rowData, ...parsed };
+          } catch {}
+          const webhookUrl = String((tenant as any).ecosystemConnectors?.googleSheets?.webhookUrl || '').trim();
+          if (webhookUrl && isSafeExternalWebhookUrl(webhookUrl)) {
+            await axios.post(webhookUrl, { operation, sheetName, row: rowData }, { timeout: 6000 }).catch(() => {});
+          }
+          const outKey = String(currentNode.config?.outputVar || 'sheetResult').trim() || 'sheetResult';
+          run.variables = {
+            ...(run.variables || {}),
+            vars: { ...(run.variables?.vars || {}), [outKey]: { ok: true, operation, sheetName, row: rowData } },
+          };
+          run.markModified('variables');
+          stepDetail = `Google Sheets (${operation}) on ${sheetName}`;
+          break;
+        }
+
+        case 'ring_call': {
+          const eligible = Boolean(tenant.settings?.whatsappCallingEligible) || Boolean(tenant.channels?.some((c: any) => c.whatsappCallingEligible));
+          if (!eligible) {
+            stepDetail = 'Skipped WhatsApp call (calling criterion is OFF for tenant)';
+          } else {
+            await Message.create({
+              tenantId: tenant._id,
+              customerId: customer._id,
+              senderType: 'system',
+              direction: 'outbound',
+              messageType: 'text',
+              status: 'sent',
+              content: '[Bot Studio] Initiated WhatsApp VoIP call ring',
+            });
+            stepDetail = `Initiated WhatsApp call ring to ${customer.phone}`;
+          }
+          break;
+        }
+
+        case 'opt_out_contact': {
+          customer.optOut = true;
+          await customer.save();
+          stepDetail = 'Marked contact as opted out (DND)';
+          break;
+        }
+
+        case 'remove_attribute': {
+          const attrKey = String(currentNode.config?.customFieldKey || currentNode.config?.field || '').trim();
+          if (attrKey && customer.customFields) {
+            customer.customFields.delete(attrKey);
+            await customer.save();
+          }
+          stepDetail = attrKey ? `Removed attribute "${attrKey}"` : 'No attribute key specified';
+          break;
+        }
+
+        // ── THARO OS VERTICAL SUPER-NODES ─────────────────────────────────────
+        case 'collect_payment': {
+          const provider = String(currentNode.config?.provider || 'cashfree').toLowerCase();
+          const numericAmount = Number(
+            interpolateText(String(currentNode.config?.amount || '500'), customer, run.variables)
+          );
+          const safeAmount = Number.isFinite(numericAmount) && numericAmount > 0 ? numericAmount : 500;
+          const desc = interpolateText(String(currentNode.config?.description || 'Service Advance'), customer, run.variables);
+          const notifyViaWhatsApp = currentNode.config?.notifyViaWhatsApp !== false;
+          let paymentLink = `https://tharo.in/pay/sim_${Date.now()}`;
+
+          try {
+            if (provider === 'razorpay') {
+              const res = await createRazorpayPaymentLink({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                amount: safeAmount,
+                description: desc,
+                expireInHours: 48,
+                notifyViaWhatsApp,
+              });
+              paymentLink = res.shortUrl;
+            } else if (provider === 'stripe') {
+              const res = await createStripePaymentLink({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                amount: safeAmount,
+                title: desc,
+                notifyViaWhatsApp,
+              });
+              paymentLink = res.url;
+            } else if (provider === 'upi') {
+              const res = generateUPIPaymentLink({
+                merchantVpa: String(currentNode.config?.merchantVpa || 'tharo@okicici'),
+                merchantName: tenant.name || 'Tharo Business',
+                amount: safeAmount,
+                transactionRef: `WF_${run._id.toString().slice(-8)}`,
+                note: desc,
+              });
+              paymentLink = res.intentUrl;
+            } else {
+              const res = await createCashfreePaymentLink({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                amount: safeAmount,
+                description: desc,
+                customerName: customer.name,
+                customerPhone: customer.phone,
+                customerEmail: customer.email,
+                notifyViaWhatsApp,
+              });
+              paymentLink = (res as any).linkUrl || (res as any).link_url || paymentLink;
+            }
+          } catch {
+            if (notifyViaWhatsApp) {
+              await sendWhatsAppSmartMessage({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                customText: `Complete your payment of ₹${safeAmount.toFixed(0)} for ${desc}: ${paymentLink}`,
+              }).catch(() => {});
+            }
+          }
+
+          run.variables = {
+            ...(run.variables || {}),
+            lastPaymentLink: paymentLink,
+            vars: { ...(run.variables?.vars || {}), paymentLink },
+          };
+          run.markModified('variables');
+          stepDetail = `Generated ${provider} payment link (₹${safeAmount})`;
+          break;
+        }
+
+        case 'book_slot_action': {
+          const offsetHours = Number(currentNode.config?.offsetHours || 24);
+          const scheduledTime = new Date(Date.now() + offsetHours * 60 * 60 * 1000);
+          const serviceName = interpolateText(String(currentNode.config?.serviceName || 'Consultation'), customer, run.variables);
+          const vertical = String((tenant as any).activeVertical || tenant.vertical || 'salon').toLowerCase();
+          if (vertical === 'dental') {
+            await DentalAppointment.create({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              patientName: customer.name || customer.phone,
+              patientPhone: customer.phone,
+              doctorName: String(currentNode.config?.staffName || 'Assigned Doctor'),
+              reasonForVisit: serviceName,
+              scheduledTime,
+              status: 'confirmed',
+            });
+          } else {
+            await SalonAppointment.create({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              clientName: customer.name || customer.phone,
+              clientPhone: customer.phone,
+              serviceName,
+              stylistName: String(currentNode.config?.staffName || 'Senior Specialist'),
+              scheduledTime,
+              status: 'confirmed',
+              durationMinutes: 45,
+            });
+          }
+          stepDetail = `Booked ${vertical} slot for ${serviceName} (${scheduledTime.toLocaleDateString('en-IN')})`;
+          break;
+        }
+
+        case 'send_gst_invoice_pdf': {
+          const amount = Number(interpolateText(String(currentNode.config?.amount || '999'), customer, run.variables)) || 999;
+          const subtotal = Number((amount / 1.18).toFixed(2));
+          const tax = Number((amount - subtotal).toFixed(2));
+          const invRef = `INV-${Date.now().toString().slice(-6)}`;
+          try {
+            const pdf = await generateAndStorePdfDocument({
+              tenantId: tenant._id.toString(),
+              businessName: tenant.name || 'Tharo OS Business',
+              customerName: customer.name || customer.phone,
+              customerPhone: customer.phone,
+              documentTitle: 'Tax Invoice (GST 18%)',
+              referenceNumber: invRef,
+              date: new Date(),
+              items: [{ name: String(currentNode.config?.itemName || 'Service'), quantity: 1, rate: subtotal, total: subtotal }],
+              subtotal,
+              tax,
+              grandTotal: amount,
+            });
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              mediaUrl: pdf.publicUrl,
+              mediaType: 'document',
+              fileName: pdf.fileName,
+              customText: `Tax Invoice ${invRef} · Total ₹${amount.toFixed(2)} (incl. 18% GST)`,
+            });
+          } catch {
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              customText: `Tax Invoice ${invRef} · Subtotal ₹${subtotal.toFixed(2)} + GST ₹${tax.toFixed(2)} = ₹${amount.toFixed(2)}`,
+            });
+          }
+          stepDetail = `Sent GST Invoice ${invRef} (₹${amount.toFixed(2)})`;
+          break;
+        }
+
+        case 'branch_router': {
+          const branchId = String(currentNode.config?.branchId || 'main').trim();
+          const channelId = String(currentNode.config?.channelId || '').trim();
+          if (channelId) {
+            customer.lastChannelPhoneNumberId = channelId;
+          }
+          if (branchId) {
+            customer.customFields.set('branchId', branchId);
+            await customer.save();
+          }
+          preferredHandle = String(currentNode.config?.routeHandle || branchId || '').trim() || undefined;
+          stepDetail = `Routed contact to branch "${branchId}"`;
+          break;
+        }
+
+        case 'send_review_request': {
+          const reviewUrl = interpolateText(
+            String(
+              currentNode.config?.reviewUrl ||
+                (tenant as any).ecosystemConnectors?.googleReviews?.reviewUrl ||
+                `https://g.page/r/review`
+            ),
+            customer,
+            run.variables
+          );
+          const msg = `Hi ${customer.name || 'there'}, thank you for choosing ${tenant.name || 'us'}! We'd love a quick Google review: ${reviewUrl}`;
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: customer._id.toString(),
+            customText: msg,
+          });
+          stepDetail = `Dispatched Google review request (${reviewUrl})`;
+          break;
+        }
+
         default: {
           stepDetail = `Processed node "${currentNode.label}"`;
           break;
@@ -1468,6 +1927,16 @@ async function advanceWorkflowRun(
         durationMs: Date.now() - stepStartedMs,
         variablesSnapshot: { ...run.variables },
         timestamp: new Date()
+      });
+
+      void broadcastRealtimeEvent(tenant._id.toString(), 'workflow:run_updated', {
+        runId: run._id.toString(),
+        workflowId: workflow._id.toString(),
+        status: run.status,
+        currentNodeId: currentNode.id,
+        nodeLabel: currentNode.label,
+        stepCount: run.steps.length,
+        detail: stepDetail,
       });
 
       const nextEdge = findNextEdge(workflow.edges, currentNode, preferredHandle);

@@ -1,5 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
+import Customer from '../messaging/Customer';
+
+function normalizeE164Phone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `+91${digits}`;
+  return `+${digits}`;
+}
 import { requireAuth, requireRole } from '../auth/authMiddleware';
 import Workflow from './Workflow';
 import WorkflowRun from './WorkflowRun';
@@ -14,6 +23,84 @@ import {
 import { validateWorkflowGraph } from './workflowValidator';
 
 const router = Router();
+
+/**
+ * PUBLIC INBOUND WEBHOOK TRIGGER (Authenticated per-workflow via constant-time hookSecret)
+ * Must be registered BEFORE router.use(requireAuth).
+ */
+router.post('/hook/:workflowId/:hookSecret', async (req: Request, res: Response) => {
+  try {
+    const { workflowId, hookSecret } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(workflowId) || !hookSecret) {
+      return res.status(404).json({ error: 'Webhook endpoint not found.' });
+    }
+
+    const wf = await Workflow.findById(workflowId);
+    if (!wf || !wf.enabled) {
+      return res.status(404).json({ error: 'Workflow not found or disabled.' });
+    }
+
+    const expectedSecret = String(
+      wf.triggerConfig?.hookSecret ||
+        wf.nodes.find((n) => n.type === 'trigger_inbound_webhook')?.config?.hookSecret ||
+        ''
+    );
+    if (!expectedSecret) {
+      return res.status(403).json({ error: 'Inbound webhook secret not configured.' });
+    }
+
+    const a = Buffer.from(expectedSecret, 'utf8');
+    const b = Buffer.from(String(hookSecret), 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(401).json({ error: 'Invalid webhook secret.' });
+    }
+
+    const rawPhone = String(req.body?.phone || req.body?.mobile || req.body?.to || '').trim();
+    const cleanPhone = rawPhone ? normalizeE164Phone(rawPhone) || rawPhone : '';
+    let customer = cleanPhone
+      ? await Customer.findOne({ tenantId: wf.tenantId, phone: cleanPhone, isDeleted: { $ne: true } })
+      : null;
+
+    if (!customer && cleanPhone) {
+      customer = await Customer.create({
+        tenantId: wf.tenantId,
+        phone: cleanPhone,
+        name: String(req.body?.name || req.body?.customerName || 'Webhook Lead').trim(),
+        email: req.body?.email ? String(req.body.email).trim() : undefined,
+        optInStatus: 'opted_in',
+        sourceChannel: 'api_webhook',
+      });
+    } else if (!customer) {
+      customer = await Customer.findOne({ tenantId: wf.tenantId, isDeleted: { $ne: true } });
+    }
+
+    if (!customer) {
+      return res.status(400).json({ error: 'Provide a phone field in webhook JSON payload to enroll contact.' });
+    }
+
+    const enrollResult = await enrollContactsInWorkflow(
+      wf.tenantId.toString(),
+      wf._id.toString(),
+      [customer._id.toString()],
+      {
+        triggerEvent: 'inbound_webhook',
+        variables: {
+          webhookBody: req.body || {},
+          webhookHeaders: { contentType: req.headers['content-type'] || '' },
+        },
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      workflowId: wf._id.toString(),
+      enrolledCount: enrollResult.enrolledCount,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Inbound webhook trigger failed.' });
+  }
+});
+
 router.use(requireAuth);
 
 const VALID_VERTICALS = ['dental', 'salon', 'developer_os', 'broker_os'] as const;
@@ -585,10 +672,13 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
       'ctwa_lead';
     const resolvedTriggerConfig =
       triggerConfig && typeof triggerConfig === 'object'
-        ? triggerConfig
+        ? { ...triggerConfig }
         : triggerNode?.config && typeof triggerNode.config === 'object'
-        ? triggerNode.config
-        : undefined;
+        ? { ...triggerNode.config }
+        : {};
+    if (inferredTrigger === 'trigger_inbound_webhook' && !resolvedTriggerConfig.hookSecret) {
+      resolvedTriggerConfig.hookSecret = crypto.randomBytes(16).toString('hex');
+    }
 
     const workflow = await Workflow.create({
       tenantId: new mongoose.Types.ObjectId(tenantId),
@@ -628,10 +718,13 @@ router.put('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Reque
       triggerNode?.type;
     const resolvedTriggerConfig =
       triggerConfig && typeof triggerConfig === 'object'
-        ? triggerConfig
+        ? { ...triggerConfig }
         : triggerNode?.config && typeof triggerNode.config === 'object'
-        ? triggerNode.config
-        : undefined;
+        ? { ...triggerNode.config }
+        : {};
+    if (inferredTrigger === 'trigger_inbound_webhook' && !resolvedTriggerConfig.hookSecret) {
+      resolvedTriggerConfig.hookSecret = crypto.randomBytes(16).toString('hex');
+    }
 
     if (enabled === true) {
       const existing = await Workflow.findOne({
@@ -658,7 +751,7 @@ router.put('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Reque
           ...(description !== undefined && { description }),
           ...(enabled !== undefined && { enabled: Boolean(enabled) }),
           ...(inferredTrigger && { triggerType: inferredTrigger }),
-          ...(resolvedTriggerConfig && { triggerConfig: resolvedTriggerConfig }),
+          ...(Object.keys(resolvedTriggerConfig).length > 0 ? { triggerConfig: resolvedTriggerConfig } : {}),
           ...(sanitizedNodes && { nodes: sanitizedNodes }),
           ...(edges && { edges })
         }

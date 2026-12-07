@@ -46,7 +46,12 @@ import {
   X,
 } from 'lucide-react';
 import { MetaTemplate, TabType, Tenant } from '@/types';
-import { apiClient } from '@/lib/api';
+import { apiClient, getAuthToken } from '@/lib/api';
+import {
+  SmartSegmentBuilder,
+  SmartSegmentRuleSet,
+  CustomAttributeDefinition,
+} from '@/components/shared/SmartSegmentBuilder';
 import { TahoeSwitch, TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -870,9 +875,21 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   } | null>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
 
-  // Safety Pacing & Schedule
+  // Safety Pacing, Frequency Cap, A/B Split, Voice Mode & Schedule
   const [pacingRate, setPacingRate] = useState<number>(80);
   const [quietHoursEnabled, setQuietHoursEnabled] = useState<boolean>(true);
+  const [channelMode, setChannelMode] = useState<'whatsapp' | 'ai_voice_broadcast'>('whatsapp');
+  const [voiceScript, setVoiceScript] = useState<string>('');
+  const [frequencyCapHours, setFrequencyCapHours] = useState<number>(0);
+  const [campaignTimezone, setCampaignTimezone] = useState<string>('Asia/Kolkata');
+  const [abTestEnabled, setAbTestEnabled] = useState<boolean>(false);
+  const [abSplitPercent, setAbSplitPercent] = useState<number>(50);
+  const [abVariantBTemplate, setAbVariantBTemplate] = useState<string>('');
+  const [abMetric, setAbMetric] = useState<'read_rate' | 'reply_rate' | 'click_rate'>('reply_rate');
+  const [csvColumns, setCsvColumns] = useState<string[]>([]);
+  const [csvVariableMap, setCsvVariableMap] = useState<Record<string, string>>({});
+  const [dynamicSegment, setDynamicSegment] = useState<SmartSegmentRuleSet>({ logic: 'AND', conditions: [] });
+  const [customAttributes, setCustomAttributes] = useState<CustomAttributeDefinition[]>([]);
   const [scheduleType, setScheduleType] = useState<'immediate' | 'later'>('immediate');
   const [scheduledDate, setScheduledDate] = useState<string>(() => getDefaultScheduleSlot().date);
   const [scheduledTime, setScheduledTime] = useState<string>(() => getDefaultScheduleSlot().time);
@@ -937,6 +954,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       pushNotice(extractErrorMessage(err, 'Unable to load approved templates'), 'error');
     }
   }, [tenant, pushNotice]);
+
+  useEffect(() => {
+    if (!tenant?.id) return;
+    apiClient<{ attributes?: CustomAttributeDefinition[] }>(`/api/customers/attributes?tenantId=${tenant.id}`)
+      .then((res) => setCustomAttributes(Array.isArray(res?.attributes) ? res.attributes : []))
+      .catch(() => setCustomAttributes([]));
+  }, [tenant?.id]);
 
   const fetchTags = useCallback(async () => {
     if (!tenant) return;
@@ -1178,6 +1202,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
                       ? parsedInactiveDays
                       : undefined,
+                  ...(dynamicSegment.conditions.length > 0 ? { dynamicRules: dynamicSegment } : {}),
                 },
           ...(csvRecipients.length > 0 ? { csvRecipients } : {}),
         };
@@ -1222,6 +1247,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     targetInactiveDays,
     targetCustomerIds,
     csvRecipients,
+    dynamicSegment,
     pushNotice,
   ]);
 
@@ -1698,8 +1724,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setPropertyTags([]);
     setBudgetTier('');
     setCsvRecipients([]);
+    setCsvColumns([]);
+    setCsvVariableMap({});
     setCsvFileName(null);
     setCsvParseMeta(null);
+    setDynamicSegment({ logic: 'AND', conditions: [] });
+    setChannelMode('whatsapp');
+    setVoiceScript('');
+    setFrequencyCapHours(0);
+    setAbTestEnabled(false);
+    setAbVariantBTemplate('');
     if (csvInputRef.current) csvInputRef.current.value = '';
     setPacingRate(80);
     setQuietHoursEnabled(true);
@@ -1789,8 +1823,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setScheduledTime(slot.time);
 
     setCsvRecipients([]);
+    setCsvColumns([]);
+    setCsvVariableMap({});
     setCsvFileName(null);
     setCsvParseMeta(null);
+    setDynamicSegment({ logic: 'AND', conditions: [] });
+    setChannelMode('whatsapp');
+    setVoiceScript('');
+    setFrequencyCapHours(0);
+    setAbTestEnabled(false);
+    setAbVariantBTemplate('');
     if (csvInputRef.current) csvInputRef.current.value = '';
     setAudienceCount(null);
     setOptOutExcluded(0);
@@ -1818,6 +1860,12 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       }
 
       const parsed = parseBroadcastCsv(text);
+      const firstHeaderLine = text.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+      const parsedHeaders = firstHeaderLine
+        .split(',')
+        .map((h) => h.replace(/^"|"$/g, '').trim())
+        .filter(Boolean);
+      setCsvColumns(parsedHeaders);
       setCsvRecipients(parsed.recipients);
       setCsvParseMeta({
         totalDataRows: parsed.totalDataRows,
@@ -1955,10 +2003,27 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
                       ? parsedInactiveDays
                       : undefined,
+                  ...(dynamicSegment.conditions.length > 0 ? { dynamicRules: dynamicSegment } : {}),
                 },
           csvRecipients: csvRecipients.length > 0 ? csvRecipients : undefined,
+          ...(Object.keys(csvVariableMap).length > 0 ? { csvVariableMap } : {}),
+          channelMode,
+          ...(channelMode === 'ai_voice_broadcast' && voiceScript.trim()
+            ? { voiceScript: voiceScript.trim() }
+            : {}),
+          ...(frequencyCapHours > 0 ? { frequencyCapHours } : {}),
+          ...(abTestEnabled && abVariantBTemplate
+            ? {
+                abTest: {
+                  enabled: true,
+                  splitPercent: abSplitPercent,
+                  variantBTemplateName: abVariantBTemplate,
+                  metric: abMetric,
+                },
+              }
+            : {}),
           scheduledAt: scheduledDateObj.toISOString(),
-          timezone: 'Asia/Kolkata',
+          timezone: campaignTimezone || 'Asia/Kolkata',
           ...(retargetMeta ? { retargetFromCampaignId: retargetMeta.campaignId, retargetSegment: retargetMeta.segmentKey } : {}),
         }),
       });
@@ -2154,9 +2219,34 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     [filteredAuditRecipients, auditPage]
   );
 
-  // Export Audit CSV (strict RFC-4180 quoting)
-  const handleExportAuditCsv = () => {
+  // Export Audit CSV (prefers server /api/campaigns/:id/audit/csv, with local fallback)
+  const handleExportAuditCsv = async () => {
     if (!selectedCampaignForAnalytics) return;
+    const safeFileName = (selectedCampaignForAnalytics.name || 'broadcast')
+      .replace(/[^a-z0-9-_]+/gi, '_')
+      .toLowerCase();
+    try {
+      const token = await getAuthToken();
+      const res = await fetch(`/api/campaigns/${encodeURIComponent(selectedCampaignForAnalytics._id)}/audit/csv`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        const csvText = await res.text();
+        const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${safeFileName}_delivery_audit.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        pushNotice('Exported server delivery audit CSV', 'success');
+        return;
+      }
+    } catch {
+      // fallback to client CSV below
+    }
     const rows = filteredAuditRecipients;
     const lines = [
       ['Phone', 'Status', 'Timestamp', 'Error'].map(escapeCsvCell).join(','),
@@ -2175,9 +2265,6 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const safeFileName = (selectedCampaignForAnalytics.name || 'broadcast')
-      .replace(/[^a-z0-9-_]+/gi, '_')
-      .toLowerCase();
     link.href = url;
     link.download = `${safeFileName}_delivery_audit.csv`;
     document.body.appendChild(link);
@@ -2355,8 +2442,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         </TahoeAnchoredPopover>
 
         {/* ── CLASSIC NON-STICKY TOP ACTION HEADER ── */}
-        <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
-          <div className="min-w-0 flex items-center gap-2.5">
+        <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="min-w-[min(100%,280px)] flex-1 flex items-center gap-2.5">
             {viewMode === 'composer' && (
               <button
                 type="button"
@@ -2381,7 +2468,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           </div>
 
           {/* Trailing Header Controls */}
-          <div className="flex items-center flex-wrap gap-2 shrink-0">
+          <div className="flex items-center flex-wrap gap-2 max-w-full">
             <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button
                 type="button"
@@ -2400,9 +2487,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             </RoleGuard>
 
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-              <div className="px-2.5 py-1 rounded-xl salon-tahoe-control-pill flex items-center gap-2 shrink-0">
+              <div className="px-2.5 py-1 rounded-xl salon-tahoe-control-pill flex items-center gap-2 max-w-full">
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <span className="text-[11.5px] font-medium text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                <span className="text-[11.5px] font-medium text-slate-700 dark:text-zinc-200 whitespace-normal sm:whitespace-nowrap">
                   Require Admin Approval for Agent Campaigns
                 </span>
                 <TahoeSwitch
@@ -2486,7 +2573,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           /* ══════════════════════════════════════════════════════════════════
              VIEW MODE 1: CAMPAIGN PIPELINE & OBSERVABILITY
              ══════════════════════════════════════════════════════════════════ */
-          <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-3 pb-3 sm:pb-4">
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-3 pb-24 lg:pb-4">
             {/* Collapsible Real-Data 4-Card KPI Strip (pb-3 inside SalonKpiStrip keeps exact 12px rhythm) */}
             <SalonKpiStrip visible={showKpiWidgets} columns={4}>
               <SalonKpiCard
@@ -3866,7 +3953,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           /* ══════════════════════════════════════════════════════════════════
              VIEW MODE 2: @CONTAINER SPLIT-PANE BROADCAST CAMPAIGN STUDIO
              ══════════════════════════════════════════════════════════════════ */
-          <div className="flex-1 min-h-0 overflow-y-auto @[920px]:overflow-hidden px-3 sm:px-5 py-3">
+          <div className="flex-1 min-h-0 overflow-y-auto @[920px]:overflow-hidden px-3 sm:px-5 pt-3 pb-24 lg:pb-3">
             <div className="min-h-full @[920px]:h-full min-h-0 grid grid-cols-1 @[920px]:grid-cols-[1.15fr_390px] gap-3">
               {/* ── LEFT PANE: COMPOSER & ADAPTIVE TARGETING ── */}
               <form
@@ -4047,6 +4134,35 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           return null;
                         })()}
                       </div>
+                    )}
+                  </div>
+
+                  {/* Delivery Channel Mode: WhatsApp Template vs AI Voice Broadcast */}
+                  <div className="space-y-2.5 pt-2">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 block">
+                      Broadcast Delivery Mode
+                    </span>
+                    <SalonSegmentedControl<'whatsapp' | 'ai_voice_broadcast'>
+                      layoutId="broadcast-channel-mode"
+                      ariaLabel="Broadcast channel mode"
+                      compact={false}
+                      equalWidth={true}
+                      className="w-full"
+                      value={channelMode}
+                      onChange={setChannelMode}
+                      options={[
+                        { value: 'whatsapp', label: 'WhatsApp Template' },
+                        { value: 'ai_voice_broadcast', label: 'AI Voice Broadcast' },
+                      ]}
+                    />
+                    {channelMode === 'ai_voice_broadcast' && (
+                      <textarea
+                        rows={2}
+                        value={voiceScript}
+                        onChange={(e) => setVoiceScript(e.target.value)}
+                        placeholder="Enter AI Voice call script (uses {{name}} or {{first_name}})..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                      />
                     )}
                   </div>
 
@@ -4307,6 +4423,41 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                       recipients in CSV
                                     </div>
                                   )}
+                                </div>
+                              )}
+                              {csvColumns.length > 0 && detectedVariableIndices.length > 0 && (
+                                <div className="p-2.5 rounded-xl bg-white/85 dark:bg-[#14161c] border border-slate-200/75 dark:border-white/10 space-y-2">
+                                  <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-100 block">
+                                    Map CSV Columns to Template Variables
+                                  </span>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {detectedVariableIndices.map((varIdx) => (
+                                      <div key={varIdx} className="space-y-1">
+                                        <label className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                          Variable {`{{${varIdx}}}`}
+                                        </label>
+                                        <SalonSelect
+                                          value={csvVariableMap[String(varIdx)] || ''}
+                                          onValueChange={(val) =>
+                                            setCsvVariableMap((prev) => {
+                                              const next = { ...prev };
+                                              if (val) next[String(varIdx)] = val;
+                                              else delete next[String(varIdx)];
+                                              return next;
+                                            })
+                                          }
+                                          className={SELECT_CLASS}
+                                        >
+                                          <option value="">Use Step 2 Mapping</option>
+                                          {csvColumns.map((col) => (
+                                            <option key={col} value={col}>
+                                              CSV: {col}
+                                            </option>
+                                          ))}
+                                        </SalonSelect>
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -4619,6 +4770,120 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    {/* Frequency Cap, Timezone & A/B Split Testing */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="flex flex-col justify-end">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                          Frequency Cap
+                        </label>
+                        <SalonSelect
+                          value={String(frequencyCapHours)}
+                          onValueChange={(val) => setFrequencyCapHours(Number(val) || 0)}
+                          hoverHighlightTone="default"
+                          aria-label="Frequency cap"
+                          className={SELECT_CLASS}
+                        >
+                          <option value="0">No Cap</option>
+                          <option value="24">Max 1 / 24 Hours</option>
+                          <option value="48">Max 1 / 48 Hours</option>
+                          <option value="72">Max 1 / 72 Hours</option>
+                          <option value="168">Max 1 / 7 Days</option>
+                        </SalonSelect>
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                          Schedule Timezone
+                        </label>
+                        <SalonSelect
+                          value={campaignTimezone}
+                          onValueChange={setCampaignTimezone}
+                          hoverHighlightTone="default"
+                          aria-label="Campaign timezone"
+                          className={SELECT_CLASS}
+                        >
+                          <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                          <option value="UTC">UTC</option>
+                          <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                          <option value="Europe/London">Europe/London</option>
+                          <option value="America/New_York">America/New_York</option>
+                        </SalonSelect>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                          A/B Split Testing
+                        </span>
+                        <TahoeSwitch
+                          checked={abTestEnabled}
+                          onChange={setAbTestEnabled}
+                          label="Enable A/B split testing"
+                          size="mini"
+                          accent="teal"
+                        />
+                      </div>
+                      {abTestEnabled && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                              Variant A Share ({abSplitPercent}%)
+                            </label>
+                            <SalonSelect
+                              value={String(abSplitPercent)}
+                              onValueChange={(v) => setAbSplitPercent(Number(v) || 50)}
+                              className={SELECT_CLASS}
+                            >
+                              <option value="20">20% A / 80% B</option>
+                              <option value="50">50% A / 50% B</option>
+                              <option value="80">80% A / 20% B</option>
+                            </SalonSelect>
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                              Variant B Template
+                            </label>
+                            <SalonSelect
+                              value={abVariantBTemplate}
+                              onValueChange={setAbVariantBTemplate}
+                              className={SELECT_CLASS}
+                            >
+                              <option value="">Select Variant B...</option>
+                              {templates.map((t) => (
+                                <option key={t._id} value={t.name}>
+                                  {t.displayName || t.name}
+                                </option>
+                              ))}
+                            </SalonSelect>
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                              Winning Metric
+                            </label>
+                            <SalonSelect
+                              value={abMetric}
+                              onValueChange={(v) => setAbMetric(v as 'read_rate' | 'reply_rate' | 'click_rate')}
+                              className={SELECT_CLASS}
+                            >
+                              <option value="reply_rate">Reply Rate</option>
+                              <option value="read_rate">Read Rate</option>
+                              <option value="click_rate">Click Rate</option>
+                            </SalonSelect>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {tenant && (
+                      <SmartSegmentBuilder
+                        tenantId={tenant.id}
+                        value={dynamicSegment}
+                        onChange={setDynamicSegment}
+                        attributes={customAttributes}
+                        compact
+                      />
+                    )}
 
                     {/* Scheduling Mode Segmented Control */}
                     <div className="space-y-2.5">

@@ -27,6 +27,7 @@ export interface IWorkflowTriggerConfig {
   tagFilter?: string;
   lastWeeklyRunSlot?: string;
   customEventKey?: string;
+  hookSecret?: string;
 }
 
 export interface IWorkflow extends Document {
@@ -90,7 +91,8 @@ const WorkflowSchema = new Schema<IWorkflow>({
     broadcastGroupId: { type: String, trim: true },
     tagFilter: { type: String, trim: true },
     lastWeeklyRunSlot: { type: String, trim: true },
-    customEventKey: { type: String, trim: true }
+    customEventKey: { type: String, trim: true },
+    hookSecret: { type: String, trim: true }
   },
   nodes: [WorkflowNodeSchema],
   edges: [WorkflowEdgeSchema],

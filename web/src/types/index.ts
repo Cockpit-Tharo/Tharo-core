@@ -60,7 +60,10 @@ export interface Customer {
   chatQueue?: string;
   slaBreached?: boolean;
   needsReply?: boolean;
-  sourceChannel?: 'whatsapp' | 'instagram' | '99acres' | 'magicbricks' | 'housing' | 'google_ads' | 'meta_ads' | 'manual';
+  snoozedUntil?: string;
+  snoozeReason?: string;
+  ctwaFreeEntryPointExpiresAt?: string;
+  sourceChannel?: 'whatsapp' | 'instagram' | 'web' | 'web_widget' | '99acres' | 'magicbricks' | 'housing' | 'google_ads' | 'meta_ads' | 'manual';
   instagramScopedId?: string;
   cxRisk?: {
     flagged: boolean;
@@ -120,9 +123,15 @@ export interface Message {
   senderType: 'customer' | 'agent' | 'ai' | 'bot' | 'system' | 'coex_mobile_app';
   direction: 'inbound' | 'outbound';
   isInternalNote: boolean;
-  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'template' | 'interactive' | 'button';
-  status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
+  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction' | 'contacts' | 'sticker';
+  status: 'received' | 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
   content: string;
+  location?: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+  };
   transcription?: string;
   mediaUrl?: string;
   mimeType?: string;
@@ -182,15 +191,24 @@ export interface WhatsAppGroup {
 }
 
 export interface TemplateComponent {
-  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS';
+  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS' | 'CAROUSEL' | 'LIMITED_TIME_OFFER';
   format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION';
   text?: string;
-  buttons?: {
-    type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
+  add_security_recommendation?: boolean;
+  code_expiration_minutes?: number;
+  limited_time_offer?: {
     text: string;
+    has_expiration?: boolean;
+  };
+  cards?: Array<{ components: Array<Record<string, unknown>> }>;
+  buttons?: {
+    type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE' | 'FLOW' | 'CATALOG' | 'MPM';
+    text?: string;
     url?: string;
     phone_number?: string;
     example?: string[];
+    flow_id?: string;
+    flow_action?: string;
   }[];
 }
 
@@ -226,7 +244,7 @@ export interface MetaTemplate {
   categoryWarning?: string;
   metaSubmissionStatus?: 'not_submitted' | 'scheduled' | 'submitted' | 'approved' | 'rejected' | 'reclassified';
   metaSubmissionError?: string;
-  qualityScore?: 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+  qualityScore?: 'GREEN' | 'YELLOW' | 'RED' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
   rejectionReason?: string;
   syncedAt?: string;
 }

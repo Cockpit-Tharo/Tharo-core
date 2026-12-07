@@ -95,13 +95,14 @@ interface PipoActionPreviewCardProps {
   executionResults?: PipoExecutedStepResult[];
   isExecuting?: boolean;
   undoingStepToken?: string | null;
+  vertical?: string;
   onConfirm: (enabledStepIds: string[], inlineOverrides: Record<string, Record<string, string>>) => void;
   onCancel: () => void;
   onUndoStep: (undoToken: string, stepId: string) => void;
   onNavigateSubTab?: (subTab: string) => void;
 }
 
-const TAB_LABELS: Record<string, string> = {
+const BROKER_TAB_LABELS: Record<string, string> = {
   dashboard: 'Cockpit',
   leads: 'Clients',
   clients: 'Clients',
@@ -116,12 +117,35 @@ const TAB_LABELS: Record<string, string> = {
   growth: 'Growth & Portals'
 };
 
+const SALON_TAB_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard',
+  schedule: 'Schedule',
+  waitlist: 'Waitlist',
+  clients: 'Clients',
+  loyalty: 'Loyalty & Packages',
+  forms: 'Digital Forms',
+  services: 'Service Menu',
+  pos: 'Point of Sale',
+  invoices: 'Invoices',
+  expenses: 'Expenses',
+  staff: 'Staff & Shifts',
+  payroll: 'Payroll',
+  inventory: 'Inventory'
+};
+
+function getTabLabel(subTab: string, vertical?: string): string {
+  const v = String(vertical || '').toLowerCase();
+  if (v === 'salon') return SALON_TAB_LABELS[subTab] || subTab;
+  return BROKER_TAB_LABELS[subTab] || SALON_TAB_LABELS[subTab] || subTab;
+}
+
 export const PipoActionPreviewCard: React.FC<PipoActionPreviewCardProps> = ({
   stagedAction,
   status,
   executionResults,
   isExecuting = false,
   undoingStepToken = null,
+  vertical,
   onConfirm,
   onCancel,
   onUndoStep,
@@ -294,7 +318,7 @@ export const PipoActionPreviewCard: React.FC<PipoActionPreviewCardProps> = ({
                     onClick={() => onNavigateSubTab(step.deepLinkTab!)}
                     className="ml-4 text-[10.5px] font-medium text-[#008069] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <span>Open in {TAB_LABELS[step.deepLinkTab] || step.deepLinkTab}</span>
+                    <span>Open in {getTabLabel(step.deepLinkTab, vertical)}</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </button>
                 )}
@@ -596,8 +620,9 @@ export const PipoDisambiguationCard: React.FC<{
 
 export const PipoFactualCardsList: React.FC<{
   cards: PipoFactualCard[];
+  vertical?: string;
   onNavigateSubTab?: (subTab: string) => void;
-}> = ({ cards, onNavigateSubTab }) => (
+}> = ({ cards, vertical, onNavigateSubTab }) => (
   <div className="space-y-2 pt-1">
     {cards.map((card, idx) => (
       <div
@@ -642,7 +667,7 @@ export const PipoFactualCardsList: React.FC<{
             onClick={() => onNavigateSubTab(card.deepLinkTab!)}
             className="text-[10.5px] font-medium text-[#008069] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <span>Open {TAB_LABELS[card.deepLinkTab] || card.deepLinkTab}</span>
+            <span>Open {getTabLabel(card.deepLinkTab, vertical)}</span>
             <ExternalLink className="w-2.5 h-2.5" />
           </button>
         )}

@@ -31,6 +31,7 @@ import { BrokerOSHubView } from '@/components/real_estate/broker/BrokerOSHubView
 import { PipoAIDrawer } from '@/components/pipo/PipoAIDrawer';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
+import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
 import { PersonalProfileModal, SettingsModal, SettingsSectionId } from '@/components/profile/UserProfileModal';
 import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
@@ -97,6 +98,7 @@ function HomeContent() {
   const [brokerSubTab, setBrokerSubTab] = useState<string>('dashboard');
   const [realEstateSubTab, setRealEstateSubTab] = useState<string>('dashboard');
   const [tenant, setTenant] = useState<Tenant | null>(null);
+  useTenantRealtimeEvents(tenant?.id);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
   const [broadcastDraft, setBroadcastDraft] = useState<any>(null);
@@ -403,6 +405,17 @@ function HomeContent() {
           priority: 'high',
           actionTab: 'chats',
         });
+      } else if (detail.eventName === 'channel:quality_updated') {
+        const d = detail.data || {};
+        if (d.qualityRating === 'RED' || d.status === 'RESTRICTED' || d.status === 'PAYMENT_ISSUE') {
+          pushNotification({
+            type: 'system',
+            title: `WhatsApp Channel Alert (${d.qualityRating || d.status})`,
+            body: `${d.displayPhoneNumber || 'Channel'} reported ${d.qualityRating || d.status}. Check Meta Health & Billing.`,
+            priority: 'urgent',
+            actionTab: 'connectors',
+          });
+        }
       }
     };
     window.addEventListener('tharo:realtime', onRealtimeAlert);

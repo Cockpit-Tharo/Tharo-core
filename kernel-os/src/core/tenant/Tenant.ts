@@ -229,6 +229,73 @@ export interface ITenant extends Document {
     };
   };
 
+  ecosystemConnectors?: {
+    googleSheets?: {
+      enabled: boolean;
+      spreadsheetId?: string;
+      sheetName?: string;
+      serviceAccountEmail?: string;
+      privateKeyEnc?: string;
+      webhookUrl?: string;
+      lastSyncedAt?: Date;
+    };
+    metaCatalog?: {
+      enabled: boolean;
+      catalogId?: string;
+      itemCount?: number;
+      lastSyncedAt?: Date;
+    };
+    tally?: {
+      enabled: boolean;
+      companyName?: string;
+      gstin?: string;
+    };
+    googleCalendar?: {
+      enabled: boolean;
+      calendarId?: string;
+    };
+    googleReviews?: {
+      enabled: boolean;
+      placeId?: string;
+      reviewUrl?: string;
+    };
+    zapierPabbly?: {
+      enabled: boolean;
+      inboundHookUrl?: string;
+    };
+    shopify?: {
+      optInEnabled: boolean;
+      shopDomain?: string;
+      accessTokenEnc?: string;
+    };
+    woocommerce?: {
+      optInEnabled: boolean;
+      storeUrl?: string;
+      consumerKeyEnc?: string;
+      consumerSecretEnc?: string;
+    };
+  };
+
+  metaBillingStats?: {
+    savedInr: number;
+    freeServiceConversations: number;
+    ctwaFreeConversations: number;
+    attributedRevenueInr: number;
+    paymentsCollectedCount: number;
+    bookingsConvertedCount: number;
+    updatedAt?: Date;
+  };
+
+  securityPolicy?: {
+    allowedCidrs: string[];
+    enforceIpAllowlist: boolean;
+    ssoProvider: 'none' | 'oidc' | 'saml';
+    ssoIssuerUrl?: string;
+    ssoClientId?: string;
+    ssoEntityId?: string;
+    ssoEnforced?: boolean;
+  };
+
   // Pipo AI Silent Voice Copilot Quota & Usage (Legacy mirror kept synced)
   pipoUsage?: {
     tasksUsed: number;
@@ -244,6 +311,17 @@ export interface ITenant extends Document {
     usedThisCycle: number;
     lifetimeUsed: number;
     cycleResetAt: Date;
+    /** When true, each branch (e.g. Salon A / B / C) debits strictly from its own allocated sub-wallet */
+    branchAllocationEnabled?: boolean;
+    branchAllocations?: Array<{
+      branchId: string;
+      branchName?: string;
+      balance: number;
+      allocatedTotal: number;
+      usedThisCycle: number;
+      lifetimeUsed: number;
+      updatedAt?: Date;
+    }>;
   };
 
   // Wallet 2: Separate India Cloud Calling + Call AI Wallet (Unlocked on Plivo DID)
@@ -550,6 +628,70 @@ const TenantSchema = new Schema<ITenant>({
       payeeName: { type: String, trim: true }
     }
   },
+  ecosystemConnectors: {
+    googleSheets: {
+      enabled: { type: Boolean, default: false },
+      spreadsheetId: { type: String, trim: true },
+      sheetName: { type: String, trim: true, default: 'Leads' },
+      serviceAccountEmail: { type: String, trim: true },
+      privateKeyEnc: { type: String },
+      webhookUrl: { type: String, trim: true },
+      lastSyncedAt: { type: Date }
+    },
+    metaCatalog: {
+      enabled: { type: Boolean, default: false },
+      catalogId: { type: String, trim: true },
+      itemCount: { type: Number, default: 0 },
+      lastSyncedAt: { type: Date }
+    },
+    tally: {
+      enabled: { type: Boolean, default: false },
+      companyName: { type: String, trim: true },
+      gstin: { type: String, trim: true }
+    },
+    googleCalendar: {
+      enabled: { type: Boolean, default: false },
+      calendarId: { type: String, trim: true }
+    },
+    googleReviews: {
+      enabled: { type: Boolean, default: false },
+      placeId: { type: String, trim: true },
+      reviewUrl: { type: String, trim: true }
+    },
+    zapierPabbly: {
+      enabled: { type: Boolean, default: false },
+      inboundHookUrl: { type: String, trim: true }
+    },
+    shopify: {
+      optInEnabled: { type: Boolean, default: false },
+      shopDomain: { type: String, trim: true },
+      accessTokenEnc: { type: String }
+    },
+    woocommerce: {
+      optInEnabled: { type: Boolean, default: false },
+      storeUrl: { type: String, trim: true },
+      consumerKeyEnc: { type: String },
+      consumerSecretEnc: { type: String }
+    }
+  },
+  metaBillingStats: {
+    savedInr: { type: Number, default: 0 },
+    freeServiceConversations: { type: Number, default: 0 },
+    ctwaFreeConversations: { type: Number, default: 0 },
+    attributedRevenueInr: { type: Number, default: 0 },
+    paymentsCollectedCount: { type: Number, default: 0 },
+    bookingsConvertedCount: { type: Number, default: 0 },
+    updatedAt: { type: Date }
+  },
+  securityPolicy: {
+    allowedCidrs: { type: [String], default: [] },
+    enforceIpAllowlist: { type: Boolean, default: false },
+    ssoProvider: { type: String, enum: ['none', 'oidc', 'saml'], default: 'none' },
+    ssoIssuerUrl: { type: String, trim: true },
+    ssoClientId: { type: String, trim: true },
+    ssoEntityId: { type: String, trim: true },
+    ssoEnforced: { type: Boolean, default: false }
+  },
   pipoUsage: {
     tasksUsed: { type: Number, default: 0 },
     quota: { type: Number, default: 1000 }
@@ -565,7 +707,19 @@ const TenantSchema = new Schema<ITenant>({
     topUpBalance: { type: Number, default: 0 },
     usedThisCycle: { type: Number, default: 0 },
     lifetimeUsed: { type: Number, default: 0 },
-    cycleResetAt: { type: Date, default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+    cycleResetAt: { type: Date, default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+    branchAllocationEnabled: { type: Boolean, default: false },
+    branchAllocations: [
+      {
+        branchId: { type: String, required: true, trim: true },
+        branchName: { type: String, trim: true },
+        balance: { type: Number, default: 0, min: 0 },
+        allocatedTotal: { type: Number, default: 0, min: 0 },
+        usedThisCycle: { type: Number, default: 0, min: 0 },
+        lifetimeUsed: { type: Number, default: 0, min: 0 },
+        updatedAt: { type: Date, default: Date.now }
+      }
+    ]
   },
   callingCredits: {
     didActive: { type: Boolean, default: false },

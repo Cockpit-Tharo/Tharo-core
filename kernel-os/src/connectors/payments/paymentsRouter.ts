@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
 import { paymentLinkLimiter } from '../../core/resilience/rateLimiter';
 import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
+import { onPaymentConfirmed } from '../../core/billing/zeroGlueLoopService';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import {
   createRazorpayPaymentLink,
@@ -474,7 +475,26 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
-    const result = await processRazorpayWebhook(req.body);
+    const result: any = await processRazorpayWebhook(req.body);
+    if (result && !result.ignored) {
+      const linkEntity = req.body?.payload?.payment_link?.entity;
+      const payEntity = req.body?.payload?.payment?.entity;
+      const notes = linkEntity?.notes || payEntity?.notes || {};
+      const amountInr = Number(result.amount || (linkEntity?.amount_paid || payEntity?.amount || 0) / 100);
+      const tId = String(notes.tenantId || result.tenantId || '').trim();
+      if (tId && amountInr > 0) {
+        void onPaymentConfirmed({
+          tenantId: tId,
+          customerId: notes.customerId ? String(notes.customerId) : undefined,
+          amountInr,
+          paymentRef: String(payEntity?.id || linkEntity?.id || `rzp_${Date.now()}`),
+          provider: 'razorpay',
+          bookingId: notes.bookingId ? String(notes.bookingId) : undefined,
+          invoiceId: notes.invoiceId ? String(notes.invoiceId) : undefined,
+          skipWhatsAppReceipt: true,
+        }).catch(() => {});
+      }
+    }
     return res.status(200).json(result);
   } catch (err: any) {
     console.error('[Razorpay Webhook Error]:', err.message);
@@ -570,7 +590,26 @@ router.post('/stripe/webhook', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
-    const result = await processStripeWebhook(req.body);
+    const result: any = await processStripeWebhook(req.body);
+    if (result && !result.ignored) {
+      const sessionObj = req.body?.data?.object;
+      const md = sessionObj?.metadata || {};
+      const amountInr = Number(result.amount || (sessionObj?.amount_total || sessionObj?.amount || 0) / 100);
+      const tId = String(md.tenantId || result.tenantId || '').trim();
+      if (tId && amountInr > 0) {
+        void onPaymentConfirmed({
+          tenantId: tId,
+          customerId: md.customerId ? String(md.customerId) : undefined,
+          amountInr,
+          paymentRef: String(sessionObj?.id || `str_${Date.now()}`),
+          provider: 'stripe',
+          bookingId: md.bookingId ? String(md.bookingId) : undefined,
+          invoiceId: md.invoiceId ? String(md.invoiceId) : undefined,
+          currency: String(sessionObj?.currency || 'INR').toUpperCase(),
+          skipWhatsAppReceipt: true,
+        }).catch(() => {});
+      }
+    }
     return res.status(200).json(result);
   } catch (err: any) {
     console.error('[Stripe Webhook Error]:', err.message);
@@ -823,9 +862,36 @@ router.post('/cashfree/webhook', async (req: Request, res: Response) => {
     void processCashfreeWebhook(req.body, {
       verifiedTenantId: candidateTenantId,
       idempotencyKey,
-    }).catch((err: any) => {
-      console.error('[Cashfree Webhook Async Error]:', err.message);
-    });
+    })
+      .then((result: any) => {
+        if (!result || result.ignored || result.success === false) return;
+        const data = req.body?.data || {};
+        const tags = data?.link_notes || data?.order?.order_tags || {};
+        const tId = String(candidateTenantId || tags?.tenantId || '').trim();
+        const amountInr = Number(
+          result.amount || data?.link_amount_paid || data?.payment?.payment_amount || 0
+        );
+        if (tId && amountInr > 0) {
+          void onPaymentConfirmed({
+            tenantId: tId,
+            customerId: tags?.customerId ? String(tags.customerId) : undefined,
+            amountInr,
+            paymentRef: String(
+              result.paymentId || data?.payment?.cf_payment_id || data?.order?.order_id || `cf_${Date.now()}`
+            ),
+            provider: 'cashfree',
+            bookingId: result.confirmedBookingId
+              ? String(result.confirmedBookingId)
+              : tags?.bookingId
+              ? String(tags.bookingId)
+              : undefined,
+            skipWhatsAppReceipt: Boolean(result.pdfUrl),
+          }).catch(() => {});
+        }
+      })
+      .catch((err: any) => {
+        console.error('[Cashfree Webhook Async Error]:', err.message);
+      });
   } catch (err: any) {
     console.error('[Cashfree Webhook Error]:', err.message);
     if (!res.headersSent) {

@@ -12,7 +12,7 @@ export type MetaSubmissionStatus =
 
 export interface ITemplateInteractiveOption {
   index: number;
-  type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
+  type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE' | 'FLOW' | 'CATALOG' | 'MPM';
   label: string;
   actionId: string;
   url?: string;
@@ -20,11 +20,29 @@ export interface ITemplateInteractiveOption {
 }
 
 export interface ITemplateComponent {
-  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS';
+  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS' | 'CAROUSEL' | 'LIMITED_TIME_OFFER';
   format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION';
   text?: string;
-  example?: { header_handle?: string[]; body_text?: string[][] };
-  buttons?: { type: string; text: string; url?: string; phone_number?: string }[];
+  add_security_recommendation?: boolean;
+  code_expiration_minutes?: number;
+  limited_time_offer?: {
+    text: string;
+    has_expiration?: boolean;
+  };
+  cards?: Array<{
+    components: Array<Record<string, any>>;
+  }>;
+  example?: { header_handle?: string[]; body_text?: string[][]; header_text?: string[] };
+  buttons?: Array<{
+    type: string;
+    text?: string;
+    url?: string;
+    phone_number?: string;
+    example?: string[];
+    flow_id?: string;
+    flow_action?: string;
+    navigate_screen?: string;
+  }>;
 }
 
 export interface IMetaTemplate extends Document {
@@ -72,6 +90,7 @@ export interface IMetaTemplate extends Document {
   metaSubmittedAt?: Date;
   
   // Sync tracking
+  qualityScore?: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
   syncedAt: Date;
   rejectionReason?: string; // If status is REJECTED, Meta's reason
   
@@ -129,6 +148,11 @@ const MetaTemplateSchema = new Schema<IMetaTemplate>({
   metaSubmissionError: { type: String },
   metaSubmittedAt: { type: Date },
   
+  qualityScore: {
+    type: String,
+    enum: ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'],
+    default: 'UNKNOWN',
+  },
   syncedAt: { type: Date, default: Date.now },
   rejectionReason: { type: String }
 }, { timestamps: true });

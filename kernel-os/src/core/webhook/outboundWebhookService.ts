@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { OutboundWebhook } from '../dev/DeveloperCredential';
 import Tenant, { WebhookHttpMethod, WebhookPayloadFormat } from '../tenant/Tenant';
+import { isSafeExternalWebhookUrl, assertSafeWebhookDns } from '../automation/workflowValidator';
 
 export const SUBSCRIBABLE_WEBHOOK_EVENTS = [
   'message:new',
@@ -67,14 +68,8 @@ export function invalidateOutboundWebhookCache(tenantId: string) {
   webhookCache.delete(tenantId);
 }
 
-function isSafeWebhookUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    return true;
-  } catch {
-    return false;
-  }
+export function isSafeWebhookUrl(rawUrl: string): boolean {
+  return isSafeExternalWebhookUrl(rawUrl);
 }
 
 export function normalizeWebhookMethod(raw: unknown): WebhookHttpMethod {
@@ -262,6 +257,28 @@ async function deliverSingleWebhook(
   let ok = false;
   let attempts = 0;
 
+  if (!isSafeWebhookUrl(targetUrl)) {
+    const errMsg = 'Blocked unsafe or private webhook URL.';
+    await persistWebhookDeliveryStats(hook._id, tenantId, eventName, {
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      error: errMsg,
+    });
+    return { ok: false, durationMs: Date.now() - startedAt, error: errMsg, attempts: 0 };
+  }
+
+  try {
+    await assertSafeWebhookDns(targetUrl);
+  } catch (dnsErr: any) {
+    const errMsg = dnsErr?.message || 'Blocked unsafe webhook destination host.';
+    await persistWebhookDeliveryStats(hook._id, tenantId, eventName, {
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      error: errMsg,
+    });
+    return { ok: false, durationMs: Date.now() - startedAt, error: errMsg, attempts: 0 };
+  }
+
   for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt++) {
     attempts = attempt;
     try {
@@ -270,7 +287,8 @@ async function deliverSingleWebhook(
         url: targetUrl,
         ...(requestData !== undefined ? { data: requestData } : {}),
         headers,
-        timeout: 5000,
+        timeout: 8000,
+        maxRedirects: 0,
         validateStatus: () => true,
       });
 
@@ -438,8 +456,9 @@ export async function sendTestWebhook(webhookId: string, tenantId: string) {
   };
 
   if (!isSafeWebhookUrl(merged.url)) {
-    throw new Error('Webhook URL must use http:// or https://.');
+    throw new Error('Blocked unsafe or private webhook URL. Only public http:// or https:// endpoints are permitted.');
   }
+  await assertSafeWebhookDns(merged.url);
 
   return deliverSingleWebhook(merged, tenantId, 'webhook:test', {
     message: 'Tharo OS outbound webhook verification ping',

@@ -91,6 +91,17 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
   }, [workflowId, refreshNonce]);
 
   useEffect(() => {
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ event?: string; data?: { workflowId?: string } }>).detail;
+      if (detail?.event === 'workflow:run_updated' && detail?.data?.workflowId === workflowId) {
+        setRefreshNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener('tharo:realtime_event', onRealtime);
+    return () => window.removeEventListener('tharo:realtime_event', onRealtime);
+  }, [workflowId]);
+
+  useEffect(() => {
     if (viewTab !== 'funnel') return;
     let active = true;
     apiClient<{ totalRuns?: number; funnel?: WorkflowFunnelStep[] }>(

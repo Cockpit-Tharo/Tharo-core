@@ -1,6 +1,8 @@
 import { ZodTypeAny } from 'zod';
 import { IStagedActionStep, IStagedStepPreviewField, IExecutedStepRecord } from '../PipoStagedAction';
 
+export type PipoV2Vertical = 'broker_os' | 'salon';
+
 export type PipoBrokerDomain =
   | 'COCKPIT_TRIAGE'
   | 'CLIENTS_CRM'
@@ -13,7 +15,24 @@ export type PipoBrokerDomain =
   | 'GROWTH_WHATSAPP'
   | 'NAVIGATION';
 
+export type PipoSalonDomain =
+  | 'SALON_COCKPIT'
+  | 'SALON_SCHEDULE'
+  | 'SALON_WAITLIST'
+  | 'SALON_CLIENTS'
+  | 'SALON_SERVICES'
+  | 'SALON_POS_INVOICES'
+  | 'SALON_EXPENSES'
+  | 'SALON_STAFF_PAYROLL'
+  | 'SALON_INVENTORY'
+  | 'SALON_LOYALTY_FORMS'
+  | 'SALON_WHATSAPP_GROWTH'
+  | 'SALON_NAVIGATION';
+
+export type PipoDomain = PipoBrokerDomain | PipoSalonDomain;
+
 export type BrokerRole = 'advisor' | 'manager' | 'finance' | 'principal';
+export type PipoRole = BrokerRole;
 export type RiskTier = 'T0' | 'T1' | 'T2' | 'T3';
 
 export interface BrokerToolContext {
@@ -23,6 +42,7 @@ export interface BrokerToolContext {
   userRole: BrokerRole;
   rawJwtRole?: string;
   branchId: string;
+  vertical?: PipoV2Vertical;
   sessionId?: string;
   activeSubTab?: string;
   selectedEntityType?: string;
@@ -30,6 +50,8 @@ export interface BrokerToolContext {
   /** Outputs from earlier steps in the same multi-step DAG execution */
   stepOutputs?: Record<string, Record<string, any>>;
 }
+
+export type PipoToolContext = BrokerToolContext;
 
 export interface PipoClarificationOption {
   label: string;
@@ -109,7 +131,8 @@ export interface ToolExecuteResult {
 
 export interface BrokerToolDefinition {
   name: string;
-  domain: PipoBrokerDomain;
+  vertical?: PipoV2Vertical;
+  domain: PipoDomain;
   title: string;
   description: string;
   riskTier: RiskTier;
@@ -152,7 +175,7 @@ export interface PipoV2ResponsePayload {
   action: string;
   summary: string;
   message: string;
-  domains?: PipoBrokerDomain[];
+  domains?: PipoDomain[];
   confidence: number;
   requiresConfirmation: boolean;
   /** Populated when responseType === 'STAGED_PREVIEW' */

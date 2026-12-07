@@ -36,7 +36,7 @@ export async function isDemoTenantId(tenantId: string): Promise<boolean> {
       demoTenantIdCache.add(tenantId);
       return true;
     }
-    if (!t) {
+    if (!t && process.env.NODE_ENV !== 'production') {
       const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
       if ((activeDemo as any)?._id) {
         demoTenantIdCache.add(tenantId);

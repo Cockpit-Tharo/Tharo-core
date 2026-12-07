@@ -324,6 +324,7 @@ export async function getTenantWalletBalance(tenantId: string | Types.ObjectId):
 
 export interface CreditDebitParams {
   tenantId: string | Types.ObjectId;
+  branchId?: string;
   credits: number;
   category: WalletTransactionCategory;
   description: string;
@@ -350,7 +351,50 @@ export interface CreditOperationResult {
   balanceAfter: number;
   monthlyRemaining: number;
   topUpBalance: number;
+  branchId?: string;
+  branchBalanceAfter?: number;
   transaction: IWalletTransaction;
+}
+
+const LEGACY_BRANCH_ID_MAP: Record<string, string> = {
+  branch_calicut: 'branch_sal_calicut',
+  branch_kochi: 'branch_sal_kochi',
+  branch_bangalore: 'branch_sal_bangalore'
+};
+
+export function normalizeWalletBranchId(rawBranchId?: string | null): string {
+  const trimmed = String(rawBranchId || '').trim();
+  if (!trimmed || trimmed === 'undefined' || trimmed === 'null') return 'main';
+  return LEGACY_BRANCH_ID_MAP[trimmed] || trimmed;
+}
+
+export function isBranchPipoAllocationActive(tenant: ITenant): boolean {
+  return Boolean(
+    tenant.pipoCredits?.branchAllocationEnabled ||
+      (Array.isArray(tenant.pipoCredits?.branchAllocations) &&
+        tenant.pipoCredits!.branchAllocations!.length > 0)
+  );
+}
+
+export function getAvailablePipoCreditsForScope(
+  tenant: ITenant,
+  branchId?: string | null
+): { available: number; scope: 'branch' | 'org'; branchId?: string } {
+  const normBranch = branchId ? normalizeWalletBranchId(branchId) : '';
+  if (isBranchPipoAllocationActive(tenant) && normBranch && normBranch !== 'all') {
+    const alloc = (tenant.pipoCredits?.branchAllocations || []).find(
+      (b) => normalizeWalletBranchId(b.branchId) === normBranch
+    );
+    return {
+      available: Math.max(0, Number(alloc?.balance || 0)),
+      scope: 'branch',
+      branchId: normBranch
+    };
+  }
+  const poolAvail =
+    Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+    Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+  return { available: poolAvail, scope: 'org' };
 }
 
 function resolveDefaultPlanTierKey(tenant: ITenant): PipoPlanTierKey {
@@ -630,8 +674,340 @@ async function creditBucketedTopUp(
   });
 }
 
-export function debitPipoCredits(params: CreditDebitParams): Promise<CreditOperationResult> {
+export async function debitPipoCredits(params: CreditDebitParams): Promise<CreditOperationResult> {
+  const normBranch = params.branchId ? normalizeWalletBranchId(params.branchId) : '';
+  if (normBranch && normBranch !== 'all') {
+    const credits = Math.max(1, Math.ceil(Number(params.credits || 0)));
+    return withMongoTransaction(async (session) => {
+      const tenant = await ensureTenantCreditWalletsInitialized(params.tenantId, session);
+      if (!isBranchPipoAllocationActive(tenant)) {
+        return debitBucketedCredits('pipo_credits', params);
+      }
+
+      const existingEntry = (tenant.pipoCredits?.branchAllocations || []).find(
+        (b) => normalizeWalletBranchId(b.branchId) === normBranch
+      );
+      const balanceBefore = Math.max(0, Number(existingEntry?.balance || 0));
+      if (!existingEntry || balanceBefore < credits) {
+        throw new CreditExhaustedError(
+          'PIPO_CREDITS_EXHAUSTED',
+          credits,
+          balanceBefore,
+          `Insufficient Pipo AI Credits for this salon branch (${balanceBefore} Cr left, need ${credits} Cr). Ask your Super Admin to allocate more credits.`
+        );
+      }
+
+      const updatedTenant = await Tenant.findOneAndUpdate(
+        {
+          _id: tenant._id,
+          'pipoCredits.branchAllocations': {
+            $elemMatch: { branchId: existingEntry.branchId, balance: { $gte: credits } }
+          }
+        },
+        {
+          $inc: {
+            'pipoCredits.branchAllocations.$.balance': -credits,
+            'pipoCredits.branchAllocations.$.usedThisCycle': credits,
+            'pipoCredits.branchAllocations.$.lifetimeUsed': credits,
+            'pipoCredits.usedThisCycle': credits,
+            'pipoCredits.lifetimeUsed': credits,
+            'pipoUsage.tasksUsed': credits
+          },
+          $set: {
+            'pipoCredits.branchAllocations.$.updatedAt': new Date()
+          }
+        },
+        { new: true, session }
+      );
+
+      if (!updatedTenant) {
+        throw new CreditExhaustedError(
+          'PIPO_CREDITS_EXHAUSTED',
+          credits,
+          balanceBefore,
+          'Concurrent branch credit debit conflict or insufficient branch Pipo credits.'
+        );
+      }
+
+      const nextEntry = (updatedTenant.pipoCredits?.branchAllocations || []).find(
+        (b) => b.branchId === existingEntry.branchId
+      );
+      const branchBalanceAfter = Math.max(0, Number(nextEntry?.balance || 0));
+      const monthlyRemaining = Math.max(0, Number(updatedTenant.pipoCredits?.monthlyRemaining || 0));
+      const topUpBalance = Math.max(0, Number(updatedTenant.pipoCredits?.topUpBalance || 0));
+
+      const [transaction] = await WalletTransaction.create(
+        [
+          {
+            tenantId: updatedTenant._id,
+            branchId: normBranch,
+            walletScope: 'pipo_credits',
+            type: 'debit',
+            amount: credits,
+            creditsDelta: -credits,
+            balanceBefore,
+            balanceAfter: branchBalanceAfter,
+            description: params.description,
+            reference: params.reference,
+            category: params.category,
+            performedBy: params.performedBy
+          }
+        ],
+        session ? { session } : {}
+      );
+
+      await invalidateTenantCache(updatedTenant).catch(() => {});
+
+      return {
+        success: true,
+        walletScope: 'pipo_credits',
+        creditsChanged: -credits,
+        balanceBefore,
+        balanceAfter: branchBalanceAfter,
+        monthlyRemaining,
+        topUpBalance,
+        branchId: normBranch,
+        branchBalanceAfter,
+        transaction
+      };
+    });
+  }
+
   return debitBucketedCredits('pipo_credits', params);
+}
+
+/**
+ * Super Admin moves credits from the Organisation Unallocated Pipo Pool into a specific Salon/Branch sub-wallet.
+ * Example: Buy 2,000 Cr once -> allocate 500 to Salon A, 1,200 to Salon B, 300 to Salon C.
+ */
+export async function allocatePipoCreditsToBranch(params: {
+  tenantId: string | Types.ObjectId;
+  branchId: string;
+  branchName?: string;
+  credits: number;
+  performedBy?: string | Types.ObjectId;
+}): Promise<{
+  success: boolean;
+  branchId: string;
+  branchBalanceAfter: number;
+  unallocatedPoolAfter: number;
+}> {
+  const credits = Math.floor(Number(params.credits || 0));
+  if (!Number.isFinite(credits) || credits <= 0) {
+    throw new Error('Allocation credits must be a positive integer.');
+  }
+  const normBranch = normalizeWalletBranchId(params.branchId);
+  if (!normBranch || normBranch === 'all') {
+    throw new Error('Please select a specific salon branch to allocate credits to.');
+  }
+
+  return withMongoTransaction(async (session) => {
+    const tenant = await ensureTenantCreditWalletsInitialized(params.tenantId, session);
+    const w1 = tenant.pipoCredits!;
+    const monthlyAvail = Math.max(0, Number(w1.monthlyRemaining || 0));
+    const topUpAvail = Math.max(0, Number(w1.topUpBalance || 0));
+    const poolAvail = monthlyAvail + topUpAvail;
+
+    if (poolAvail < credits) {
+      throw new Error(
+        `Insufficient unallocated pool balance. Available to allocate: ${poolAvail.toLocaleString('en-IN')} Cr, requested: ${credits.toLocaleString('en-IN')} Cr.`
+      );
+    }
+
+    const fromMonthly = Math.min(monthlyAvail, credits);
+    const fromTopUp = credits - fromMonthly;
+    const existing = (w1.branchAllocations || []).find(
+      (b) => normalizeWalletBranchId(b.branchId) === normBranch
+    );
+
+    let updatedTenant: ITenant | null = null;
+    if (existing) {
+      updatedTenant = await Tenant.findOneAndUpdate(
+        {
+          _id: tenant._id,
+          'pipoCredits.monthlyRemaining': { $gte: fromMonthly },
+          'pipoCredits.topUpBalance': { $gte: fromTopUp },
+          'pipoCredits.branchAllocations.branchId': existing.branchId
+        },
+        {
+          $inc: {
+            'pipoCredits.monthlyRemaining': -fromMonthly,
+            'pipoCredits.topUpBalance': -fromTopUp,
+            'pipoCredits.branchAllocations.$.balance': credits,
+            'pipoCredits.branchAllocations.$.allocatedTotal': credits
+          },
+          $set: {
+            'pipoCredits.branchAllocationEnabled': true,
+            ...(params.branchName ? { 'pipoCredits.branchAllocations.$.branchName': params.branchName.trim() } : {}),
+            'pipoCredits.branchAllocations.$.updatedAt': new Date()
+          }
+        },
+        { new: true, session }
+      );
+    } else {
+      updatedTenant = await Tenant.findOneAndUpdate(
+        {
+          _id: tenant._id,
+          'pipoCredits.monthlyRemaining': { $gte: fromMonthly },
+          'pipoCredits.topUpBalance': { $gte: fromTopUp }
+        },
+        {
+          $inc: {
+            'pipoCredits.monthlyRemaining': -fromMonthly,
+            'pipoCredits.topUpBalance': -fromTopUp
+          },
+          $set: {
+            'pipoCredits.branchAllocationEnabled': true
+          },
+          $push: {
+            'pipoCredits.branchAllocations': {
+              branchId: normBranch,
+              branchName: params.branchName?.trim() || normBranch,
+              balance: credits,
+              allocatedTotal: credits,
+              usedThisCycle: 0,
+              lifetimeUsed: 0,
+              updatedAt: new Date()
+            }
+          }
+        },
+        { new: true, session }
+      );
+    }
+
+    if (!updatedTenant) {
+      throw new Error('Concurrent allocation conflict or insufficient unallocated credits.');
+    }
+
+    const updatedBranch = (updatedTenant.pipoCredits?.branchAllocations || []).find(
+      (b) => normalizeWalletBranchId(b.branchId) === normBranch
+    );
+    const branchBalanceAfter = Math.max(0, Number(updatedBranch?.balance || 0));
+    const unallocatedPoolAfter =
+      Math.max(0, Number(updatedTenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(updatedTenant.pipoCredits?.topUpBalance || 0));
+
+    await WalletTransaction.create(
+      [
+        {
+          tenantId: updatedTenant._id,
+          branchId: normBranch,
+          walletScope: 'pipo_credits',
+          type: 'credit',
+          amount: credits,
+          creditsDelta: credits,
+          balanceBefore: Math.max(0, Number(existing?.balance || 0)),
+          balanceAfter: branchBalanceAfter,
+          description: `Super Admin allocated ${credits} Pipo Cr to ${params.branchName || normBranch}`,
+          category: 'pipo_branch_allocate',
+          performedBy: params.performedBy
+        }
+      ],
+      session ? { session } : {}
+    );
+
+    await invalidateTenantCache(updatedTenant).catch(() => {});
+
+    return {
+      success: true,
+      branchId: normBranch,
+      branchBalanceAfter,
+      unallocatedPoolAfter
+    };
+  });
+}
+
+/**
+ * Super Admin reclaims unused Pipo credits from a specific branch sub-wallet back into the Organisation Pool.
+ */
+export async function reclaimPipoCreditsFromBranch(params: {
+  tenantId: string | Types.ObjectId;
+  branchId: string;
+  credits: number;
+  performedBy?: string | Types.ObjectId;
+}): Promise<{
+  success: boolean;
+  branchId: string;
+  branchBalanceAfter: number;
+  unallocatedPoolAfter: number;
+}> {
+  const credits = Math.floor(Number(params.credits || 0));
+  if (!Number.isFinite(credits) || credits <= 0) {
+    throw new Error('Reclaim amount must be a positive integer.');
+  }
+  const normBranch = normalizeWalletBranchId(params.branchId);
+
+  return withMongoTransaction(async (session) => {
+    const tenant = await ensureTenantCreditWalletsInitialized(params.tenantId, session);
+    const existing = (tenant.pipoCredits?.branchAllocations || []).find(
+      (b) => normalizeWalletBranchId(b.branchId) === normBranch
+    );
+    const branchBefore = Math.max(0, Number(existing?.balance || 0));
+    if (!existing || branchBefore < credits) {
+      throw new Error(
+        `Branch only has ${branchBefore.toLocaleString('en-IN')} Cr available to reclaim.`
+      );
+    }
+
+    const updatedTenant = await Tenant.findOneAndUpdate(
+      {
+        _id: tenant._id,
+        'pipoCredits.branchAllocations': {
+          $elemMatch: { branchId: existing.branchId, balance: { $gte: credits } }
+        }
+      },
+      {
+        $inc: {
+          'pipoCredits.branchAllocations.$.balance': -credits,
+          'pipoCredits.topUpBalance': credits
+        },
+        $set: {
+          'pipoCredits.branchAllocations.$.updatedAt': new Date()
+        }
+      },
+      { new: true, session }
+    );
+
+    if (!updatedTenant) {
+      throw new Error('Concurrent reclaim conflict.');
+    }
+
+    const nextEntry = (updatedTenant.pipoCredits?.branchAllocations || []).find(
+      (b) => b.branchId === existing.branchId
+    );
+    const branchBalanceAfter = Math.max(0, Number(nextEntry?.balance || 0));
+    const unallocatedPoolAfter =
+      Math.max(0, Number(updatedTenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(updatedTenant.pipoCredits?.topUpBalance || 0));
+
+    await WalletTransaction.create(
+      [
+        {
+          tenantId: updatedTenant._id,
+          branchId: normBranch,
+          walletScope: 'pipo_credits',
+          type: 'debit',
+          amount: credits,
+          creditsDelta: -credits,
+          balanceBefore: branchBefore,
+          balanceAfter: branchBalanceAfter,
+          description: `Super Admin reclaimed ${credits} Pipo Cr from ${existing.branchName || normBranch} back to chain pool`,
+          category: 'pipo_branch_reclaim',
+          performedBy: params.performedBy
+        }
+      ],
+      session ? { session } : {}
+    );
+
+    await invalidateTenantCache(updatedTenant).catch(() => {});
+
+    return {
+      success: true,
+      branchId: normBranch,
+      branchBalanceAfter,
+      unallocatedPoolAfter
+    };
+  });
 }
 
 export function creditPipoCredits(params: CreditPackParams): Promise<CreditOperationResult> {
@@ -730,14 +1106,47 @@ export async function activateOrRenewCallingDid(params: {
 /**
  * Returns complete Wallet 1 (Normal Pipo AI), Wallet 2 (India Calling), INR Wallet,
  * hard caps, and top-up pack catalogs for UI & quota endpoints.
+ * Strictly hides organisation-wide quota, unallocated pool, and other branches when `isSuperAdmin === false`.
  */
-export async function getDualWalletSummary(tenantId: string | Types.ObjectId) {
+export async function getDualWalletSummary(
+  tenantId: string | Types.ObjectId,
+  options?: { branchId?: string; isSuperAdmin?: boolean }
+) {
   const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
   const w1 = tenant.pipoCredits!;
   const w2 = tenant.callingCredits!;
 
   const w1Monthly = Math.max(0, Number(w1.monthlyRemaining || 0));
   const w1TopUp = Math.max(0, Number(w1.topUpBalance || 0));
+  const unallocatedPool = w1Monthly + w1TopUp;
+  const branchAllocationEnabled = isBranchPipoAllocationActive(tenant);
+  const rawBranchAllocations = (w1.branchAllocations || []).map((b) => ({
+    branchId: normalizeWalletBranchId(b.branchId),
+    branchName: b.branchName || b.branchId,
+    balance: Math.max(0, Number(b.balance || 0)),
+    allocatedTotal: Math.max(0, Number(b.allocatedTotal || 0)),
+    usedThisCycle: Math.max(0, Number(b.usedThisCycle || 0)),
+    lifetimeUsed: Math.max(0, Number(b.lifetimeUsed || 0)),
+    updatedAt: b.updatedAt
+  }));
+  const totalAllocatedAcrossBranches = rawBranchAllocations.reduce((s, b) => s + b.balance, 0);
+  const chainTotalAvailable = unallocatedPool + totalAllocatedAcrossBranches;
+
+  const normBranch = options?.branchId ? normalizeWalletBranchId(options.branchId) : '';
+  const activeBranchEntry =
+    normBranch && normBranch !== 'all'
+      ? rawBranchAllocations.find((b) => b.branchId === normBranch) || {
+          branchId: normBranch,
+          branchName: normBranch,
+          balance: 0,
+          allocatedTotal: 0,
+          usedThisCycle: 0,
+          lifetimeUsed: 0
+        }
+      : null;
+
+  const canViewOrgQuota = options?.isSuperAdmin !== false;
+
   const w2Monthly = Math.max(0, Number(w2.monthlyRemaining || 0));
   const w2TopUp = Math.max(0, Number(w2.topUpBalance || 0));
   const w2Total = w2Monthly + w2TopUp;
@@ -745,22 +1154,118 @@ export async function getDualWalletSummary(tenantId: string | Types.ObjectId) {
     ? CALLING_CREDIT_COSTS.SIM_BRIDGE_PER_MIN
     : CALLING_CREDIT_COSTS.WEBRTC_PER_MIN;
 
+  // Non-Super-Admin view: strictly scoped to active salon branch balance ONLY (zero chain total quota leakage!)
+  if (!canViewOrgQuota) {
+    const branchBalance = branchAllocationEnabled
+      ? Math.max(0, Number(activeBranchEntry?.balance || 0))
+      : 0;
+    const branchUsed = branchAllocationEnabled
+      ? Math.max(0, Number(activeBranchEntry?.usedThisCycle || 0))
+      : 0;
+
+    return {
+      tenantId: tenant._id.toString(),
+      canViewOrgQuota: false,
+      canManageAllocations: false,
+      pipoCredits: {
+        scope: 'branch' as const,
+        canViewOrgQuota: false,
+        canManageAllocations: false,
+        branchAllocationEnabled,
+        branchId: normBranch || 'main',
+        branchName: activeBranchEntry?.branchName || normBranch || 'Current Salon',
+        totalAvailable: branchBalance,
+        monthlyQuota: 0,
+        monthlyRemaining: 0,
+        topUpBalance: 0,
+        usedThisCycle: branchUsed,
+        lifetimeUsed: activeBranchEntry?.lifetimeUsed || 0,
+        activeBranch: activeBranchEntry
+          ? {
+              branchId: activeBranchEntry.branchId,
+              branchName: activeBranchEntry.branchName,
+              balance: activeBranchEntry.balance,
+              allocatedTotal: activeBranchEntry.allocatedTotal,
+              usedThisCycle: activeBranchEntry.usedThisCycle
+            }
+          : null
+      },
+      callingCredits: {
+        didActive: Boolean(w2.didActive),
+        didCount: 0,
+        didNumber: tenant.integrations?.telephony?.plivoPhoneNumber || null,
+        didMonthlyFeeInr: 0,
+        didSetupFeeInr: 0,
+        didSetupPaid: Boolean(tenant.integrations?.telephony?.didSetupPaid),
+        kycStatus: tenant.integrations?.telephony?.kycStatus || 'unverified',
+        monthlyQuota: 0,
+        monthlyRemaining: 0,
+        topUpBalance: 0,
+        totalAvailable: 0,
+        estimatedMinutesRemaining: 0,
+        creditsPerMinute: perMinCost,
+        usedThisCycle: 0,
+        lifetimeCreditsUsed: 0,
+        lifetimeMinutesUsed: 0,
+        cycleResetAt: w2.cycleResetAt
+      },
+      rates: {
+        pipo: PIPO_CREDIT_COSTS,
+        calling: CALLING_CREDIT_COSTS
+      },
+      caps: PIPO_HARD_CAPS,
+      metaBilling: {
+        mode: 'direct_to_meta' as const,
+        paymentStatus: 'unknown' as const,
+        cycleStartAt: new Date(),
+        cycleBillableCount: 0,
+        cycleFreeTierCount: 0,
+        cycleCategoryCounts: { marketing: 0, utility: 0, authentication: 0, service: 0 },
+        estimatedSpendInr: 0,
+        syncedSpendAmount: undefined,
+        syncedCurrency: 'INR',
+        syncedVolume: undefined,
+        syncedCategoryBreakdown: [],
+        lastSyncedAt: undefined,
+        lastWebhookAt: undefined,
+        lastPaymentIssueCode: undefined,
+        lastPaymentIssueMessage: undefined,
+        lastPaymentIssueAt: undefined,
+        billingHubUrl: ''
+      }
+    };
+  }
+
   return {
     tenantId: tenant._id.toString(),
     planTier: tenant.planTier,
+    canViewOrgQuota: true,
+    canManageAllocations: true,
     inrWallet: {
       balance: tenant.wallet?.balance ?? 0,
       currency: tenant.wallet?.currency || 'INR'
     },
     pipoCredits: {
+      scope: branchAllocationEnabled && activeBranchEntry ? ('branch' as const) : ('org' as const),
+      canViewOrgQuota: true,
+      canManageAllocations: true,
       planTierKey: w1.planTierKey || 'starter_2499',
       monthlyQuota: w1.monthlyQuota || 1000,
       monthlyRemaining: w1Monthly,
       topUpBalance: w1TopUp,
-      totalAvailable: w1Monthly + w1TopUp,
+      unallocatedPool,
+      totalAllocatedAcrossBranches,
+      chainTotalAvailable,
+      totalAvailable:
+        branchAllocationEnabled && activeBranchEntry
+          ? activeBranchEntry.balance
+          : unallocatedPool,
       usedThisCycle: w1.usedThisCycle || 0,
       lifetimeUsed: w1.lifetimeUsed || 0,
-      cycleResetAt: w1.cycleResetAt
+      cycleResetAt: w1.cycleResetAt,
+      branchAllocationEnabled,
+      branchAllocations: rawBranchAllocations,
+      activeBranch: activeBranchEntry
     },
     callingCredits: {
       didActive: Boolean(w2.didActive),

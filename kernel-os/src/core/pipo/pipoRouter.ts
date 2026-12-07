@@ -13,13 +13,15 @@ import { estimateAudioDurationSeconds, issueSonioxTemporaryKey } from '../voice/
 import { parsePipoVoiceIntent } from './pipoParser';
 import { executePipoCommand, revertPipoAction } from './pipoExecutor';
 import {
-  ensureBrokerPipoV2Initialized,
-  handleBrokerPipoV2Command,
-  confirmBrokerStagedAction,
-  cancelBrokerStagedAction,
-  undoBrokerPipoV2Step,
-  listBrokerTools
+  ensurePipoV2Initialized,
+  handlePipoV2Command,
+  confirmPipoStagedAction,
+  cancelPipoStagedAction,
+  undoPipoV2Step,
+  listToolsForVertical
 } from './v2';
+import { PipoV2Vertical } from './v2/types';
+import { normalizeSalonBranchId } from '../salon/salonHelpers';
 import {
   CALLING_TOPUP_PACKS,
   CreditExhaustedError,
@@ -27,11 +29,14 @@ import {
   PIPO_HARD_CAPS,
   PIPO_TOPUP_PACKS,
   activateOrRenewCallingDid,
+  allocatePipoCreditsToBranch,
   creditCallingCredits,
   creditPipoCredits,
   debitPipoCredits,
   ensureTenantCreditWalletsInitialized,
-  getDualWalletSummary
+  getAvailablePipoCreditsForScope,
+  getDualWalletSummary,
+  reclaimPipoCreditsFromBranch
 } from '../wallet/walletService';
 import { syncMetaPricingAnalyticsFromGraph } from '../messaging/metaBillingService';
 
@@ -112,14 +117,35 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
 }
 
 /**
+ * Determines whether the caller is a Super Admin / Tenant Admin allowed to view
+ * organisation-wide Pipo quota, unallocated chain pool, and branch allocations.
+ * In production, strictly enforces verified JWT role. In local dev, also respects
+ * the `x-persona-role` simulation header so non-Super-Admin views can be tested safely.
+ */
+function resolveIsSuperAdminForQuota(req: Request): boolean {
+  const jwtRole = String((req as any).user?.role || '').trim().toUpperCase();
+  if (process.env.NODE_ENV === 'production') {
+    return jwtRole === 'SUPER_ADMIN' || jwtRole === 'TENANT_ADMIN';
+  }
+  if (jwtRole && jwtRole !== 'SUPER_ADMIN' && jwtRole !== 'TENANT_ADMIN') {
+    return false;
+  }
+  const personaHeader = String(req.headers['x-persona-role'] || '').trim().toLowerCase();
+  if (personaHeader && personaHeader !== 'super_admin') {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Enforces Admin RBAC + verified Razorpay payment HMAC in production for Wallet 1/2 recharges and DID activation.
  */
 function assertBillingMutationAuthorized(req: Request, res: Response, tenant: ITenant): boolean {
   const user = (req as any).user;
-  if (user && !['TENANT_ADMIN', 'SUPER_ADMIN'].includes(user.role)) {
+  if (!resolveIsSuperAdminForQuota(req)) {
     res.status(403).json({
       success: false,
-      error: 'Only workspace admins may recharge credit wallets or activate +91 DIDs.'
+      error: 'Only Super Admin may recharge credit pools, allocate branch credits, or activate +91 DIDs.'
     });
     return false;
   }
@@ -173,6 +199,8 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     const tenantId = tenant._id.toString();
     const vertical = String(req.body?.vertical || req.headers['x-vertical'] || req.headers['x-active-vertical'] || tenant.vertical || 'clinic').toLowerCase();
     const branchId = String(req.body?.branchId || req.headers['x-branch-id'] || 'main').trim() || 'main';
+    const effectiveBranchId = vertical === 'salon' ? normalizeSalonBranchId(branchId) : branchId;
+    const isSuperAdmin = resolveIsSuperAdminForQuota(req);
     const mode = (String(req.body?.mode || 'auto').toLowerCase() as 'auto' | 'command' | 'qa');
 
     const isVoice = Boolean(req.file);
@@ -195,17 +223,20 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       }
     }
 
-    // 2. Pre-check Wallet 1 balance BEFORE calling Soniox / Gemini
-    const w1Avail =
-      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
-      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+    // 2. Pre-check Wallet 1 balance (branch sub-wallet when per-branch allocation is active, else chain pool)
+    const scopeCheck = getAvailablePipoCreditsForScope(tenant, effectiveBranchId);
+    const w1Avail = scopeCheck.available;
 
     if (w1Avail < creditsRequired) {
       res.status(402).json({
         success: false,
         error: 'PIPO_CREDITS_EXHAUSTED',
         code: 'PIPO_CREDITS_EXHAUSTED',
-        message: `Insufficient Pipo AI Credits (Wallet 1). Required ${creditsRequired} Cr, available ${w1Avail} Cr.`,
+        scope: scopeCheck.scope,
+        message:
+          scopeCheck.scope === 'branch'
+            ? `This salon branch has insufficient Pipo AI credits (${w1Avail} Cr left, need ${creditsRequired} Cr). Ask your Super Admin to allocate more credits.`
+            : `Insufficient Pipo AI Credits (Wallet 1). Required ${creditsRequired} Cr, available ${w1Avail} Cr.`,
         requiredCredits: creditsRequired,
         availableCredits: w1Avail
       });
@@ -225,9 +256,12 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       return;
     }
 
-    // 3b. Channel Partner OS (`broker_os`) -> Pipo AI v2 Universal Deterministic Orchestrator
-    if (vertical === 'broker_os' || vertical === 'channel_partner') {
-      ensureBrokerPipoV2Initialized();
+    // 3b. Channel Partner OS (`broker_os`) & Salon OS (`salon`) -> Pipo AI v2 Vertical-Isolated Deterministic Orchestrator
+    if (vertical === 'broker_os' || vertical === 'channel_partner' || vertical === 'salon') {
+      const pipoVertical: PipoV2Vertical = vertical === 'salon' ? 'salon' : 'broker_os';
+      ensurePipoV2Initialized(pipoVertical);
+      const normalizedBranchId =
+        pipoVertical === 'salon' ? normalizeSalonBranchId(branchId) : branchId;
       let disambiguationPick = req.body?.disambiguationPick;
       if (typeof disambiguationPick === 'string') {
         try {
@@ -245,12 +279,13 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
         }
       }
 
-      const v2 = await handleBrokerPipoV2Command({
+      const v2 = await handlePipoV2Command({
         tenantId,
         userId: String((req as any).user?.userId || 'local-user'),
         userName: (req as any).user?.name,
         rawJwtRole: (req as any).user?.role,
-        branchId,
+        branchId: normalizedBranchId,
+        vertical: pipoVertical,
         sessionId: req.body?.sessionId ? String(req.body.sessionId) : undefined,
         transcript:
           transcript ||
@@ -267,6 +302,7 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       if (v2.shouldChargeCredits) {
         debitResult = await debitPipoCredits({
           tenantId: tenant._id,
+          branchId: normalizedBranchId,
           credits: creditsRequired,
           category: isVoice ? 'pipo_voice_cmd' : 'pipo_qa',
           description: `Pipo v2 (${v2.payload.action}): ${(transcript || '').slice(0, 60)}`,
@@ -298,8 +334,13 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
         ...v2.payload,
         creditsCharged: debitResult ? Math.abs(debitResult.creditsChanged) : 0,
         walletBalanceAfter: debitResult?.balanceAfter ?? w1Avail,
-        monthlyRemaining: debitResult?.monthlyRemaining ?? tenant.pipoCredits?.monthlyRemaining ?? 0,
-        topUpBalance: debitResult?.topUpBalance ?? tenant.pipoCredits?.topUpBalance ?? 0,
+        ...(isSuperAdmin
+          ? {
+              monthlyRemaining: debitResult?.monthlyRemaining ?? tenant.pipoCredits?.monthlyRemaining ?? 0,
+              topUpBalance: debitResult?.topUpBalance ?? tenant.pipoCredits?.topUpBalance ?? 0
+            }
+          : {}),
+        canViewOrgQuota: isSuperAdmin,
         latencyMs
       });
       return;
@@ -404,15 +445,18 @@ router.post('/stt-token', async (req: Request, res: Response): Promise<void> => 
     const tenant = await resolveAuthorizedTenant(req, res);
     if (!tenant) return;
 
-    const avail =
-      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
-      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+    const sttBranchId = String(req.body?.branchId || req.headers['x-branch-id'] || 'main').trim() || 'main';
+    const scopeCheck = getAvailablePipoCreditsForScope(tenant, sttBranchId);
+    const avail = scopeCheck.available;
 
     if (avail < PIPO_CREDIT_COSTS.VOICE_CMD_OR_VOICE_QA) {
       res.status(402).json({
         success: false,
         code: 'PIPO_CREDITS_EXHAUSTED',
-        message: 'Insufficient Wallet 1 Pipo AI credits for voice command.'
+        message:
+          scopeCheck.scope === 'branch'
+            ? 'This salon branch has insufficient Pipo AI credits for voice commands. Ask your Super Admin to allocate more credits.'
+            : 'Insufficient Wallet 1 Pipo AI credits for voice command.'
       });
       return;
     }
@@ -504,7 +548,7 @@ router.post('/confirm-action', async (req: Request, res: Response): Promise<void
   try {
     const tenant = await resolveAuthorizedTenant(req, res);
     if (!tenant) return;
-    ensureBrokerPipoV2Initialized();
+    ensurePipoV2Initialized('all');
 
     const { stagedActionId, enabledStepIds, inlineOverrides } = req.body || {};
     if (!stagedActionId || typeof stagedActionId !== 'string') {
@@ -512,7 +556,7 @@ router.post('/confirm-action', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const result = await confirmBrokerStagedAction({
+    const result = await confirmPipoStagedAction({
       stagedActionId: stagedActionId.trim(),
       tenantId: tenant._id.toString(),
       userId: String((req as any).user?.userId || 'local-user'),
@@ -526,7 +570,10 @@ router.post('/confirm-action', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    // Debit Wallet 1 once only when >= 1 step actually executed
+    // Debit Wallet 1 (branch sub-wallet when allocated) once only when >= 1 step actually executed
+    const isSuperAdmin = resolveIsSuperAdminForQuota(req);
+    const confirmBranchId =
+      result.branchId || String(req.headers['x-branch-id'] || req.body?.branchId || 'main').trim() || 'main';
     let debitResult: Awaited<ReturnType<typeof debitPipoCredits>> | null = null;
     if (result.executedCount > 0) {
       const creditsCost = result.isVoice
@@ -535,6 +582,7 @@ router.post('/confirm-action', async (req: Request, res: Response): Promise<void
       try {
         debitResult = await debitPipoCredits({
           tenantId: tenant._id,
+          branchId: confirmBranchId,
           credits: creditsCost,
           category: result.isVoice ? 'pipo_voice_cmd' : 'pipo_text_cmd',
           description: `Pipo v2 Execute (${result.executedCount} task(s)): ${(result.rawTranscript || '').slice(0, 50)}`,
@@ -545,18 +593,21 @@ router.post('/confirm-action', async (req: Request, res: Response): Promise<void
       }
     }
 
-    const w1Avail =
-      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
-      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+    const scopeAfter = getAvailablePipoCreditsForScope(tenant, confirmBranchId);
 
     res.json({
       ...result,
       v2: true,
       responseType: 'EXECUTED_RECEIPT',
       creditsCharged: debitResult ? Math.abs(debitResult.creditsChanged) : 0,
-      walletBalanceAfter: debitResult?.balanceAfter ?? w1Avail,
-      monthlyRemaining: debitResult?.monthlyRemaining ?? tenant.pipoCredits?.monthlyRemaining ?? 0,
-      topUpBalance: debitResult?.topUpBalance ?? tenant.pipoCredits?.topUpBalance ?? 0
+      walletBalanceAfter: debitResult?.balanceAfter ?? scopeAfter.available,
+      ...(isSuperAdmin
+        ? {
+            monthlyRemaining: debitResult?.monthlyRemaining ?? tenant.pipoCredits?.monthlyRemaining ?? 0,
+            topUpBalance: debitResult?.topUpBalance ?? tenant.pipoCredits?.topUpBalance ?? 0
+          }
+        : {}),
+      canViewOrgQuota: isSuperAdmin
     });
   } catch (err: any) {
     console.error('[Pipo Confirm Action Error]', err);
@@ -577,7 +628,7 @@ router.post('/cancel-action', async (req: Request, res: Response): Promise<void>
       res.status(400).json({ success: false, message: 'stagedActionId is required.' });
       return;
     }
-    const result = await cancelBrokerStagedAction({
+    const result = await cancelPipoStagedAction({
       stagedActionId: String(stagedActionId).trim(),
       tenantId: tenant._id.toString(),
       userId: String((req as any).user?.userId || 'local-user')
@@ -590,14 +641,23 @@ router.post('/cancel-action', async (req: Request, res: Response): Promise<void>
 
 /**
  * GET /api/pipo/tools
- * Returns the catalog of registered Channel Partner OS Pipo v2 tools (for diagnostics / help UI).
+ * Returns the catalog of registered Pipo v2 tools strictly scoped to the active vertical (`salon` vs `broker_os`).
  */
 router.get('/tools', async (req: Request, res: Response): Promise<void> => {
   const tenant = await resolveAuthorizedTenant(req, res);
   if (!tenant) return;
-  ensureBrokerPipoV2Initialized();
-  const tools = listBrokerTools().map((t) => ({
+  const rawVertical = String(
+    req.query?.vertical ||
+      req.headers['x-vertical'] ||
+      req.headers['x-active-vertical'] ||
+      tenant.vertical ||
+      'broker_os'
+  ).toLowerCase();
+  const pipoVertical: PipoV2Vertical = rawVertical === 'salon' ? 'salon' : 'broker_os';
+  ensurePipoV2Initialized(pipoVertical);
+  const tools = listToolsForVertical(pipoVertical).map((t) => ({
     name: t.name,
+    vertical: pipoVertical,
     domain: t.domain,
     title: t.title,
     description: t.description,
@@ -605,12 +665,12 @@ router.get('/tools', async (req: Request, res: Response): Promise<void> => {
     minRole: t.minRole,
     undoSupported: t.undoSupported
   }));
-  res.json({ success: true, count: tools.length, tools });
+  res.json({ success: true, vertical: pipoVertical, count: tools.length, tools });
 });
 
 /**
  * POST /api/pipo/undo
- * Supports both Pipo v2 persistent granular per-step undo (`undo_v2_*`) and legacy Salon/Clinic in-memory undo.
+ * Supports both Pipo v2 persistent granular per-step undo (`undo_v2_*`) and legacy in-memory undo.
  */
 router.post('/undo', async (req: Request, res: Response): Promise<void> => {
   const tenant = await resolveAuthorizedTenant(req, res);
@@ -622,7 +682,7 @@ router.post('/undo', async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const v2Undo = await undoBrokerPipoV2Step({
+  const v2Undo = await undoPipoV2Step({
     undoToken: String(undoToken).trim(),
     tenantId: tenant._id.toString()
   });
@@ -671,10 +731,96 @@ router.post('/topup', async (req: Request, res: Response): Promise<void> => {
       performedBy: (req as any).user?.userId
     });
 
-    const summary = await getDualWalletSummary(tenant._id);
+    const branchId = String(req.body?.branchId || req.headers['x-branch-id'] || '').trim() || undefined;
+    const summary = await getDualWalletSummary(tenant._id, { branchId, isSuperAdmin: true });
     res.json({ success: true, op, ...summary });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/pipo/branches/allocate
+ * Super Admin distributes credits from the Organisation Unallocated Pool into a specific Salon/Branch sub-wallet.
+ */
+router.post('/branches/allocate', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenant = await resolveAuthorizedTenant(req, res);
+    if (!tenant) return;
+    if (!resolveIsSuperAdminForQuota(req)) {
+      res.status(403).json({
+        success: false,
+        error: 'Only Super Admin can allocate Pipo credits across salon branches.'
+      });
+      return;
+    }
+
+    const { branchId, branchName, credits } = req.body || {};
+    if (!branchId || !Number.isFinite(Number(credits)) || Number(credits) <= 0) {
+      res.status(400).json({ success: false, error: 'Valid branchId and positive credits amount are required.' });
+      return;
+    }
+
+    const op = await allocatePipoCreditsToBranch({
+      tenantId: tenant._id,
+      branchId: String(branchId),
+      branchName: branchName ? String(branchName) : undefined,
+      credits: Number(credits),
+      performedBy: (req as any).user?.userId
+    });
+
+    const activeBranchId = String(req.headers['x-branch-id'] || branchId).trim() || undefined;
+    const summary = await getDualWalletSummary(tenant._id, { branchId: activeBranchId, isSuperAdmin: true });
+    res.json({
+      success: true,
+      message: `Allocated ${Number(credits).toLocaleString('en-IN')} Cr to ${branchName || branchId}.`,
+      op,
+      ...summary
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message || 'Failed to allocate branch credits.' });
+  }
+});
+
+/**
+ * POST /api/pipo/branches/reclaim
+ * Super Admin reclaims unused Pipo credits from a salon branch back into the Organisation Pool.
+ */
+router.post('/branches/reclaim', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenant = await resolveAuthorizedTenant(req, res);
+    if (!tenant) return;
+    if (!resolveIsSuperAdminForQuota(req)) {
+      res.status(403).json({
+        success: false,
+        error: 'Only Super Admin can reclaim Pipo credits from salon branches.'
+      });
+      return;
+    }
+
+    const { branchId, credits } = req.body || {};
+    if (!branchId || !Number.isFinite(Number(credits)) || Number(credits) <= 0) {
+      res.status(400).json({ success: false, error: 'Valid branchId and positive credits amount are required.' });
+      return;
+    }
+
+    const op = await reclaimPipoCreditsFromBranch({
+      tenantId: tenant._id,
+      branchId: String(branchId),
+      credits: Number(credits),
+      performedBy: (req as any).user?.userId
+    });
+
+    const activeBranchId = String(req.headers['x-branch-id'] || branchId).trim() || undefined;
+    const summary = await getDualWalletSummary(tenant._id, { branchId: activeBranchId, isSuperAdmin: true });
+    res.json({
+      success: true,
+      message: `Reclaimed ${Number(credits).toLocaleString('en-IN')} Cr back to organisation pool.`,
+      op,
+      ...summary
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message || 'Failed to reclaim branch credits.' });
   }
 });
 
@@ -705,7 +851,8 @@ router.post('/calling-topup', async (req: Request, res: Response): Promise<void>
       performedBy: (req as any).user?.userId
     });
 
-    const summary = await getDualWalletSummary(tenant._id);
+    const branchId = String(req.body?.branchId || req.headers['x-branch-id'] || '').trim() || undefined;
+    const summary = await getDualWalletSummary(tenant._id, { branchId, isSuperAdmin: true });
     res.json({ success: true, op, ...summary });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -730,7 +877,8 @@ router.post('/activate-did', async (req: Request, res: Response): Promise<void> 
       performedBy: (req as any).user?.userId
     });
 
-    const summary = await getDualWalletSummary(tenant._id);
+    const branchId = String(req.body?.branchId || req.headers['x-branch-id'] || '').trim() || undefined;
+    const summary = await getDualWalletSummary(tenant._id, { branchId, isSuperAdmin: true });
     res.json({ success: true, op, ...summary });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -739,22 +887,27 @@ router.post('/activate-did', async (req: Request, res: Response): Promise<void> 
 
 /**
  * GET /api/pipo/quota
- * Returns complete Wallet 1 (Normal Pipo AI), Wallet 2 (India Calling), caps & pack catalogs,
- * plus backward-compatible pipoQuota/pipoUsed/pipoRemaining fields.
+ * Returns Wallet 1 (Normal Pipo AI) & Wallet 2 balances.
+ * Non-Super-Admin callers strictly receive ONLY their active salon branch's allocated balance (zero chain quota exposure).
  */
 router.get('/quota', async (req: Request, res: Response): Promise<void> => {
   try {
     const tenant = await resolveAuthorizedTenant(req, res);
     if (!tenant) return;
 
-    const summary = await getDualWalletSummary(tenant._id);
-    const pipoQuota = summary.pipoCredits.monthlyQuota;
+    const isSuperAdmin = resolveIsSuperAdminForQuota(req);
+    const branchId = String(req.query?.branchId || req.headers['x-branch-id'] || '').trim() || undefined;
+    const summary = await getDualWalletSummary(tenant._id, { branchId, isSuperAdmin });
     const pipoUsed = summary.pipoCredits.usedThisCycle;
     const pipoRemaining = summary.pipoCredits.totalAvailable;
 
     res.json({
-      tier: tenant.planTier || 'standard_pro',
-      pipoQuota,
+      ...(isSuperAdmin
+        ? {
+            tier: tenant.planTier || 'standard_pro',
+            pipoQuota: summary.pipoCredits.monthlyQuota
+          }
+        : {}),
       pipoUsed,
       pipoRemaining,
       unitCostPaise: 25,

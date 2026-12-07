@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PipoAIIcon } from './PipoAIIcon';
 import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import styles from '../layout/TahoeShell.module.css';
 import {
@@ -106,12 +107,21 @@ interface PipoMessage {
 }
 
 interface PipoQuotaState {
+  canViewOrgQuota?: boolean;
+  canManageAllocations?: boolean;
   pipoCredits: {
-    planTierKey: string;
+    scope?: 'branch' | 'org';
+    canViewOrgQuota?: boolean;
+    canManageAllocations?: boolean;
+    branchAllocationEnabled?: boolean;
+    branchId?: string;
+    branchName?: string;
+    planTierKey?: string;
     monthlyQuota: number;
     monthlyRemaining: number;
     topUpBalance: number;
     totalAvailable: number;
+    unallocatedPool?: number;
   };
 }
 
@@ -142,10 +152,10 @@ const STARTER_PROMPTS = [
 ];
 
 const SALON_STARTER_PROMPTS = [
-  'Hold haircut slot tomorrow 4 PM',
-  'Add salon client Priya +91 9876543210',
-  'Ask Pipo Business Advisor: which stylists or slots are under-booked?',
-  'Send WhatsApp booking reminder to Kavita'
+  'Show today’s salon briefing & floor pulse',
+  'Book French Balayage with Meera tomorrow 4 PM for Kavita',
+  'List low-stock retail & backbar products',
+  'Show stylist floor availability & waitlist'
 ];
 
 const BROKER_STARTER_PROMPTS = [
@@ -186,20 +196,74 @@ const QUICK_PRESETS = [
 ];
 
 const SALON_QUICK_PRESETS = [
-  'Hold keratin slot with Meera tomorrow 3 PM',
+  'Book Keratin Infusion with Meera tomorrow 3 PM',
   'Add VIP client Ananya +91 9820111223',
-  'Ask Pipo Business Advisor about weak days this week',
-  'Send WhatsApp appointment reminder'
+  'Add ₹1,850 UPI expense for laundry & towels',
+  'List waiting walk-in guests on waitlist'
 ];
 
-const STORAGE_KEY = 'tharo_pipo_threads';
+const LEGACY_STORAGE_KEY = 'tharo_pipo_threads';
 
-const INITIAL_THREAD: PipoThread = {
-  id: 'thread_default',
-  title: 'New Conversation',
-  messages: [],
-  updatedAt: ''
-};
+function normalizeVerticalKey(vertical?: string): string {
+  const v = String(vertical || '').trim().toLowerCase();
+  if (v === 'salon') return 'salon';
+  if (v.includes('broker') || v === 'channel_partner') return 'broker_os';
+  if (v.includes('developer')) return 'developer_os';
+  if (v.includes('dental') || v.includes('clinic')) return 'dental';
+  return 'general';
+}
+
+function getActivePersonaRole(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = localStorage.getItem('tharo_demo_persona');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.id) return String(parsed.id);
+    }
+  } catch {}
+  return '';
+}
+
+function getThreadStorageKey(
+  tenantId?: string | null,
+  vertical?: string,
+  branchId?: string | null
+): string {
+  const tid = String(tenantId || 'default').trim() || 'default';
+  const bid = String(branchId || 'main').trim() || 'main';
+  const vKey = normalizeVerticalKey(vertical);
+  return `tharo_pipo_threads_${tid}_${bid}_${vKey}`;
+}
+
+function makeInitialThread(vertical?: string, branchId?: string): PipoThread {
+  const vKey = normalizeVerticalKey(vertical);
+  const bKey = String(branchId || 'main').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'main';
+  return {
+    id: `thread_${vKey}_${bKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: 'New Conversation',
+    messages: [],
+    updatedAt: ''
+  };
+}
+
+function getActiveBranchId(): string {
+  if (typeof window === 'undefined') return '';
+  return localStorage.getItem('tharo_active_branch_id') || '';
+}
+
+function dispatchVerticalDataUpdated(vertical?: string): void {
+  if (typeof window === 'undefined') return;
+  const vKey = normalizeVerticalKey(vertical);
+  if (vKey === 'salon') {
+    window.dispatchEvent(new CustomEvent('salon-data-updated'));
+  } else if (vKey === 'broker_os') {
+    window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+  } else {
+    window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+  }
+}
 
 const PIPO_WORKING_VERBS = [
   'Thinking…',
@@ -235,8 +299,17 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   onActionComplete,
   isDarkMode = false
 }) => {
-  const [threads, setThreads] = useState<PipoThread[]>([INITIAL_THREAD]);
-  const [activeThreadId, setActiveThreadId] = useState<string>(INITIAL_THREAD.id);
+  const { selectedBranchId, currentBranch, isSuperAdmin } = useBranch();
+  const vKey = normalizeVerticalKey(vertical);
+  const effectiveBranchId =
+    selectedBranchId && selectedBranchId !== 'all'
+      ? selectedBranchId
+      : getActiveBranchId() || 'main';
+  const resolvedTenantKey = tenantId || getStoredTenantId() || 'default';
+  const storageKey = getThreadStorageKey(resolvedTenantKey, vertical, effectiveBranchId);
+
+  const [threads, setThreads] = useState<PipoThread[]>(() => [makeInitialThread(vertical, effectiveBranchId)]);
+  const [activeThreadId, setActiveThreadId] = useState<string>('');
   const [inputText, setInputText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [workingVerbIndex, setWorkingVerbIndex] = useState(0);
@@ -257,7 +330,11 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
   const refreshQuota = React.useCallback(async () => {
     try {
-      const res = await apiClient<PipoQuotaState>('/api/pipo/quota');
+      const headers: Record<string, string> = {};
+      if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
+      if (vertical) headers['x-vertical'] = vertical;
+      if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
+      const res = await apiClient<PipoQuotaState>('/api/pipo/quota', { headers });
       if (res?.pipoCredits) {
         setQuota(res);
         setCreditsExhausted((res.pipoCredits.totalAvailable ?? 0) <= 0);
@@ -265,12 +342,16 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     } catch {
       // Ignore quota polling failures silently
     }
-  }, []);
+  }, [resolvedTenantKey, vertical, effectiveBranchId]);
 
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    apiClient<PipoQuotaState>('/api/pipo/quota')
+    const headers: Record<string, string> = {};
+    if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
+    if (vertical) headers['x-vertical'] = vertical;
+    if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
+    apiClient<PipoQuotaState>('/api/pipo/quota', { headers })
       .then((res) => {
         if (!active || !res?.pipoCredits) return;
         setQuota(res);
@@ -280,22 +361,26 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, resolvedTenantKey, vertical, effectiveBranchId, isSuperAdmin]);
 
   const pipoAuthedFetch = async (url: string, init: RequestInit): Promise<Response> => {
     const token = await getAuthToken();
+    const activeBranchId = effectiveBranchId || getActiveBranchId();
+    const personaRole = getActivePersonaRole();
     const buildHeaders = (bearer: string, tid: string | undefined | null): Record<string, string> => ({
       ...(init.headers as Record<string, string>),
       ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
       ...(tid ? { 'x-tenant-id': tid } : {}),
-      ...(vertical ? { 'x-vertical': vertical } : {})
+      ...(vertical ? { 'x-vertical': vertical, 'x-active-vertical': vertical } : {}),
+      ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
+      ...(personaRole ? { 'x-persona-role': personaRole } : {})
     });
 
-    const activeTenantId = getStoredTenantId() || tenantId;
+    const activeTenantId = tenantId || getStoredTenantId();
     let response = await fetch(url, { ...init, headers: buildHeaders(token, activeTenantId) });
     if (response.status === 401 || response.status === 404) {
       const fresh = await getAuthToken(true);
-      const refreshedTid = getStoredTenantId() || tenantId;
+      const refreshedTid = tenantId || getStoredTenantId();
       response = await fetch(url, { ...init, headers: buildHeaders(fresh, refreshedTid) });
     }
     return response;
@@ -303,11 +388,22 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
   const nextMsgId = generateMessageId;
 
-  // Hydrate conversation threads post-mount (zero SSR mismatch) and repair any legacy duplicate keys
+  // Hydrate conversation threads scoped strictly per (tenantId, branchId, vertical) so each salon has its own isolated Pipo
   useEffect(() => {
     queueMicrotask(() => {
+      setShowHistory(false);
+      setShowThreadSearch(false);
+      setThreadSearchQuery('');
+      setShowPresetsMenu(false);
+      setQuota(null);
+      setCreditsExhausted(false);
+      setShowTopUpStrip(false);
+      const fallbackInitial = makeInitialThread(vertical, effectiveBranchId);
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        let raw = localStorage.getItem(storageKey);
+        if (!raw && vKey === 'broker_os') {
+          raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        }
         if (raw) {
           const parsed = JSON.parse(raw) as PipoThread[];
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -327,21 +423,24 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             }));
             setThreads(sanitized);
             setActiveThreadId(sanitized[0].id);
+            return;
           }
         }
       } catch {}
+      setThreads([fallbackInitial]);
+      setActiveThreadId(fallbackInitial.id);
     });
-  }, []);
+  }, [storageKey, vKey, vertical, effectiveBranchId]);
 
   const persistThreads = (nextThreads: PipoThread[]) => {
     setThreads(nextThreads);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextThreads.slice(0, 20)));
+      localStorage.setItem(storageKey, JSON.stringify(nextThreads.slice(0, 20)));
     } catch {}
   };
 
   const activeThread =
-    threads.find((t) => t.id === activeThreadId) || threads[0] || INITIAL_THREAD;
+    threads.find((t) => t.id === activeThreadId) || threads[0] || makeInitialThread(vertical, effectiveBranchId);
 
   // Keep view scrolled to latest reply
   useEffect(() => {
@@ -376,7 +475,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         };
       });
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, 20)));
+        localStorage.setItem(storageKey, JSON.stringify(next.slice(0, 20)));
       } catch {}
       return next;
     });
@@ -399,6 +498,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         formData.append('durationSeconds', String(durationSeconds));
       }
       if (vertical) formData.append('vertical', vertical);
+      const branchId = getActiveBranchId();
+      if (branchId) formData.append('branchId', branchId);
       formData.append('sessionId', activeThread.id);
       if (activeSubTab) formData.append('activeSubTab', activeSubTab);
 
@@ -460,8 +561,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           }
         );
         void refreshQuota();
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
-        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+        dispatchVerticalDataUpdated(vertical);
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
@@ -535,6 +635,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     };
 
     try {
+      const branchId = getActiveBranchId();
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -542,6 +643,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           transcript: trimmed,
           sessionId: activeThread.id,
           ...(vertical ? { vertical } : {}),
+          ...(branchId ? { branchId } : {}),
           ...(activeSubTab ? { activeSubTab } : {})
         })
       });
@@ -595,8 +697,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           createdAt: new Date().toISOString()
         });
         void refreshQuota();
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
-        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+        dispatchVerticalDataUpdated(vertical);
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
@@ -626,8 +727,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (!msg.stagedPayload || confirmingMsgId) return;
     setConfirmingMsgId(msg.id);
     try {
+      const headers: Record<string, string> = {};
+      if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
+      if (vertical) headers['x-vertical'] = vertical;
       const res = await apiClient('/api/pipo/confirm-staged', {
         method: 'POST',
+        headers,
         body: JSON.stringify(msg.stagedPayload)
       });
       if (res?.success) {
@@ -643,7 +748,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         );
         persistThreads(nextThreads);
         void refreshQuota();
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        dispatchVerticalDataUpdated(vertical);
         onActionComplete?.();
       }
     } catch {
@@ -657,8 +762,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (topUpLoadingPack) return;
     setTopUpLoadingPack(packId);
     try {
+      const headers: Record<string, string> = {};
+      if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
+      if (vertical) headers['x-vertical'] = vertical;
       const res = await apiClient<PipoQuotaState & { success?: boolean }>('/api/pipo/topup', {
         method: 'POST',
+        headers,
         body: JSON.stringify({ packId })
       });
       if (res?.pipoCredits) {
@@ -677,8 +786,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (!msg.undoToken || undoingMsgId) return;
     setUndoingMsgId(msg.id);
     try {
+      const headers: Record<string, string> = {};
+      if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
+      if (vertical) headers['x-vertical'] = vertical;
       const res = await apiClient('/api/pipo/undo', {
         method: 'POST',
+        headers,
         body: JSON.stringify({ undoToken: msg.undoToken })
       });
       if (res && res.success) {
@@ -693,7 +806,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
               }
         );
         persistThreads(nextThreads);
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        dispatchVerticalDataUpdated(vertical);
         onActionComplete?.();
       }
     } catch {
@@ -785,8 +898,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         );
         persistThreads(nextThreads);
         void refreshQuota();
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
-        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+        dispatchVerticalDataUpdated(vertical);
         onActionComplete?.();
       }
     } catch {
@@ -867,6 +979,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (!msg.v2Disambiguation || isSubmitting) return;
     setIsSubmitting(true);
     try {
+      const branchId = getActiveBranchId();
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -874,6 +987,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           transcript: candidate.label,
           sessionId: activeThread.id,
           ...(vertical ? { vertical } : {}),
+          ...(branchId ? { branchId } : {}),
           ...(activeSubTab ? { activeSubTab } : {}),
           disambiguationPick: {
             stepId: msg.v2Disambiguation.stepId,
@@ -934,6 +1048,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (!msg.v2Clarification || isSubmitting) return;
     setIsSubmitting(true);
     try {
+      const branchId = getActiveBranchId();
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -941,6 +1056,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           transcript: option.label,
           sessionId: activeThread.id,
           ...(vertical ? { vertical } : {}),
+          ...(branchId ? { branchId } : {}),
           ...(activeSubTab ? { activeSubTab } : {}),
           clarificationReply: option
         })
@@ -988,7 +1104,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       );
       persistThreads(nextThreads);
       void refreshQuota();
-      window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+      dispatchVerticalDataUpdated(vertical);
       onActionComplete?.();
     } catch {
       // Non-blocking
@@ -999,7 +1115,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
   const handleCreateNewThread = () => {
     const fresh: PipoThread = {
-      id: nextMsgId('thread'),
+      id: nextMsgId(`thread_${vKey}`),
       title: 'New Conversation',
       messages: [],
       updatedAt: new Date().toISOString()
@@ -1105,32 +1221,36 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         </div>
       </div>
 
-      {/* Inline AI Credits Quick Top-Up Strip */}
+      {/* Inline AI Credits Strip (Non-Super-Admin sees ONLY branch balance, zero chain recharge/quota) */}
       {(showTopUpStrip || creditsExhausted || (quota?.pipoCredits && quota.pipoCredits.totalAvailable <= 50)) && (
         <div className="px-3 py-2 bg-amber-50/75 dark:bg-amber-950/25 border-b border-amber-300/70 dark:border-amber-500/30 flex items-center justify-between gap-2 text-[11px] shrink-0">
           <span className="text-slate-700 dark:text-zinc-200 font-medium leading-snug tabular-nums">
             {creditsExhausted
-              ? 'AI credits exhausted. Add a non-expiring pack:'
-              : `AI Credits: ${quota?.pipoCredits.totalAvailable.toLocaleString() ?? 0} Cr left`}
+              ? isSuperAdmin && quota?.pipoCredits?.canManageAllocations !== false
+                ? 'AI credits exhausted. Add a pack or allocate credits to this branch:'
+                : 'This salon’s Pipo credits are exhausted. Ask your Super Admin to allocate more credits.'
+              : `${quota?.pipoCredits?.scope === 'branch' ? 'Salon AI Credits' : 'AI Credits'}: ${quota?.pipoCredits.totalAvailable.toLocaleString() ?? 0} Cr left`}
           </span>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              disabled={topUpLoadingPack !== null}
-              onClick={() => void handleQuickTopUp('pipo_499')}
-              className="h-7 px-2.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold tabular-nums cursor-pointer disabled:opacity-50 transition-colors"
-            >
-              {topUpLoadingPack === 'pipo_499' ? 'Adding' : '+₹499 (2k Cr)'}
-            </button>
-            <button
-              type="button"
-              disabled={topUpLoadingPack !== null}
-              onClick={() => void handleQuickTopUp('pipo_999')}
-              className="h-7 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold tabular-nums cursor-pointer disabled:opacity-50 transition-colors"
-            >
-              {topUpLoadingPack === 'pipo_999' ? 'Adding' : '+₹999 (4.5k Cr)'}
-            </button>
-          </div>
+          {isSuperAdmin && quota?.pipoCredits?.canManageAllocations !== false && (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={topUpLoadingPack !== null}
+                onClick={() => void handleQuickTopUp('pipo_499')}
+                className="h-7 px-2.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold tabular-nums cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {topUpLoadingPack === 'pipo_499' ? 'Adding' : '+₹499 (2k Cr)'}
+              </button>
+              <button
+                type="button"
+                disabled={topUpLoadingPack !== null}
+                onClick={() => void handleQuickTopUp('pipo_999')}
+                className="h-7 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold tabular-nums cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {topUpLoadingPack === 'pipo_999' ? 'Adding' : '+₹999 (4.5k Cr)'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1205,10 +1325,16 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                   className="w-9 h-9 shrink-0 drop-shadow-[0_4px_10px_rgba(17,50,126,0.26)]"
                 />
                 <h3 className="text-[14px] font-semibold text-slate-900 dark:text-zinc-100">
-                  Pipo Voice & Action Copilot
+                  {vKey === 'salon'
+                    ? `Pipo Salon Copilot${currentBranch?.name ? ` · ${currentBranch.name}` : ''}`
+                    : vKey === 'broker_os'
+                    ? 'Pipo Brokerage Copilot'
+                    : 'Pipo Voice & Action Copilot'}
                 </h3>
                 <p className="text-[12px] leading-relaxed text-slate-500 dark:text-zinc-400">
-                  Issue natural instructions by text or voice (Alt+V) to update leads, schedule bookings, or tag records. Automated AI actions include an instant Undo option.
+                  {vKey === 'salon'
+                    ? 'Issue natural instructions by text or voice (Alt+V) to book appointments, check floor status, update clients, track inventory, or log expenses with instant Undo'
+                    : 'Issue natural instructions by text or voice (Alt+V) to update clients, schedule visits, or manage records with instant Undo'}
                 </p>
               </div>
 
@@ -1383,6 +1509,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                         {msg.v2Cards && msg.v2Cards.length > 0 && (
                           <PipoFactualCardsList
                             cards={msg.v2Cards}
+                            vertical={vertical}
                             onNavigateSubTab={onNavigateSubTab}
                           />
                         )}
@@ -1435,6 +1562,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                             executionResults={msg.v2ExecutionResults}
                             isExecuting={confirmingMsgId === msg.id}
                             undoingStepToken={undoingStepToken}
+                            vertical={vertical}
                             onConfirm={(enabledStepIds, inlineOverrides) =>
                               void handleConfirmV2Action(msg, enabledStepIds, inlineOverrides)
                             }

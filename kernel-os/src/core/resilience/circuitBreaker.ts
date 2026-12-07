@@ -1,6 +1,7 @@
 import Tenant, { IWhatsAppChannel } from '../tenant/Tenant';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { systemLogService } from '../logging';
+import { getRedisClient } from './redisClient';
 
 export interface ICircuitBreakerCheckResult {
   canProceed: boolean;
@@ -180,13 +181,16 @@ export async function executeWithMetaBackoff<T>(
   }
 }
 
+const uniqueRecipientFallbackMap = new Map<string, { resetAt: number; phones: Set<string> }>();
+
 /**
- * Tracks 24-hour rolling messaging tier capacity.
+ * Tracks 24-hour rolling messaging tier capacity using unique recipient phones when provided.
  * Warns when tenant approaches 95% of Meta daily Tier limit.
  */
 export async function trackTierCapacity(
   tenantId: string,
-  phoneNumberId: string
+  phoneNumberId: string,
+  recipientPhone?: string
 ): Promise<ITierUsageResult> {
   const tenant = await Tenant.findById(tenantId);
   const channel = tenant?.channels?.find(c => c.phoneNumberId === phoneNumberId);
@@ -201,8 +205,41 @@ export async function trackTierCapacity(
   const now = new Date();
   const resetTime = channel.dailyUniqueContactsResetAt ? new Date(channel.dailyUniqueContactsResetAt).getTime() : 0;
   const is24hExpired = Date.now() - resetTime > 24 * 60 * 60 * 1000;
+  const normalizedPhone = recipientPhone ? String(recipientPhone).replace(/[^0-9]/g, '') : '';
 
-  if (is24hExpired) {
+  let nextCount: number | null = null;
+  if (normalizedPhone) {
+    const windowDate = is24hExpired
+      ? now.toISOString().slice(0, 10)
+      : new Date(resetTime || Date.now()).toISOString().slice(0, 10);
+    const redisKey = `tier_unique:${tenantId}:${phoneNumberId}:${windowDate}`;
+    try {
+      const redis = getRedisClient();
+      if (redis && redis.status === 'ready') {
+        await redis.sadd(redisKey, normalizedPhone);
+        await redis.expire(redisKey, 86400);
+        nextCount = await redis.scard(redisKey);
+      }
+    } catch {
+      // Fallback to in-memory set
+    }
+    if (nextCount === null) {
+      let bucket = uniqueRecipientFallbackMap.get(redisKey);
+      if (!bucket || is24hExpired) {
+        bucket = { resetAt: now.getTime(), phones: new Set() };
+        uniqueRecipientFallbackMap.set(redisKey, bucket);
+      }
+      bucket.phones.add(normalizedPhone);
+      nextCount = bucket.phones.size;
+    }
+  }
+
+  if (nextCount !== null) {
+    channel.dailyUniqueContacts24h = nextCount;
+    if (is24hExpired) {
+      channel.dailyUniqueContactsResetAt = now;
+    }
+  } else if (is24hExpired) {
     channel.dailyUniqueContacts24h = 1;
     channel.dailyUniqueContactsResetAt = now;
   } else {

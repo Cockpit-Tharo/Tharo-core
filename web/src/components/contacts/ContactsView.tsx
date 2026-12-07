@@ -3,7 +3,6 @@
 import React, {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -12,7 +11,6 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Customer, MetaTemplate, TabType, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
-import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
@@ -33,6 +31,7 @@ import {
   Plus,
   RotateCcw,
   Send,
+  SlidersHorizontal,
   Square,
   Tag,
   Trash2,
@@ -51,9 +50,16 @@ import {
   formatContactDate,
   ImportCsvDrawerBody,
   isContactWindowActive,
+  ManageAttributesDrawerBody,
   ManageLabelsDrawerBody,
+  MergeDuplicatesDrawerBody,
   TenantTagSummary,
 } from './ContactsModals';
+import {
+  CustomAttributeDefinition,
+  SmartSegmentBuilder,
+  SmartSegmentRuleSet,
+} from '@/components/shared/SmartSegmentBuilder';
 import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 import {
   SalonAdaptiveFilterDrawer,
@@ -76,7 +82,7 @@ const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'];
 const ADMIN_ROLES = ['TENANT_ADMIN', 'SUPER_ADMIN'];
 
 type ContactViewMode = 'table' | 'grid';
-type InspectorMode = 'detail' | 'edit' | 'add' | 'import' | 'labels' | null;
+type InspectorMode = 'detail' | 'edit' | 'add' | 'import' | 'labels' | 'attributes' | 'duplicates' | null;
 type SortOption = 'recent' | 'oldest' | 'name_asc' | 'name_desc';
 
 interface NoticeState {
@@ -180,7 +186,6 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 }) => {
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
-  useTenantRealtimeEvents(tenant?.id);
 
   const userRole = useSyncExternalStore(
     subscribeUserRole,
@@ -202,6 +207,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [inactiveDays, setInactiveDays] = useState<string>('');
   const [selectedOwner, setSelectedOwner] = useState<string>('all');
   const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
+  const [customAttributes, setCustomAttributes] = useState<CustomAttributeDefinition[]>([]);
+  const [smartSegment, setSmartSegment] = useState<SmartSegmentRuleSet>({ logic: 'AND', conditions: [] });
+  const [isSegmentSectionOpen, setIsSegmentSectionOpen] = useState<boolean>(false);
   const leadAssignmentEnabled = Boolean(tenant?.settings?.leadAssignmentEnabled);
 
   // Left Filter Disclosure Sections (#1 Labels & Sort open by default; secondary collapsed)
@@ -307,6 +315,25 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     }
   }, [tenant]);
 
+  const fetchCustomAttributes = useCallback(async () => {
+    if (!tenant?.id) return;
+    try {
+      const res = await apiClient<{ attributes?: CustomAttributeDefinition[] }>(
+        `/api/customers/attributes?tenantId=${tenant.id}`
+      );
+      setCustomAttributes(Array.isArray(res?.attributes) ? res.attributes : []);
+    } catch {
+      setCustomAttributes([]);
+    }
+  }, [tenant]);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void fetchCustomAttributes();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [fetchCustomAttributes]);
+
   const fetchContacts = useCallback(async () => {
     if (!tenant) return;
     const seq = ++fetchSeqRef.current;
@@ -333,6 +360,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             : {}),
           inactiveDays: parsedInactiveDays,
           search: debouncedSearch || undefined,
+          ...(smartSegment.conditions.length > 0 ? { dynamicRules: smartSegment } : {}),
           sort: sortBy,
           page,
           limit: dynamicPageSize,
@@ -379,6 +407,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     selectedOwner,
     inactiveDays,
     debouncedSearch,
+    smartSegment,
     sortBy,
     page,
     dynamicPageSize,
@@ -432,8 +461,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   useEffect(() => {
     if (!tenant || !leadAssignmentEnabled) {
-      setTeamAgents([]);
-      return;
+      const clearId = window.setTimeout(() => setTeamAgents([]), 0);
+      return () => window.clearTimeout(clearId);
     }
     apiClient<{ agents?: TeamAgentOption[] }>('/api/agents')
       .then((res) => setTeamAgents(res?.agents || []))
@@ -534,7 +563,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     });
   };
 
-  const selectedIdsArray = useMemo(() => Array.from(selectedIds), [selectedIds]);
+  const selectedIdsArray = Array.from(selectedIds);
 
   const closeInspector = useCallback(() => {
     setInspectorMode(null);
@@ -749,6 +778,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     if (inspectorMode === 'add') return 'add-contact';
     if (inspectorMode === 'import') return 'import-csv';
     if (inspectorMode === 'labels') return 'manage-labels';
+    if (inspectorMode === 'attributes') return 'manage-attributes';
+    if (inspectorMode === 'duplicates') return 'merge-duplicates';
     return null;
   })();
 
@@ -764,6 +795,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         return 'Import CSV';
       case 'labels':
         return 'Manage Labels';
+      case 'attributes':
+        return 'Custom Attributes';
+      case 'duplicates':
+        return 'Merge Duplicates';
       default:
         return 'Contact Inspector';
     }
@@ -870,6 +905,34 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           }}
           onTagRenamed={handleTagRenamed}
           onTagDeleted={handleTagDeleted}
+          onNotice={showNotice}
+        />
+      );
+    }
+
+    if (inspectorMode === 'attributes') {
+      return (
+        <ManageAttributesDrawerBody
+          tenant={tenant}
+          onClose={closeInspector}
+          onRefresh={() => {
+            void fetchCustomAttributes();
+            fetchContacts();
+          }}
+          onNotice={showNotice}
+        />
+      );
+    }
+
+    if (inspectorMode === 'duplicates') {
+      return (
+        <MergeDuplicatesDrawerBody
+          tenant={tenant}
+          onClose={closeInspector}
+          onMerged={() => {
+            fetchContacts();
+            fetchTags();
+          }}
           onNotice={showNotice}
         />
       );
@@ -1231,6 +1294,30 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </div>
                     </SalonFilterDisclosureSection>
                   )}
+
+                  {/* #8 Smart Segment Builder */}
+                  {tenant && (
+                    <SalonFilterDisclosureSection
+                      title="Smart Segment"
+                      isOpen={isSegmentSectionOpen}
+                      onToggle={() => setIsSegmentSectionOpen((prev) => !prev)}
+                      summary={
+                        !isSegmentSectionOpen && smartSegment.conditions.length > 0
+                          ? `${smartSegment.conditions.length} rules (${smartSegment.logic})`
+                          : undefined
+                      }
+                    >
+                      <div className="pt-1">
+                        <SmartSegmentBuilder
+                          tenantId={tenant.id}
+                          value={smartSegment}
+                          onChange={setSmartSegment}
+                          attributes={customAttributes}
+                          compact
+                        />
+                      </div>
+                    </SalonFilterDisclosureSection>
+                  )}
                 </div>
               </div>
             </SalonAdaptiveFilterDrawer>
@@ -1310,6 +1397,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         icon: <Tag className="w-3.5 h-3.5 shrink-0" />,
                         onClick: () => openPanel('labels'),
                         isActive: inspectorMode === 'labels',
+                      },
+                      {
+                        id: 'manage-attributes',
+                        label: 'Custom Attributes',
+                        title: 'Custom Attributes Schema',
+                        icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />,
+                        onClick: () => openPanel('attributes'),
+                        isActive: inspectorMode === 'attributes',
+                        hidden: !isAdmin,
+                      },
+                      {
+                        id: 'merge-duplicates',
+                        label: 'Merge Duplicates',
+                        title: 'Detect & Merge Duplicate Contacts',
+                        icon: <Users className="w-3.5 h-3.5 shrink-0" />,
+                        onClick: () => openPanel('duplicates'),
+                        isActive: inspectorMode === 'duplicates',
+                        hidden: !isAdmin,
                       },
                       {
                         id: 'export-csv',

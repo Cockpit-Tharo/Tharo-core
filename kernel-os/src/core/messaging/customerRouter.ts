@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import { parse as csvParse } from 'csv-parse/sync';
 import { stringify as csvStringify } from 'csv-stringify/sync';
 import Customer from './Customer';
+import CustomAttributeSchema from './CustomAttributeSchema';
+import { buildBroadcastGroupCustomerQuery } from '../campaign/broadcastService';
 import User from '../auth/User';
 import Message from './Message';
 import CallRecord from '../../models/telephony/CallRecord';
@@ -42,6 +44,15 @@ import {
 } from '../ai/aiCopilotService';
 import { CreditExhaustedError } from '../wallet/walletService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
+import { getRedisClient } from '../resilience/redisClient';
+
+interface PresenceEntry {
+  userId: string;
+  userName: string;
+  state: 'viewing' | 'typing';
+  expiresAt: number;
+}
+const fallbackPresenceMap = new Map<string, Map<string, PresenceEntry>>();
 
 function getZonedDateParts(date: Date, timeZone: string): { year: number; month: number; day: number; hour: number; minute: number } {
   const safeTz = timeZone || 'Asia/Kolkata';
@@ -278,9 +289,12 @@ const BulkTagsSchema = z.object({
 
 const BulkActionSchema = z.object({
   customerIds: z.array(z.string().min(1)).min(1).max(1000),
-  action: z.enum(['set_status', 'set_opt_out', 'delete']),
+  action: z.enum(['set_status', 'set_opt_out', 'snooze', 'delete']),
   chatStatus: z.enum(['open', 'awaiting_reply', 'resolved', 'expired']).optional(),
-  optOut: z.boolean().optional()
+  optOut: z.boolean().optional(),
+  snoozedUntil: z.string().nullable().optional(),
+  minutes: z.number().int().min(1).max(43200).optional(),
+  reason: z.string().max(160).optional(),
 });
 
 const CreateCustomerSchema = z.object({
@@ -489,6 +503,16 @@ router.get('/', async (req: Request, res: Response) => {
       if (!query.chatStatus) {
         query.chatStatus = { $nin: ['resolved', 'closed'] };
       }
+    }
+    if (req.query.unreadOnly === 'true') {
+      const unreadOr: any[] = [{ needsReply: true }];
+      if (req.user?.userId && mongoose.Types.ObjectId.isValid(req.user.userId)) {
+        unreadOr.push({ manualUnreadBy: new mongoose.Types.ObjectId(req.user.userId) });
+      }
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), { $or: unreadOr }];
+    }
+    if (req.query.snoozedOnly === 'true') {
+      query.snoozedUntil = { $gt: new Date() };
     }
     if (req.query.cxFlagged === 'true') {
       query['cxRisk.flagged'] = true;
@@ -1157,6 +1181,27 @@ router.post('/bulk-action', async (req: Request, res: Response) => {
       });
     }
 
+    if (parse.data.action === 'snooze') {
+      let targetUntil: Date | null = null;
+      if (parse.data.snoozedUntil) {
+        const parsed = new Date(parse.data.snoozedUntil);
+        if (!Number.isNaN(parsed.getTime())) targetUntil = parsed;
+      } else if (parse.data.minutes) {
+        targetUntil = new Date(Date.now() + parse.data.minutes * 60 * 1000);
+      }
+      const updateOp = targetUntil
+        ? { $set: { snoozedUntil: targetUntil, snoozeReason: parse.data.reason || 'Bulk snoozed' } }
+        : { $unset: { snoozedUntil: 1, snoozeReason: 1 } };
+      const result = await Customer.updateMany(query, updateOp);
+      await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+      return res.status(200).json({
+        updatedCount: result.modifiedCount,
+        message: targetUntil
+          ? `Snoozed ${result.modifiedCount} conversation(s).`
+          : `Unsnoozed ${result.modifiedCount} conversation(s).`,
+      });
+    }
+
     const now = new Date();
     const targetDocs = await Customer.find(query).select('_id').lean();
     const targetIds = targetDocs.map(d => d._id);
@@ -1361,6 +1406,241 @@ router.get('/audit-logs/unmask', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), asy
     return res.status(200).json({ logs, total, page, limit });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── PHASE 4: CUSTOM ATTRIBUTE SCHEMAS, DUPLICATES, MERGE & SEGMENT PREVIEW ───
+router.get('/attributes', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    const schemas = await CustomAttributeSchema.find({ tenantId: new mongoose.Types.ObjectId(tenantId) })
+      .sort({ key: 1 })
+      .lean();
+    return res.status(200).json({ attributes: schemas });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/attributes', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    const rawKey = String(req.body?.key || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const label = String(req.body?.label || rawKey).trim();
+    const type = ['text', 'number', 'date', 'boolean', 'select'].includes(String(req.body?.type))
+      ? String(req.body.type)
+      : 'text';
+    if (!rawKey || !/[a-z0-9]/.test(rawKey)) {
+      return res.status(400).json({ error: 'Valid attribute key is required.' });
+    }
+    const options = Array.isArray(req.body?.options)
+      ? req.body.options.map((o: any) => String(o).trim()).filter(Boolean)
+      : [];
+    const schema = await CustomAttributeSchema.findOneAndUpdate(
+      { tenantId: new mongoose.Types.ObjectId(tenantId), key: rawKey },
+      {
+        $set: {
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          key: rawKey,
+          label,
+          type,
+          options,
+          required: Boolean(req.body?.required),
+          indexed: Boolean(req.body?.indexed),
+          ...(req.body?.defaultValue !== undefined ? { defaultValue: String(req.body.defaultValue) } : {}),
+        },
+      },
+      { upsert: true, new: true }
+    );
+    return res.status(201).json({ attribute: schema });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete('/attributes/:attrId', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.attrId)) {
+      return res.status(400).json({ error: 'Invalid attribute ID.' });
+    }
+    await CustomAttributeSchema.deleteOne({
+      _id: new mongoose.Types.ObjectId(req.params.attrId),
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+    });
+    return res.status(200).json({ deleted: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/duplicates', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    const customers = await Customer.find({
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true },
+    })
+      .select('name phone email tags leadStage customFields lastInteraction createdAt totalSpend')
+      .sort({ createdAt: 1 })
+      .limit(2000)
+      .lean();
+
+    const phoneGroups = new Map<string, any[]>();
+    const emailGroups = new Map<string, any[]>();
+
+    for (const c of customers) {
+      const digits = String(c.phone || '').replace(/\D/g, '');
+      const phoneKey = digits.length >= 10 ? digits.slice(-10) : digits;
+      if (phoneKey) {
+        const list = phoneGroups.get(phoneKey) || [];
+        list.push(c);
+        phoneGroups.set(phoneKey, list);
+      }
+      const emailKey = String(c.email || '').trim().toLowerCase();
+      if (emailKey) {
+        const list = emailGroups.get(emailKey) || [];
+        list.push(c);
+        emailGroups.set(emailKey, list);
+      }
+    }
+
+    const groups: Array<{ matchKey: string; matchType: 'phone' | 'email'; contacts: any[] }> = [];
+    for (const [matchKey, contacts] of phoneGroups.entries()) {
+      if (contacts.length > 1) groups.push({ matchKey, matchType: 'phone', contacts });
+    }
+    for (const [matchKey, contacts] of emailGroups.entries()) {
+      if (contacts.length > 1) groups.push({ matchKey, matchType: 'email', contacts });
+    }
+
+    return res.status(200).json({ groups, totalGroups: groups.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/merge', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    const primaryId = String(req.body?.primaryId || '').trim();
+    const secondaryIds = Array.isArray(req.body?.secondaryIds)
+      ? req.body.secondaryIds.map((id: any) => String(id).trim()).filter((id: string) => id && id !== primaryId)
+      : [];
+    if (!mongoose.Types.ObjectId.isValid(primaryId) || secondaryIds.length === 0) {
+      return res.status(400).json({ error: 'Valid primaryId and at least one secondaryId are required.' });
+    }
+
+    const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+    const primary = await Customer.findOne({ _id: new mongoose.Types.ObjectId(primaryId), tenantId: tenantObjId, isDeleted: { $ne: true } });
+    if (!primary) return res.status(404).json({ error: 'Primary customer not found.' });
+
+    const secondaries = await Customer.find({
+      _id: { $in: secondaryIds.filter((id: string) => mongoose.Types.ObjectId.isValid(id)).map((id: string) => new mongoose.Types.ObjectId(id)) },
+      tenantId: tenantObjId,
+      isDeleted: { $ne: true },
+    });
+    if (secondaries.length === 0) {
+      return res.status(404).json({ error: 'No matching secondary contacts found to merge.' });
+    }
+
+    const tagSet = new Set<string>(primary.tags || []);
+    const customMap = new Map<string, any>(primary.customFields instanceof Map ? primary.customFields.entries() : Object.entries(primary.customFields || {}));
+
+    for (const sec of secondaries) {
+      if (!primary.name && sec.name) primary.name = sec.name;
+      if (!primary.email && sec.email) primary.email = sec.email;
+      for (const t of sec.tags || []) tagSet.add(t);
+      const secEntries = sec.customFields instanceof Map ? Array.from(sec.customFields.entries()) : Object.entries(sec.customFields || {});
+      for (const [k, v] of secEntries) {
+        if (!customMap.has(k) && v !== undefined && v !== null && v !== '') {
+          customMap.set(k, v);
+        }
+      }
+      (primary as any).lifetimeValue = Number((primary as any).lifetimeValue || 0) + Number((sec as any).lifetimeValue || 0);
+    }
+    primary.tags = Array.from(tagSet);
+    primary.customFields = customMap;
+    await primary.save();
+
+    const secObjectIds = secondaries.map((s) => s._id);
+    await Promise.all([
+      Message.updateMany({ tenantId: tenantObjId, customerId: { $in: secObjectIds } }, { $set: { customerId: primary._id } }),
+      ScheduledMessage.updateMany({ tenantId: tenantObjId, customerId: { $in: secObjectIds } }, { $set: { customerId: primary._id } }),
+      Customer.updateMany({ tenantId: tenantObjId, _id: { $in: secObjectIds } }, { $set: { isDeleted: true } }),
+    ]);
+
+    return res.status(200).json({
+      mergedCount: secondaries.length,
+      primaryCustomer: primary,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/segment-preview', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    const logic = String(req.body?.logic || req.body?.match || 'AND').toUpperCase() === 'OR' ? 'any' : 'all';
+    const rawConditions = Array.isArray(req.body?.conditions) ? req.body.conditions : [];
+    const mappedConditions = rawConditions
+      .filter((c: any) => c && c.field)
+      .map((c: any) => ({
+        field: String(c.field),
+        operator: String(c.operator || 'equals'),
+        value: c.value,
+      }));
+
+    const baseQuery: Record<string, any> = {
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true },
+    };
+    if (req.body?.excludeOptedOut !== false) {
+      baseQuery.optOut = { $ne: true };
+    }
+    if (mappedConditions.length > 0) {
+      const ruleClause = buildBroadcastGroupCustomerQuery({
+        type: 'dynamic',
+        customerIds: [],
+        dynamicRules: { match: logic, conditions: mappedConditions },
+      } as any);
+      if (Object.keys(ruleClause).length > 0) {
+        Object.assign(baseQuery, ruleClause);
+      }
+    }
+
+    const [count, sample] = await Promise.all([
+      Customer.countDocuments(baseQuery),
+      Customer.find(baseQuery).select('name phone tags leadStage customFields').limit(5).lean(),
+    ]);
+
+    return res.status(200).json({ count, sample });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
   }
 });
 
@@ -1620,7 +1900,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
     const data = parse.data;
     if (data.name !== undefined) customer.name = data.name;
-    if (data.phone !== undefined) customer.phone = data.phone;
+    if (data.phone !== undefined) customer.phone = normalizeE164Phone(data.phone);
     if (data.email !== undefined) customer.email = data.email || undefined;
     if (data.tags !== undefined) customer.tags = data.tags;
     if (data.chatStatus !== undefined) customer.chatStatus = data.chatStatus;
@@ -2027,6 +2307,220 @@ router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'
       manualUnreadBy: updated?.manualUnreadBy || [],
       customer: updated,
     });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4a3b. POST /api/customers/:id/snooze : Snooze or Unsnooze Conversation ─────
+router.post('/:id/snooze', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const clear = req.body?.snoozedUntil === null || req.body?.clear === true;
+    let targetUntil: Date | undefined;
+    if (!clear) {
+      if (typeof req.body?.minutes === 'number' && req.body.minutes > 0) {
+        targetUntil = new Date(Date.now() + Math.min(43200, req.body.minutes) * 60 * 1000);
+      } else if (req.body?.snoozedUntil) {
+        const parsed = new Date(req.body.snoozedUntil);
+        if (Number.isNaN(parsed.getTime())) {
+          return res.status(400).json({ error: 'Invalid snoozedUntil date.' });
+        }
+        targetUntil = parsed;
+      } else {
+        targetUntil = new Date(Date.now() + 60 * 60 * 1000);
+      }
+    }
+
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 160) : undefined;
+    if (clear) {
+      customer.snoozedUntil = undefined;
+      customer.snoozeReason = undefined;
+    } else {
+      customer.snoozedUntil = targetUntil;
+      if (reason) customer.snoozeReason = reason;
+    }
+    await customer.save();
+
+    await createSystemTimelineEvent({
+      tenantId,
+      customerId: customer._id,
+      content: clear
+        ? `Conversation unsnoozed by ${req.user?.email || 'Agent'}.`
+        : `Conversation snoozed until ${targetUntil!.toLocaleString('en-IN')}${reason ? ` (${reason})` : ''}.`,
+    });
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id.toString(),
+      snoozedUntil: customer.snoozedUntil || null,
+      snoozeReason: customer.snoozeReason || null,
+    });
+
+    return res.status(200).json({
+      success: true,
+      snoozedUntil: customer.snoozedUntil || null,
+      snoozeReason: customer.snoozeReason || null,
+      customer,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4a3b2. PATCH /api/customers/:id/attributes : Validate & Save Custom Attributes ─
+router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+  try {
+    const incoming = req.body?.attributes || req.body?.customFields;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      return res.status(400).json({ error: 'attributes object is required.' });
+    }
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const schemas = await CustomAttributeSchema.find({ tenantId: new mongoose.Types.ObjectId(tenantId) }).lean();
+    const schemaByKey = new Map(schemas.map((s) => [s.key, s]));
+    const updatedKeys: string[] = [];
+
+    for (const [rawKey, val] of Object.entries(incoming)) {
+      const key = rawKey.trim();
+      if (!key) continue;
+      const schema = schemaByKey.get(key);
+      if (schema) {
+        if (schema.required && (val === null || val === undefined || String(val).trim() === '')) {
+          return res.status(400).json({ error: `Attribute "${schema.label}" is required.` });
+        }
+        if (val !== null && val !== undefined && val !== '') {
+          if (schema.type === 'number' && !Number.isFinite(Number(val))) {
+            return res.status(400).json({ error: `Attribute "${schema.label}" must be a valid number.` });
+          }
+          if (schema.type === 'select' && schema.options.length > 0 && !schema.options.includes(String(val))) {
+            return res.status(400).json({ error: `Attribute "${schema.label}" must be one of: ${schema.options.join(', ')}` });
+          }
+        }
+      }
+      customer.customFields.set(key, val);
+      updatedKeys.push(key);
+    }
+
+    await customer.save();
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', { id: customer._id, updatedKeys });
+    if (updatedKeys.length > 0) {
+      void triggerWorkflowsForEvent(tenantId, 'attribute_changed', customer, {
+        updatedKeys,
+        attributes: Object.fromEntries(customer.customFields.entries()),
+      });
+    }
+
+    return res.status(200).json({
+      customer,
+      customFields: Object.fromEntries(customer.customFields.entries()),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4a3c. POST /api/customers/:id/presence : Ephemeral Agent Collision Presence ─
+router.post('/:id/presence', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const customerId = String(req.params.id || '').trim();
+    const userId = String(req.user?.userId || '').trim();
+    if (!userId || !mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({ error: 'Valid customerId and authenticated userId required.' });
+    }
+
+    const stateRaw = String(req.body?.state || 'viewing').toLowerCase();
+    const state: 'viewing' | 'typing' | 'left' =
+      stateRaw === 'typing' ? 'typing' : stateRaw === 'left' ? 'left' : 'viewing';
+    const userName =
+      typeof req.body?.userName === 'string' && req.body.userName.trim()
+        ? req.body.userName.trim().slice(0, 64)
+        : req.user?.email?.split('@')[0] || 'Teammate';
+
+    const roomKey = `${tenantId}:${customerId}`;
+    const redis = getRedisClient();
+    const viewers: Array<{ userId: string; userName: string; state: 'viewing' | 'typing' }> = [];
+
+    if (redis && redis.status === 'ready') {
+      const redisHashKey = `presence:chat:${roomKey}`;
+      if (state === 'left') {
+        await redis.hdel(redisHashKey, userId).catch(() => {});
+      } else {
+        const entry: PresenceEntry = { userId, userName, state, expiresAt: Date.now() + 14_000 };
+        await redis.hset(redisHashKey, userId, JSON.stringify(entry)).catch(() => {});
+        await redis.expire(redisHashKey, 20).catch(() => {});
+      }
+      const allEntries = await redis.hgetall(redisHashKey).catch(() => ({}));
+      const nowMs = Date.now();
+      for (const [uid, raw] of Object.entries(allEntries)) {
+        try {
+          const parsed = JSON.parse(raw) as PresenceEntry;
+          if (parsed.expiresAt > nowMs) {
+            viewers.push({ userId: uid, userName: parsed.userName, state: parsed.state });
+          } else {
+            await redis.hdel(redisHashKey, uid).catch(() => {});
+          }
+        } catch {}
+      }
+    } else {
+      let room = fallbackPresenceMap.get(roomKey);
+      if (!room) {
+        room = new Map();
+        fallbackPresenceMap.set(roomKey, room);
+      }
+      if (state === 'left') {
+        room.delete(userId);
+      } else {
+        room.set(userId, { userId, userName, state, expiresAt: Date.now() + 14_000 });
+      }
+      const nowMs = Date.now();
+      for (const [uid, entry] of room.entries()) {
+        if (entry.expiresAt > nowMs) {
+          viewers.push({ userId: uid, userName: entry.userName, state: entry.state });
+        } else {
+          room.delete(uid);
+        }
+      }
+    }
+
+    await broadcastRealtimeEvent(tenantId, 'presence:viewing', {
+      customerId,
+      viewers,
+    });
+
+    return res.status(200).json({ success: true, customerId, viewers });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2439,6 +2933,72 @@ router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADM
   }
 });
 
+// ── 5d. POST /api/customers/:id/messages/:messageId/forward : Forward Message ─
+router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    const sourceMsg = await Message.findOne({
+      _id: req.params.messageId,
+      customerId: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!sourceMsg) return res.status(404).json({ error: 'Source message not found.' });
+
+    const targetIds: string[] = Array.isArray(req.body?.targetCustomerIds)
+      ? req.body.targetCustomerIds.map(String).filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+      : req.body?.targetCustomerId && mongoose.Types.ObjectId.isValid(String(req.body.targetCustomerId))
+      ? [String(req.body.targetCustomerId)]
+      : [];
+
+    if (targetIds.length === 0) {
+      return res.status(400).json({ error: 'At least one targetCustomerId is required.' });
+    }
+
+    const targets = await Customer.find({
+      _id: { $in: targetIds.map((id) => new mongoose.Types.ObjectId(id)) },
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true },
+    });
+
+    const results: Array<{ customerId: string; ok: boolean; error?: string }> = [];
+    for (const target of targets) {
+      try {
+        const mt = String(sourceMsg.messageType || 'text');
+        const dispatchMediaType = ['image', 'video', 'document', 'audio'].includes(mt)
+          ? (mt as 'image' | 'video' | 'document' | 'audio')
+          : undefined;
+        await sendWhatsAppSmartMessage({
+          tenantId,
+          customerId: target._id.toString(),
+          customText: sourceMsg.content || undefined,
+          ...(sourceMsg.mediaUrl && dispatchMediaType ? { mediaUrl: sourceMsg.mediaUrl, mediaType: dispatchMediaType } : {}),
+          ...(mt === 'location' && (sourceMsg as any).location ? { location: (sourceMsg as any).location } : {}),
+          senderRole: 'agent',
+          senderId: req.user?.userId,
+          senderName: req.user?.email?.split('@')[0] || 'Agent',
+        });
+        results.push({ customerId: target._id.toString(), ok: true });
+      } catch (err: any) {
+        results.push({ customerId: target._id.toString(), ok: false, error: err?.message || 'Forward failed' });
+      }
+    }
+
+    return res.status(200).json({
+      success: results.some((r) => r.ok),
+      forwardedCount: results.filter((r) => r.ok).length,
+      results,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 5b. PUT /api/customers/:id/block : Toggle Block / Unblock ────────────────
 router.put('/:id/block', async (req: Request, res: Response) => {
   if (req.user?.role === 'VIEWER') {
@@ -2681,6 +3241,20 @@ router.get('/export/csv', async (req: Request, res: Response) => {
     });
     if (Object.keys(visFilter).length > 0) {
       andClauses.push(visFilter);
+    }
+
+    if (req.body?.dynamicRules?.conditions && Array.isArray(req.body.dynamicRules.conditions) && req.body.dynamicRules.conditions.length > 0) {
+      const ruleClause = buildBroadcastGroupCustomerQuery({
+        type: 'dynamic',
+        customerIds: [],
+        dynamicRules: {
+          match: String(req.body.dynamicRules.logic || req.body.dynamicRules.match || 'AND').toUpperCase() === 'OR' ? 'any' : 'all',
+          conditions: req.body.dynamicRules.conditions,
+        },
+      } as any);
+      if (Object.keys(ruleClause).length > 0) {
+        andClauses.push(ruleClause);
+      }
     }
 
     if (req.query.leadStage && req.query.leadStage !== 'all') {
@@ -3977,6 +4551,11 @@ router.put('/:id/status', async (req: Request, res: Response) => {
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
+    if (chatStatus === 'open' && existingCustomer.chatStatus !== 'open') {
+      void triggerWorkflowsForEvent(tenantId, 'conversation_opened', customer, { chatStatus });
+    } else if (chatStatus === 'resolved' && existingCustomer.chatStatus !== 'resolved') {
+      void triggerWorkflowsForEvent(tenantId, 'conversation_closed', customer, { chatStatus });
+    }
     return res.status(200).json({ message: `Status updated to ${chatStatus}.`, customer });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -4268,6 +4847,20 @@ async function handleContactsQuery(req: Request, res: Response) {
     });
     if (Object.keys(visFilter).length > 0) {
       andClauses.push(visFilter);
+    }
+
+    if (req.body?.dynamicRules?.conditions && Array.isArray(req.body.dynamicRules.conditions) && req.body.dynamicRules.conditions.length > 0) {
+      const ruleClause = buildBroadcastGroupCustomerQuery({
+        type: 'dynamic',
+        customerIds: [],
+        dynamicRules: {
+          match: String(req.body.dynamicRules.logic || req.body.dynamicRules.match || 'AND').toUpperCase() === 'OR' ? 'any' : 'all',
+          conditions: req.body.dynamicRules.conditions,
+        },
+      } as any);
+      if (Object.keys(ruleClause).length > 0) {
+        andClauses.push(ruleClause);
+      }
     }
 
     if (assignedTo && assignedTo !== 'all') {

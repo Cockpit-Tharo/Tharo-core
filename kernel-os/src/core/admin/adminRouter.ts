@@ -21,6 +21,7 @@ import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
 import { replayDeadLetter } from '../webhook/webhookRouter';
 import { systemLogService, SystemEventLog } from '../logging';
 import DentalAuditLog from '../../models/dental/DentalAuditLog';
+import { encryptSecret } from '../security/secretCrypto';
 
 const router = Router();
 
@@ -363,7 +364,7 @@ router.post('/tenants/:tenantId/channels', requireSuperAdmin, async (req: Reques
       wabaId: parse.data.wabaId,
       phoneNumberId: parse.data.phoneNumberId,
       displayPhoneNumber: parse.data.displayPhoneNumber,
-      accessToken: parse.data.accessToken,
+      accessToken: encryptSecret(parse.data.accessToken),
       webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
       qualityRating: 'GREEN',
       messagingLimitTier: 'TIER_250',
@@ -492,7 +493,7 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
       wabaId: targetWabaId,
       phoneNumberId: primaryPhone.id,
       displayPhoneNumber: primaryPhone.display_phone_number || primaryPhone.id,
-      accessToken,
+      accessToken: encryptSecret(accessToken),
       webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
       qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
       messagingLimitTier: primaryPhone.throughput?.level || 'TIER_250',

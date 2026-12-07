@@ -112,6 +112,30 @@ export interface WorkflowNodeConfig {
   assignMode?: 'specific' | 'round_robin' | 'queue_only';
   replyIds?: string;
   sourceChannel?: string;
+  provider?: string;
+  flowId?: string;
+  thumbnailProductId?: string;
+  locationName?: string;
+  address?: string;
+  latitude?: number;
+  longitude?: number;
+  spreadsheetId?: string;
+  sheetName?: string;
+  operation?: string;
+  rowJson?: string;
+  inputValue?: string;
+  format?: string;
+  outputVar?: string;
+  hookSecret?: string;
+  attributeKey?: string;
+  serviceName?: string;
+  staffName?: string;
+  offsetHours?: number;
+  itemName?: string;
+  reviewUrl?: string;
+  routeHandle?: string;
+  responseTemplate?: string;
+  sendToCustomer?: boolean;
   [key: string]: unknown;
 }
 
@@ -706,9 +730,244 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     type: 'webhook_http',
     category: 'crm',
     label: 'HTTP Webhook Request',
-    subtitle: 'Push customer payload to external CRM or Zapier',
+    subtitle: 'Push customer payload to Zapier, Pabbly, or REST APIs',
     accentBg: 'bg-rose-600',
     defaultConfig: { url: 'https://hooks.example.com/tharo-event' }
+  },
+  // Phase 5 Triggers (Zero External CRMs)
+  {
+    type: 'trigger_conversation_opened',
+    category: 'trigger',
+    label: 'On Open Conversation',
+    subtitle: 'Fires when a chat conversation opens or reopens',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_conversation_closed',
+    category: 'trigger',
+    label: 'On Close Conversation',
+    subtitle: 'Fires when an agent resolves/closes a chat',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_first_daily_message',
+    category: 'trigger',
+    label: 'On First Daily Message',
+    subtitle: 'Fires on the first customer message of each day',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_no_keyword_match',
+    category: 'trigger',
+    label: 'No Keyword Match',
+    subtitle: 'Fallback trigger when inbound text matches no keyword bot',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_attribute_changed',
+    category: 'trigger',
+    label: 'On Attribute Changed',
+    subtitle: 'Fires when a custom contact attribute is updated',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { attributeKey: '' }
+  },
+  {
+    type: 'trigger_template_delivered',
+    category: 'trigger',
+    label: 'On Template Delivered',
+    subtitle: 'Fires on Meta delivery receipt for a template',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { templateName: '' }
+  },
+  {
+    type: 'trigger_sla_breached',
+    category: 'trigger',
+    label: 'On SLA Breached',
+    subtitle: 'Fires when unread conversation exceeds SLA threshold',
+    accentBg: 'bg-amber-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_incoming_call',
+    category: 'trigger',
+    label: 'On Incoming Call',
+    subtitle: 'Fires on missed or connected WhatsApp/IVR call',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_flow_submitted',
+    category: 'trigger',
+    label: 'On WhatsApp Flow Submit',
+    subtitle: 'Fires when customer completes a native WhatsApp Flow',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { flowId: '' }
+  },
+  {
+    type: 'trigger_order_received',
+    category: 'trigger',
+    label: 'On Catalog Order Received',
+    subtitle: 'Fires when a customer submits a WhatsApp cart order',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'trigger_google_sheets_row',
+    category: 'trigger',
+    label: 'Google Sheets: On New Row',
+    subtitle: 'Fires when a new Google Sheet row triggers via sync',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: { spreadsheetId: '', sheetName: 'Sheet1' }
+  },
+  {
+    type: 'trigger_inbound_webhook',
+    category: 'trigger',
+    label: 'On Inbound Webhook',
+    subtitle: 'Generates secure webhook endpoint with constant-time secret',
+    accentBg: 'bg-emerald-600',
+    defaultConfig: {}
+  },
+  // Phase 5 Messaging & Utilities
+  {
+    type: 'send_whatsapp_flow',
+    category: 'messaging',
+    label: 'Send WhatsApp Flow',
+    subtitle: 'Launch native multi-screen intake or booking Flow',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { flowId: '', bodyText: 'Tap below to fill details', buttonTitle: 'Open Form' }
+  },
+  {
+    type: 'send_carousel',
+    category: 'messaging',
+    label: 'Send Carousel Cards',
+    subtitle: 'Horizontal swipeable cards with images and CTAs',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { bodyText: 'Explore featured options', cards: [] }
+  },
+  {
+    type: 'send_catalogue',
+    category: 'messaging',
+    label: 'Send Meta Catalog',
+    subtitle: 'Share interactive WhatsApp product catalog storefront',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { bodyText: 'Browse our catalog', thumbnailProductId: '' }
+  },
+  {
+    type: 'send_interactive_cta',
+    category: 'messaging',
+    label: 'Send CTA URL Button',
+    subtitle: 'Send interactive card with branded action link button',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { bodyText: 'Tap below to continue', buttonTitle: 'Open Link', url: 'https://tharo.in' }
+  },
+  {
+    type: 'send_location',
+    category: 'messaging',
+    label: 'Send Location Pin',
+    subtitle: 'Share business map coordinates and address card',
+    accentBg: 'bg-teal-600',
+    defaultConfig: { locationName: 'Main Studio', address: '', latitude: 19.076, longitude: 72.8777 }
+  },
+  {
+    type: 'pass_tool_call_response',
+    category: 'logic',
+    label: 'Pass Tool Call Response',
+    subtitle: 'Store and optionally forward AI/API tool output',
+    accentBg: 'bg-indigo-600',
+    defaultConfig: { responseTemplate: '{{vars.webhook}}', outputVar: 'toolResponse', sendToCustomer: true }
+  },
+  {
+    type: 'format_date',
+    category: 'logic',
+    label: 'Format Date',
+    subtitle: 'Normalize dates into DD-MM-YYYY or YYYY-MM-DD',
+    accentBg: 'bg-indigo-600',
+    defaultConfig: { inputValue: '', format: 'DD-MM-YYYY', outputVar: 'formattedDate' }
+  },
+  {
+    type: 'format_mobile_number',
+    category: 'logic',
+    label: 'Format Mobile Number',
+    subtitle: 'Clean & normalize phone numbers to +E.164 format',
+    accentBg: 'bg-indigo-600',
+    defaultConfig: { inputValue: '{{phone}}', outputVar: 'formattedPhone' }
+  },
+  {
+    type: 'google_sheets_action',
+    category: 'crm',
+    label: 'Google Sheets Action',
+    subtitle: 'Append, lookup, or update rows in connected Sheet',
+    accentBg: 'bg-emerald-700',
+    defaultConfig: { operation: 'append_row', sheetName: 'Leads', rowJson: '{}', outputVar: 'sheetResult' }
+  },
+  {
+    type: 'ring_call',
+    category: 'crm',
+    label: 'Ring WhatsApp Call',
+    subtitle: 'Initiate VoIP call (requires calling eligibility)',
+    accentBg: 'bg-rose-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'opt_out_contact',
+    category: 'crm',
+    label: 'Opt Out Contact',
+    subtitle: 'Mark contact as opted-out (STOP / DND)',
+    accentBg: 'bg-rose-600',
+    defaultConfig: {}
+  },
+  {
+    type: 'remove_attribute',
+    category: 'crm',
+    label: 'Remove Contact Attribute',
+    subtitle: 'Delete a custom field key from contact profile',
+    accentBg: 'bg-rose-600',
+    defaultConfig: { customFieldKey: '' }
+  },
+  // Tharo OS Vertical Super-Nodes
+  {
+    type: 'collect_payment',
+    category: 'crm',
+    label: 'Collect Payment (Cashfree / UPI)',
+    subtitle: 'Create Cashfree, Razorpay, Stripe, or UPI payment link',
+    accentBg: 'bg-amber-600',
+    defaultConfig: { provider: 'cashfree', amount: '999', description: 'Booking Advance', notifyViaWhatsApp: true }
+  },
+  {
+    type: 'book_slot_action',
+    category: 'crm',
+    label: 'Book Appointment / Visit Slot',
+    subtitle: 'Auto-create booking across active vertical calendar',
+    accentBg: 'bg-amber-600',
+    defaultConfig: { serviceName: 'Consultation', staffName: 'Assigned Specialist', offsetHours: 24 }
+  },
+  {
+    type: 'send_gst_invoice_pdf',
+    category: 'crm',
+    label: 'Send GST Invoice PDF',
+    subtitle: 'Generate 18% GST tax invoice PDF & send on WhatsApp',
+    accentBg: 'bg-amber-600',
+    defaultConfig: { amount: '999', itemName: 'Service' }
+  },
+  {
+    type: 'branch_router',
+    category: 'logic',
+    label: 'Branch / Location Router',
+    subtitle: 'Assign contact to branch & route edge conditionally',
+    accentBg: 'bg-indigo-600',
+    defaultConfig: { branchId: 'main', channelId: '', routeHandle: '' }
+  },
+  {
+    type: 'send_review_request',
+    category: 'crm',
+    label: 'Send Google Review Request',
+    subtitle: 'Dispatch verified review link after service completion',
+    accentBg: 'bg-amber-600',
+    defaultConfig: { reviewUrl: '' }
   }
 ];
 

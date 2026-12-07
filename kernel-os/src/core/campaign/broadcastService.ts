@@ -8,6 +8,7 @@ import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
 import User from '../auth/User';
 import WalletTransaction from '../wallet/WalletTransaction';
+import { enqueueBroadcastJob, isBullMqActive } from '../queue/bullmqQueues';
 
 export const TEMPLATE_CATEGORY_RATES_INR: Record<TemplateCategory, number> = {
   MARKETING: 0.85,
@@ -105,6 +106,17 @@ export interface ICreateCampaignOptions {
   csvRecipients?: ICsvRecipient[];
   scheduledAt: Date;
   timezone?: string;
+  channelMode?: 'whatsapp' | 'ai_voice_broadcast';
+  voiceScript?: string;
+  frequencyCapHours?: number;
+  csvVariableMap?: Record<string, string>;
+  abTest?: {
+    enabled: boolean;
+    splitPercent: number;
+    variantBTemplateName?: string;
+    variantBTemplateParams?: string[];
+    metric?: 'read_rate' | 'reply_rate' | 'click_rate';
+  };
   retargetFromCampaignId?: string;
   retargetSegment?: string;
 }
@@ -461,6 +473,20 @@ export async function resolveAudience(
     }
   }
 
+  if (filters?.dynamicRules?.conditions && Array.isArray(filters.dynamicRules.conditions) && filters.dynamicRules.conditions.length > 0) {
+    const dynamicClause = buildBroadcastGroupCustomerQuery({
+      type: 'dynamic',
+      customerIds: [],
+      dynamicRules: {
+        match: filters.dynamicRules.logic === 'OR' ? 'any' : 'all',
+        conditions: filters.dynamicRules.conditions as any,
+      },
+    } as any);
+    if (Object.keys(dynamicClause).length > 0) {
+      andClauses.push(dynamicClause);
+    }
+  }
+
   if (filters?.customerIds && filters.customerIds.length > 0) {
     const validIds = filters.customerIds
       .filter(id => mongoose.Types.ObjectId.isValid(id))
@@ -551,6 +577,19 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     audience = await resolveAudience(options.tenantId, options.segmentFilters, resolvedGroupId || undefined);
   }
 
+  // Frequency Capping: exclude recipients who already received a broadcast within N hours
+  if (typeof options.frequencyCapHours === 'number' && options.frequencyCapHours > 0 && audience.length > 0) {
+    const cutoff = new Date(Date.now() - options.frequencyCapHours * 60 * 60 * 1000);
+    const recentlyMessagedIds = await ScheduledMessage.distinct('customerId', {
+      tenantId: new mongoose.Types.ObjectId(options.tenantId),
+      jobType: 'broadcast',
+      status: 'sent',
+      executedAt: { $gte: cutoff },
+    });
+    const cappedSet = new Set(recentlyMessagedIds.map((id: any) => String(id)));
+    audience = audience.filter((item) => !cappedSet.has(item.customerId));
+  }
+
   const totalRecipients = audience.length;
 
   if (totalRecipients === 0) {
@@ -569,8 +608,14 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     TIER_100K: 100000,
     UNLIMITED: Infinity
   };
-  const defaultChannel = tenant.channels.find(c => c.isDefault) || tenant.channels[0];
-  const tierLimit = defaultChannel ? (tierLimits[defaultChannel.messagingLimitTier] || 250) : 250;
+  const selectedChannelId = String((options as any).channelPhoneNumberId || '').trim();
+  const targetChannel =
+    (selectedChannelId
+      ? tenant.channels.find(c => c.phoneNumberId === selectedChannelId || c.channelId === selectedChannelId)
+      : undefined) ||
+    tenant.channels.find(c => c.isDefault) ||
+    tenant.channels[0];
+  const tierLimit = targetChannel ? (tierLimits[targetChannel.messagingLimitTier] || 250) : 250;
 
   if (totalRecipients > tierLimit) {
     throw new Error(
@@ -875,32 +920,73 @@ async function hydrateCampaignQueue(
     return options.channelPhoneNumberId;
   };
 
-  const scheduledMessages = audience.map((item) => ({
-    tenantId: new mongoose.Types.ObjectId(tenantId),
-    customerId: new mongoose.Types.ObjectId(item.customerId),
-    recipientPhone: item.phone,
-    campaignId: new mongoose.Types.ObjectId(campaignId),
-    channelPhoneNumberId: resolveRecipientPhoneNumberId(item),
-    jobType: 'broadcast' as const,
-    scheduledAt: options.scheduledAt,
-    payload: {
-      templateName: options.templateName,
-      templateLanguage: options.templateLanguage || 'en',
-      components: personalizeParams(options.templateParams, {
-        name: item.name,
-        phone: item.phone,
-        customFields: item.customFields,
-      }),
-      ...(mediaUrl ? { mediaUrl } : {}),
-    },
-    status: 'pending' as const,
-  }));
+  const abEnabled = Boolean(options.abTest?.enabled && options.abTest?.variantBTemplateName);
+  const splitPct = Math.min(90, Math.max(10, Number(options.abTest?.splitPercent ?? 50)));
+  const aThreshold = abEnabled ? Math.ceil((audience.length * splitPct) / 100) : audience.length;
+  const csvMap = options.csvVariableMap || {};
 
-  // Insert in batches
+  const applyCsvMap = (baseParams: string[], customFields?: Record<string, any>): string[] => {
+    const out = [...(baseParams || [])];
+    for (const [varIdxRaw, csvHeaderRaw] of Object.entries(csvMap)) {
+      const idx = Math.max(0, Number(varIdxRaw) - 1);
+      const headerKey = String(csvHeaderRaw || '').trim();
+      if (!Number.isFinite(idx) || !headerKey) continue;
+      const cfVal =
+        customFields?.[headerKey] ??
+        customFields?.[headerKey.toLowerCase()];
+      if (cfVal !== undefined && cfVal !== null && String(cfVal).trim() !== '') {
+        out[idx] = String(cfVal);
+      } else if (!out[idx]) {
+        out[idx] = `{{${headerKey}}}`;
+      }
+    }
+    return out;
+  };
+
+  const scheduledMessages = audience.map((item, idx) => {
+    const isVariantB = abEnabled && idx >= aThreshold;
+    const rawParams = isVariantB
+      ? options.abTest?.variantBTemplateParams || options.templateParams || []
+      : options.templateParams || [];
+    const mappedParams = applyCsvMap(rawParams, item.customFields);
+
+    return {
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      customerId: new mongoose.Types.ObjectId(item.customerId),
+      recipientPhone: item.phone,
+      campaignId: new mongoose.Types.ObjectId(campaignId),
+      channelPhoneNumberId: resolveRecipientPhoneNumberId(item),
+      jobType: 'broadcast' as const,
+      scheduledAt: options.scheduledAt,
+      payload: {
+        templateName: isVariantB ? options.abTest!.variantBTemplateName! : options.templateName,
+        templateLanguage: options.templateLanguage || 'en',
+        components: personalizeParams(mappedParams, {
+          name: item.name,
+          phone: item.phone,
+          customFields: item.customFields,
+        }),
+        ...(mediaUrl ? { mediaUrl } : {}),
+        ...(abEnabled ? { abVariant: (isVariantB ? 'B' : 'A') as 'A' | 'B' } : {}),
+        ...(options.channelMode ? { channelMode: options.channelMode } : {}),
+        ...(options.voiceScript ? { voiceScript: options.voiceScript } : {}),
+      },
+      status: 'pending' as const,
+    };
+  });
+
+  // Insert in batches and optionally push to BullMQ when REDIS_URL is active
   let queuedCount = 0;
+  const delayMs = Math.max(0, new Date(options.scheduledAt).getTime() - Date.now());
+  const useBullMq = isBullMqActive();
   for (let i = 0; i < scheduledMessages.length; i += BATCH_HYDRATE_SIZE) {
     const batch = scheduledMessages.slice(i, i + BATCH_HYDRATE_SIZE);
-    await ScheduledMessage.insertMany(batch, { ordered: false });
+    const inserted = await ScheduledMessage.insertMany(batch, { ordered: false });
+    if (useBullMq) {
+      await Promise.all(
+        inserted.map((doc) => enqueueBroadcastJob(doc._id.toString(), delayMs))
+      ).catch(() => {});
+    }
     queuedCount += batch.length;
     console.log(`[Campaign] Queued ${queuedCount}/${scheduledMessages.length} messages for campaign ${campaignId}`);
   }
@@ -994,7 +1080,7 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
   const messages = await ScheduledMessage.find({ campaignId })
-    .select('recipientPhone status executedAt lastError createdAt')
+    .select('recipientPhone status deliveryStatus whatsappMessageId deliveredAt readAt repliedAt clickedAt clickedButtonText executedAt lastError createdAt')
     .sort({ createdAt: -1 })
     .limit(500)
     .lean();
@@ -1012,7 +1098,13 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
     recipients: messages.map(m => ({
       phone: m.recipientPhone,
       status: (m as any).deliveryStatus && (m as any).deliveryStatus !== 'pending' ? (m as any).deliveryStatus : m.status,
+      deliveryStatus: (m as any).deliveryStatus || m.status,
+      deliveredAt: (m as any).deliveredAt || null,
+      readAt: (m as any).readAt || null,
       repliedAt: (m as any).repliedAt || null,
+      clickedAt: (m as any).clickedAt || null,
+      clickedButtonText: (m as any).clickedButtonText || null,
+      wamid: m.whatsappMessageId || (m as any).wamid || null,
       error: m.lastError || null,
       timestamp: (m as any).readAt || (m as any).deliveredAt || m.executedAt || m.createdAt
     }))
@@ -1027,8 +1119,9 @@ export async function recordCampaignButtonClick(params: {
   customerId: string;
   campaignId?: string;
   contextMessageId?: string;
+  buttonText?: string;
 }): Promise<boolean> {
-  const { tenantId, customerId, campaignId, contextMessageId } = params;
+  const { tenantId, customerId, campaignId, contextMessageId, buttonText } = params;
   if (!tenantId || !customerId || !mongoose.Types.ObjectId.isValid(tenantId)) return false;
 
   let resolvedCampaignId = campaignId && mongoose.Types.ObjectId.isValid(campaignId) ? campaignId : '';
@@ -1078,6 +1171,20 @@ export async function recordCampaignButtonClick(params: {
       $inc: { buttonClickCount: 1 },
     }
   );
+
+  await ScheduledMessage.updateMany(
+    {
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      campaignId: new mongoose.Types.ObjectId(resolvedCampaignId),
+      ...(mongoose.Types.ObjectId.isValid(customerId) ? { customerId: new mongoose.Types.ObjectId(customerId) } : {}),
+    },
+    {
+      $set: {
+        clickedAt: new Date(),
+        ...(buttonText ? { clickedButtonText: buttonText } : {}),
+      },
+    }
+  ).catch(() => {});
 
   return (updated.modifiedCount || 0) > 0;
 }

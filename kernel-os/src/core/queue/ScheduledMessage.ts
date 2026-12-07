@@ -17,6 +17,8 @@ export interface IScheduledMessage extends Document {
   deliveredAt?: Date;
   readAt?: Date;
   repliedAt?: Date;
+  clickedAt?: Date;
+  clickedButtonText?: string;
 
   payload: {
     templateName?: string;
@@ -32,6 +34,9 @@ export interface IScheduledMessage extends Document {
     reminderText?: string;
     createdByUserId?: string;
     mentionedUserIds?: string[];
+    abVariant?: 'A' | 'B';
+    channelMode?: 'whatsapp' | 'ai_voice_broadcast';
+    voiceScript?: string;
   };
 
   lockedAt?: Date;       // Timestamp when a ticker node claims the job
@@ -79,6 +84,8 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
   deliveredAt: { type: Date },
   readAt: { type: Date },
   repliedAt: { type: Date },
+  clickedAt: { type: Date },
+  clickedButtonText: { type: String },
 
   payload: {
     templateName: { type: String },
@@ -93,7 +100,10 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     menuContext: { type: Schema.Types.Mixed },
     reminderText: { type: String },
     createdByUserId: { type: String },
-    mentionedUserIds: { type: [String], default: [] }
+    mentionedUserIds: { type: [String], default: [] },
+    abVariant: { type: String },
+    channelMode: { type: String },
+    voiceScript: { type: String },
   },
 
   lockedAt: { type: Date },

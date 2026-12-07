@@ -15,7 +15,7 @@ export interface IMessage extends Document {
   direction: 'inbound' | 'outbound';
   isInternalNote: boolean; // Yellow message bubbles visible only to staff
 
-  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction';
+  messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction' | 'contacts' | 'sticker';
   status: 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | 'received';
 
   content: string;
@@ -108,7 +108,7 @@ const MessageSchema = new Schema<IMessage>({
 
   messageType: {
     type: String,
-    enum: ['text', 'image', 'document', 'audio', 'video', 'location', 'template', 'interactive', 'button', 'reaction'],
+    enum: ['text', 'image', 'document', 'audio', 'video', 'location', 'template', 'interactive', 'button', 'reaction', 'contacts', 'sticker'],
     default: 'text'
   },
   status: {

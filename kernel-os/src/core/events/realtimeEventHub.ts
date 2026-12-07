@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { Router, Request, Response } from 'express';
+import Redis from 'ioredis';
 import { verifyAccessToken } from '../auth/authService';
+import { getRedisClient } from '../resilience/redisClient';
 
-interface TenantRealtimePayload {
+export interface TenantRealtimePayload {
   eventName: string;
   data: any;
   timestamp: string;
@@ -11,8 +13,45 @@ interface TenantRealtimePayload {
 const emitter = new EventEmitter();
 emitter.setMaxListeners(500);
 
+const SSE_CHANNEL_PREFIX = 'tharo:sse:tenant:';
+let pubSubSubscriber: Redis | null = null;
+let pubSubInitialized = false;
+
+function ensureRedisPubSubSubscriber(): void {
+  if (pubSubInitialized) return;
+  const baseClient = getRedisClient();
+  if (!baseClient) return;
+
+  pubSubInitialized = true;
+  try {
+    pubSubSubscriber = baseClient.duplicate({ lazyConnect: true, enableOfflineQueue: false });
+    pubSubSubscriber.on('pmessage', (_pattern: string, channel: string, rawMsg: string) => {
+      if (!channel.startsWith(SSE_CHANNEL_PREFIX)) return;
+      const tenantId = channel.slice(SSE_CHANNEL_PREFIX.length);
+      if (!tenantId) return;
+      try {
+        const payload = JSON.parse(rawMsg) as TenantRealtimePayload;
+        emitter.emit(`tenant:${tenantId}`, payload);
+      } catch {
+        // Ignore malformed pubsub payload
+      }
+    });
+    pubSubSubscriber.on('error', () => {});
+    pubSubSubscriber
+      .connect()
+      .then(() => pubSubSubscriber?.psubscribe(`${SSE_CHANNEL_PREFIX}*`))
+      .catch(() => {
+        pubSubInitialized = false;
+      });
+  } catch {
+    pubSubInitialized = false;
+  }
+}
+
 /**
- * Emits an in-process real-time event to all connected SSE clients for a tenant.
+ * Emits a real-time event to all connected SSE clients for a tenant
+ * (uses Redis Pub/Sub across horizontal instances when Redis is active,
+ * with zero-config local EventEmitter fallback).
  */
 export function emitTenantEvent(tenantId: string, eventName: string, data: any): void {
   if (!tenantId) return;
@@ -21,7 +60,36 @@ export function emitTenantEvent(tenantId: string, eventName: string, data: any):
     data,
     timestamp: new Date().toISOString()
   };
+
+  const publisher = getRedisClient();
+  if (publisher) {
+    ensureRedisPubSubSubscriber();
+    if (pubSubSubscriber && pubSubSubscriber.status === 'ready') {
+      void publisher.publish(`${SSE_CHANNEL_PREFIX}${tenantId}`, JSON.stringify(payload)).catch(() => {
+        emitter.emit(`tenant:${tenantId}`, payload);
+      });
+      return;
+    }
+  }
+
   emitter.emit(`tenant:${tenantId}`, payload);
+}
+
+/**
+ * Subscribe to real-time tenant events in-process (wired with Redis Pub/Sub when enabled).
+ * Returns an unsubscribe callback.
+ */
+export function subscribeTenantEvents(
+  tenantId: string,
+  handler: (payload: TenantRealtimePayload) => void
+): () => void {
+  if (!tenantId) return () => {};
+  ensureRedisPubSubSubscriber();
+  const channelKey = `tenant:${tenantId}`;
+  emitter.on(channelKey, handler);
+  return () => {
+    emitter.off(channelKey, handler);
+  };
 }
 
 const router = Router();

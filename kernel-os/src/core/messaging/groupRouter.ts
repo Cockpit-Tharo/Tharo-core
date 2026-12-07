@@ -23,6 +23,7 @@ import {
   debitPipoCredits,
   ensureTenantCreditWalletsInitialized,
 } from '../wallet/walletService';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const router = Router();
 const GRAPH_URL = 'https://graph.facebook.com/v23.0';
@@ -51,10 +52,11 @@ function resolveChannel(tenant: any, channelId?: string): IWhatsAppChannel | und
 }
 
 function isSimulatedChannel(channel?: IWhatsAppChannel): boolean {
+  const token = resolveChannelAccessToken(channel);
   return (
-    !channel?.accessToken ||
-    channel.accessToken.includes('Demo') ||
-    channel.accessToken.startsWith('mock_')
+    !token ||
+    token.includes('Demo') ||
+    token.startsWith('mock_')
   );
 }
 
@@ -162,7 +164,7 @@ router.post('/', async (req: Request, res: Response) => {
           metaGroupPayload,
           {
             headers: {
-              Authorization: `Bearer ${channel.accessToken}`,
+              Authorization: `Bearer ${resolveChannelAccessToken(channel)}`,
               'Content-Type': 'application/json',
             },
             timeout: 12000,
@@ -379,7 +381,7 @@ router.post('/:id/messages', async (req: Request, res: Response) => {
         const resGraph = await executeWithMetaBackoff(() =>
           axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/messages`, graphPayload, {
             headers: {
-              Authorization: `Bearer ${channel.accessToken}`,
+              Authorization: `Bearer ${resolveChannelAccessToken(channel)}`,
               'Content-Type': 'application/json',
             },
             timeout: 12000,
@@ -563,7 +565,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
       if (channel && !isSimulatedChannel(channel)) {
         try {
           await axios.delete(`${GRAPH_URL}/${encodeURIComponent(group.metaGroupId)}`, {
-            headers: { Authorization: `Bearer ${channel.accessToken}` },
+            headers: { Authorization: `Bearer ${resolveChannelAccessToken(channel)}` },
             timeout: 10000,
           });
         } catch (metaErr: any) {

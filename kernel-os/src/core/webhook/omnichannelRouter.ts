@@ -100,10 +100,7 @@ export async function dispatchInstagramReply(params: {
     throw Object.assign(new Error('Message text or mediaUrl is required for Instagram DM.'), { status: 400 });
   }
 
-  const accessToken =
-    process.env.META_INSTAGRAM_ACCESS_TOKEN ||
-    tenant?.channels?.find((c: any) => c.accessToken)?.accessToken ||
-    '';
+  const accessToken = process.env.META_INSTAGRAM_ACCESS_TOKEN || '';
 
   if (!accessToken) {
     throw Object.assign(
@@ -244,19 +241,12 @@ router.post('/instagram', async (req: Request, res: Response) => {
 
     for (const entry of entries) {
       const igPageId = String(entry.id || '');
-      const tenant =
-        (igPageId
-          ? await Tenant.findOne({
-              active: { $ne: false },
-              $or: [
-                { 'channels.phoneNumberId': igPageId },
-                { slug: String(req.query.tenantSlug || '').toLowerCase() },
-              ],
-            })
-          : null) ||
-        (req.query.tenantSlug
-          ? await Tenant.findOne({ slug: String(req.query.tenantSlug).toLowerCase(), active: { $ne: false } })
-          : null);
+      const tenant = igPageId
+        ? await Tenant.findOne({
+            active: { $ne: false },
+            'channels.phoneNumberId': igPageId,
+          })
+        : null;
 
       if (!tenant) continue;
 

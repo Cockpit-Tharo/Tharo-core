@@ -66,10 +66,19 @@ export interface MetaBillingSummaryResponse {
   lastSyncedAt?: Date;
   lastWebhookAt?: Date;
   billingHubUrl: string;
+  smartSavings?: {
+    savedInr: number;
+    freeServiceConversations: number;
+    ctwaFreeConversations: number;
+    attributedRevenueInr: number;
+    paymentsCollectedCount: number;
+    bookingsConvertedCount: number;
+  };
 }
 
 export function getMetaBillingSummary(tenant: ITenant): MetaBillingSummaryResponse {
   const mb = tenant.metaBilling;
+  const stats = (tenant as any).metaBillingStats || {};
   return {
     mode: 'direct_to_meta',
     paymentStatus: mb?.paymentStatus || 'active',
@@ -92,8 +101,47 @@ export function getMetaBillingSummary(tenant: ITenant): MetaBillingSummaryRespon
     syncedCategoryBreakdown: Array.isArray(mb?.syncedCategoryBreakdown) ? mb.syncedCategoryBreakdown : [],
     lastSyncedAt: mb?.lastSyncedAt,
     lastWebhookAt: mb?.lastWebhookAt,
-    billingHubUrl: META_BILLING_HUB_URL
+    billingHubUrl: META_BILLING_HUB_URL,
+    smartSavings: {
+      savedInr: Number(Number(stats.savedInr || 0).toFixed(2)),
+      freeServiceConversations: Math.max(0, Number(stats.freeServiceConversations || 0)),
+      ctwaFreeConversations: Math.max(0, Number(stats.ctwaFreeConversations || 0)),
+      attributedRevenueInr: Number(Number(stats.attributedRevenueInr || 0).toFixed(2)),
+      paymentsCollectedCount: Math.max(0, Number(stats.paymentsCollectedCount || 0)),
+      bookingsConvertedCount: Math.max(0, Number(stats.bookingsConvertedCount || 0)),
+    },
   };
+}
+
+/**
+ * Records cumulative cost savings achieved by routing inside Meta's
+ * 24-hour free service window (₹0.115 saved) or 72-hour CTWA entry point (₹0.78 saved).
+ */
+export async function recordSmartSavings(
+  tenantId: string | Types.ObjectId,
+  kind: 'free_service' | 'ctwa_72h',
+  savedInr: number
+): Promise<void> {
+  const tid = typeof tenantId === 'string' ? tenantId : tenantId.toString();
+  const safeSaved = Math.max(0, Number(savedInr || 0));
+  if (!tid || safeSaved <= 0) return;
+
+  const updatedTenant = await Tenant.findByIdAndUpdate(
+    tid,
+    {
+      $inc: {
+        'metaBillingStats.savedInr': Number(safeSaved.toFixed(3)),
+        ...(kind === 'ctwa_72h'
+          ? { 'metaBillingStats.ctwaFreeConversations': 1 }
+          : { 'metaBillingStats.freeServiceConversations': 1 }),
+      },
+      $set: { 'metaBillingStats.updatedAt': new Date() },
+    },
+    { new: true }
+  );
+  if (updatedTenant) {
+    await invalidateTenantCache(updatedTenant);
+  }
 }
 
 function normalizeCategoryBucket(rawCategory?: string): 'marketing' | 'utility' | 'authentication' | 'service' {

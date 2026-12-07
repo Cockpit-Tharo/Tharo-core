@@ -29,7 +29,6 @@ import {
 } from 'lucide-react';
 import { apiClient, getAuthToken } from '@/lib/api';
 import type { WorkspaceId } from '@/hooks/useAdaptiveWorkspaceLayout';
-import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { Customer, Tenant } from '@/types';
 import {
   DeveloperClientsSummary,
@@ -165,8 +164,6 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
   const { toast, showToast, clearToast } = useReToast();
   const isCpOs = vertical === 'broker_os';
   const workspaceId: WorkspaceId = isCpOs ? 'broker-os-workspace' : 'developer-os-workspace';
-
-  useTenantRealtimeEvents(tenant?.id);
 
   const initialState = useMemo(() => readInitialSessionState(vertical), [vertical]);
 

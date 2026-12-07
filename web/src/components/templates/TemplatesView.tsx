@@ -32,6 +32,7 @@ import {
   PanelLeftClose,
   BookOpen,
   Pencil,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { MetaTemplate, Tenant, Customer, TabType } from '@/types';
 import { apiClient } from '@/lib/api';
@@ -330,7 +331,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   onSelectForBroadcast,
   isDarkMode: controlledDarkMode,
 }) => {
-  const { activeVertical } = useBranch();
+  const { activeVertical, activeDemoSize } = useBranch();
   const resolvedVertical = activeVertical || tenant?.vertical;
   const verticalProfile = getVerticalWhatsAppProfile(resolvedVertical);
   const testPresets = verticalProfile.templateTestPresets;
@@ -545,6 +546,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       let list: MetaTemplate[] = res.templates || [];
       if (
         list.length === 0 &&
+        activeDemoSize !== 'no_data' &&
         selectedCategory === 'ALL' &&
         selectedStatus === 'ALL' &&
         !debouncedSearch.trim()
@@ -571,6 +573,14 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not load templates';
+      if (activeDemoSize === 'no_data') {
+        setTemplates([]);
+        setActiveTemplate(null);
+        setVariableValues({});
+        setStats({ total: 0, approved: 0, pending: 0, rejected: 0 });
+        showNotice(msg, 'error');
+        return;
+      }
       console.warn('Could not load templates, using verified fallback library:', msg);
       const q = debouncedSearch.trim().toLowerCase();
       const filteredFallback = DEFAULT_FALLBACK_TEMPLATES.filter((t) => {
@@ -601,7 +611,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [tenantSlug, selectedCategory, selectedStatus, debouncedSearch, hydrateVariablesForTemplate]);
+  }, [tenantSlug, selectedCategory, selectedStatus, debouncedSearch, hydrateVariablesForTemplate, activeDemoSize, showNotice]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -613,12 +623,68 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     };
     window.addEventListener('tharo:metadata_updated', handleSync);
     window.addEventListener('tharo:vertical_changed', handleSync);
+    const handleRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ event?: string }>).detail;
+      if (detail?.event === 'template:status_updated' || detail?.event === 'template:category_updated') {
+        void fetchTemplates();
+      }
+    };
+    window.addEventListener('tharo:realtime_event', handleRealtime);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('tharo:metadata_updated', handleSync);
       window.removeEventListener('tharo:vertical_changed', handleSync);
+      window.removeEventListener('tharo:realtime_event', handleRealtime);
     };
   }, [fetchTemplates]);
+
+  const [isMigrateModalOpen, setIsMigrateModalOpen] = useState(false);
+  const [migrateChannels, setMigrateChannels] = useState<Array<{ wabaId?: string; label?: string; displayPhoneNumber?: string }>>([]);
+  const [migrateSourceWaba, setMigrateSourceWaba] = useState('');
+  const [migrateTargetWaba, setMigrateTargetWaba] = useState('');
+  const [isMigratingWaba, setIsMigratingWaba] = useState(false);
+
+  const openMigrateModal = async () => {
+    setIsMigrateModalOpen(true);
+    try {
+      const res = await apiClient<{ channels?: Array<{ wabaId?: string; label?: string; displayPhoneNumber?: string }> }>('/api/channels');
+      const list = (res?.channels || []).filter((c) => Boolean(c.wabaId));
+      setMigrateChannels(list);
+      const uniqueWabas = Array.from(new Set(list.map((c) => c.wabaId).filter(Boolean))) as string[];
+      if (uniqueWabas[0]) setMigrateSourceWaba(uniqueWabas[0]);
+      if (uniqueWabas[1]) setMigrateTargetWaba(uniqueWabas[1]);
+      else if (uniqueWabas[0]) setMigrateTargetWaba(uniqueWabas[0]);
+    } catch {
+      setMigrateChannels([]);
+    }
+  };
+
+  const handleRunWabaMigration = async () => {
+    if (!tenant?.slug || !migrateTargetWaba.trim()) return;
+    setIsMigratingWaba(true);
+    try {
+      const res = await apiClient<{ migratedCount?: number; skippedCount?: number; errors?: string[] }>(
+        `/api/tenants/${tenant.slug}/templates/migrate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(migrateSourceWaba ? { sourceWabaId: migrateSourceWaba } : {}),
+            targetWabaId: migrateTargetWaba.trim(),
+          }),
+        }
+      );
+      showNotice(
+        `Migrated ${res.migratedCount || 0} templates (${res.skippedCount || 0} skipped)`,
+        res.errors?.length ? 'error' : 'success'
+      );
+      setIsMigrateModalOpen(false);
+      await fetchTemplates();
+    } catch (err: unknown) {
+      showNotice(err instanceof Error ? err.message : 'WABA migration failed', 'error');
+    } finally {
+      setIsMigratingWaba(false);
+    }
+  };
 
   // Language filter
   const filteredTemplates = useMemo(() => {
@@ -1220,6 +1286,15 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       hidden: !isAdminRole,
                       disabled: isSyncing || !tenant?.slug,
                     },
+                    {
+                      id: 'migrate-waba',
+                      label: 'Migrate WABA',
+                      title: 'Copy/resubmit templates to another WABA',
+                      icon: <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />,
+                      onClick: () => { void openMigrateModal(); },
+                      hidden: !isAdminRole,
+                      disabled: !tenant?.slug,
+                    },
                   ]}
                   viewToggle={{
                     layoutId: 'templates-view-mode',
@@ -1403,13 +1478,28 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                 {tpl.language}
                               </td>
 
-                              {/* Status */}
+                              {/* Status & Quality */}
                               <td className="py-2.5 px-2.5 @[920px]:px-4 text-center align-middle whitespace-nowrap">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${statusMeta.className}`}
-                                >
-                                  {statusMeta.label}
-                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${statusMeta.className}`}
+                                  >
+                                    {statusMeta.label}
+                                  </span>
+                                  {tpl.qualityScore && tpl.qualityScore !== 'UNKNOWN' && (
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums ${
+                                        tpl.qualityScore === 'GREEN' || tpl.qualityScore === 'HIGH'
+                                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                          : tpl.qualityScore === 'YELLOW' || tpl.qualityScore === 'MEDIUM'
+                                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                      }`}
+                                    >
+                                      {tpl.qualityScore}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
 
                               {/* Est. Fee + Variables */}
@@ -1619,6 +1709,19 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                 {estimatedFee}
                               </strong>
                             </span>
+                            {tpl.qualityScore && tpl.qualityScore !== 'UNKNOWN' && (
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  tpl.qualityScore === 'GREEN' || tpl.qualityScore === 'HIGH'
+                                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                    : tpl.qualityScore === 'YELLOW' || tpl.qualityScore === 'MEDIUM'
+                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                }`}
+                              >
+                                {tpl.qualityScore}
+                              </span>
+                            )}
                           </div>
 
                           <div
@@ -2283,6 +2386,74 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             </div>
           )}
         </AnimatePresence>
+
+        {/* WABA Template Migration Modal */}
+        {isMigrateModalOpen && (
+          <div className="fixed inset-0 z-[265] flex items-center justify-center p-4 bg-black/45">
+            <div className="w-full max-w-md rounded-2xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#181a20] p-4 shadow-2xl space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Migrate Templates Between WABAs
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsMigrateModalOpen(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-2">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Source WABA ID (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={migrateSourceWaba}
+                    onChange={(e) => setMigrateSourceWaba(e.target.value)}
+                    placeholder="Source WABA ID"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.04]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Target WABA ID
+                  </label>
+                  <input
+                    type="text"
+                    value={migrateTargetWaba}
+                    onChange={(e) => setMigrateTargetWaba(e.target.value)}
+                    placeholder="Enter target WABA ID"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.04]"
+                  />
+                </div>
+                {migrateChannels.length > 0 && (
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Detected WABAs: {Array.from(new Set(migrateChannels.map((c) => c.wabaId))).join(', ')}
+                  </p>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsMigrateModalOpen(false)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isMigratingWaba || !migrateTargetWaba.trim()}
+                  onClick={() => void handleRunWabaMigration()}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#008069] text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {isMigratingWaba ? 'Migrating...' : 'Migrate Templates'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </MotionConfig>
   );

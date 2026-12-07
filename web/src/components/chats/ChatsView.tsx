@@ -6,7 +6,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Message, Tenant, MetaTemplate, WhatsAppGroup } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
-import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
@@ -35,6 +34,7 @@ import {
   Info,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ArrowLeft,
   Plus,
@@ -75,7 +75,10 @@ import {
   ExternalLink,
   Eye,
   LocateFixed,
-  Wand2
+  Wand2,
+  Moon,
+  ShoppingBag,
+  Layers
 } from 'lucide-react';
 import { SnippetsModal, SnippetItem, SnippetMediaType } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
@@ -89,6 +92,7 @@ import { CallCustomerModal } from './CallCustomerModal';
 import { EditProfileModal } from './EditProfileModal';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { ForwardMessageModal } from './ForwardMessageModal';
+import { InteractiveComposerModal, InteractiveDispatchPayload } from './InteractiveComposerModal';
 import { RoleGuard } from '../auth/RoleGuard';
 import {
   ChatHeaderAssignmentControls,
@@ -98,6 +102,12 @@ import {
 } from './ChatAssignmentControls';
 
 type PolishTone = 'professional' | 'friendly' | 'concise' | 'fix_grammar';
+
+let optimisticMessageSequence = 0;
+function nextOptimisticMessageId(): string {
+  optimisticMessageSequence += 1;
+  return `temp_${Date.now()}_${optimisticMessageSequence}`;
+}
 
 interface LocationPayload {
   latitude: number;
@@ -351,6 +361,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
   const isSalonChatWallpaper = verticalProfile.vertical === 'salon';
+  const isSalonInbox = verticalProfile.vertical === 'salon';
   const [observedDark, setObservedDark] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
   );
@@ -371,6 +382,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedQueue, setSelectedQueue] = useState<string>('all');
+  const effectiveQueue =
+    isSalonInbox && ['urgent', 'sla', 'snoozed', 'groups'].includes(selectedQueue)
+      ? 'all'
+      : selectedQueue;
+  const [selectedSourceChannel, setSelectedSourceChannel] = useState<string>('all');
+  const hasNonWhatsappChannels =
+    selectedSourceChannel !== 'all' ||
+    customers.some((c) => c.sourceChannel && c.sourceChannel !== 'whatsapp');
   const [selectedLabel, setSelectedLabel] = useState<string>('all');
   const [availableLabels, setAvailableLabels] = useState<{ name: string; count?: number }[]>([]);
   const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'me' | 'unassigned'>('all');
@@ -499,6 +518,45 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   // Modals
   const [isSnippetsOpen, setIsSnippetsOpen] = useState(false);
   const [isButtonsOpen, setIsButtonsOpen] = useState(false);
+  const [isInteractiveComposerOpen, setIsInteractiveComposerOpen] = useState(false);
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false);
+  const mediaFileInputRef = useRef<HTMLInputElement>(null);
+  const [lightboxMediaUrl, setLightboxMediaUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!lightboxMediaUrl) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        setLightboxMediaUrl(null);
+      } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+        const imgs = messages
+          .filter((msg) => msg.messageType === 'image' && Boolean(msg.mediaUrl))
+          .map((msg) => msg.mediaUrl as string);
+        const idx = imgs.indexOf(lightboxMediaUrl);
+        if (idx >= 0) {
+          const nextIdx = ev.key === 'ArrowLeft' ? idx - 1 : idx + 1;
+          if (nextIdx >= 0 && nextIdx < imgs.length) {
+            setLightboxMediaUrl(imgs[nextIdx]);
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxMediaUrl, messages]);
+  const [activeViewers, setActiveViewers] = useState<
+    Array<{ userId: string; userName: string; state: 'viewing' | 'typing' }>
+  >([]);
+  const [inboundTypingCustomerId, setInboundTypingCustomerId] = useState<string | null>(null);
+  const [isSnoozePopoverOpen, setIsSnoozePopoverOpen] = useState(false);
+  const [snoozeAnchorEl, setSnoozeAnchorEl] = useState<HTMLElement | null>(null);
+  const [isApplyingBulkChatAction, setIsApplyingBulkChatAction] = useState(false);
+  const [bulkTagInput, setBulkTagInput] = useState('');
+  const [isBulkTagOpen, setIsBulkTagOpen] = useState(false);
+  const [bulkTagBtnEl, setBulkTagBtnEl] = useState<HTMLElement | null>(null);
+  const [isBulkAssignOpen, setIsBulkAssignOpen] = useState(false);
+  const [bulkAssignBtnEl, setBulkAssignBtnEl] = useState<HTMLElement | null>(null);
   const [isFlowsOpen, setIsFlowsOpen] = useState(false);
   const [isPdfOpen, setIsPdfOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -1645,15 +1703,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     setIsForwardingLoading(true);
     try {
       for (const msg of forwardingMessages) {
-        await apiClient('/api/messages/send', {
-          method: 'POST',
-          body: JSON.stringify({
-            tenantId: tenant.id,
-            customerId: targetCustomer._id,
-            to: targetCustomer.phone,
-            customText: msg.content
-          })
-        });
+        const sourceCustId = activeCustomer?._id || msg.customerId;
+        if (sourceCustId && msg._id && !msg._id.startsWith('temp_')) {
+          await apiClient(`/api/customers/${sourceCustId}/messages/${msg._id}/forward?tenantId=${tenant.id}`, {
+            method: 'POST',
+            body: JSON.stringify({ targetCustomerIds: [targetCustomer._id] }),
+          });
+        } else {
+          await apiClient('/api/messages/send', {
+            method: 'POST',
+            body: JSON.stringify({
+              tenantId: tenant.id,
+              customerId: targetCustomer._id,
+              to: targetCustomer.phone,
+              customText: msg.content,
+              ...(msg.mediaUrl && ['image', 'video', 'document', 'audio'].includes(msg.messageType)
+                ? { mediaUrl: msg.mediaUrl, mediaType: msg.messageType }
+                : {}),
+            }),
+          });
+        }
       }
       showToast(`Forwarded to ${targetCustomer.name || targetCustomer.phone}.`);
       setForwardingMessages(null);
@@ -1749,7 +1818,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     let restored = '';
     if (custId) {
       try {
-        restored = sessionStorage.getItem(`draft_${custId}`) || '';
+        const draftKey = `tharo_chat_draft_${tenant?.id || 'default'}_${custId}`;
+        restored = localStorage.getItem(draftKey) || sessionStorage.getItem(`draft_${custId}`) || '';
       } catch {
         // Safe fallback
       }
@@ -1760,11 +1830,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       setIsRecordingVoice(false);
       setRecordingSeconds(0);
       setInputText(restored);
+      setActiveViewers([]);
     });
     return () => {
       active = false;
     };
-  }, [activeCustomer?._id]);
+  }, [activeCustomer?._id, tenant?.id]);
 
   // Keep 24-hour window timer fresh without calling Date.now() during render
   useEffect(() => {
@@ -1855,9 +1926,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     const custId = activeCustomer?._id;
     if (custId) {
       try {
+        const draftKey = `tharo_chat_draft_${tenant?.id || 'default'}_${custId}`;
         if (val.trim()) {
+          localStorage.setItem(draftKey, val);
           sessionStorage.setItem(`draft_${custId}`, val);
         } else {
+          localStorage.removeItem(draftKey);
           sessionStorage.removeItem(`draft_${custId}`);
         }
       } catch {
@@ -1901,16 +1975,23 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
     try {
       let url = `/api/customers?tenantId=${tenant.id}&page=${pageToFetch}&limit=100`;
-      if (selectedQueue === 'awaiting') {
+      if (effectiveQueue === 'unread') {
+        url += `&unreadOnly=true`;
+      } else if (effectiveQueue === 'snoozed') {
+        url += `&snoozedOnly=true`;
+      } else if (effectiveQueue === 'awaiting') {
         url += `&needsReply=true`;
-      } else if (selectedQueue === 'urgent') {
+      } else if (effectiveQueue === 'urgent') {
         url += `&chatQueue=urgent`;
-      } else if (selectedQueue === 'sla') {
+      } else if (effectiveQueue === 'sla') {
         url += `&slaBreached=true`;
-      } else if (selectedQueue === 'resolved') {
+      } else if (effectiveQueue === 'resolved') {
         url += `&status=resolved`;
       } else {
         url += `&status=open`;
+      }
+      if (selectedSourceChannel !== 'all') {
+        url += `&sourceChannel=${encodeURIComponent(selectedSourceChannel)}`;
       }
       if (debouncedSearch.trim()) {
         url += `&search=${encodeURIComponent(debouncedSearch.trim())}`;
@@ -2392,8 +2473,6 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
-  useTenantRealtimeEvents(tenant?.id);
-
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -2427,7 +2506,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       window.removeEventListener('tharo:vertical_changed', handleSync);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenant, selectedQueue, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedChannelPhoneId]);
+  }, [tenant, effectiveQueue, selectedSourceChannel, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedChannelPhoneId]);
 
   // Live SSE synchronization with role-based visibility scoping
   useEffect(() => {
@@ -2549,10 +2628,67 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
         if (activeCustomerIdRef.current === custId && incomingMsg?._id) {
           setMessages((prev) =>
-            prev.some((m) => m._id === incomingMsg._id) ? prev : [...prev, incomingMsg]
+            prev.some((m) => m._id === incomingMsg._id || (incomingMsg.whatsappMessageId && m.whatsappMessageId === incomingMsg.whatsappMessageId))
+              ? prev
+              : [...prev, incomingMsg]
           );
+          if (incomingMsg.direction === 'inbound') {
+            setInboundTypingCustomerId((prevId) => (prevId === custId ? null : prevId));
+          }
         }
         fetchCustomers();
+        return;
+      }
+
+      if (eventName === 'message:status_updated') {
+        const d = data as unknown as {
+          messageId?: string;
+          whatsappMessageId?: string;
+          wamid?: string;
+          status?: Message['status'];
+          customerId?: string;
+        };
+        const nextStatus = d?.status;
+        const targetMsgId = d?.messageId ? String(d.messageId) : '';
+        const targetWamid = d?.whatsappMessageId || d?.wamid || '';
+        if (nextStatus && (targetMsgId || targetWamid)) {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (
+                (targetMsgId && m._id === targetMsgId) ||
+                (targetWamid && m.whatsappMessageId === targetWamid)
+              ) {
+                return { ...m, status: nextStatus };
+              }
+              return m;
+            })
+          );
+        }
+        return;
+      }
+
+      if (eventName === 'presence:viewing') {
+        const d = data as unknown as {
+          customerId?: string;
+          viewers?: Array<{ userId: string; userName: string; state: 'viewing' | 'typing' }>;
+        };
+        if (d?.customerId && String(d.customerId) === activeCustomerIdRef.current) {
+          const meId = String(currentAgent?.id || currentAgent?._id || '');
+          setActiveViewers(
+            (Array.isArray(d.viewers) ? d.viewers : []).filter((v) => String(v.userId) !== meId)
+          );
+        }
+        return;
+      }
+
+      if (eventName === 'typing:inbound') {
+        const d = data as unknown as { customerId?: string };
+        if (d?.customerId) {
+          setInboundTypingCustomerId(String(d.customerId));
+          window.setTimeout(() => {
+            setInboundTypingCustomerId((cur) => (cur === String(d.customerId) ? null : cur));
+          }, 6000);
+        }
         return;
       }
 
@@ -2860,7 +2996,41 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     };
   }, []);
 
-  // Compute 24-hour window status
+  // Ephemeral Agent Collision Presence Heartbeat (12s TTL on backend)
+  useEffect(() => {
+    if (!tenant?.id || !activeCustomer?._id) return;
+    const custId = activeCustomer._id;
+    const sendPresence = (state: 'viewing' | 'typing' | 'left') => {
+      void apiClient(`/api/customers/${custId}/presence?tenantId=${encodeURIComponent(tenant.id)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          state,
+          userName: currentAgent?.name || 'Teammate',
+        }),
+      })
+        .then((res: { viewers?: Array<{ userId: string; userName: string; state: 'viewing' | 'typing' }> }) => {
+          if (state !== 'left' && Array.isArray(res?.viewers)) {
+            const meId = String(currentAgent?.id || currentAgent?._id || '');
+            setActiveViewers(res.viewers.filter((v) => String(v.userId) !== meId));
+          }
+        })
+        .catch(() => {});
+    };
+
+    sendPresence(inputText.trim() ? 'typing' : 'viewing');
+    const hb = window.setInterval(() => {
+      if (!document.hidden) {
+        sendPresence(inputText.trim() ? 'typing' : 'viewing');
+      }
+    }, 9000);
+
+    return () => {
+      window.clearInterval(hb);
+      sendPresence('left');
+    };
+  }, [tenant?.id, activeCustomer?._id, currentAgent?.id, currentAgent?._id, currentAgent?.name, inputText]);
+
+  // Compute 24-hour window status + 72-hour CTWA free-entry countdown
   const get24HourStatus = () => {
     if (!activeCustomer || !activeCustomer.lastMessageReceivedAt) {
       return { isOpen: false, text: '24h Window Closed: Template Required', hoursLeft: 0 };
@@ -2879,6 +3049,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       return { isOpen: false, text: '24h Window Expired: Template Required', hoursLeft: 0 };
     }
   };
+
+  const ctwaFreeHoursLeft = (() => {
+    const exp = activeCustomer?.ctwaFreeEntryPointExpiresAt;
+    if (!exp) return 0;
+    const msLeft = new Date(exp).getTime() - nowMs;
+    return msLeft > 0 ? Math.max(1, Math.ceil(msLeft / (1000 * 60 * 60))) : 0;
+  })();
 
   // Date separator helpers
   const getDateLabel = (dateStr: string) => {
@@ -3080,6 +3257,253 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
+  const dispatchMessagePayload = async (params: {
+    tempId?: string;
+    content: string;
+    attachment?: { url: string; type: SnippetMediaType; title?: string } | null;
+    replyPayload?: Message['replyTo'];
+    replyToMessageId?: string;
+    isNote: boolean;
+  }) => {
+    if (!tenant || !activeCustomer) return;
+    const { tempId, content, attachment, replyPayload, replyToMessageId, isNote } = params;
+
+    if (isNote) {
+      await apiClient(`/api/customers/${activeCustomer._id}/notes?tenantId=${tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content,
+          note: content,
+          tenantId: tenant.id,
+          replyTo: replyPayload,
+        }),
+      });
+      await fetchMessages(activeCustomer._id);
+      await fetchCustomers();
+      return;
+    }
+
+    const res = await apiClient<{
+      message?: Message;
+      savedMessage?: Message;
+      wamid?: string;
+    }>('/api/messages/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        tenantId: tenant.id,
+        customerId: activeCustomer._id,
+        to: activeCustomer.phone,
+        ...(multiNumberEnabled && replyChannelId !== 'auto'
+          ? { channelId: replyChannelId }
+          : {}),
+        ...(content ? { customText: content } : {}),
+        ...(attachment
+          ? {
+              mediaUrl: attachment.url,
+              mediaType: attachment.type,
+              fileName: attachment.title,
+            }
+          : {}),
+        replyTo: replyPayload,
+        replyToMessageId,
+      }),
+    });
+
+    const serverMsg = res?.message || res?.savedMessage;
+    if (tempId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m._id === tempId
+            ? serverMsg
+              ? serverMsg
+              : {
+                  ...m,
+                  _id: res?.wamid ? `srv_${res.wamid}` : m._id,
+                  whatsappMessageId: res?.wamid || m.whatsappMessageId,
+                  status: 'sent',
+                }
+            : m
+        )
+      );
+    } else if (serverMsg) {
+      setMessages((prev) => (prev.some((m) => m._id === serverMsg._id) ? prev : [...prev, serverMsg]));
+    }
+    onRefreshWallet();
+    emitWorkspaceAction('message_sent', {
+      targetName: activeCustomer.name || activeCustomer.phone,
+    });
+    void fetchCustomers();
+  };
+
+  const handleUploadMediaFile = async (file: File) => {
+    if (!tenant || !file) return;
+    setIsUploadingMedia(true);
+    setSendError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('tenantId', tenant.id);
+      const token = await (await import('@/lib/api')).getAuthToken();
+      const uploadRes = await fetch(`/api/media/upload?tenantId=${encodeURIComponent(tenant.id)}`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      const json = (await uploadRes.json().catch(() => ({}))) as {
+        mediaUrl?: string;
+        publicUrl?: string;
+        url?: string;
+        error?: string;
+      };
+      if (!uploadRes.ok) {
+        throw new Error(json?.error || 'Failed to upload media file.');
+      }
+      const resolvedUrl = json.mediaUrl || json.publicUrl || json.url;
+      if (!resolvedUrl) throw new Error('Upload succeeded without a public media URL.');
+
+      const mime = String(file.type || '').toLowerCase();
+      const detectedType: SnippetMediaType = mime.startsWith('video/')
+        ? 'video'
+        : mime.startsWith('image/')
+        ? 'image'
+        : 'document';
+      setPendingMediaAttachment({ url: resolvedUrl, type: detectedType, title: file.name });
+      showToast(`Attached ${file.name}`);
+    } catch (err: unknown) {
+      setSendError(getErrorMessage(err, 'Failed to upload file.'));
+    } finally {
+      setIsUploadingMedia(false);
+    }
+  };
+
+  const handleSnoozeCustomer = async (minutes: number | null) => {
+    if (!tenant || !activeCustomer) return;
+    try {
+      const res = await apiClient<{ snoozedUntil?: string | null; customer?: Customer }>(
+        `/api/customers/${activeCustomer._id}/snooze?tenantId=${tenant.id}`,
+        {
+          method: 'POST',
+          body: JSON.stringify(minutes === null ? { clear: true, snoozedUntil: null } : { minutes }),
+        }
+      );
+      setIsSnoozePopoverOpen(false);
+      onSelectCustomer({
+        ...activeCustomer,
+        snoozedUntil: res?.snoozedUntil || undefined,
+      });
+      showToast(minutes === null ? 'Conversation unsnoozed' : `Snoozed for ${minutes >= 60 ? `${Math.round(minutes / 60)}h` : `${minutes}m`}`);
+      void fetchCustomers();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to update snooze'), 'error');
+    }
+  };
+
+  const handleBulkChatAction = async (
+    action: 'resolve' | 'snooze_2h' | 'assign' | 'add_tag',
+    extra?: { agentId?: string; tag?: string }
+  ) => {
+    if (!tenant || selectedCustomerIds.length === 0 || isApplyingBulkChatAction) return;
+    setIsApplyingBulkChatAction(true);
+    try {
+      if (action === 'resolve') {
+        await apiClient(`/api/customers/bulk-action?tenantId=${tenant.id}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            customerIds: selectedCustomerIds,
+            action: 'set_status',
+            chatStatus: 'resolved',
+          }),
+        });
+        showToast(`Resolved ${selectedCustomerIds.length} conversation(s)`);
+      } else if (action === 'snooze_2h') {
+        await apiClient(`/api/customers/bulk-action?tenantId=${tenant.id}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            customerIds: selectedCustomerIds,
+            action: 'snooze',
+            minutes: 120,
+          }),
+        });
+        showToast(`Snoozed ${selectedCustomerIds.length} conversation(s) for 2h`);
+      } else if (action === 'assign' && extra?.agentId !== undefined) {
+        await apiClient(`/api/customers/bulk-assign?tenantId=${tenant.id}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            customerIds: selectedCustomerIds,
+            agentId: extra.agentId || null,
+          }),
+        });
+        setIsBulkAssignOpen(false);
+        showToast(`Assigned ${selectedCustomerIds.length} conversation(s)`);
+      } else if (action === 'add_tag' && extra?.tag?.trim()) {
+        await apiClient(`/api/customers/bulk-tags?tenantId=${tenant.id}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            customerIds: selectedCustomerIds,
+            action: 'add',
+            tags: [extra.tag.trim()],
+          }),
+        });
+        setBulkTagInput('');
+        setIsBulkTagOpen(false);
+        showToast(`Tagged ${selectedCustomerIds.length} conversation(s)`);
+      }
+      setIsContactSelectionMode(false);
+      setSelectedCustomerIds([]);
+      void fetchCustomers();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Bulk action failed'), 'error');
+    } finally {
+      setIsApplyingBulkChatAction(false);
+    }
+  };
+
+  const handleDispatchInteractive = async (payload: InteractiveDispatchPayload) => {
+    if (!tenant || !activeCustomer) return;
+    await apiClient('/api/messages/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        tenantId: tenant.id,
+        customerId: activeCustomer._id,
+        to: activeCustomer.phone,
+        ...(multiNumberEnabled && replyChannelId !== 'auto' ? { channelId: replyChannelId } : {}),
+        ...payload,
+      }),
+    });
+    await fetchMessages(activeCustomer._id);
+    onRefreshWallet();
+    showToast('Interactive message sent');
+  };
+
+  const handleRetryFailedMessage = async (failedMsg: Message) => {
+    if (!tenant || !activeCustomer) return;
+    setMessages((prev) =>
+      prev.map((m) => (m._id === failedMsg._id ? { ...m, status: 'pending' } : m))
+    );
+    try {
+      await dispatchMessagePayload({
+        tempId: failedMsg._id,
+        content: failedMsg.content,
+        attachment: failedMsg.mediaUrl
+          ? {
+              url: failedMsg.mediaUrl,
+              type: (['video', 'document', 'audio'].includes(failedMsg.messageType)
+                ? failedMsg.messageType
+                : 'image') as SnippetMediaType,
+              title: failedMsg.fileName,
+            }
+          : null,
+        replyPayload: failedMsg.replyTo,
+        replyToMessageId: failedMsg.contextMessageId,
+        isNote: false,
+      });
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) => (m._id === failedMsg._id ? { ...m, status: 'failed' } : m))
+      );
+    }
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!tenant || !activeCustomer || (!inputText.trim() && !pendingMediaAttachment) || isSending) return;
@@ -3101,69 +3525,64 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       direction: currentReply.direction
     } : undefined;
 
+    let tempId: string | undefined;
+    if (!isInternalNote) {
+      tempId = nextOptimisticMessageId();
+      const optimisticType: Message['messageType'] = currentAttachment
+        ? (currentAttachment.type as Message['messageType'])
+        : 'text';
+      const optimisticMsg: Message = {
+        _id: tempId,
+        tenantId: tenant.id,
+        customerId: activeCustomer._id,
+        senderType: 'agent',
+        senderName: currentAgent?.name || 'You',
+        direction: 'outbound',
+        isInternalNote: false,
+        messageType: optimisticType,
+        status: 'pending',
+        content: content || (currentAttachment ? `[${currentAttachment.type.toUpperCase()}]` : ''),
+        ...(currentAttachment
+          ? { mediaUrl: currentAttachment.url, fileName: currentAttachment.title }
+          : {}),
+        ...(replyPayload ? { replyTo: replyPayload, contextMessageId: currentReply?._id } : {}),
+        createdAt: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, optimisticMsg]);
+    }
+
     try {
-      if (isInternalNote) {
-        // Post internal note
-        await apiClient(`/api/customers/${activeCustomer._id}/notes?tenantId=${tenant.id}`, {
-          method: 'POST',
-          body: JSON.stringify({
-            content,
-            note: content,
-            tenantId: tenant.id,
-            replyTo: replyPayload
-          }),
-        });
-      } else {
-        // Send WhatsApp outbound message
-        await apiClient('/api/messages/send', {
-          method: 'POST',
-          body: JSON.stringify({
-            tenantId: tenant.id,
-            customerId: activeCustomer._id,
-            to: activeCustomer.phone,
-            ...(multiNumberEnabled && replyChannelId !== 'auto'
-              ? { channelId: replyChannelId }
-              : {}),
-            ...(content ? { customText: content } : {}),
-            ...(currentAttachment
-              ? {
-                  mediaUrl: currentAttachment.url,
-                  mediaType: currentAttachment.type,
-                }
-              : {}),
-            replyTo: replyPayload,
-            replyToMessageId: currentReply?._id
-          }),
-        });
-        onRefreshWallet();
-        emitWorkspaceAction('message_sent', {
-          targetName: activeCustomer.name || activeCustomer.phone,
-        });
-      }
+      await dispatchMessagePayload({
+        tempId,
+        content,
+        attachment: currentAttachment,
+        replyPayload,
+        replyToMessageId: currentReply?._id,
+        isNote: isInternalNote,
+      });
 
       const custId = activeCustomer._id;
       lastTypingSentRef.current = null;
       if (custId) {
         try {
+          localStorage.removeItem(`tharo_chat_draft_${tenant.id}_${custId}`);
           sessionStorage.removeItem(`draft_${custId}`);
         } catch {
           // Safe fallback
         }
       }
-
-      await fetchMessages(activeCustomer._id);
-      await fetchCustomers();
     } catch (err: unknown) {
-      setSendError(getErrorMessage(err, 'Failed to send message.'));
-      setInputText(content); // Restore so user doesn't lose their message
-      if (currentAttachment) setPendingMediaAttachment(currentAttachment);
-      const custId = activeCustomer._id;
-      if (custId) {
-        try {
-          sessionStorage.setItem(`draft_${custId}`, content);
-        } catch {
-          // Safe fallback
-        }
+      const msg = getErrorMessage(err, 'Failed to send message.');
+      setSendError(msg);
+      if (tempId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m._id === tempId ? { ...m, status: 'failed', errorDetails: msg } : m
+          )
+        );
+      } else {
+        setInputText(content);
+        if (currentAttachment) setPendingMediaAttachment(currentAttachment);
       }
     } finally {
       setIsSending(false);
@@ -3642,7 +4061,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             {!isContactSelectionMode && (
               <>
-                {selectedQueue !== 'groups' && availableLabels.length > 0 && (
+                {effectiveQueue !== 'groups' && availableLabels.length > 0 && (
                   <>
                     <button
                       ref={setLabelsBtnEl}
@@ -3719,40 +4138,42 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </>
                 )}
 
-                <button
-                  ref={setViewsBtnEl}
-                  type="button"
-                  onClick={() => {
-                    setViewsError(null);
-                    setIsViewsMenuOpen((prev) => !prev);
-                  }}
-                  data-tahoe-tooltip="Saved inbox filter views"
-                  aria-label="Saved inbox views"
-                  aria-haspopup="dialog"
-                  aria-expanded={isViewsMenuOpen}
-                  className={`w-8 h-8 xl:w-auto xl:px-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 border text-[11.5px] font-semibold cursor-pointer shrink-0 transition-colors ${
-                    isViewsMenuOpen
-                      ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
-                      : 'bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 hover:text-[#008069] dark:hover:text-emerald-400'
-                  }`}
-                >
-                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xl:inline">Views</span>
-                </button>
+                {!isSalonInbox && (
+                  <>
+                    <button
+                      ref={setViewsBtnEl}
+                      type="button"
+                      onClick={() => {
+                        setViewsError(null);
+                        setIsViewsMenuOpen((prev) => !prev);
+                      }}
+                      data-tahoe-tooltip="Saved inbox filter views"
+                      aria-label="Saved inbox views"
+                      aria-haspopup="dialog"
+                      aria-expanded={isViewsMenuOpen}
+                      className={`w-8 h-8 xl:w-auto xl:px-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 border text-[11.5px] font-semibold cursor-pointer shrink-0 transition-colors ${
+                        isViewsMenuOpen
+                          ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
+                          : 'bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 hover:text-[#008069] dark:hover:text-emerald-400'
+                      }`}
+                    >
+                      <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden xl:inline">Views</span>
+                    </button>
 
-                <TahoeAnchoredPopover
-                  open={isViewsMenuOpen}
-                  anchorEl={viewsBtnEl}
-                  onClose={() => setIsViewsMenuOpen(false)}
-                  preferredPlacement="bottom-start"
-                  width={304}
-                  maxHeight={440}
-                  mobileMode="sheet"
-                  showArrow={false}
-                  role="dialog"
-                  ariaLabel="Saved inbox views"
-                  className="p-3 space-y-2.5"
-                >
+                    <TahoeAnchoredPopover
+                      open={isViewsMenuOpen}
+                      anchorEl={viewsBtnEl}
+                      onClose={() => setIsViewsMenuOpen(false)}
+                      preferredPlacement="bottom-start"
+                      width={304}
+                      maxHeight={440}
+                      mobileMode="sheet"
+                      showArrow={false}
+                      role="dialog"
+                      ariaLabel="Saved inbox views"
+                      className="p-3 space-y-2.5"
+                    >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                       <Bookmark className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
@@ -3911,17 +4332,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       )}
                     </form>
                   )}
-                </TahoeAnchoredPopover>
+                    </TahoeAnchoredPopover>
 
-                <button
-                  type="button"
-                  onClick={() => setIsCreateGroupOpen(true)}
-                  data-tahoe-tooltip="New WhatsApp Group"
-                  aria-label="New WhatsApp Group"
-                  className="w-8 h-8 rounded-xl inline-flex items-center justify-center border bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-600 dark:text-zinc-300 hover:text-[#008069] dark:hover:text-emerald-400 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Users className="w-4 h-4" />
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreateGroupOpen(true)}
+                      data-tahoe-tooltip="New WhatsApp Group"
+                      aria-label="New WhatsApp Group"
+                      className="w-8 h-8 rounded-xl inline-flex items-center justify-center border bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-600 dark:text-zinc-300 hover:text-[#008069] dark:hover:text-emerald-400 cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Users className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
 
                 <button
                   ref={setExportMenuBtnEl}
@@ -4024,7 +4447,47 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                <button
+                  type="button"
+                  disabled={selectedCustomerIds.length === 0 || isApplyingBulkChatAction}
+                  onClick={() => void handleBulkChatAction('resolve')}
+                  data-tahoe-tooltip="Resolve selected"
+                  className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-45"
+                >
+                  <CheckCircle2 className="w-3 h-3 text-[#008069] dark:text-emerald-400" />
+                  <span className="hidden sm:inline">Resolve</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCustomerIds.length === 0 || isApplyingBulkChatAction}
+                  onClick={() => void handleBulkChatAction('snooze_2h')}
+                  data-tahoe-tooltip="Snooze selected for 2h"
+                  className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-45"
+                >
+                  <Moon className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                  <span className="hidden sm:inline">2h</span>
+                </button>
+                <button
+                  ref={setBulkTagBtnEl}
+                  type="button"
+                  disabled={selectedCustomerIds.length === 0 || isApplyingBulkChatAction}
+                  onClick={() => setIsBulkTagOpen((p) => !p)}
+                  data-tahoe-tooltip="Add tag to selected"
+                  className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-45"
+                >
+                  <Tag className="w-3 h-3 text-[#008069] dark:text-emerald-400" />
+                </button>
+                <button
+                  ref={setBulkAssignBtnEl}
+                  type="button"
+                  disabled={selectedCustomerIds.length === 0 || isApplyingBulkChatAction}
+                  onClick={() => setIsBulkAssignOpen((p) => !p)}
+                  data-tahoe-tooltip="Assign owner to selected"
+                  className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-45"
+                >
+                  <UserPlus className="w-3 h-3 text-[#008069] dark:text-emerald-400" />
+                </button>
                 {selectedCustomerIds.length >= 1 && selectedCustomerIds.length <= 8 && (
                   <button
                     type="button"
@@ -4033,7 +4496,6 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 transition"
                   >
                     <Users className="w-3 h-3 text-[#008069] dark:text-emerald-400" />
-                    <span>Group</span>
                   </button>
                 )}
 
@@ -4053,35 +4515,124 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </span>
                 </button>
               </div>
+              <TahoeAnchoredPopover
+                open={isBulkTagOpen}
+                onClose={() => setIsBulkTagOpen(false)}
+                anchorEl={bulkTagBtnEl}
+                preferredPlacement="bottom-end"
+                width={220}
+                mobileMode="popover"
+                ariaLabel="Add tag to selected chats"
+              >
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleBulkChatAction('add_tag', { tag: bulkTagInput });
+                  }}
+                  className="p-2.5 space-y-2"
+                >
+                  <input
+                    type="text"
+                    value={bulkTagInput}
+                    onChange={(e) => setBulkTagInput(e.target.value)}
+                    placeholder="Tag name (e.g. vip-lead)"
+                    className="w-full h-8 px-2.5 rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!bulkTagInput.trim() || isApplyingBulkChatAction}
+                    className="w-full h-8 rounded-xl bg-[#008069] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Apply Tag
+                  </button>
+                </form>
+              </TahoeAnchoredPopover>
+              <TahoeAnchoredPopover
+                open={isBulkAssignOpen}
+                onClose={() => setIsBulkAssignOpen(false)}
+                anchorEl={bulkAssignBtnEl}
+                preferredPlacement="bottom-end"
+                width={220}
+                mobileMode="popover"
+                ariaLabel="Assign selected chats"
+              >
+                <div className="p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+                  {teamAgents.map((agent) => {
+                    const aid = String(agent._id || agent.id || '');
+                    if (!aid) return null;
+                    return (
+                      <button
+                        key={aid}
+                        type="button"
+                        onClick={() => void handleBulkChatAction('assign', { agentId: aid })}
+                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer truncate"
+                      >
+                        {agent.name || agent.email}
+                      </button>
+                    );
+                  })}
+                </div>
+              </TahoeAnchoredPopover>
             </div>
           ) : (
             <div className="space-y-1.5">
               <SalonSegmentedControl
-                layoutId="chats-queue-segment"
+                layoutId={isSalonInbox ? 'chats-queue-segment-salon' : 'chats-queue-segment'}
                 ariaLabel="Chat queues"
                 compact={false}
-                equalWidth={false}
-                className="w-full max-w-full overflow-x-auto scrollbar-none"
-                buttonClassName="px-1.5 text-[10.5px]"
-                value={selectedQueue}
+                equalWidth={isSalonInbox}
+                className={isSalonInbox ? 'w-full' : 'w-full max-w-full overflow-x-auto scrollbar-none'}
+                buttonClassName={isSalonInbox ? 'px-1 text-[11px] whitespace-nowrap' : 'px-1.5 text-[10.5px]'}
+                value={effectiveQueue}
                 onChange={(val) => setSelectedQueue(val)}
-                options={[
-                  { value: 'all', label: `All (${customers.length})` },
-                  {
-                    value: 'awaiting',
-                    label: 'Reply',
-                    title: 'Threads genuinely awaiting reply (excludes closing acks like Ok thanks)',
-                  },
-                  { value: 'urgent', label: 'Urgent' },
-                  { value: 'sla', label: 'SLA' },
-                  { value: 'groups', label: groups.length > 0 ? `Groups (${groups.length})` : 'Groups' },
-                  { value: 'resolved', label: 'Resolved' },
-                ]}
+                options={
+                  isSalonInbox
+                    ? [
+                        { value: 'all', label: `All (${customers.length})` },
+                        { value: 'unread', label: 'Unread' },
+                        {
+                          value: 'awaiting',
+                          label: 'Reply',
+                          title: 'Clients genuinely awaiting a reply',
+                        },
+                        { value: 'resolved', label: 'Resolved' },
+                      ]
+                    : [
+                        { value: 'all', label: `All (${customers.length})` },
+                        { value: 'unread', label: 'Unread' },
+                        {
+                          value: 'awaiting',
+                          label: 'Reply',
+                          title: 'Threads genuinely awaiting reply (excludes closing acks like Ok thanks)',
+                        },
+                        { value: 'urgent', label: 'Urgent' },
+                        { value: 'sla', label: 'SLA' },
+                        { value: 'snoozed', label: 'Snoozed' },
+                        { value: 'groups', label: groups.length > 0 ? `Groups (${groups.length})` : 'Groups' },
+                        { value: 'resolved', label: 'Resolved' },
+                      ]
+                }
               />
 
-              {selectedQueue !== 'groups' &&
-                (leadAssignmentEnabled || multiNumberEnabled) && (
+              {effectiveQueue !== 'groups' &&
+                (!isSalonInbox || hasNonWhatsappChannels || leadAssignmentEnabled || multiNumberEnabled) && (
                 <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  {(!isSalonInbox || hasNonWhatsappChannels) && (
+                    <div className="min-w-[116px]">
+                      <SalonSelect
+                        aria-label="Filter chats by source channel"
+                        value={selectedSourceChannel}
+                        onValueChange={(val) => setSelectedSourceChannel(val)}
+                        className="w-full min-h-[30px] h-8 px-2 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                      >
+                        <option value="all">All Channels</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="web_widget">Web Chat</option>
+                        <option value="instagram">Instagram DM</option>
+                        <option value="meta_ads">Meta Ads</option>
+                      </SalonSelect>
+                    </div>
+                  )}
                   {leadAssignmentEnabled && (
                     <SalonSegmentedControl
                       layoutId="chats-ownership-segment"
@@ -4133,7 +4684,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           data-scroll-bottom={listScrollBottom}
           className={`flex-1 px-2 py-2 space-y-0.5 ${styles.scrollViewport}`}
         >
-          {selectedQueue === 'groups' ? (
+          {effectiveQueue === 'groups' ? (
             isLoadingGroups ? (
               <div className="p-8 text-center text-xs text-slate-400 dark:text-zinc-500">
                 Loading WhatsApp groups...
@@ -4535,6 +5086,20 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate flex items-center gap-2">
                     <span>{windowStatus.text}</span>
+                    {ctwaFreeHoursLeft > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold tabular-nums">
+                        CTWA 72h Free · {ctwaFreeHoursLeft}h
+                      </span>
+                    )}
+                    {activeViewers.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10.5px] font-semibold inline-flex items-center gap-1">
+                        <Eye className="w-3 h-3" />
+                        <span>
+                          {activeViewers[0].userName}{' '}
+                          {activeViewers[0].state === 'typing' ? 'is typing...' : 'is viewing'}
+                        </span>
+                      </span>
+                    )}
                     {multiNumberEnabled && activeCustomer.channelLabel && (
                       <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold">
                         Line: {activeCustomer.channelLabel}
@@ -4583,6 +5148,62 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   onSaveCollaborators={handleSaveCollaborators}
                 />
               )}
+              <button
+                ref={setSnoozeAnchorEl}
+                type="button"
+                onClick={() => setIsSnoozePopoverOpen((prev) => !prev)}
+                data-tahoe-tooltip={activeCustomer.snoozedUntil ? 'Snoozed — Click to adjust' : 'Snooze conversation'}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  activeCustomer.snoozedUntil
+                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                    : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
+                }`}
+                aria-label="Snooze conversation"
+              >
+                <Moon className="w-3.5 h-3.5" />
+              </button>
+              <TahoeAnchoredPopover
+                open={isSnoozePopoverOpen}
+                onClose={() => setIsSnoozePopoverOpen(false)}
+                anchorEl={snoozeAnchorEl}
+                preferredPlacement="bottom-end"
+                width={210}
+                mobileMode="popover"
+                ariaLabel="Snooze conversation"
+              >
+                <div className="p-1.5 space-y-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => void handleSnoozeCustomer(60)}
+                    className="w-full px-3 py-1.5 rounded-lg text-left hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    Snooze 1 hour
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSnoozeCustomer(180)}
+                    className="w-full px-3 py-1.5 rounded-lg text-left hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    Snooze 3 hours
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSnoozeCustomer(1440)}
+                    className="w-full px-3 py-1.5 rounded-lg text-left hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    Tomorrow (24 hours)
+                  </button>
+                  {activeCustomer.snoozedUntil && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSnoozeCustomer(null)}
+                      className="w-full px-3 py-1.5 rounded-lg text-left text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer font-semibold"
+                    >
+                      Clear Snooze
+                    </button>
+                  )}
+                </div>
+              </TahoeAnchoredPopover>
               <button
                 type="button"
                 onClick={() => setSelectedCallCustomer(activeCustomer)}
@@ -4753,6 +5374,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           {/* Message Stream with Dynamic Scroll Edge Fade */}
           <div
             ref={messagesContainerRef}
+            onDragOver={(e) => {
+              if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              const file = e.dataTransfer?.files?.[0];
+              if (!file) return;
+              e.preventDefault();
+              void handleUploadMediaFile(file);
+            }}
             onClick={(e) => {
               if (!isSelectionMode) return;
               if (!(e.target as HTMLElement)?.closest('.msg-selection-keep')) {
@@ -5408,6 +6038,201 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 </div>
                               );
                             })()
+                          ) : m.messageType === 'image' && m.mediaUrl ? (
+                            <div className="space-y-1.5 pr-4">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLightboxMediaUrl(m.mediaUrl || null);
+                                }}
+                                className="block rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/5 max-w-[260px] cursor-pointer hover:opacity-95 transition"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={m.mediaUrl}
+                                  alt={m.fileName || 'Shared image'}
+                                  className="max-h-[240px] w-auto object-cover"
+                                />
+                              </button>
+                              {m.content && !/^\[Image/i.test(m.content.trim()) && (
+                                <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
+                              )}
+                            </div>
+                          ) : m.messageType === 'video' && m.mediaUrl ? (
+                            <div className="space-y-1.5 pr-4">
+                              <video
+                                controls
+                                playsInline
+                                preload="metadata"
+                                src={m.mediaUrl}
+                                className="max-w-[260px] max-h-[220px] rounded-xl border border-black/10 dark:border-white/10 bg-black"
+                              />
+                              {m.content && !/^\[Video/i.test(m.content.trim()) && (
+                                <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
+                              )}
+                            </div>
+                          ) : m.messageType === 'document' && m.mediaUrl ? (
+                            <div className="space-y-1.5 pr-4">
+                              <a
+                                href={m.mediaUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 hover:bg-black/[0.07] dark:hover:bg-white/[0.12] transition max-w-[260px]"
+                              >
+                                <div className="w-8 h-8 rounded-lg bg-[#008069]/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+                                  <FileText className="w-4 h-4 text-[#008069] dark:text-emerald-300" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[12px] font-semibold text-slate-900 dark:text-slate-100 whitespace-normal break-words">
+                                    {m.fileName || 'Document Attachment'}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Tap to download</div>
+                                </div>
+                                <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
+                              </a>
+                              {m.content && !/^\[Document/i.test(m.content.trim()) && (
+                                <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
+                              )}
+                            </div>
+                          ) : m.messageType === 'sticker' ? (
+                            <div className="py-0.5 pr-4">
+                              {m.mediaUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={m.mediaUrl}
+                                  alt="Sticker"
+                                  className="w-28 h-28 object-contain select-none"
+                                />
+                              ) : (
+                                <span className="text-xs italic text-slate-500 dark:text-slate-300">[Sticker]</span>
+                              )}
+                            </div>
+                          ) : m.messageType === 'contacts' ? (
+                            <div className="space-y-1.5 pr-4 min-w-[210px]">
+                              {Array.isArray(m.interactiveData?.contacts) && m.interactiveData.contacts.length > 0 ? (
+                                m.interactiveData.contacts.map((ct: { name?: { formatted_name?: string; first_name?: string }; phones?: Array<{ phone?: string; type?: string }> }, cIdx: number) => (
+                                  <div
+                                    key={cIdx}
+                                    className="flex items-center gap-2.5 p-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10"
+                                  >
+                                    <div className="w-8 h-8 rounded-full bg-[#008069]/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+                                      <User className="w-4 h-4 text-[#008069] dark:text-emerald-300" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
+                                        {ct.name?.formatted_name || ct.name?.first_name || 'Shared Contact'}
+                                      </div>
+                                      {ct.phones?.[0]?.phone && (
+                                        <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                          {ct.phones[0].phone}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))
+                              ) : (
+                                <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
+                              )}
+                            </div>
+                          ) : m.messageType === 'interactive' && m.interactiveData ? (
+                            <div className="space-y-2 pr-4 min-w-[220px] max-w-[300px]">
+                              {m.content && <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>}
+                              {m.interactiveData.interactiveType === 'cta_url' && (m.interactiveData.url || m.interactiveData.action?.url) && (
+                                <a
+                                  href={String(m.interactiveData.url || m.interactiveData.action?.url)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069]/12 dark:bg-emerald-500/20 border border-[#008069]/25 text-[#008069] dark:text-emerald-300 text-xs font-semibold hover:bg-[#008069]/20 transition"
+                                >
+                                  <span>{String(m.interactiveData.displayText || m.interactiveData.display_text || m.interactiveData.action?.display_text || 'Open Link')}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              )}
+                              {m.interactiveData.interactiveType === 'carousel' &&
+                                Array.isArray(m.interactiveData.cards || m.interactiveData.action?.cards) && (
+                                  <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+                                    {(m.interactiveData.cards || m.interactiveData.action?.cards).map(
+                                      (
+                                        card: {
+                                          imageUrl?: string;
+                                          headerMediaUrl?: string;
+                                          bodyText?: string;
+                                          buttonLabel?: string;
+                                          buttonText?: string;
+                                          buttonUrl?: string;
+                                        },
+                                        cIdx: number
+                                      ) => (
+                                        <div
+                                          key={cIdx}
+                                          className="w-40 shrink-0 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-white/80 dark:bg-white/10 flex flex-col"
+                                        >
+                                          {(card.imageUrl || card.headerMediaUrl) && (
+                                            // eslint-disable-next-line @next/next/no-img-element
+                                            <img
+                                              src={card.imageUrl || card.headerMediaUrl}
+                                              alt={card.bodyText || `Card ${cIdx + 1}`}
+                                              className="w-full h-24 object-cover"
+                                            />
+                                          )}
+                                          <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
+                                            <p className="text-[11px] text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+                                              {card.bodyText}
+                                            </p>
+                                            {(card.buttonLabel || card.buttonText) && (
+                                              <span className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-300">
+                                                {card.buttonLabel || card.buttonText}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                              {(m.interactiveData.interactiveType === 'catalog_message' ||
+                                m.interactiveData.interactiveType === 'product' ||
+                                m.interactiveData.interactiveType === 'product_list') && (
+                                <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10">
+                                  <ShoppingBag className="w-4 h-4 text-[#008069] dark:text-emerald-300 shrink-0" />
+                                  <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                                    Meta Catalog Showcase
+                                  </span>
+                                </div>
+                              )}
+                              {(m.interactiveData.interactiveType === 'location_request_message' ||
+                                m.interactiveData.interactiveType === 'address_message') && (
+                                <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10">
+                                  <MapPin className="w-4 h-4 text-[#008069] dark:text-emerald-300 shrink-0" />
+                                  <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                                    Location Request Sent
+                                  </span>
+                                </div>
+                              )}
+                              {m.interactiveData.kind === 'whatsapp_order' &&
+                                Array.isArray(m.interactiveData.items) && (
+                                  <div className="rounded-xl p-2 bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 space-y-1">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-emerald-300">
+                                      <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Cart Order ({m.interactiveData.items.length} items)</span>
+                                    </div>
+                                    {m.interactiveData.items.map(
+                                      (
+                                        item: { product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string },
+                                        iIdx: number
+                                      ) => (
+                                        <div key={iIdx} className="flex justify-between text-[11px] tabular-nums">
+                                          <span>{item.product_retailer_id || 'Item'} × {item.quantity || 1}</span>
+                                          <span>{item.currency || 'INR'} {item.item_price ?? ''}</span>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                            </div>
                           ) : (
                             (() => {
                               const revealed = unmaskedMessages[m._id];
@@ -5457,8 +6282,23 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </span>
                             {isOutbound && (
-                              <span>
-                                {m.status === 'read' ? (
+                              <span className="inline-flex items-center gap-1">
+                                {m.status === 'pending' ? (
+                                  <Clock className="w-3 h-3 text-[#54656f] dark:text-slate-300/75" />
+                                ) : m.status === 'failed' ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleRetryFailedMessage(m);
+                                    }}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-[10px] font-semibold cursor-pointer transition"
+                                    title={m.errorDetails || 'Delivery failed. Click to retry.'}
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Retry</span>
+                                  </button>
+                                ) : m.status === 'read' ? (
                                   <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
                                 ) : m.status === 'delivered' ? (
                                   <CheckCheck className="w-3.5 h-3.5 text-[#54656f] dark:text-slate-300/75" />
@@ -5494,6 +6334,20 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 );
               })
             )}
+            {activeCustomer && inboundTypingCustomerId === activeCustomer._id && (
+              <div className="flex justify-start">
+                <div
+                  className={`px-3.5 py-2 rounded-2xl text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5 ${
+                    isDark ? styles.bubbleInboundDark : styles.bubbleInboundLight
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:120ms]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:240ms]" />
+                  <span className="ml-1 text-[11px] font-medium">Typing...</span>
+                </div>
+              </div>
+            )}
             <div ref={messagesEndRef} className="h-4 shrink-0" />
           </div>
 
@@ -5520,6 +6374,37 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   className="overflow-hidden pb-2"
                 >
                   <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+                    <button
+                      type="button"
+                      disabled={isUploadingMedia}
+                      onClick={() => {
+                        mediaFileInputRef.current?.click();
+                        setShowQuickActions(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer disabled:opacity-50 ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Upload Image, Video, or Document"
+                    >
+                      <Paperclip className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>{isUploadingMedia ? 'Uploading...' : 'Attach Media'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsInteractiveComposerOpen(true);
+                        setShowQuickActions(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Send Rich Interactive Card (CTA URL, List, Carousel, Catalog, Location, Contact)"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>Rich Card</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -5987,6 +6872,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         isDark ? styles.floatingComposerDark : styles.floatingComposerLight
                       }`}
                     >
+                      <input
+                        ref={mediaFileInputRef}
+                        type="file"
+                        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleUploadMediaFile(file);
+                          e.target.value = '';
+                        }}
+                      />
                       <div className="flex items-end gap-1.5 sm:gap-2">
                         <button
                           type="button"
@@ -6149,6 +7045,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             value={inputText}
                             onChange={(e) => handleInputChange(e.target.value, e.target.selectionStart ?? undefined)}
                             onKeyDown={handleKeyDown}
+                            onPaste={(e) => {
+                              const items = e.clipboardData?.items;
+                              if (!items) return;
+                              for (let i = 0; i < items.length; i += 1) {
+                                const item = items[i];
+                                if (item.kind === 'file' && item.type.startsWith('image/')) {
+                                  const pastedFile = item.getAsFile();
+                                  if (pastedFile) {
+                                    e.preventDefault();
+                                    void handleUploadMediaFile(pastedFile);
+                                    break;
+                                  }
+                                }
+                              }
+                            }}
                             onFocus={() => {
                               scrollToBottom('auto');
                               setTimeout(() => scrollToBottom('smooth'), 120);
@@ -7418,6 +8329,91 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           }}
         />
       )}
+
+      {/* Rich Interactive Composer Modal (CTA URL, List, Carousel, Catalog, Location Req, Contact Card) */}
+      <InteractiveComposerModal
+        isOpen={isInteractiveComposerOpen}
+        onClose={() => setIsInteractiveComposerOpen(false)}
+        onSend={handleDispatchInteractive}
+        businessName={tenant?.name || 'Tharo Business'}
+        isDarkMode={isDark}
+      />
+
+      {/* Media Lightbox */}
+      {lightboxMediaUrl && (() => {
+        const mediaImages = messages
+          .filter((msg) => msg.messageType === 'image' && Boolean(msg.mediaUrl))
+          .map((msg) => msg.mediaUrl as string);
+        const currentIndex = mediaImages.indexOf(lightboxMediaUrl);
+        return (
+          <div
+            className="fixed inset-0 z-[290] bg-black/80 flex flex-col items-center justify-center p-4"
+            onClick={() => setLightboxMediaUrl(null)}
+          >
+            <div
+              className="w-full max-w-4xl flex items-center justify-between mb-3 px-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="text-xs font-medium text-white/80 tabular-nums">
+                {mediaImages.length > 0 && currentIndex >= 0
+                  ? `Image ${currentIndex + 1} of ${mediaImages.length}`
+                  : 'Image Preview'}
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={lightboxMediaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download
+                  className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLightboxMediaUrl(null)}
+                  className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer"
+                  aria-label="Close image preview"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div
+              className="relative flex items-center justify-center w-full max-w-4xl max-h-[80vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {currentIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setLightboxMediaUrl(mediaImages[currentIndex - 1])}
+                  className="absolute left-2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition"
+                  aria-label="Previous image"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightboxMediaUrl}
+                alt="Media preview"
+                className="max-w-full max-h-[78vh] rounded-2xl object-contain shadow-2xl"
+              />
+              {currentIndex >= 0 && currentIndex < mediaImages.length - 1 && (
+                <button
+                  type="button"
+                  onClick={() => setLightboxMediaUrl(mediaImages[currentIndex + 1])}
+                  className="absolute right-2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition"
+                  aria-label="Next image"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* WhatsApp Flows Modal */}
       {isFlowsOpen && (

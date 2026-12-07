@@ -87,10 +87,21 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
       typeof window !== 'undefined'
         ? localStorage.getItem('tharo_active_branch_id') || ''
         : '';
+    let personaRole = '';
+    if (typeof window !== 'undefined') {
+      try {
+        const rawPersona = localStorage.getItem('tharo_demo_persona');
+        if (rawPersona) {
+          const parsed = JSON.parse(rawPersona);
+          if (parsed?.id) personaRole = String(parsed.id);
+        }
+      } catch {}
+    }
     return {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       'x-active-vertical': activeVertical,
       ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
+      ...(personaRole ? { 'x-persona-role': personaRole } : {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
       ...((options.headers as Record<string, string>) || {}),

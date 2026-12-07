@@ -12,8 +12,16 @@ export interface TenantRealtimeEventDetail {
 const STREAM_EVENTS_TO_BROADCAST = new Set([
   'call:completed',
   'message:new',
+  'message:status_updated',
   'customer:updated',
-  'clients:updated'
+  'clients:updated',
+  'campaign:progress',
+  'template:status_updated',
+  'template:category_updated',
+  'workflow:run_updated',
+  'channel:quality_updated',
+  'customer:sla_breached',
+  'flow:submitted'
 ]);
 
 /**

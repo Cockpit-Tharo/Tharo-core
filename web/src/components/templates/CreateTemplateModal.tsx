@@ -12,6 +12,9 @@ import {
   Phone,
   Image as ImageIcon,
   RotateCw,
+  Upload,
+  Tag,
+  Layers,
 } from 'lucide-react';
 import { MetaTemplate } from '@/types';
 import { useBranch } from '@/context/BranchContext';
@@ -33,7 +36,7 @@ export interface CreateTemplateModalProps {
   }) => void;
 }
 
-type ButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
+type ButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE' | 'FLOW' | 'CATALOG' | 'MPM';
 type HeaderFormatType = 'NONE' | 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | 'LOCATION';
 
 interface TemplateButtonDraft {
@@ -41,6 +44,15 @@ interface TemplateButtonDraft {
   text: string;
   url: string;
   phone_number: string;
+  flow_id?: string;
+  example?: string;
+}
+
+interface CarouselCardDraft {
+  headerMediaUrl: string;
+  bodyText: string;
+  buttonText: string;
+  buttonUrl: string;
 }
 
 const DEFAULT_BUTTONS: [TemplateButtonDraft, TemplateButtonDraft, TemplateButtonDraft] = [
@@ -128,8 +140,43 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     DEFAULT_BUTTONS
   );
   const [previewMode, setPreviewMode] = useState<'template' | 'open_window'>('template');
+  const [ltoEnabled, setLtoEnabled] = useState(false);
+  const [ltoText, setLtoText] = useState('Ends Tonight');
+  const [ltoHasExpiration, setLtoHasExpiration] = useState(true);
+  const [carouselEnabled, setCarouselEnabled] = useState(false);
+  const [carouselCards, setCarouselCards] = useState<CarouselCardDraft[]>([
+    { headerMediaUrl: 'https://example.com/offer1.jpg', bodyText: 'Signature Glow Package ₹1999', buttonText: 'Book Now', buttonUrl: 'https://tharo.in/offer-1' },
+    { headerMediaUrl: 'https://example.com/offer2.jpg', bodyText: 'Keratin Smooth Therapy ₹3499', buttonText: 'Explore', buttonUrl: 'https://tharo.in/offer-2' },
+  ]);
+  const [addSecurityRecommendation, setAddSecurityRecommendation] = useState(true);
+  const [codeExpirationMinutes, setCodeExpirationMinutes] = useState(10);
+  const [isUploadingHandle, setIsUploadingHandle] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const handleUploadHeaderHandle = async (file: File) => {
+    setIsUploadingHandle(true);
+    setErrorMsg('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const token = await (await import('@/lib/api')).getAuthToken();
+      const res = await fetch(`/api/tenants/${encodeURIComponent(tenantSlug)}/templates/upload-handle`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      const data = (await res.json().catch(() => ({}))) as { handle?: string; error?: string };
+      if (!res.ok || !data.handle) {
+        throw new Error(data.error || 'Failed to upload template media handle');
+      }
+      setHeaderMediaUrl(data.handle);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to upload template media handle');
+    } finally {
+      setIsUploadingHandle(false);
+    }
+  };
 
   // Pre-fill or reset fields cleanly when editing, cloning, or creating new
   useEffect(() => {
@@ -240,22 +287,33 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   const activeButtons = useMemo(
     () =>
       buttonDrafts
-        .filter((b) => b.text.trim().length > 0)
+        .filter((b) => b.text.trim().length > 0 || ['CATALOG', 'MPM'].includes(b.type))
         .map((b) => {
           const item: {
             type: ButtonType;
             text: string;
             url?: string;
             phone_number?: string;
+            flow_id?: string;
+            example?: string[];
           } = {
             type: b.type,
-            text: b.text.trim(),
+            text: b.text.trim() || (b.type === 'CATALOG' ? 'View Catalog' : b.type === 'MPM' ? 'View Items' : ''),
           };
           if (b.type === 'URL' && b.url.trim()) {
             item.url = b.url.trim();
+            if (/\{\{1\}\}/.test(item.url) && b.example?.trim()) {
+              item.example = [b.example.trim()];
+            }
           }
           if (b.type === 'PHONE_NUMBER' && b.phone_number.trim()) {
             item.phone_number = b.phone_number.trim();
+          }
+          if (b.type === 'COPY_CODE') {
+            item.example = [b.example?.trim() || 'SAVE20'];
+          }
+          if (b.type === 'FLOW' && b.flow_id?.trim()) {
+            item.flow_id = b.flow_id.trim();
           }
           return item;
         }),
@@ -403,6 +461,23 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         footerText: footerText.trim() || undefined,
         buttons: activeButtons,
         submitToMeta: true,
+        ...(ltoEnabled && ltoText.trim()
+          ? { limitedTimeOffer: { text: ltoText.trim().slice(0, 16), has_expiration: ltoHasExpiration } }
+          : {}),
+        ...(carouselEnabled && carouselCards.length >= 2
+          ? {
+              cards: carouselCards.map((c) => ({
+                components: [
+                  { type: 'HEADER', format: 'IMAGE', example: { header_handle: [c.headerMediaUrl.trim()] } },
+                  { type: 'BODY', text: c.bodyText.trim() },
+                  { type: 'BUTTONS', buttons: [{ type: 'URL', text: c.buttonText.trim() || 'View', url: c.buttonUrl.trim() }] },
+                ],
+              })),
+            }
+          : {}),
+        ...(category === 'AUTHENTICATION'
+          ? { addSecurityRecommendation, codeExpirationMinutes }
+          : {}),
       };
       if (isMediaHeader && trimmedMediaUrl) {
         payload.headerHandle = trimmedMediaUrl;
@@ -637,6 +712,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                     <option value="IMAGE">Image</option>
                     <option value="DOCUMENT">Document (PDF)</option>
                     <option value="VIDEO">Video</option>
+                    <option value="LOCATION">Location</option>
                   </SalonSelect>
                 </div>
 
@@ -662,25 +738,42 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
 
                 {isMediaHeader && (
                   <div>
-                    <label
-                      htmlFor="tpl-header-media-url"
-                      className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
-                    >
-                      Sample Media URL (Optional)
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="tpl-header-media-url"
+                        className="font-semibold text-slate-800 dark:text-zinc-200"
+                      >
+                        Media Handle / Sample URL
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-300 cursor-pointer hover:underline">
+                        <Upload className="w-3 h-3" />
+                        <span>{isUploadingHandle ? 'Uploading...' : 'Upload to Meta'}</span>
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept="image/*,video/*,.pdf"
+                          disabled={isUploadingHandle}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadHeaderHandle(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
                     <div className="relative">
                       <ImageIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       <input
                         id="tpl-header-media-url"
-                        type="url"
+                        type="text"
                         value={headerMediaUrl}
                         onChange={(e) => setHeaderMediaUrl(e.target.value)}
                         placeholder={
                           headerType === 'DOCUMENT'
-                            ? 'https://example.com/sample-invoice.pdf'
+                            ? '4::handle... or https://example.com/sample.pdf'
                             : headerType === 'VIDEO'
-                            ? 'https://example.com/preview-clip.mp4'
-                            : 'https://example.com/banner-image.jpg'
+                            ? '4::handle... or https://example.com/clip.mp4'
+                            : '4::handle... or https://example.com/banner.jpg'
                         }
                         className={`${FIELD_CLASS} pl-8.5`}
                       />
@@ -716,6 +809,109 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                   placeholder="Enter template message text with {{1}}, {{2}} placeholders"
                   className={`${FIELD_CLASS} py-2 font-sans leading-relaxed`}
                 />
+              </div>
+
+              {/* Limited-Time Offer, Carousel & Authentication Options */}
+              {category === 'AUTHENTICATION' && (
+                <div className="p-2.5 rounded-xl bg-slate-900/[0.025] dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                  <span className="font-semibold text-slate-800 dark:text-zinc-200 block">
+                    Authentication OTP Settings
+                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={addSecurityRecommendation}
+                        onChange={(e) => setAddSecurityRecommendation(e.target.checked)}
+                      />
+                      <span>Include security disclaimer</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={codeExpirationMinutes}
+                      onChange={(e) => setCodeExpirationMinutes(Number(e.target.value) || 10)}
+                      className="w-20 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.05] text-xs tabular-nums"
+                      aria-label="OTP expiry minutes"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="p-2.5 rounded-xl bg-slate-900/[0.025] dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer">
+                    <input type="checkbox" checked={ltoEnabled} onChange={(e) => setLtoEnabled(e.target.checked)} />
+                    <Tag className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Limited-Time Offer</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer">
+                    <input type="checkbox" checked={carouselEnabled} onChange={(e) => setCarouselEnabled(e.target.checked)} />
+                    <Layers className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                    <span>Multi-Card Carousel ({carouselCards.length})</span>
+                  </label>
+                </div>
+                {ltoEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 items-center pt-1">
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={ltoText}
+                      onChange={(e) => setLtoText(e.target.value)}
+                      placeholder="Offer banner (max 16 chars)"
+                      className={FIELD_CLASS}
+                    />
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer">
+                      <input type="checkbox" checked={ltoHasExpiration} onChange={(e) => setLtoHasExpiration(e.target.checked)} />
+                      <span>Countdown</span>
+                    </label>
+                  </div>
+                )}
+                {carouselEnabled && (
+                  <div className="space-y-2 pt-1">
+                    {carouselCards.map((card, cIdx) => (
+                      <div key={cIdx} className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 rounded-lg bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10">
+                        <input
+                          type="url"
+                          value={card.headerMediaUrl}
+                          onChange={(e) =>
+                            setCarouselCards((prev) => prev.map((it, idx) => (idx === cIdx ? { ...it, headerMediaUrl: e.target.value } : it)))
+                          }
+                          placeholder={`Card ${cIdx + 1} Image URL`}
+                          className={FIELD_CLASS}
+                        />
+                        <input
+                          type="text"
+                          value={card.bodyText}
+                          onChange={(e) =>
+                            setCarouselCards((prev) => prev.map((it, idx) => (idx === cIdx ? { ...it, bodyText: e.target.value } : it)))
+                          }
+                          placeholder={`Card ${cIdx + 1} Copy`}
+                          className={FIELD_CLASS}
+                        />
+                        <input
+                          type="text"
+                          value={card.buttonText}
+                          onChange={(e) =>
+                            setCarouselCards((prev) => prev.map((it, idx) => (idx === cIdx ? { ...it, buttonText: e.target.value } : it)))
+                          }
+                          placeholder="CTA Label"
+                          className={FIELD_CLASS}
+                        />
+                        <input
+                          type="url"
+                          value={card.buttonUrl}
+                          onChange={(e) =>
+                            setCarouselCards((prev) => prev.map((it, idx) => (idx === cIdx ? { ...it, buttonUrl: e.target.value } : it)))
+                          }
+                          placeholder="CTA URL"
+                          className={FIELD_CLASS}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Footer Text */}
@@ -764,6 +960,9 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                           <option value="URL">Website Link</option>
                           <option value="PHONE_NUMBER">Phone Call</option>
                           <option value="COPY_CODE">Copy Code</option>
+                          <option value="FLOW">WhatsApp Flow</option>
+                          <option value="CATALOG">Meta Catalog</option>
+                          <option value="MPM">Multi-Product (MPM)</option>
                         </SalonSelect>
                         <input
                           type="text"
@@ -780,17 +979,48 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                       </div>
 
                       {btn.type === 'URL' && (
-                        <div className="relative">
-                          <Link2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                          <input
-                            type="url"
-                            value={btn.url}
-                            onChange={(e) => updateButtonDraft(idx, { url: e.target.value })}
-                            placeholder="https://example.com/booking"
-                            aria-label={`Button ${idx + 1} destination URL`}
-                            className={`${FIELD_CLASS} pl-8.5`}
-                          />
+                        <div className="space-y-1.5">
+                          <div className="relative">
+                            <Link2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                            <input
+                              type="url"
+                              value={btn.url}
+                              onChange={(e) => updateButtonDraft(idx, { url: e.target.value })}
+                              placeholder="https://example.com/booking/{{1}}"
+                              aria-label={`Button ${idx + 1} destination URL`}
+                              className={`${FIELD_CLASS} pl-8.5`}
+                            />
+                          </div>
+                          {/\{\{1\}\}/.test(btn.url) && (
+                            <input
+                              type="text"
+                              value={btn.example || ''}
+                              onChange={(e) => updateButtonDraft(idx, { example: e.target.value })}
+                              placeholder="Sample suffix for {{1}} (e.g. inv_104)"
+                              className={FIELD_CLASS}
+                            />
+                          )}
                         </div>
+                      )}
+
+                      {btn.type === 'FLOW' && (
+                        <input
+                          type="text"
+                          value={btn.flow_id || ''}
+                          onChange={(e) => updateButtonDraft(idx, { flow_id: e.target.value })}
+                          placeholder="Meta Flow ID (e.g. 129485719283)"
+                          className={FIELD_CLASS}
+                        />
+                      )}
+
+                      {btn.type === 'COPY_CODE' && (
+                        <input
+                          type="text"
+                          value={btn.example || ''}
+                          onChange={(e) => updateButtonDraft(idx, { example: e.target.value })}
+                          placeholder="Sample coupon code (e.g. GLOW20)"
+                          className={FIELD_CLASS}
+                        />
                       )}
 
                       {btn.type === 'PHONE_NUMBER' && (

@@ -4,6 +4,8 @@ import Message from '../messaging/Message';
 import Customer from '../messaging/Customer';
 import User from '../auth/User';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
+import ShortLink from '../campaign/ShortLink';
+import Tenant from '../tenant/Tenant';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { requireAuth } from '../auth/authMiddleware';
 
@@ -355,6 +357,73 @@ router.get('/agents', async (req: Request, res: Response) => {
     return res.status(200).json({
       days,
       agents,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/analytics/whatsapp-roi : Closed-Loop Revenue, Spend & Savings ──
+router.get('/whatsapp-roi', async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+
+  try {
+    const tId = new mongoose.Types.ObjectId(tenantId);
+    const [tenantDoc, campaignAgg, linkAgg] = await Promise.all([
+      Tenant.findById(tId).select('metaBilling metaBillingStats').lean(),
+      BroadcastCampaign.aggregate([
+        { $match: { tenantId: tId } },
+        {
+          $group: {
+            _id: null,
+            totalCampaigns: { $sum: 1 },
+            totalSent: { $sum: { $ifNull: ['$stats.sent', 0] } },
+            totalDelivered: { $sum: { $ifNull: ['$stats.delivered', 0] } },
+            totalRead: { $sum: { $ifNull: ['$stats.read', 0] } },
+            totalReplied: { $sum: { $ifNull: ['$stats.replied', 0] } },
+            totalFailed: { $sum: { $ifNull: ['$stats.failed', 0] } },
+          },
+        },
+      ]),
+      ShortLink.aggregate([
+        { $match: { tenantId: tId } },
+        { $group: { _id: null, totalClicks: { $sum: { $ifNull: ['$clickCount', 0] } } } },
+      ]),
+    ]);
+
+    const mb = (tenantDoc as any)?.metaBilling || {};
+    const stats = (tenantDoc as any)?.metaBillingStats || {};
+    const attributedRevenueInr = Number(Number(stats.attributedRevenueInr || 0).toFixed(2));
+    const estimatedMetaSpendInr = Number(
+      Number(mb.syncedSpendAmount ?? mb.estimatedSpendInr ?? 0).toFixed(2)
+    );
+    const savedInr = Number(Number(stats.savedInr || 0).toFixed(2));
+    const roiMultiple =
+      estimatedMetaSpendInr > 0
+        ? Number((attributedRevenueInr / estimatedMetaSpendInr).toFixed(2))
+        : attributedRevenueInr > 0
+        ? attributedRevenueInr
+        : 0;
+
+    return res.status(200).json({
+      attributedRevenueInr,
+      paymentsCollectedCount: Number(stats.paymentsCollectedCount || 0),
+      bookingsConvertedCount: Number(stats.bookingsConvertedCount || 0),
+      estimatedMetaSpendInr,
+      savedInr,
+      freeServiceConversations: Number(stats.freeServiceConversations || 0),
+      ctwaFreeConversations: Number(stats.ctwaFreeConversations || 0),
+      roiMultiple,
+      campaignTotals: campaignAgg[0] || {
+        totalCampaigns: 0,
+        totalSent: 0,
+        totalDelivered: 0,
+        totalRead: 0,
+        totalReplied: 0,
+        totalFailed: 0,
+      },
+      shortLinkClicks: Number(linkAgg[0]?.totalClicks || 0),
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

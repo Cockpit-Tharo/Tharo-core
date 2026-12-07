@@ -31,7 +31,16 @@ import {
   ClipboardCheck,
   PackageX,
   FileWarning,
-  UserPlus
+  UserPlus,
+  Table2,
+  MapPin,
+  ShoppingBag,
+  PhoneCall,
+  UserX,
+  Receipt,
+  CalendarPlus,
+  Star,
+  Workflow as WorkflowIcon,
 } from 'lucide-react';
 import { getPaletteDef } from './AutomationTypes';
 
@@ -124,7 +133,37 @@ export function renderNodeLucideIcon(type: string, className = 'w-4 h-4 text-whi
     case 'capi_event':
       return <Target className={className} />;
     case 'webhook_http':
+    case 'trigger_inbound_webhook':
       return <Webhook className={className} />;
+    case 'trigger_google_sheets_row':
+    case 'google_sheets_action':
+      return <Table2 className={className} />;
+    case 'send_location':
+      return <MapPin className={className} />;
+    case 'send_catalogue':
+    case 'send_carousel':
+      return <ShoppingBag className={className} />;
+    case 'send_whatsapp_flow':
+    case 'trigger_flow_submitted':
+      return <WorkflowIcon className={className} />;
+    case 'send_interactive_cta':
+      return <MousePointerClick className={className} />;
+    case 'ring_call':
+    case 'trigger_incoming_call':
+      return <PhoneCall className={className} />;
+    case 'opt_out_contact':
+    case 'remove_attribute':
+      return <UserX className={className} />;
+    case 'collect_payment':
+      return <CreditCard className={className} />;
+    case 'send_gst_invoice_pdf':
+      return <Receipt className={className} />;
+    case 'book_slot_action':
+      return <CalendarPlus className={className} />;
+    case 'send_review_request':
+      return <Star className={className} />;
+    case 'branch_router':
+      return <GitBranch className={className} />;
     default:
       return <Play className={className} />;
   }

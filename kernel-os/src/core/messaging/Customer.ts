@@ -35,16 +35,18 @@ export interface ICustomer extends Document {
 
   // Operational Timestamps & Edge Cases
   botMutedUntil?: Date;              // CoEx Human Takeover Lock (45-min snooze)
+  snoozedUntil?: Date;               // Inbox conversation snooze alarm
+  snoozeReason?: string;
   aiReplyCount?: number;
   aiAutoReplyDisabled?: boolean;
   lastMessageReceivedAt?: Date;      // Critical for Smart 24-Hour Cost Window
   lastMessageSentAt?: Date;
-  ctwaFreeEntryPointExpiresAt?: Date; // Active 7-day Click-to-WhatsApp Ad free window
+  ctwaFreeEntryPointExpiresAt?: Date; // Active 72-hour Click-to-WhatsApp Ad free window
   lastInteraction: Date;
   slaBreached: boolean;
   needsReply?: boolean;
   slaReassignedAt?: Date;
-  sourceChannel?: 'whatsapp' | 'instagram' | 'web' | '99acres' | 'magicbricks' | 'housing' | 'google_ads' | 'meta_ads' | 'manual';
+  sourceChannel?: 'whatsapp' | 'instagram' | 'web' | 'web_widget' | '99acres' | 'magicbricks' | 'housing' | 'google_ads' | 'meta_ads' | 'manual';
   instagramScopedId?: string;
   cxRisk?: { flagged: boolean; reason?: string; severity?: 'medium' | 'high' | 'critical'; flaggedAt?: Date };
   optOut: boolean;                   // Triggered if customer says 'STOP'
@@ -104,6 +106,8 @@ const CustomerSchema = new Schema<ICustomer>({
   chatQueue: { type: String, default: 'General' },
 
   botMutedUntil: { type: Date },
+  snoozedUntil: { type: Date, index: true },
+  snoozeReason: { type: String },
   aiReplyCount: { type: Number, default: 0 },
   aiAutoReplyDisabled: { type: Boolean, default: false },
   lastMessageReceivedAt: { type: Date },
@@ -115,7 +119,7 @@ const CustomerSchema = new Schema<ICustomer>({
   slaReassignedAt: { type: Date },
   sourceChannel: {
     type: String,
-    enum: ['whatsapp', 'instagram', 'web', '99acres', 'magicbricks', 'housing', 'google_ads', 'meta_ads', 'manual'],
+    enum: ['whatsapp', 'instagram', 'web', 'web_widget', '99acres', 'magicbricks', 'housing', 'google_ads', 'meta_ads', 'manual'],
     default: 'whatsapp',
     index: true
   },

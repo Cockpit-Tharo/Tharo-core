@@ -27,6 +27,26 @@ export interface IBroadcastCampaign extends Document {
   channelPhoneNumberId?: string; // Which number to send from (default: tenant default)
   senderMode?: 'single_channel' | 'assigned_agent_channel' | 'contact_last_channel';
   mediaHeaderUrl?: string; // Attached campaign image / PDF brochure / video
+  channelMode?: 'whatsapp' | 'ai_voice_broadcast';
+  voiceScript?: string;
+  frequencyCapHours?: number;
+  csvVariableMap?: Record<string, string>;
+  abTest?: {
+    enabled: boolean;
+    splitPercent: number;
+    variantBTemplateName?: string;
+    variantBTemplateParams?: string[];
+    metric?: 'read_rate' | 'reply_rate' | 'click_rate';
+    winner?: 'A' | 'B' | null;
+    stats?: {
+      aSent: number;
+      bSent: number;
+      aReads: number;
+      bReads: number;
+      aReplies: number;
+      bReplies: number;
+    };
+  };
 
   // Domain & Safety Context
   domainContext?: {
@@ -50,6 +70,14 @@ export interface IBroadcastCampaign extends Document {
     lastInteractionBeforeDays?: number; // Dormant customers (e.g. >30 days since last message)
     lastInteractionAfterDays?: number;  // Recent customers (e.g. <7 days)
     channelLabel?: string;        // Segment by branch/number
+    dynamicRules?: {
+      logic?: 'AND' | 'OR';
+      conditions?: Array<{
+        field: string;
+        operator: string;
+        value?: any;
+      }>;
+    };
   };
 
   // Scheduling
@@ -113,6 +141,30 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
     default: 'single_channel'
   },
   mediaHeaderUrl: { type: String },
+  channelMode: {
+    type: String,
+    enum: ['whatsapp', 'ai_voice_broadcast'],
+    default: 'whatsapp',
+  },
+  voiceScript: { type: String },
+  frequencyCapHours: { type: Number, min: 0, max: 720 },
+  csvVariableMap: { type: Schema.Types.Mixed },
+  abTest: {
+    enabled: { type: Boolean, default: false },
+    splitPercent: { type: Number, min: 10, max: 90, default: 50 },
+    variantBTemplateName: { type: String },
+    variantBTemplateParams: { type: [String], default: [] },
+    metric: { type: String, enum: ['read_rate', 'reply_rate', 'click_rate'], default: 'reply_rate' },
+    winner: { type: String, enum: ['A', 'B', null], default: null },
+    stats: {
+      aSent: { type: Number, default: 0 },
+      bSent: { type: Number, default: 0 },
+      aReads: { type: Number, default: 0 },
+      bReads: { type: Number, default: 0 },
+      aReplies: { type: Number, default: 0 },
+      bReplies: { type: Number, default: 0 },
+    },
+  },
 
   domainContext: {
     industry: { type: String },
@@ -133,7 +185,8 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
     excludeOptedOut: { type: Boolean, default: true },
     lastInteractionBeforeDays: { type: Number },
     lastInteractionAfterDays: { type: Number },
-    channelLabel: { type: String }
+    channelLabel: { type: String },
+    dynamicRules: { type: Schema.Types.Mixed },
   },
 
   scheduledAt: { type: Date, required: true, index: true },

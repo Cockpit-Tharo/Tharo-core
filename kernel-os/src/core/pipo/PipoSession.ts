@@ -26,6 +26,17 @@ export interface IPipoSession extends Document {
     lastDealId?: string;
     lastVisitId?: string;
     lastAssetId?: string;
+    // Salon OS isolated active context
+    lastSalonClientId?: string;
+    lastSalonClientName?: string;
+    lastAppointmentId?: string;
+    lastStylistId?: string;
+    lastStylistName?: string;
+    lastServiceId?: string;
+    lastServiceName?: string;
+    lastProductId?: string;
+    lastInvoiceId?: string;
+    lastWaitlistId?: string;
   };
   pendingDisambiguation?: {
     originalTranscript: string;
@@ -79,7 +90,17 @@ const PipoSessionSchema = new Schema<IPipoSession>(
       lastPropertyTitle: { type: String },
       lastDealId: { type: String },
       lastVisitId: { type: String },
-      lastAssetId: { type: String }
+      lastAssetId: { type: String },
+      lastSalonClientId: { type: String },
+      lastSalonClientName: { type: String },
+      lastAppointmentId: { type: String },
+      lastStylistId: { type: String },
+      lastStylistName: { type: String },
+      lastServiceId: { type: String },
+      lastServiceName: { type: String },
+      lastProductId: { type: String },
+      lastInvoiceId: { type: String },
+      lastWaitlistId: { type: String }
     },
     pendingDisambiguation: { type: Schema.Types.Mixed, default: null },
     pendingClarification: { type: Schema.Types.Mixed, default: null },
@@ -89,7 +110,7 @@ const PipoSessionSchema = new Schema<IPipoSession>(
   { timestamps: true }
 );
 
-PipoSessionSchema.index({ tenantId: 1, sessionId: 1 }, { unique: true });
+PipoSessionSchema.index({ tenantId: 1, vertical: 1, sessionId: 1 }, { unique: true });
 PipoSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.models.PipoSession || mongoose.model<IPipoSession>('PipoSession', PipoSessionSchema);

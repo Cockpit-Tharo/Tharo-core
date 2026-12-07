@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Building2,
   Check,
@@ -1307,6 +1308,19 @@ export function TeamRoutingChannelsCard({
             </form>
           )}
 
+          {/* RED Quality Alert Banner */}
+          {channels.some((c) => c.qualityRating === 'RED') && (
+            <div className="p-3 rounded-xl bg-rose-50/90 dark:bg-rose-500/10 border border-rose-300/70 dark:border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <div className="space-y-0.5">
+                <div className="font-bold">Channel Quality Rating Alert (RED)</div>
+                <p className="text-[11px] leading-relaxed text-rose-700 dark:text-rose-300/90">
+                  Meta marked one or more connected numbers RED. Outbound broadcast campaigns are automatically paused until quality recovers or template frequency is reduced.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Channel Directory List */}
           <div className="space-y-2">
             {channels.map((ch) => {
@@ -1340,6 +1354,24 @@ export function TeamRoutingChannelsCard({
                       {ch.isDefault && (
                         <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-100/80 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300 inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" /> Default
+                        </span>
+                      )}
+                      {ch.qualityRating && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 ${
+                            ch.qualityRating === 'GREEN'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : ch.qualityRating === 'YELLOW'
+                              ? 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                              : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
+                          }`}
+                        >
+                          Quality: {ch.qualityRating}
+                        </span>
+                      )}
+                      {(ch as { messagingLimitTier?: string }).messagingLimitTier && (
+                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200 tabular-nums">
+                          {(ch as { messagingLimitTier?: string }).messagingLimitTier}
                         </span>
                       )}
                     </div>

@@ -1,4 +1,4 @@
-import { BrokerRole, BrokerToolDefinition, PipoBrokerDomain } from './types';
+import { BrokerRole, BrokerToolDefinition, PipoBrokerDomain, PipoDomain, PipoV2Vertical } from './types';
 
 const ROLE_RANK: Record<BrokerRole, number> = {
   advisor: 1,
@@ -7,9 +7,14 @@ const ROLE_RANK: Record<BrokerRole, number> = {
   principal: 4
 };
 
-const registry = new Map<string, BrokerToolDefinition>();
+const brokerRegistry = new Map<string, BrokerToolDefinition>();
+const salonRegistry = new Map<string, BrokerToolDefinition>();
 const disabledTools = new Set<string>();
 let globalWriteKillSwitch = false;
+
+function getRegistryForVertical(vertical: PipoV2Vertical): Map<string, BrokerToolDefinition> {
+  return vertical === 'salon' ? salonRegistry : brokerRegistry;
+}
 
 export function normalizeBrokerRole(rawRole?: string | null): BrokerRole {
   const r = String(rawRole || '').trim().toUpperCase();
@@ -29,6 +34,33 @@ export function normalizeBrokerRole(rawRole?: string | null): BrokerRole {
   return 'advisor';
 }
 
+export function normalizeSalonRole(rawRole?: string | null): BrokerRole {
+  const r = String(rawRole || '').trim().toUpperCase();
+  if (r === 'SUPER_ADMIN' || r === 'TENANT_ADMIN' || r === 'OWNER') {
+    return 'principal';
+  }
+  if (
+    r === 'SALON_DIRECTOR' ||
+    r === 'SALON_LEAD' ||
+    r === 'MANAGER' ||
+    r === 'BRANCH_MANAGER' ||
+    r === 'ROLE_SALON_DIRECTOR'
+  ) {
+    return 'manager';
+  }
+  if (r === 'ACCOUNTANT' || r === 'ACCOUNTS' || r === 'FINANCE' || r === 'ROLE_ACCOUNTANT') {
+    return 'finance';
+  }
+  if (!r && process.env.NODE_ENV !== 'production') {
+    return 'principal';
+  }
+  return 'advisor';
+}
+
+export function normalizeRoleForVertical(vertical: PipoV2Vertical, rawRole?: string | null): BrokerRole {
+  return vertical === 'salon' ? normalizeSalonRole(rawRole) : normalizeBrokerRole(rawRole);
+}
+
 export function roleSatisfiesMinRole(userRole: BrokerRole, minRole: BrokerRole): boolean {
   if (userRole === 'principal') return true;
   if (minRole === 'finance') {
@@ -38,16 +70,26 @@ export function roleSatisfiesMinRole(userRole: BrokerRole, minRole: BrokerRole):
 }
 
 export function registerBrokerTool(tool: BrokerToolDefinition): void {
-  registry.set(tool.name, tool);
+  brokerRegistry.set(tool.name, { ...tool, vertical: 'broker_os' });
 }
 
 export function registerBrokerTools(tools: BrokerToolDefinition[]): void {
   for (const t of tools) {
-    registry.set(t.name, t);
+    brokerRegistry.set(t.name, { ...t, vertical: 'broker_os' });
   }
 }
 
-const TOOL_ALIASES: Record<string, string> = {
+export function registerSalonTool(tool: BrokerToolDefinition): void {
+  salonRegistry.set(tool.name, { ...tool, vertical: 'salon' });
+}
+
+export function registerSalonTools(tools: BrokerToolDefinition[]): void {
+  for (const t of tools) {
+    salonRegistry.set(t.name, { ...t, vertical: 'salon' });
+  }
+}
+
+const BROKER_TOOL_ALIASES: Record<string, string> = {
   'tasks.create': 'tasks.create_or_update',
   'tasks.update': 'tasks.create_or_update',
   'mandates.list': 'mandates.list_or_create',
@@ -78,22 +120,58 @@ const TOOL_ALIASES: Record<string, string> = {
   'sub_brokers.list': 'sub_brokers.manage'
 };
 
+const SALON_TOOL_ALIASES: Record<string, string> = {
+  'salon.appointments.list': 'salon.schedule.list',
+  'salon.appointments.book': 'salon.schedule.book',
+  'salon.appointments.update_status': 'salon.schedule.update_status',
+  'salon.clients.add_note': 'salon.clients.update_profile_or_note',
+  'salon.services.create': 'salon.services.create_or_update',
+  'salon.services.update': 'salon.services.create_or_update',
+  'salon.inventory.list_low_stock': 'salon.inventory.list',
+  'salon.staff.list': 'salon.staff.list_status',
+  'salon.whatsapp.send': 'salon.whatsapp.send_approved_template',
+  'workspace.navigate': 'salon.navigate'
+};
+
 export function getBrokerTool(name: string): BrokerToolDefinition | undefined {
-  const resolved = TOOL_ALIASES[name] || name;
-  return registry.get(resolved);
+  const resolved = BROKER_TOOL_ALIASES[name] || name;
+  return brokerRegistry.get(resolved);
+}
+
+export function getSalonTool(name: string): BrokerToolDefinition | undefined {
+  const resolved = SALON_TOOL_ALIASES[name] || name;
+  return salonRegistry.get(resolved);
+}
+
+export function getToolForVertical(vertical: PipoV2Vertical, name: string): BrokerToolDefinition | undefined {
+  if (vertical === 'salon') return getSalonTool(name);
+  return getBrokerTool(name);
 }
 
 export function listBrokerTools(): BrokerToolDefinition[] {
-  return Array.from(registry.values());
+  return Array.from(brokerRegistry.values());
+}
+
+export function listSalonTools(): BrokerToolDefinition[] {
+  return Array.from(salonRegistry.values());
+}
+
+export function listToolsForVertical(vertical: PipoV2Vertical): BrokerToolDefinition[] {
+  return Array.from(getRegistryForVertical(vertical).values());
 }
 
 export function getToolsByDomain(domain: PipoBrokerDomain): BrokerToolDefinition[] {
-  return Array.from(registry.values()).filter((t) => t.domain === domain);
+  return Array.from(brokerRegistry.values()).filter((t) => t.domain === domain);
 }
 
 export function getToolsByDomains(domains: PipoBrokerDomain[]): BrokerToolDefinition[] {
   const set = new Set(domains);
-  return Array.from(registry.values()).filter((t) => set.has(t.domain));
+  return Array.from(brokerRegistry.values()).filter((t) => set.has(t.domain as PipoBrokerDomain));
+}
+
+export function getToolsByDomainsForVertical(vertical: PipoV2Vertical, domains: PipoDomain[]): BrokerToolDefinition[] {
+  const set = new Set(domains);
+  return Array.from(getRegistryForVertical(vertical).values()).filter((t) => set.has(t.domain));
 }
 
 export function setToolEnabled(toolName: string, enabled: boolean): void {
@@ -116,7 +194,11 @@ export function isToolBlockedByKillSwitch(tool: BrokerToolDefinition): string | 
 }
 
 export function buildDomainToolsHandbook(domains: PipoBrokerDomain[]): string {
-  const tools = getToolsByDomains(domains);
+  return buildDomainToolsHandbookForVertical('broker_os', domains);
+}
+
+export function buildDomainToolsHandbookForVertical(vertical: PipoV2Vertical, domains: PipoDomain[]): string {
+  const tools = getToolsByDomainsForVertical(vertical, domains);
   if (tools.length === 0) return 'No tools available in selected domains.';
   return tools
     .map(

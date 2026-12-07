@@ -18,6 +18,7 @@ import { executeWithMetaBackoff } from '../resilience/circuitBreaker';
 import { acquireLock, releaseLock, cacheGet, cacheSet } from '../resilience/redisClient';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { systemLogService } from '../logging';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 const META_LIBRARY_MEMORY_CACHE = new Map<string, { expiresAt: number; data: any[] }>();
@@ -35,9 +36,10 @@ function escapeRegex(value: string): string {
 }
 
 function isLiveMetaChannel(channel?: { wabaId?: string; accessToken?: string }): boolean {
-  if (!channel?.wabaId || !channel?.accessToken) return false;
+  const token = resolveChannelAccessToken(channel);
+  if (!channel?.wabaId || !token) return false;
   if (channel.wabaId.startsWith('waba_mock')) return false;
-  if (channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) return false;
+  if (token.includes('Demo') || token.startsWith('mock_')) return false;
   return true;
 }
 
@@ -69,7 +71,7 @@ function computeTemplateDerivedFields(
     headerText: headerComponent?.text,
     bodyText: bodyComponent?.text || '',
     footerText: footerComponent?.text,
-    buttons: buttonsComponent?.buttons || [],
+    buttons: (buttonsComponent?.buttons || []).map((b) => ({ type: b.type, text: b.text || '' })),
     requestedCategory,
   });
 
@@ -128,16 +130,29 @@ export async function syncTenantTemplates(
   for (const ch of tenant.channels || []) {
     if (!ch?.wabaId || !isLiveMetaChannel(ch)) continue;
     if (!wabaMap.has(ch.wabaId)) {
-      wabaMap.set(ch.wabaId, { wabaId: ch.wabaId, accessToken: ch.accessToken });
+      wabaMap.set(ch.wabaId, { wabaId: ch.wabaId, accessToken: resolveChannelAccessToken(ch) });
     }
   }
   const uniqueWabas = Array.from(wabaMap.values());
 
   const upsertSyncedTemplate = async (tpl: any, wabaId: string) => {
+    const existingTpl = await MetaTemplate.findOne({
+      tenantId,
+      name: tpl.name,
+      language: tpl.language,
+    })
+      .select('status category')
+      .lean();
+
     const derived = computeTemplateDerivedFields(
       tpl.components || [],
       tpl.category as TemplateCategory
     );
+
+    const rawQuality = String(tpl.quality_score?.score || tpl.quality_score || '').toUpperCase();
+    const qualityScore = ['GREEN', 'YELLOW', 'RED'].includes(rawQuality)
+      ? (rawQuality as 'GREEN' | 'YELLOW' | 'RED')
+      : 'UNKNOWN';
 
     const updateDoc: Record<string, any> = {
       $set: {
@@ -150,6 +165,7 @@ export async function syncTenantTemplates(
         ...(tpl.previous_category ? { previousCategory: tpl.previous_category } : {}),
         ...(tpl.library_template_name ? { libraryTemplateName: tpl.library_template_name } : {}),
         status: tpl.status,
+        qualityScore,
         components: derived.components,
         bodyVariableCount: derived.bodyVariableCount,
         headerType: derived.headerType,
@@ -174,13 +190,34 @@ export async function syncTenantTemplates(
       updateDoc.$setOnInsert = { vertical: activeVertical };
     }
 
-    await MetaTemplate.findOneAndUpdate(
+    const updatedDoc = await MetaTemplate.findOneAndUpdate(
       { tenantId, name: tpl.name, language: tpl.language },
       updateDoc,
       { upsert: true, new: true }
     );
 
     totalSynced++;
+
+    const tenantIdStr = tenantId.toString();
+    if (existingTpl && existingTpl.status !== tpl.status) {
+      broadcastRealtimeEvent(tenantIdStr, 'template:status_updated', {
+        templateId: updatedDoc?._id?.toString(),
+        name: tpl.name,
+        language: tpl.language,
+        status: tpl.status,
+        previousStatus: existingTpl.status,
+        qualityScore,
+      });
+    }
+    if (existingTpl && existingTpl.category !== tpl.category) {
+      broadcastRealtimeEvent(tenantIdStr, 'template:category_updated', {
+        templateId: updatedDoc?._id?.toString(),
+        name: tpl.name,
+        language: tpl.language,
+        category: tpl.category,
+        previousCategory: existingTpl.category,
+      });
+    }
 
     if (tpl.status === 'APPROVED' && (derived.plainTextMenuPreview || derived.plainTextBody)) {
       await upsertDualSnippetFromTemplate({
@@ -200,7 +237,7 @@ export async function syncTenantTemplates(
       const response = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
         headers: { Authorization: `Bearer ${accessToken}` },
         params: {
-          fields: 'id,name,language,category,status,components,rejected_reason',
+          fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
           limit: 100
         }
       });
@@ -224,7 +261,7 @@ export async function syncTenantTemplates(
         const nextPage = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
           headers: { Authorization: `Bearer ${accessToken}` },
           params: {
-            fields: 'id,name,language,category,status,components,rejected_reason',
+            fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
             limit: 100,
             after: nextCursor
           }
@@ -712,7 +749,7 @@ export async function submitTemplateToMeta(
 
   const endpoint = `${GRAPH_URL}/${liveChannel.wabaId}/message_templates`;
   const headers = {
-    Authorization: `Bearer ${liveChannel.accessToken}`,
+    Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}`,
     'Content-Type': 'application/json',
   };
 
@@ -1034,7 +1071,7 @@ export async function fetchMetaTemplateLibrary(
     } else {
       try {
         const res = await axios.get(`${GRAPH_URL}/message_template_library`, {
-          headers: { Authorization: `Bearer ${liveChannel.accessToken}` },
+          headers: { Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}` },
           params: {
             topic: 'APPOINTMENT_UPDATE,ACCOUNT_UPDATE,PAYMENT_UPDATE',
             language: 'en_US',
@@ -1273,7 +1310,7 @@ export async function editTemplateOnMeta(params: {
           },
           {
             headers: {
-              Authorization: `Bearer ${liveChannel.accessToken}`,
+              Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}`,
               'Content-Type': 'application/json',
             },
             timeout: 12000,
@@ -1330,4 +1367,155 @@ export async function editTemplateOnMeta(params: {
   });
 
   return { template, liveMetaUpdated };
+}
+
+/**
+ * Meta Resumable Upload API helper returning a header_handle (`4::...`) for IMAGE/VIDEO/DOCUMENT headers.
+ * Uses clean deterministic mock handles in dev/mock-channel mode.
+ */
+export async function uploadMetaTemplateMediaHandle(params: {
+  tenant: ITenant;
+  fileBuffer: Buffer;
+  fileName: string;
+  mimeType: string;
+}): Promise<{ handle: string; simulated: boolean }> {
+  const { tenant, fileBuffer, fileName, mimeType } = params;
+  const channel = tenant.channels?.find((c) => isLiveMetaChannel(c)) || tenant.channels?.[0];
+  const token = resolveChannelAccessToken(channel);
+  const appId = process.env.META_APP_ID || (tenant as any).metaAdsConfig?.appId;
+
+  if (!channel || !isLiveMetaChannel(channel) || !token || !appId) {
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    return {
+      handle: `4::tharo_mock_handle_${Date.now()}_${safeName}`,
+      simulated: true,
+    };
+  }
+
+  const sessionRes = await axios.post(
+    `${GRAPH_URL}/${appId}/uploads`,
+    null,
+    {
+      params: {
+        file_name: fileName,
+        file_length: fileBuffer.length,
+        file_type: mimeType || 'application/octet-stream',
+      },
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 15000,
+    }
+  );
+  const uploadSessionId = sessionRes.data?.id;
+  if (!uploadSessionId) {
+    throw new Error('Meta Resumable Upload session did not return an upload id.');
+  }
+
+  const uploadRes = await axios.post(`${GRAPH_URL}/${uploadSessionId}`, fileBuffer, {
+    headers: {
+      Authorization: `OAuth ${token}`,
+      file_offset: '0',
+      'Content-Type': mimeType || 'application/octet-stream',
+    },
+    timeout: 30000,
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+  });
+  const handle = uploadRes.data?.h;
+  if (!handle) {
+    throw new Error('Meta Resumable Upload completed without returning a media handle (h).');
+  }
+  return { handle: String(handle), simulated: false };
+}
+
+/**
+ * Clones / resubmits selected MetaTemplate records from a source WABA to a target WABA on the same tenant.
+ */
+export async function migrateTemplatesBetweenWabas(params: {
+  tenant: ITenant;
+  sourceWabaId?: string;
+  targetWabaId: string;
+  templateIds?: string[];
+}): Promise<{ migratedCount: number; skippedCount: number; templates: IMetaTemplate[]; errors: string[] }> {
+  const { tenant, sourceWabaId, targetWabaId, templateIds } = params;
+  if (!targetWabaId) {
+    throw new Error('targetWabaId is required.');
+  }
+
+  const targetChannel = tenant.channels?.find((c) => c.wabaId === targetWabaId);
+  const targetToken = resolveChannelAccessToken(targetChannel);
+  const isTargetLive = Boolean(targetChannel && isLiveMetaChannel(targetChannel) && targetToken);
+
+  const filter: Record<string, any> = { tenantId: tenant._id };
+  if (sourceWabaId) filter.wabaId = sourceWabaId;
+  if (Array.isArray(templateIds) && templateIds.length > 0) {
+    filter._id = { $in: templateIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id)) };
+  }
+
+  const sourceTemplates = await MetaTemplate.find(filter).lean();
+  const migrated: IMetaTemplate[] = [];
+  const errors: string[] = [];
+  let skippedCount = 0;
+
+  for (const tpl of sourceTemplates) {
+    if (tpl.wabaId === targetWabaId) {
+      skippedCount += 1;
+      continue;
+    }
+
+    let nextMetaId = `meta_mig_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    let nextStatus = isTargetLive ? 'PENDING' : 'APPROVED';
+    if (isTargetLive) {
+      try {
+        const subRes = await axios.post(
+          `${GRAPH_URL}/${targetWabaId}/message_templates`,
+          {
+            name: tpl.name,
+            category: tpl.category,
+            language: tpl.language,
+            components: tpl.components || [],
+          },
+          {
+            headers: { Authorization: `Bearer ${targetToken}` },
+            timeout: 15000,
+          }
+        );
+        if (subRes.data?.id) nextMetaId = String(subRes.data.id);
+        if (subRes.data?.status) nextStatus = String(subRes.data.status);
+      } catch (err: any) {
+        errors.push(`${tpl.name}: ${err.response?.data?.error?.message || err.message}`);
+        continue;
+      }
+    }
+
+    const cloned = await MetaTemplate.findOneAndUpdate(
+      { tenantId: tenant._id, name: `${tpl.name}_mig`, language: tpl.language },
+      {
+        $set: {
+          tenantId: tenant._id,
+          vertical: tpl.vertical,
+          wabaId: targetWabaId,
+          metaTemplateId: nextMetaId,
+          name: tpl.wabaId !== targetWabaId ? `${tpl.name}_waba` : tpl.name,
+          displayName: `${tpl.displayName || tpl.name} (${targetChannel?.label || targetWabaId})`,
+          language: tpl.language,
+          category: tpl.category,
+          status: nextStatus,
+          qualityScore: tpl.qualityScore || 'UNKNOWN',
+          components: tpl.components,
+          bodyVariableCount: tpl.bodyVariableCount,
+          headerType: tpl.headerType,
+          hasButtons: tpl.hasButtons,
+          plainTextBody: tpl.plainTextBody,
+          plainTextMenuPreview: tpl.plainTextMenuPreview,
+          interactiveOptions: tpl.interactiveOptions,
+          metaSubmissionStatus: nextStatus === 'APPROVED' ? 'approved' : 'submitted',
+          syncedAt: new Date(),
+        },
+      },
+      { upsert: true, new: true }
+    );
+    if (cloned) migrated.push(cloned);
+  }
+
+  return { migratedCount: migrated.length, skippedCount, templates: migrated, errors };
 }

@@ -6,17 +6,23 @@ import { TabType, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
   AlertCircle,
+  Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleDashed,
+  Code2,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   Globe,
   Key,
   Lock,
+  MessageSquare,
   PauseCircle,
   Phone,
   PhoneCall,
@@ -24,8 +30,12 @@ import {
   RefreshCw,
   SearchX,
   Send,
+  ShoppingBag,
   Sparkles,
+  Star,
+  Store,
   Target,
+  Webhook,
   X,
 } from 'lucide-react';
 import {
@@ -52,8 +62,23 @@ interface ConnectorsViewProps {
   onRefreshWallet?: () => void;
 }
 
-type CategoryFilter = 'all' | 'payments' | 'marketing' | 'voice';
-type ConnectorId = 'cashfree' | 'razorpay' | 'stripe' | 'upi' | 'meta' | 'telephony';
+type CategoryFilter = 'all' | 'payments' | 'marketing' | 'voice' | 'ecosystem';
+type ConnectorId =
+  | 'cashfree'
+  | 'razorpay'
+  | 'stripe'
+  | 'upi'
+  | 'meta'
+  | 'telephony'
+  | 'google_sheets'
+  | 'meta_catalog'
+  | 'tally'
+  | 'google_calendar'
+  | 'google_reviews'
+  | 'zapier_pabbly'
+  | 'web_widget'
+  | 'shopify'
+  | 'woocommerce';
 type ConnectorStatusTone = 'connected' | 'disabled' | 'not_configured' | 'unavailable';
 type InspectorPanelKey =
   | 'config-cashfree'
@@ -67,7 +92,64 @@ type InspectorPanelKey =
   | 'test-stripe'
   | 'test-upi'
   | 'test-meta'
-  | 'test-telephony';
+  | 'test-telephony'
+  | 'config-google-sheets'
+  | 'test-google-sheets'
+  | 'config-meta-catalog'
+  | 'config-tally'
+  | 'test-tally'
+  | 'config-google-calendar'
+  | 'config-google-reviews'
+  | 'config-zapier-pabbly'
+  | 'config-web-widget'
+  | 'config-shopify'
+  | 'config-woocommerce';
+
+interface EcosystemConnectorsState {
+  googleSheets: {
+    enabled: boolean;
+    spreadsheetId: string;
+    sheetName: string;
+    serviceAccountEmail: string;
+    webhookUrl: string;
+    hasCredentials: boolean;
+    lastSyncedAt?: string | null;
+  };
+  metaCatalog: {
+    enabled: boolean;
+    catalogId: string;
+    itemCount: number;
+    lastSyncedAt?: string | null;
+  };
+  tally: {
+    enabled: boolean;
+    companyName: string;
+    gstin: string;
+  };
+  googleCalendar: {
+    enabled: boolean;
+    calendarId: string;
+  };
+  googleReviews: {
+    enabled: boolean;
+    placeId: string;
+    reviewUrl: string;
+  };
+  zapierPabbly: {
+    enabled: boolean;
+    inboundHookUrl: string;
+  };
+  shopify: {
+    optInEnabled: boolean;
+    shopDomain: string;
+    hasToken: boolean;
+  };
+  woocommerce: {
+    optInEnabled: boolean;
+    storeUrl: string;
+    hasCredentials: boolean;
+  };
+}
 
 interface CashfreeGatewayStatus {
   enabled: boolean;
@@ -341,15 +423,55 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   const [gatewayStatus, setGatewayStatus] = useState<GatewaysState | null>(null);
   const [metaStatus, setMetaStatus] = useState<MetaAdsConfigState | null>(null);
   const [telephonyStatus, setTelephonyStatus] = useState<TelephonyConfigState | null>(null);
+  const [ecosystemStatus, setEcosystemStatus] = useState<EcosystemConnectorsState | null>(null);
+  const [showOptInStorefronts, setShowOptInStorefronts] = useState(false);
   const [fetchErrors, setFetchErrors] = useState<{
     gateways: string | null;
     meta: string | null;
     telephony: string | null;
+    ecosystem?: string | null;
   }>({
     gateways: null,
     meta: null,
     telephony: null,
+    ecosystem: null,
   });
+
+  // Ecosystem Connectors Form & Test state
+  const [gsEnabled, setGsEnabled] = useState(true);
+  const [gsSpreadsheetId, setGsSpreadsheetId] = useState('');
+  const [gsSheetName, setGsSheetName] = useState('Leads');
+  const [gsServiceAccountEmail, setGsServiceAccountEmail] = useState('');
+  const [gsPrivateKey, setGsPrivateKey] = useState('');
+  const [gsWebhookUrl, setGsWebhookUrl] = useState('');
+  const [gsTestOp, setGsTestOp] = useState<'append' | 'upsert' | 'lookup'>('append');
+  const [gsTestPhone, setGsTestPhone] = useState('+919876543210');
+  const [gsTestName, setGsTestName] = useState('Sample Lead');
+  const [gsTestLoading, setGsTestLoading] = useState(false);
+  const [gsTestResult, setGsTestResult] = useState<string | null>(null);
+
+  const [mcEnabled, setMcEnabled] = useState(true);
+  const [mcCatalogId, setMcCatalogId] = useState('');
+  const [tallyEnabled, setTallyEnabled] = useState(true);
+  const [tallyCompanyName, setTallyCompanyName] = useState('');
+  const [tallyGstin, setTallyGstin] = useState('');
+  const [tallyExporting, setTallyExporting] = useState(false);
+  const [gcalEnabled, setGcalEnabled] = useState(true);
+  const [gcalId, setGcalId] = useState('');
+  const [grevEnabled, setGrevEnabled] = useState(true);
+  const [grevPlaceId, setGrevPlaceId] = useState('');
+  const [grevUrl, setGrevUrl] = useState('');
+  const [zpEnabled, setZpEnabled] = useState(true);
+  const [zpHookUrl, setZpHookUrl] = useState('');
+
+  // Opt-In Storefronts (Disabled by default)
+  const [shopifyOptIn, setShopifyOptIn] = useState(false);
+  const [shopifyDomain, setShopifyDomain] = useState('');
+  const [shopifyToken, setShopifyToken] = useState('');
+  const [wooOptIn, setWooOptIn] = useState(false);
+  const [wooUrl, setWooUrl] = useState('');
+  const [wooCk, setWooCk] = useState('');
+  const [wooCs, setWooCs] = useState('');
 
   // Feedback & validation state
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -496,15 +618,17 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         setIsRefreshing(true);
       }
 
-      const [gwOutcome, metaOutcome, telOutcome] = await Promise.allSettled([
+      const [gwOutcome, metaOutcome, telOutcome, ecoOutcome] = await Promise.allSettled([
         apiClient<GatewaysApiResponse>('/api/payments/gateways'),
         apiClient<MetaAdsConfigState>('/api/meta-ads/config'),
         apiClient<TelephonyConfigState>('/api/telephony/config'),
+        apiClient<EcosystemConnectorsState>('/api/connectors/ecosystem'),
       ]);
 
       let gwErr: string | null = null;
       let metaErr: string | null = null;
       let telErr: string | null = null;
+      let ecoErr: string | null = null;
 
       if (gwOutcome.status === 'fulfilled' && gwOutcome.value?.gateways) {
         setGatewayStatus(gwOutcome.value.gateways);
@@ -533,7 +657,16 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
             : 'Telephony status unavailable';
       }
 
-      setFetchErrors({ gateways: gwErr, meta: metaErr, telephony: telErr });
+      if (ecoOutcome.status === 'fulfilled' && ecoOutcome.value) {
+        setEcosystemStatus(ecoOutcome.value);
+      } else {
+        ecoErr =
+          ecoOutcome.status === 'rejected'
+            ? getErrorMessage(ecoOutcome.reason, 'Ecosystem connector status unavailable')
+            : 'Ecosystem connector status unavailable';
+      }
+
+      setFetchErrors({ gateways: gwErr, meta: metaErr, telephony: telErr, ecosystem: ecoErr });
       setIsLoading(false);
       setIsRefreshing(false);
 
@@ -640,12 +773,115 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
             ? 'twilio'
             : 'plivo'
         );
+      } else if (panel === 'config-google-sheets') {
+        const gs = ecosystemStatus?.googleSheets;
+        setGsEnabled(gs?.hasCredentials || gs?.webhookUrl ? Boolean(gs?.enabled) : true);
+        setGsSpreadsheetId(gs?.spreadsheetId || '');
+        setGsSheetName(gs?.sheetName || 'Leads');
+        setGsServiceAccountEmail(gs?.serviceAccountEmail || '');
+        setGsPrivateKey('');
+        setGsWebhookUrl(gs?.webhookUrl || '');
+      } else if (panel === 'test-google-sheets') {
+        setGsTestResult(null);
+      } else if (panel === 'config-meta-catalog') {
+        setMcEnabled(Boolean(ecosystemStatus?.metaCatalog?.enabled));
+        setMcCatalogId(ecosystemStatus?.metaCatalog?.catalogId || '');
+      } else if (panel === 'config-tally') {
+        setTallyEnabled(Boolean(ecosystemStatus?.tally?.enabled));
+        setTallyCompanyName(ecosystemStatus?.tally?.companyName || tenant?.name || '');
+        setTallyGstin(ecosystemStatus?.tally?.gstin || '');
+      } else if (panel === 'config-google-calendar') {
+        setGcalEnabled(Boolean(ecosystemStatus?.googleCalendar?.enabled));
+        setGcalId(ecosystemStatus?.googleCalendar?.calendarId || '');
+      } else if (panel === 'config-google-reviews') {
+        setGrevEnabled(Boolean(ecosystemStatus?.googleReviews?.enabled));
+        setGrevPlaceId(ecosystemStatus?.googleReviews?.placeId || '');
+        setGrevUrl(ecosystemStatus?.googleReviews?.reviewUrl || '');
+      } else if (panel === 'config-zapier-pabbly') {
+        setZpEnabled(Boolean(ecosystemStatus?.zapierPabbly?.enabled));
+        setZpHookUrl(ecosystemStatus?.zapierPabbly?.inboundHookUrl || '');
+      } else if (panel === 'config-shopify') {
+        setShopifyOptIn(Boolean(ecosystemStatus?.shopify?.optInEnabled));
+        setShopifyDomain(ecosystemStatus?.shopify?.shopDomain || '');
+        setShopifyToken('');
+      } else if (panel === 'config-woocommerce') {
+        setWooOptIn(Boolean(ecosystemStatus?.woocommerce?.optInEnabled));
+        setWooUrl(ecosystemStatus?.woocommerce?.storeUrl || '');
+        setWooCk('');
+        setWooCs('');
       }
 
       setActivePanel(panel);
     },
-    [gatewayStatus, metaStatus, telephonyStatus, tenant?.name]
+    [ecosystemStatus, gatewayStatus, metaStatus, telephonyStatus, tenant?.name]
   );
+
+  const handleSaveEcosystemConfig = async (
+    e: React.FormEvent<HTMLFormElement>,
+    endpoint: string,
+    payload: Record<string, unknown>,
+    successMsg: string
+  ) => {
+    e.preventDefault();
+    setConfigSaving(true);
+    setConfigError(null);
+    try {
+      await apiClient(endpoint, { method: 'PUT', body: JSON.stringify(payload) });
+      await fetchStatuses(false);
+      showNotice(successMsg, 'success');
+    } catch (err) {
+      setConfigError(getErrorMessage(err, 'Failed to save connector configuration'));
+    } finally {
+      setConfigSaving(false);
+    }
+  };
+
+  const handleTestGoogleSheets = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setGsTestLoading(true);
+    setGsTestResult(null);
+    try {
+      const res = await apiClient<{ ok: boolean; operation: string; sheetName: string }>('/api/connectors/ecosystem/google-sheets/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          operation: gsTestOp,
+          row: { phone: gsTestPhone, name: gsTestName, source: 'Connectors Hub Test' },
+        }),
+      });
+      setGsTestResult(`Synced (${res.operation}) into tab "${res.sheetName}"`);
+      showNotice('Google Sheets test row verified', 'success');
+    } catch (err) {
+      setGsTestResult(getErrorMessage(err, 'Google Sheets test failed'));
+    } finally {
+      setGsTestLoading(false);
+    }
+  };
+
+  const handleDownloadTallyXml = async () => {
+    setTallyExporting(true);
+    try {
+      const token = typeof window !== 'undefined' ? window.localStorage.getItem('token') : null;
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
+      const resp = await fetch(`${apiBase}/api/connectors/ecosystem/tally/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!resp.ok) throw new Error('Tally export failed');
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tally-gst-${tenant?.slug || 'workspace'}.xml`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showNotice('TallyPrime XML downloaded', 'success');
+    } catch (err) {
+      showNotice(getErrorMessage(err, 'Unable to download Tally XML'), 'error');
+    } finally {
+      setTallyExporting(false);
+    }
+  };
 
   const validateForm = useCallback(
     (
@@ -1570,8 +1806,152 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         configPanelKey: 'config-telephony',
         testPanelKey: 'test-telephony',
       },
+      {
+        id: 'google_sheets',
+        name: 'Google Sheets (Flagship)',
+        provider: 'Google Workspace',
+        category: 'ecosystem',
+        status: fetchErrors.ecosystem
+          ? 'unavailable'
+          : ecosystemStatus?.googleSheets?.enabled &&
+            (ecosystemStatus.googleSheets.spreadsheetId || ecosystemStatus.googleSheets.webhookUrl)
+          ? 'connected'
+          : ecosystemStatus?.googleSheets?.enabled === false && ecosystemStatus.googleSheets.spreadsheetId
+          ? 'disabled'
+          : 'not_configured',
+        statusDetail: ecosystemStatus?.googleSheets?.spreadsheetId
+          ? `${ecosystemStatus.googleSheets.sheetName} · ${ecosystemStatus.googleSheets.spreadsheetId.slice(0, 14)}…`
+          : undefined,
+        icon: <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />,
+        iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Two-way lead capture & live row sync from WhatsApp Bot Studio flows and inbound rows without CSV downloads.',
+        specs: ['2-Way Row Sync', 'Upsert by Phone', 'Apps Script / SA'],
+        testLabel: 'Test Row Sync',
+        configPanelKey: 'config-google-sheets',
+        testPanelKey: 'test-google-sheets',
+      },
+      {
+        id: 'meta_catalog',
+        name: 'Meta Commerce Catalog',
+        provider: 'Meta Commerce',
+        category: 'ecosystem',
+        status: fetchErrors.ecosystem
+          ? 'unavailable'
+          : ecosystemStatus?.metaCatalog?.enabled && ecosystemStatus.metaCatalog.catalogId
+          ? 'connected'
+          : 'not_configured',
+        statusDetail: ecosystemStatus?.metaCatalog?.catalogId
+          ? `Catalog ${ecosystemStatus.metaCatalog.catalogId}`
+          : undefined,
+        icon: <ShoppingBag className="w-5 h-5 text-blue-600 dark:text-blue-400" />,
+        iconBg: 'bg-blue-50/90 dark:bg-blue-950/40 border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Send Multi-Product & Single-Product native WhatsApp catalog cards directly inside chats and workflows.',
+        specs: ['Native Carts', 'MPM / SPM Cards', 'WhatsApp Shop'],
+        testLabel: 'Configure Catalog',
+        configPanelKey: 'config-meta-catalog',
+        testPanelKey: 'config-meta-catalog',
+      },
+      {
+        id: 'tally',
+        name: 'TallyPrime GST Export',
+        provider: 'Tally XML',
+        category: 'ecosystem',
+        status: fetchErrors.ecosystem
+          ? 'unavailable'
+          : ecosystemStatus?.tally?.enabled && ecosystemStatus.tally.gstin
+          ? 'connected'
+          : 'not_configured',
+        statusDetail: ecosystemStatus?.tally?.gstin || ecosystemStatus?.tally?.companyName || undefined,
+        icon: <Download className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50/90 dark:bg-teal-950/40 border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Generate valid TallyPrime Vouchers XML with CGST/SGST party ledgers directly from POS & WhatsApp receipts.',
+        specs: ['Vouchers XML', '18% GST Ledgers', '1-Click Export'],
+        testLabel: 'Export XML',
+        configPanelKey: 'config-tally',
+        testPanelKey: 'test-tally',
+      },
+      {
+        id: 'google_calendar',
+        name: 'Google Calendar',
+        provider: 'Google Workspace',
+        category: 'ecosystem',
+        status: fetchErrors.ecosystem
+          ? 'unavailable'
+          : ecosystemStatus?.googleCalendar?.enabled && ecosystemStatus.googleCalendar.calendarId
+          ? 'connected'
+          : 'not_configured',
+        statusDetail: ecosystemStatus?.googleCalendar?.calendarId || undefined,
+        icon: <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />,
+        iconBg: 'bg-indigo-50/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Mirror confirmed appointments and site visits to your team calendar with automatic conflict checks.',
+        specs: ['2-Way Slot Sync', 'IST Reminders', 'Zero Double-Book'],
+        testLabel: 'Configure Calendar',
+        configPanelKey: 'config-google-calendar',
+        testPanelKey: 'config-google-calendar',
+      },
+      {
+        id: 'google_reviews',
+        name: 'Google Reviews Proxy',
+        provider: 'Google Business',
+        category: 'ecosystem',
+        status: fetchErrors.ecosystem
+          ? 'unavailable'
+          : ecosystemStatus?.googleReviews?.enabled &&
+            (ecosystemStatus.googleReviews.placeId || ecosystemStatus.googleReviews.reviewUrl)
+          ? 'connected'
+          : 'not_configured',
+        statusDetail: ecosystemStatus?.googleReviews?.placeId || undefined,
+        icon: <Star className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
+        iconBg: 'bg-amber-50/90 dark:bg-amber-950/40 border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Auto-route happy post-visit WhatsApp customers to your Google Review link while logging feedback privately.',
+        specs: ['Post-Visit Hook', 'Review Tracking', 'Reputation Lift'],
+        testLabel: 'Configure Reviews',
+        configPanelKey: 'config-google-reviews',
+        testPanelKey: 'config-google-reviews',
+      },
+      {
+        id: 'zapier_pabbly',
+        name: 'Zapier & Pabbly Connect',
+        provider: 'Webhooks',
+        category: 'ecosystem',
+        status: fetchErrors.ecosystem
+          ? 'unavailable'
+          : ecosystemStatus?.zapierPabbly?.enabled && ecosystemStatus.zapierPabbly.inboundHookUrl
+          ? 'connected'
+          : 'not_configured',
+        statusDetail: ecosystemStatus?.zapierPabbly?.inboundHookUrl ? 'Webhook Armed' : undefined,
+        icon: <Webhook className="w-5 h-5 text-orange-600 dark:text-orange-400" />,
+        iconBg: 'bg-orange-50/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Forward verified inbound leads & payment confirmations to 5,000+ Zapier or Pabbly apps via SSRF-safe HTTPS.',
+        specs: ['Inbound & Outbound', 'SSRF Guarded', 'Instant JSON'],
+        testLabel: 'Configure Hook',
+        configPanelKey: 'config-zapier-pabbly',
+        testPanelKey: 'config-zapier-pabbly',
+      },
+      {
+        id: 'web_widget',
+        name: 'Web Chat Widget v2',
+        provider: 'Tharo Embed',
+        category: 'ecosystem',
+        status: tenant?.slug ? 'connected' : 'not_configured',
+        statusDetail: tenant?.slug ? `/api/widget/${tenant.slug}/embed.js` : undefined,
+        icon: <MessageSquare className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />,
+        iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border border-slate-200/80 dark:border-white/10',
+        tagline:
+          'Embed two-way live web chat + 1-click WhatsApp handoff on your website with signed SSE visitor sessions.',
+        specs: ['Live SSE Chat', 'WhatsApp Handoff', 'HMAC Session'],
+        testLabel: 'Get Embed Code',
+        configPanelKey: 'config-web-widget',
+        testPanelKey: 'config-web-widget',
+      },
     ];
-  }, [fetchErrors, gatewayStatus, metaStatus, telephonyStatus]);
+  }, [ecosystemStatus, fetchErrors, gatewayStatus, metaStatus, telephonyStatus, tenant?.slug]);
 
   const filteredConnectors = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1736,6 +2116,117 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
           submitBusy: telephonyLoading,
           submitIcon: <Phone className="w-3.5 h-3.5" />,
         };
+      case 'config-google-sheets':
+        return {
+          title: 'Configure Google Sheets (Flagship)',
+          subtitle: 'Two-way sync between WhatsApp conversations, Bot Studio & Google Sheets.',
+          icon: <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-gs-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Google Sheets',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'test-google-sheets':
+        return {
+          title: 'Test Google Sheets Sync',
+          subtitle: 'Dry-run or dispatch a row append / upsert to your configured sheet.',
+          icon: <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'test-gs-form',
+          submitLabel: gsTestLoading ? 'Syncing' : 'Run Row Test',
+          submitBusy: gsTestLoading,
+          submitIcon: <Send className="w-3.5 h-3.5" />,
+        };
+      case 'config-meta-catalog':
+        return {
+          title: 'Meta Commerce Catalog',
+          subtitle: 'Bind your Meta Commerce Catalog ID for WhatsApp MPM/SPM product cards.',
+          icon: <ShoppingBag className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+          iconBg: 'bg-blue-50/90 dark:bg-blue-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-mc-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Catalog',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'config-tally':
+      case 'test-tally':
+        return {
+          title: 'TallyPrime GST Export',
+          subtitle: 'Configure GSTIN ledger mapping and download TallyPrime Vouchers XML.',
+          icon: <Download className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+          iconBg: 'bg-teal-50/90 dark:bg-teal-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-tally-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Tally Settings',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'config-google-calendar':
+        return {
+          title: 'Google Calendar Sync',
+          subtitle: 'Connect Google Calendar ID for appointment & site-visit mirroring.',
+          icon: <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+          iconBg: 'bg-indigo-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
+          formId: 'connector-gcal-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Calendar',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'config-google-reviews':
+        return {
+          title: 'Google Reviews Proxy',
+          subtitle: 'Configure Place ID & review URL for automated post-visit review collection.',
+          icon: <Star className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+          iconBg: 'bg-amber-50/90 dark:bg-amber-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-grev-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Reviews',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'config-zapier-pabbly':
+        return {
+          title: 'Zapier & Pabbly Connect',
+          subtitle: 'Send real-time WhatsApp lead and payment webhooks to external workflows.',
+          icon: <Webhook className="w-4 h-4 text-orange-600 dark:text-orange-400" />,
+          iconBg: 'bg-orange-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
+          formId: 'connector-zp-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Webhook',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'config-web-widget':
+        return {
+          title: 'Web Chat Widget v2 Embed',
+          subtitle: 'Copy this one-line script to launch live visitor chat + WhatsApp handoff.',
+          icon: <Code2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-widget-form',
+          submitLabel: 'Copy Script Tag',
+          submitBusy: false,
+          submitIcon: <Copy className="w-3.5 h-3.5" />,
+        };
+      case 'config-shopify':
+        return {
+          title: 'Shopify (Opt-In)',
+          subtitle: 'Optional storefront sync (disabled by default unless explicitly opted in).',
+          icon: <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-slate-200/80 dark:border-white/10',
+          formId: 'connector-shopify-form',
+          submitLabel: configSaving ? 'Saving' : 'Save Shopify',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
+      case 'config-woocommerce':
+        return {
+          title: 'WooCommerce (Opt-In)',
+          subtitle: 'Optional WordPress storefront sync (disabled by default unless opted in).',
+          icon: <Store className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+          iconBg: 'bg-purple-50/90 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10',
+          formId: 'connector-woo-form',
+          submitLabel: configSaving ? 'Saving' : 'Save WooCommerce',
+          submitBusy: configSaving,
+          submitIcon: <Lock className="w-3.5 h-3.5" />,
+        };
       default:
         return null;
     }
@@ -1744,6 +2235,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
     capiLoading,
     cfLoading,
     configSaving,
+    gsTestLoading,
     rzpLoading,
     stripeLoading,
     telephonyLoading,
@@ -1800,6 +2292,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                       { value: 'payments', label: 'Payments' },
                       { value: 'marketing', label: 'Marketing & CAPI' },
                       { value: 'voice', label: 'Telephony' },
+                      { value: 'ecosystem', label: 'Ecosystem' },
                     ]}
                   />
                 </div>
@@ -2013,6 +2506,76 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                         </article>
                       );
                     })}
+                  </div>
+                )}
+
+                {/* Collapsed-by-default Opt-In Storefront Connectors (Disabled by default) */}
+                {!isLoading && (activeCategory === 'all' || activeCategory === 'ecosystem') && (
+                  <div className="salon-tahoe-grid-card rounded-2xl p-3.5 space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowOptInStorefronts((prev) => !prev)}
+                      className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Store className="w-4 h-4 text-slate-600 dark:text-zinc-300 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                          Opt-In Storefront Connectors (Disabled by Default)
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300">
+                          Shopify &amp; WooCommerce
+                        </span>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-500 transition-transform ${
+                          showOptInStorefronts ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {showOptInStorefronts && (
+                      <div className="grid grid-cols-1 @[560px]:grid-cols-2 gap-3 pt-1">
+                        <div className="salon-tahoe-inset-well rounded-xl p-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                              Shopify Storefront
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                              {ecosystemStatus?.shopify?.optInEnabled
+                                ? `Opted In · ${ecosystemStatus.shopify.shopDomain || 'Connected'}`
+                                : 'Off by default · Opt in only for D2C retail stores'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openPanel('config-shopify')}
+                            className="h-8 px-3 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer shrink-0"
+                          >
+                            Configure
+                          </button>
+                        </div>
+
+                        <div className="salon-tahoe-inset-well rounded-xl p-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                              WooCommerce
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                              {ecosystemStatus?.woocommerce?.optInEnabled
+                                ? `Opted In · ${ecosystemStatus.woocommerce.storeUrl || 'Connected'}`
+                                : 'Off by default · Opt in only for WordPress stores'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openPanel('config-woocommerce')}
+                            className="h-8 px-3 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer shrink-0"
+                          >
+                            Configure
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -4106,6 +4669,301 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                           </div>
                         )}
                       </>
+                    )}
+
+                    {/* ── ECOSYSTEM INSPECTOR FORMS (Google Sheets, Catalog, Tally, Calendar, Reviews, Zapier, Widget, Opt-In Storefronts) ── */}
+                    {activePanel === 'config-google-sheets' && (
+                      <form
+                        id="connector-gs-form"
+                        ref={activeFormRef}
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/google-sheets',
+                            {
+                              enabled: gsEnabled,
+                              spreadsheetId: gsSpreadsheetId.trim(),
+                              sheetName: gsSheetName.trim() || 'Leads',
+                              serviceAccountEmail: gsServiceAccountEmail.trim(),
+                              ...(gsPrivateKey.trim() ? { privateKey: gsPrivateKey.trim() } : {}),
+                              webhookUrl: gsWebhookUrl.trim(),
+                            },
+                            'Google Sheets connector saved'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Enable 2-Way Google Sheets Sync" checked={gsEnabled} onChange={setGsEnabled} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Spreadsheet ID</label>
+                          <input value={gsSpreadsheetId} onChange={(e) => setGsSpreadsheetId(e.target.value)} placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms" className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Sheet Tab Name</label>
+                          <input value={gsSheetName} onChange={(e) => setGsSheetName(e.target.value)} placeholder="Leads" className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Apps Script / Webhook URL (HTTPS)</label>
+                          <input value={gsWebhookUrl} onChange={(e) => setGsWebhookUrl(e.target.value)} placeholder="https://script.google.com/macros/s/..." className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Service Account Email</label>
+                          <input value={gsServiceAccountEmail} onChange={(e) => setGsServiceAccountEmail(e.target.value)} placeholder="sheets-bot@project.iam.gserviceaccount.com" className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Service Account Private Key {ecosystemStatus?.googleSheets?.hasCredentials ? '(Encrypted Key Saved)' : ''}</label>
+                          <textarea rows={3} value={gsPrivateKey} onChange={(e) => setGsPrivateKey(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----..." className={`${FIELD_INPUT_CLASS} h-auto py-2 font-mono text-[11px]`} />
+                        </div>
+                      </form>
+                    )}
+
+                    {activePanel === 'test-google-sheets' && (
+                      <form id="test-gs-form" onSubmit={(e) => void handleTestGoogleSheets(e)} className="space-y-3">
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Row Operation</label>
+                          <SalonSelect value={gsTestOp} onValueChange={(v) => setGsTestOp(v as 'append' | 'upsert' | 'lookup')} className={FIELD_INPUT_CLASS}>
+                            <option value="append">Append Row</option>
+                            <option value="upsert">Upsert by Phone</option>
+                            <option value="lookup">Lookup Row</option>
+                          </SalonSelect>
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Customer Phone</label>
+                          <input value={gsTestPhone} onChange={(e) => setGsTestPhone(e.target.value)} className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Customer Name</label>
+                          <input value={gsTestName} onChange={(e) => setGsTestName(e.target.value)} className={FIELD_INPUT_CLASS} />
+                        </div>
+                        {gsTestResult && (
+                          <div className="salon-tahoe-inset-well rounded-xl p-2.5 text-xs text-slate-700 dark:text-zinc-200">{gsTestResult}</div>
+                        )}
+                      </form>
+                    )}
+
+                    {activePanel === 'config-meta-catalog' && (
+                      <form
+                        id="connector-mc-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/meta-catalog',
+                            { enabled: mcEnabled, catalogId: mcCatalogId.trim() },
+                            'Meta Commerce Catalog saved'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Enable Meta Commerce Catalog" checked={mcEnabled} onChange={setMcEnabled} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Meta Catalog ID</label>
+                          <input value={mcCatalogId} onChange={(e) => setMcCatalogId(e.target.value)} placeholder="123456789012345" className={FIELD_INPUT_CLASS} />
+                        </div>
+                      </form>
+                    )}
+
+                    {(activePanel === 'config-tally' || activePanel === 'test-tally') && (
+                      <form
+                        id="connector-tally-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/tally',
+                            { enabled: tallyEnabled, companyName: tallyCompanyName.trim(), gstin: tallyGstin.trim() },
+                            'TallyPrime GST settings saved'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Enable TallyPrime XML Mapping" checked={tallyEnabled} onChange={setTallyEnabled} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Tally Company Name</label>
+                          <input value={tallyCompanyName} onChange={(e) => setTallyCompanyName(e.target.value)} className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Business GSTIN</label>
+                          <input value={tallyGstin} onChange={(e) => setTallyGstin(e.target.value.toUpperCase())} placeholder="27ABCDE1234F1Z5" className={`${FIELD_INPUT_CLASS} uppercase font-mono`} />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadTallyXml()}
+                          disabled={tallyExporting}
+                          className="w-full h-9 rounded-xl bg-slate-900/[0.06] hover:bg-slate-900/[0.11] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/80 dark:border-white/12 text-xs font-semibold text-slate-900 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{tallyExporting ? 'Generating XML' : 'Download TallyPrime Vouchers XML'}</span>
+                        </button>
+                      </form>
+                    )}
+
+                    {activePanel === 'config-google-calendar' && (
+                      <form
+                        id="connector-gcal-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/google-calendar',
+                            { enabled: gcalEnabled, calendarId: gcalId.trim() },
+                            'Google Calendar saved'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Enable Calendar Slot Sync" checked={gcalEnabled} onChange={setGcalEnabled} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Google Calendar ID</label>
+                          <input value={gcalId} onChange={(e) => setGcalId(e.target.value)} placeholder="primary or bookings@domain.com" className={FIELD_INPUT_CLASS} />
+                        </div>
+                      </form>
+                    )}
+
+                    {activePanel === 'config-google-reviews' && (
+                      <form
+                        id="connector-grev-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/google-reviews',
+                            { enabled: grevEnabled, placeId: grevPlaceId.trim(), reviewUrl: grevUrl.trim() },
+                            'Google Reviews settings saved'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Enable Google Reviews Proxy" checked={grevEnabled} onChange={setGrevEnabled} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Google Place ID</label>
+                          <input value={grevPlaceId} onChange={(e) => setGrevPlaceId(e.target.value)} placeholder="ChIJ..." className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Direct Review URL (HTTPS)</label>
+                          <input value={grevUrl} onChange={(e) => setGrevUrl(e.target.value)} placeholder="https://g.page/r/.../review" className={FIELD_INPUT_CLASS} />
+                        </div>
+                      </form>
+                    )}
+
+                    {activePanel === 'config-zapier-pabbly' && (
+                      <form
+                        id="connector-zp-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/zapier-pabbly',
+                            { enabled: zpEnabled, inboundHookUrl: zpHookUrl.trim() },
+                            'Zapier / Pabbly webhook saved'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Enable Zapier / Pabbly Hook" checked={zpEnabled} onChange={setZpEnabled} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Webhook Destination URL (HTTPS)</label>
+                          <input value={zpHookUrl} onChange={(e) => setZpHookUrl(e.target.value)} placeholder="https://hooks.zapier.com/hooks/catch/..." className={FIELD_INPUT_CLASS} />
+                        </div>
+                      </form>
+                    )}
+
+                    {activePanel === 'config-web-widget' && (
+                      <form
+                        id="connector-widget-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const apiOrigin =
+                            process.env.NEXT_PUBLIC_API_URL ||
+                            (typeof window !== 'undefined' ? window.location.origin : '');
+                          const snippet = `<script src="${apiOrigin}/api/widget/${tenant?.slug || 'workspace'}/embed.js" async></script>`;
+                          void copyToClipboard(snippet, 'widget-embed-code', 'Widget embed tag copied');
+                        }}
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-2">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                            One-Line Embed Snippet
+                          </div>
+                          <pre className="text-[11px] font-mono text-slate-700 dark:text-zinc-300 whitespace-pre-wrap break-all">
+                            {`<script src="${process.env.NEXT_PUBLIC_API_URL || ''}/api/widget/${tenant?.slug || 'workspace'}/embed.js" async></script>`}
+                          </pre>
+                        </div>
+                      </form>
+                    )}
+
+                    {activePanel === 'config-shopify' && (
+                      <form
+                        id="connector-shopify-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/opt-in/shopify',
+                            {
+                              optInEnabled: shopifyOptIn,
+                              shopDomain: shopifyDomain.trim(),
+                              ...(shopifyToken.trim() ? { accessToken: shopifyToken.trim() } : {}),
+                            },
+                            'Shopify opt-in connector updated'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Opt In to Shopify Sync" checked={shopifyOptIn} onChange={setShopifyOptIn} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Shop Domain</label>
+                          <input value={shopifyDomain} onChange={(e) => setShopifyDomain(e.target.value)} placeholder="store-name.myshopify.com" className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Admin API Access Token {ecosystemStatus?.shopify?.hasToken ? '(Saved)' : ''}</label>
+                          <input type="password" value={shopifyToken} onChange={(e) => setShopifyToken(e.target.value)} placeholder="shpat_..." className={FIELD_INPUT_CLASS} />
+                        </div>
+                      </form>
+                    )}
+
+                    {activePanel === 'config-woocommerce' && (
+                      <form
+                        id="connector-woo-form"
+                        onSubmit={(e) =>
+                          void handleSaveEcosystemConfig(
+                            e,
+                            '/api/connectors/ecosystem/opt-in/woocommerce',
+                            {
+                              optInEnabled: wooOptIn,
+                              storeUrl: wooUrl.trim(),
+                              ...(wooCk.trim() ? { consumerKey: wooCk.trim() } : {}),
+                              ...(wooCs.trim() ? { consumerSecret: wooCs.trim() } : {}),
+                            },
+                            'WooCommerce opt-in connector updated'
+                          )
+                        }
+                        className="space-y-3"
+                      >
+                        <div className="salon-tahoe-inset-well rounded-xl px-3 py-2.5">
+                          <TahoeSwitchRow title="Opt In to WooCommerce Sync" checked={wooOptIn} onChange={setWooOptIn} size="mini" />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Store HTTPS URL</label>
+                          <input value={wooUrl} onChange={(e) => setWooUrl(e.target.value)} placeholder="https://shop.example.com" className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Consumer Key</label>
+                          <input value={wooCk} onChange={(e) => setWooCk(e.target.value)} placeholder="ck_..." className={FIELD_INPUT_CLASS} />
+                        </div>
+                        <div>
+                          <label className={FIELD_LABEL_CLASS}>Consumer Secret</label>
+                          <input type="password" value={wooCs} onChange={(e) => setWooCs(e.target.value)} placeholder="cs_..." className={FIELD_INPUT_CLASS} />
+                        </div>
+                      </form>
                     )}
                   </div>
 

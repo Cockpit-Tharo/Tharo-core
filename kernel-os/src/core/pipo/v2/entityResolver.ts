@@ -17,6 +17,16 @@ import RealEstateSnag from '../../../models/real_estate/RealEstateSnag';
 import RealEstateListingImport from '../../../models/real_estate/RealEstateListingImport';
 import RealEstatePortalRequest from '../../../models/real_estate/RealEstatePortalRequest';
 import RealEstateCampaign from '../../../models/real_estate/RealEstateCampaign';
+import SalonAppointment from '../../../models/salon/SalonAppointment';
+import SalonClient from '../../../models/salon/SalonClient';
+import SalonWaitlist from '../../../models/salon/SalonWaitlist';
+import SalonProduct from '../../../models/salon/SalonProduct';
+import SalonService from '../../../models/salon/SalonService';
+import SalonStaff from '../../../models/salon/SalonStaff';
+import SalonExpense from '../../../models/salon/SalonExpense';
+import SalonInvoice from '../../../models/salon/SalonInvoice';
+import SalonPackageTemplate from '../../../models/salon/SalonPackage';
+import { SalonFormSubmission } from '../../../models/salon/SalonDigitalForm';
 import MetaTemplate from '../../templates/MetaTemplate';
 import { escapeRegex } from '../../real_estate/realEstateSecurity';
 import { formatINR, formatIndianDate, normalizeIndianPhone } from './formatters';
@@ -733,5 +743,15 @@ export const PIPO_UNDO_MODELS: Record<string, mongoose.Model<any>> = {
   RealEstateSnag,
   RealEstateListingImport,
   RealEstatePortalRequest,
-  RealEstateCampaign
+  RealEstateCampaign,
+  SalonAppointment,
+  SalonClient,
+  SalonWaitlist,
+  SalonProduct,
+  SalonService,
+  SalonStaff,
+  SalonExpense,
+  SalonInvoice,
+  SalonPackageTemplate,
+  SalonFormSubmission
 };

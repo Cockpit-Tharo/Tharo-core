@@ -385,7 +385,7 @@ export async function createSystemTimelineEvent({
       senderType: 'system',
       senderName: 'System',
       direction: 'outbound',
-      contentType: 'text',
+      messageType: 'text',
       content,
       status: 'read',
       interactiveData: {

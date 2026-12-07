@@ -46,6 +46,8 @@ import {
 } from '../ai/aiCopilotService';
 import { processEndedCall } from '../../connectors/telephony/callProcessor';
 import { fetchMetaCallTranscript } from '../../connectors/telephony/whatsAppCallingService';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { invalidateTenantCache } from '../tenant/Tenant';
 
 const VALID_MESSAGE_TYPES = new Set([
   'text',
@@ -58,12 +60,15 @@ const VALID_MESSAGE_TYPES = new Set([
   'interactive',
   'button',
   'reaction',
+  'contacts',
+  'sticker',
 ]);
 
 function normalizeWaMessageType(
   rawType?: string
-): 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction' {
+): 'text' | 'image' | 'document' | 'audio' | 'video' | 'location' | 'template' | 'interactive' | 'button' | 'reaction' | 'contacts' | 'sticker' {
   const t = String(rawType || 'text').toLowerCase();
+  if (t === 'order') return 'interactive';
   return VALID_MESSAGE_TYPES.has(t) ? (t as any) : 'text';
 }
 
@@ -361,27 +366,82 @@ export async function processWebhookPayload(payload: any) {
 
       // ── QUALITY RATING UPDATE WEBHOOK ──────────────────────────────────────
       if (change.field === 'phone_number_quality_update') {
-        const val = change.value;
-        if (val && val.display_phone_number) {
-          const cleanPhone = val.display_phone_number.replace(/[^0-9+]/g, '');
-          const tenant = await Tenant.findOne({
-            'channels.displayPhoneNumber': { $in: [cleanPhone, val.display_phone_number] }
-          });
-          if (tenant) {
-            const channel = tenant.channels.find(c =>
-              c.displayPhoneNumber === cleanPhone || c.displayPhoneNumber === val.display_phone_number
-            );
-            if (channel) {
-              const quality = val.event === 'FLAGGED' ? 'YELLOW' : (val.current_limit ? 'GREEN' : 'UNKNOWN');
-              channel.qualityRating = quality as any;
-              await tenant.save();
-              await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
-                channelId: channel.channelId,
-                displayPhoneNumber: channel.displayPhoneNumber,
-                qualityRating: channel.qualityRating
-              });
-              console.log(`[Meta Quality Guard] Updated quality for ${channel.displayPhoneNumber} to ${quality}`);
+        const val = change.value || {};
+        const rawPhone = String(val.display_phone_number || val.phone_number || '').trim();
+        const digitsOnly = rawPhone.replace(/\D/g, '');
+        const cleanPhone = digitsOnly ? `+${digitsOnly}` : '';
+        const phoneCandidates = Array.from(new Set([rawPhone, cleanPhone, digitsOnly].filter(Boolean)));
+
+        let tenant =
+          phoneCandidates.length > 0
+            ? await Tenant.findOne({ 'channels.displayPhoneNumber': { $in: phoneCandidates } })
+            : null;
+        if (!tenant && wabaTenant?._id) {
+          tenant = await Tenant.findById(wabaTenant._id);
+        }
+
+        if (tenant) {
+          const channel =
+            (phoneCandidates.length > 0
+              ? tenant.channels.find((c) => {
+                  const chDigits = String(c.displayPhoneNumber || '').replace(/\D/g, '');
+                  return (
+                    phoneCandidates.includes(c.displayPhoneNumber) ||
+                    (digitsOnly && chDigits === digitsOnly)
+                  );
+                })
+              : undefined) ||
+            tenant.channels.find((c) => c.wabaId === entryWabaId && c.isDefault) ||
+            tenant.channels.find((c) => c.wabaId === entryWabaId);
+
+          if (channel) {
+            const eventUpper = String(val.event || '').toUpperCase();
+            const quality =
+              eventUpper.includes('RED') ||
+              eventUpper === 'DOWNGRADE' ||
+              eventUpper === 'RESTRICTED' ||
+              eventUpper === 'BANNED'
+                ? 'RED'
+                : eventUpper === 'FLAGGED' || eventUpper.includes('YELLOW')
+                ? 'YELLOW'
+                : eventUpper.includes('GREEN') || eventUpper === 'UPGRADE' || val.current_limit
+                ? 'GREEN'
+                : 'UNKNOWN';
+
+            channel.qualityRating = quality as any;
+            if (val.current_limit) {
+              channel.messagingLimitTier = String(val.current_limit) as any;
             }
+            await tenant.save();
+            await invalidateTenantCache(tenant).catch(() => {});
+
+            if (quality === 'RED') {
+              systemLogService.logError(
+                'CHANNELS',
+                'META_CHANNEL_QUALITY_RED',
+                `WhatsApp channel ${channel.displayPhoneNumber} dropped to RED quality (${eventUpper || 'DOWNGRADE'}). Running broadcasts paused.`,
+                new Error(`Quality RED: ${eventUpper || 'DOWNGRADE'}`),
+                { tenantId: tenant._id, tenantSlug: tenant.slug }
+              );
+              await BroadcastCampaign.updateMany(
+                {
+                  tenantId: tenant._id,
+                  status: 'running',
+                  $or: [{ channelPhoneNumberId: channel.phoneNumberId }, { channelPhoneNumberId: { $exists: false } }],
+                },
+                { $set: { status: 'paused', failureReason: 'Auto-paused: Meta channel quality dropped to RED.' } }
+              ).catch(() => {});
+            }
+
+            await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+              channelId: channel.channelId,
+              phoneNumberId: channel.phoneNumberId,
+              displayPhoneNumber: channel.displayPhoneNumber,
+              qualityRating: channel.qualityRating,
+              messagingLimitTier: channel.messagingLimitTier,
+              event: eventUpper || null,
+            });
+            console.log(`[Meta Quality Guard] Updated quality for ${channel.displayPhoneNumber} to ${quality}`);
           }
         }
         continue;
@@ -491,11 +551,31 @@ export async function processWebhookPayload(payload: any) {
         const val = change.value;
         if (val) {
           console.log(`[Meta Account Webhook] Received account_update:`, val);
-          const phone = val.phone_number;
-          const tenant = phone ? await Tenant.findOne({ 'channels.displayPhoneNumber': phone }) : null;
+          const rawPhone = String(val.phone_number || val.display_phone_number || '').trim();
+          const digitsOnly = rawPhone.replace(/\D/g, '');
+          const phoneCandidates = Array.from(
+            new Set([rawPhone, digitsOnly ? `+${digitsOnly}` : '', digitsOnly].filter(Boolean))
+          );
+
+          let tenant =
+            phoneCandidates.length > 0
+              ? await Tenant.findOne({ 'channels.displayPhoneNumber': { $in: phoneCandidates } })
+              : null;
+          if (!tenant && wabaTenant?._id) {
+            tenant = await Tenant.findById(wabaTenant._id);
+          }
+
           if (tenant) {
-            const channel = tenant.channels.find(c => c.displayPhoneNumber === phone);
-            if (channel) {
+            const matchingChannels =
+              phoneCandidates.length > 0
+                ? tenant.channels.filter((c) => {
+                    const chDigits = String(c.displayPhoneNumber || '').replace(/\D/g, '');
+                    return phoneCandidates.includes(c.displayPhoneNumber) || (digitsOnly && chDigits === digitsOnly);
+                  })
+                : tenant.channels.filter((c) => !entryWabaId || c.wabaId === entryWabaId);
+            const targetChannels = matchingChannels.length > 0 ? matchingChannels : tenant.channels.slice(0, 1);
+
+            for (const channel of targetChannels) {
               if (val.event === 'PAYMENT_ISSUE') {
                 await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, 'Meta WABA payment issue reported', 'PAYMENT_ISSUE');
                 await recordMetaWebhookPaymentIssue({
@@ -503,11 +583,30 @@ export async function processWebhookPayload(payload: any) {
                   code: 131042,
                   message: 'Meta Business Manager reported a WABA payment issue. Update your card in Meta Billing Hub.'
                 });
-              } else if (val.event === 'DISABLED' || val.event === 'RESTRICTED') {
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+                  channelId: channel.channelId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  status: 'PAYMENT_ISSUE',
+                });
+              } else if (val.event === 'DISABLED' || val.event === 'RESTRICTED' || val.event === 'ACCOUNT_DELETED') {
+                channel.qualityRating = 'RED';
+                await tenant.save();
                 await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, `WABA account status: ${val.event}`, 'RESTRICTED');
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+                  channelId: channel.channelId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  qualityRating: 'RED',
+                  status: 'RESTRICTED',
+                });
               } else if (val.current_limit) {
                 channel.messagingLimitTier = val.current_limit;
                 await tenant.save();
+                await invalidateTenantCache(tenant).catch(() => {});
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+                  channelId: channel.channelId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  messagingLimitTier: channel.messagingLimitTier,
+                });
                 console.log(`[Tier Upgrade] Channel ${channel.displayPhoneNumber} upgraded to ${val.current_limit}`);
               }
             }
@@ -708,10 +807,11 @@ export async function processWebhookPayload(payload: any) {
                 : 'completed';
 
             let transcriptOverride: string | undefined = callObj.transcription?.text;
-            if (!transcriptOverride && callObj.transcription?.id && channel.accessToken) {
+            const callChToken = resolveChannelAccessToken(channel);
+            if (!transcriptOverride && callObj.transcription?.id && callChToken) {
               transcriptOverride = await fetchMetaCallTranscript(
                 String(callObj.transcription.id),
-                channel.accessToken
+                callChToken
               ).catch(() => undefined);
             }
 
@@ -776,10 +876,11 @@ export async function processWebhookPayload(payload: any) {
             const grpMsgType = normalizeWaMessageType(messageObj.type);
             let grpMediaUrl: string | undefined;
             const grpMediaId = messageObj[grpMsgType]?.id;
-            if (['image', 'document', 'video', 'audio'].includes(grpMsgType) && grpMediaId && channel.accessToken) {
+            const grpChToken = resolveChannelAccessToken(channel);
+            if (['image', 'document', 'video', 'audio'].includes(grpMsgType) && grpMediaId && grpChToken) {
               const r2Res = await streamMediaToR2(
                 tenant._id.toString(),
-                channel.accessToken,
+                grpChToken,
                 grpMediaId,
                 messageObj[grpMsgType]?.mime_type || 'application/octet-stream'
               ).catch(() => null);
@@ -908,7 +1009,7 @@ export async function processWebhookPayload(payload: any) {
 
         // 3. FIND OR UPSERT INBOUND CUSTOMER IDENTITY
         const ctwaExpiry = messageObj.referral
-          ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+          ? new Date(now.getTime() + 72 * 60 * 60 * 1000)
           : undefined;
         let isFirstInboundCustomer = false;
         let customer = await Customer.findOne({ tenantId: tenant._id, phone: fromPhone });
@@ -1011,7 +1112,7 @@ export async function processWebhookPayload(payload: any) {
 
           // Stream to Cloudflare R2 Vault and Transcribe (Soniox Primary + Groq Whisper Backup)
           if (mediaId) {
-            const r2Result = await streamMediaToR2(tenant._id.toString(), channel.accessToken, mediaId, 'audio/ogg');
+            const r2Result = await streamMediaToR2(tenant._id.toString(), resolveChannelAccessToken(channel), mediaId, 'audio/ogg');
             mediaUrl = r2Result.publicUrl;
 
             const estSeconds = estimateAudioDurationSeconds(r2Result.fileBuffer, 'voice_note.ogg');
@@ -1109,7 +1210,7 @@ export async function processWebhookPayload(payload: any) {
           content = mediaMeta?.caption || `[${messageObj.type.toUpperCase()}]`;
 
           if (mediaMeta?.id) {
-            const r2Result = await streamMediaToR2(tenant._id.toString(), channel.accessToken, mediaMeta.id, mediaMeta.mime_type || 'image/jpeg');
+            const r2Result = await streamMediaToR2(tenant._id.toString(), resolveChannelAccessToken(channel), mediaMeta.id, mediaMeta.mime_type || 'image/jpeg');
             mediaUrl = r2Result.publicUrl;
           }
         } else if (messageObj.type === 'interactive') {
@@ -1156,6 +1257,15 @@ export async function processWebhookPayload(payload: any) {
                 }
               }
               await customer.save();
+              void triggerWorkflowsForEvent(tenant._id.toString(), 'flow_submitted', customer, {
+                flowId: matchedFlowId,
+                flowToken,
+                flowResponse: flowData,
+              });
+              void broadcastRealtimeEvent(tenant._id.toString(), 'flow:submitted', {
+                customerId: customer._id.toString(),
+                flowId: matchedFlowId,
+              });
               if (matchedFlowId) {
                 await WhatsAppFlow.findOneAndUpdate(
                   { _id: matchedFlowId, tenantId: tenant._id },
@@ -1192,6 +1302,39 @@ export async function processWebhookPayload(payload: any) {
           } else {
             content = '[Interactive Selection]';
           }
+        } else if (messageObj.type === 'sticker' && messageObj.sticker) {
+          content = '[Sticker]';
+          if (messageObj.sticker.id && channel.accessToken) {
+            const r2Result = await streamMediaToR2(
+              tenant._id.toString(),
+              resolveChannelAccessToken(channel),
+              messageObj.sticker.id,
+              messageObj.sticker.mime_type || 'image/webp'
+            ).catch(() => null);
+            mediaUrl = r2Result?.publicUrl;
+          }
+        } else if (messageObj.type === 'contacts' && Array.isArray(messageObj.contacts)) {
+          const names = messageObj.contacts.map((c: any) => c?.name?.formatted_name || c?.phones?.[0]?.phone || 'Contact');
+          content = `[Contact Card] ${names.join(', ')}`;
+          interactiveData = {
+            kind: 'contacts',
+            actionTitle: names[0] || 'Contact',
+            rawPayload: { contacts: messageObj.contacts },
+          };
+        } else if (messageObj.type === 'order' && messageObj.order) {
+          const items = Array.isArray(messageObj.order.product_items) ? messageObj.order.product_items : [];
+          content = `[WhatsApp Catalog Order] ${items.length} item(s)${messageObj.order.text ? ` — ${messageObj.order.text}` : ''}`;
+          interactiveData = {
+            kind: 'whatsapp_order',
+            actionId: 'order_received',
+            actionTitle: `${items.length} Catalog Item(s)`,
+            rawPayload: messageObj.order,
+          };
+          void triggerWorkflowsForEvent(tenant._id.toString(), 'order_received', customer, {
+            catalogId: messageObj.order.catalog_id,
+            productItems: items,
+            orderText: messageObj.order.text || '',
+          }).catch(() => {});
         } else if (messageObj.type === 'button') {
           content = messageObj.button?.text || messageObj.button?.payload || '[Button Reply]';
           interactiveData = {
@@ -1520,6 +1663,11 @@ export async function processWebhookPayload(payload: any) {
                 interactiveId: interactiveData?.actionId,
                 interactiveTitle: interactiveData?.actionTitle
               });
+              if (triggeredCount === 0 && content.trim()) {
+                triggeredCount += await triggerWorkflowsForEvent(tenant._id.toString(), 'no_keyword_match', customer, {
+                  incomingText: content,
+                });
+              }
               if (triggeredCount > 0) {
                 workflowHandledReply = true;
               }

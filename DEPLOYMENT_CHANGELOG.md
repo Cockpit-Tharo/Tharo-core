@@ -4458,6 +4458,37 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 164. Salon Pipo v2 Isolation & Credit Pool, WhatsApp DoubleTick Parity (Phases 0–7), Ecosystem Connectors Hub, Zero-Glue Loop & Salon Inbox Streamlining
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch
+* **Date**: 07 December 2026
+* **What was added / modified**:
+  * **Multi-Tenant Pipo Salon v2 Isolation & Pooled Branch Credit Allocation (`kernel-os/src/core/pipo/v2/salonDomainRouter.ts`, `salonEntityResolver.ts`, `handbooks/baseIndiaSalonHandbook.ts`, `tools/salon/*`, `pipoRouter.ts`, `Tenant.ts`, `PipoAIDrawer.tsx`, `Header.tsx`, `UserProfileModal.tsx`)**:
+    * Isolated Salon OS Pipo v2 toolset (`29` `salon.*` tools) cleanly from Broker OS (`55` tools), enforcing per-salon tenant/branch context, staged confirmation & undo tokens, and org-level Super Admin Pipo credit pool allocation across individual salon branches without exposing org-wide totals to branch staff.
+  * **Header & Broadcast Tablet Layout Fixes (`Header.tsx`, `BroadcastView.tsx`)**:
+    * Prevented duplicate Automate/Connectors navigation pills and fixed narrow tablet viewport overflow on Broadcast pages.
+  * **Phase 0–2 Security Hardening, Realtime SSE Hub & Rich Inbox Parity (`outboundWebhookService.ts`, `secretCrypto.ts`, `webhookRouter.ts`, `realtimeEventHub.ts`, `smartInterceptor.ts`, `customerRouter.ts`, `useTenantRealtimeEvents.ts`, `InteractiveComposerModal.tsx`, `ChatsView.tsx`)**:
+    * Added SSRF URL/DNS validation on outbound webhooks, AES-256-GCM at-rest encryption + `resolveChannelAccessToken` for WABA channel tokens, `72h` CTWA entry-point window tracking, RED channel quality auto-pause on active broadcasts, campaign audit timestamps (`deliveredAt`, `readAt`, `repliedAt`, `clickedAt`), Redis Pub/Sub SSE event streaming (`/api/events/stream`), conversation snooze, `14s` viewing presence, message forwarding, and rich `cta_url`, `carousel`, `catalog_message`, `contacts`, and `sticker` dispatch.
+  * **Phase 3–5 BullMQ Queue, Templates v2, Broadcasts v2, Contacts Schema & Bot Studio Super-Nodes (`bullmqQueues.ts`, `bullmqWorkers.ts`, `MetaTemplate.ts`, `templateSyncService.ts`, `ShortLink.ts`, `broadcastService.ts`, `campaignRouter.ts`, `CustomAttributeSchema.ts`, `Workflow.ts`, `workflowEngine.ts`, `workflowRouter.ts`, `CreateTemplateModal.tsx`, `TemplatesView.tsx`, `SmartSegmentBuilder.tsx`, `ContactsModals.tsx`, `VariablePickerPopover.tsx`, `NodeInspectorPanel.tsx`)**:
+    * Added BullMQ background dispatch workers (with `dispatchEngine.ts` fallback), rich Meta templates (`CAROUSEL`, `LIMITED_TIME_OFFER`, `FLOW`, `CATALOG`, `MPM`, `COPY_CODE`, `AUTHENTICATION` OTP, `qualityScore`, WABA migration, media handle upload), Broadcast A/B split testing, `frequencyCapHours`, CSV variable mapping, tracked `/r/:shortCode` click short-links, audit CSV export, custom contact attribute schemas + `attribute_changed` trigger, duplicate contact merge, timing-safe `/api/workflows/hook/:workflowId/:hookSecret`, and non-CRM Bot Studio super-nodes (`collect_payment`, `book_slot_action`, `send_gst_invoice_pdf`, `branch_router`, `send_review_request`).
+  * **Phase 6 Ecosystem Connectors Hub, Channel Health & Web Chat Widget v2 (`ecosystemConnectorsRouter.ts`, `server.ts`, `ConnectorsView.tsx`, `TeamRoutingChannelsCard.tsx`)**:
+    * Added `/api/connectors/ecosystem` and `Ecosystem` tab in `ConnectorsView.tsx` featuring Flagship 2-Way **Google Sheets**, **Meta Commerce Catalog**, **TallyPrime GST XML Export**, **Google Calendar**, **Google Reviews**, **Zapier/Pabbly**, and collapsed opt-in **Shopify / WooCommerce** storefronts (`optInEnabled: false` default), excluding external CRMs.
+    * Added two-way **Web Chat Widget v2** (`/api/widget/:slug/session`, `/messages`, `/stream`, and live embed script) plus per-channel `qualityRating` (`GREEN`/`YELLOW`/`RED`), `messagingLimitTier`, and RED alert banner in `TeamRoutingChannelsCard.tsx`.
+  * **Phase 7 Zero-Glue Revenue Loop, Smart Savings ₹ & Enterprise Security (`zeroGlueLoopService.ts`, `paymentsRouter.ts`, `analyticsRouter.ts`, `metaBillingService.ts`, `UserSession.ts`, `authService.ts`, `authMiddleware.ts`, `authRouter.ts`, `Header.tsx`, `UserProfileModal.tsx`)**:
+    * Added `onPaymentConfirmed` loop (invoked post-webhook in `paymentsRouter.ts` without modifying `cashfreeConnector.ts`), `GET /api/analytics/whatsapp-roi`, Smart Interceptor ₹ savings (`ctwa_7d_free_entry_point` & `waba_monthly_free_tier`) surfaced in Header Wallet & Profile Billing, `UserSession` `sid` tracking/revocation (`GET/DELETE /api/auth/sessions`), backwards-compatible `requireAuth`, `isIpAllowedByCidrs` (with loopback bypass), and `GET/PUT /api/auth/security-policy` for IP allowlist + OIDC/SAML metadata.
+  * **Salon-Scoped Inbox Queue Bar Streamlining (`ChatsView.tsx`)**:
+    * Scoped Salon OS left sidebar (`isSalonInbox`) to the 4 essential queues (`All | Unread | Reply | Resolved`) with `equalWidth`, hid `Views`, `New WhatsApp Group`, and orphan `All Channels` row when pure WhatsApp, while preserving the full 8-queue universal bar for non-salon verticals.
+* **Verification**:
+  * `cd kernel-os && npm run build` -> **exited `0`**.
+  * `kernel-os` test suites (`npx ts-node --files`): `testWhatsAppHardening.ts` (**25 passed, 0 failed**), `testWhatsAppParityAndBotStudio.ts` (**20 passed, 0 failed**), `testEcosystemAndSecurity.ts` (**20 passed, 0 failed**), `testPipoBrokerV2.ts` (**64 passed, 0 failed**), `testPipoSalonV2.ts` (**16 `PASS:` lines, 0 `FAIL:` lines**).
+  * `cd web && npx eslint ... && npx tsc --noEmit && npm run build` (Next.js `16.4.6` Turbopack) -> **0 ESLint errors, 0 TypeScript errors, `10/10` static pages built (`exit 0`)**.
+* **Why it was added**:
+  * Closes WhatsApp/DoubleTick parity gaps while connecting Tharo's native Indian payment, GST/Tally, booking, and Meta CAPI loops without external CRM bloat, keeps Salon front-desk UI minimal and unclipped, and hardens tenant security with revocable sessions and CIDR policies.
+* **Decision Rationale**:
+  * Kept Shopify/WooCommerce opt-in and excluded third-party CRMs per product direction, hooked payment confirmation cleanly in `paymentsRouter.ts` to preserve `cashfreeConnector.ts` boundaries, and used `isSalonInbox` conditional scoping so enterprise/universal verticals keep full multi-queue power without crowding Salon operators.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

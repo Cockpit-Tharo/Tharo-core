@@ -9,6 +9,8 @@ export type WalletTransactionCategory =
   | 'adjustment'
   | 'telephony_call'
   | 'pipo_credit_pack'
+  | 'pipo_branch_allocate'
+  | 'pipo_branch_reclaim'
   | 'pipo_text_cmd'
   | 'pipo_voice_cmd'
   | 'pipo_qa'
@@ -34,6 +36,7 @@ export interface IWalletTransaction extends Document {
   category: WalletTransactionCategory;
   
   // Linking
+  branchId?: string;
   campaignId?: mongoose.Types.ObjectId;
   messageId?: mongoose.Types.ObjectId;
   performedBy?: mongoose.Types.ObjectId; // User who triggered this
@@ -69,6 +72,8 @@ const WalletTransactionSchema = new Schema<IWalletTransaction>({
       'adjustment',
       'telephony_call',
       'pipo_credit_pack',
+      'pipo_branch_allocate',
+      'pipo_branch_reclaim',
       'pipo_text_cmd',
       'pipo_voice_cmd',
       'pipo_qa',
@@ -81,6 +86,7 @@ const WalletTransactionSchema = new Schema<IWalletTransaction>({
     required: true
   },
   
+  branchId: { type: String, trim: true, index: true },
   campaignId: { type: Schema.Types.ObjectId, ref: 'BroadcastCampaign' },
   messageId: { type: Schema.Types.ObjectId, ref: 'Message' },
   performedBy: { type: Schema.Types.ObjectId, ref: 'User' }

@@ -14,6 +14,7 @@ export interface IJwtPayload {
   role: string;
   email: string;
   assignedQueues?: string[];
+  sid?: string;
 }
 
 // ── Password Hashing ────────────────────────────────────────────────────────

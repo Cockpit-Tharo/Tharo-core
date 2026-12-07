@@ -164,11 +164,19 @@ export const Header: React.FC<HeaderProps> = ({
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletQuotaLoading, setWalletQuotaLoading] = useState(false);
   const [walletQuota, setWalletQuota] = useState<{
+    canViewOrgQuota?: boolean;
     pipoCredits?: {
+      scope?: 'branch' | 'org';
+      canViewOrgQuota?: boolean;
+      branchAllocationEnabled?: boolean;
+      branchName?: string;
       planTierKey?: string;
       monthlyRemaining: number;
       topUpBalance: number;
+      unallocatedPool?: number;
+      totalAllocatedAcrossBranches?: number;
       totalAvailable: number;
+      usedThisCycle?: number;
     };
     callingCredits?: {
       didActive: boolean;
@@ -185,6 +193,12 @@ export const Header: React.FC<HeaderProps> = ({
       syncedCurrency?: string;
       lastSyncedAt?: string;
       billingHubUrl?: string;
+      smartSavings?: {
+        savedInr: number;
+        freeServiceConversations: number;
+        ctwaFreeConversations: number;
+        attributedRevenueInr?: number;
+      };
     };
   } | null>(null);
 
@@ -192,17 +206,27 @@ export const Header: React.FC<HeaderProps> = ({
   const [walletAnchorEl, setWalletAnchorEl] = useState<HTMLButtonElement | null>(null);
   const inlineSearchInputRef = useRef<HTMLInputElement>(null);
 
-  const { activeVertical } = useBranch();
+  const { activeVertical, selectedBranchId, currentBranch, isSuperAdmin } = useBranch();
 
   useEffect(() => {
     let active = true;
     const syncQuota = () => {
+      const headers: Record<string, string> = {};
+      if (selectedBranchId && selectedBranchId !== 'all') headers['x-branch-id'] = selectedBranchId;
       apiClient<{
+        canViewOrgQuota?: boolean;
         pipoCredits?: {
+          scope?: 'branch' | 'org';
+          canViewOrgQuota?: boolean;
+          branchAllocationEnabled?: boolean;
+          branchName?: string;
           planTierKey?: string;
           monthlyRemaining: number;
           topUpBalance: number;
+          unallocatedPool?: number;
+          totalAllocatedAcrossBranches?: number;
           totalAvailable: number;
+          usedThisCycle?: number;
         };
         callingCredits?: {
           didActive: boolean;
@@ -219,8 +243,14 @@ export const Header: React.FC<HeaderProps> = ({
           syncedCurrency?: string;
           lastSyncedAt?: string;
           billingHubUrl?: string;
+          smartSavings?: {
+            savedInr: number;
+            freeServiceConversations: number;
+            ctwaFreeConversations: number;
+            attributedRevenueInr?: number;
+          };
         };
-      }>('/api/pipo/quota')
+      }>('/api/pipo/quota', { headers })
         .then((res) => {
           if (active && res) {
             setWalletQuota(res);
@@ -237,16 +267,26 @@ export const Header: React.FC<HeaderProps> = ({
       window.removeEventListener('salon-data-updated', syncQuota);
       window.removeEventListener('tharo:metadata_updated', syncQuota);
     };
-  }, []);
+  }, [selectedBranchId, isSuperAdmin]);
 
   const refreshWalletQuota = () => {
     setWalletQuotaLoading(true);
+    const headers: Record<string, string> = {};
+    if (selectedBranchId && selectedBranchId !== 'all') headers['x-branch-id'] = selectedBranchId;
     void apiClient<{
+      canViewOrgQuota?: boolean;
       pipoCredits?: {
+        scope?: 'branch' | 'org';
+        canViewOrgQuota?: boolean;
+        branchAllocationEnabled?: boolean;
+        branchName?: string;
         planTierKey?: string;
         monthlyRemaining: number;
         topUpBalance: number;
+        unallocatedPool?: number;
+        totalAllocatedAcrossBranches?: number;
         totalAvailable: number;
+        usedThisCycle?: number;
       };
       callingCredits?: {
         didActive: boolean;
@@ -263,8 +303,14 @@ export const Header: React.FC<HeaderProps> = ({
         syncedCurrency?: string;
         lastSyncedAt?: string;
         billingHubUrl?: string;
+        smartSavings?: {
+          savedInr: number;
+          freeServiceConversations: number;
+          ctwaFreeConversations: number;
+          attributedRevenueInr?: number;
+        };
       };
-    }>('/api/pipo/quota')
+    }>('/api/pipo/quota', { headers })
       .then((res) => {
         if (res) {
           setWalletQuota(res);
@@ -454,9 +500,9 @@ export const Header: React.FC<HeaderProps> = ({
           </AnimatePresence>
         </div>
 
-        {/* Hairline Partition + Constant Features Moving Together (Automate & Connectors) */}
+        {/* Hairline Partition + Constant Features Moving Together (Automate & Connectors — Desktop >= lg; phones & tablets < lg use bottom dock) */}
         <div
-          className="hidden sm:flex items-center gap-1 shrink-0"
+          className="hidden lg:flex items-center gap-1 shrink-0"
           data-testid="topbar-constant-group"
         >
           <div
@@ -540,7 +586,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100">
                 Wallet &amp; Credits
               </span>
-              {(walletQuota?.pipoCredits?.planTierKey || tenant?.planTier) && (
+              {isSuperAdmin && walletQuota?.canViewOrgQuota !== false && (walletQuota?.pipoCredits?.planTierKey || tenant?.planTier) && (
                 <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                   {(() => {
                     const tier = (walletQuota?.pipoCredits?.planTierKey || tenant?.planTier || '').toUpperCase();
@@ -563,10 +609,18 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
-                      AI Credits
+                      {!isSuperAdmin || walletQuota?.pipoCredits?.scope === 'branch'
+                        ? `${currentBranch?.name || 'Salon'} AI Credits`
+                        : 'AI Credits'}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
-                      {walletQuota?.pipoCredits
+                      {!isSuperAdmin || walletQuota?.canViewOrgQuota === false
+                        ? walletQuota?.pipoCredits
+                          ? `Allocated balance · Used ${(walletQuota.pipoCredits.usedThisCycle ?? 0).toLocaleString('en-IN')} Cr`
+                          : 'Allocated salon balance'
+                        : walletQuota?.pipoCredits?.branchAllocationEnabled
+                        ? `Unallocated Pool ${(walletQuota.pipoCredits.unallocatedPool ?? 0).toLocaleString('en-IN')} · Allocated ${(walletQuota.pipoCredits.totalAllocatedAcrossBranches ?? 0).toLocaleString('en-IN')} Cr`
+                        : walletQuota?.pipoCredits
                         ? `Monthly ${walletQuota.pipoCredits.monthlyRemaining.toLocaleString('en-IN')} · Top-up ${walletQuota.pipoCredits.topUpBalance.toLocaleString('en-IN')}`
                         : walletQuotaLoading
                         ? 'Checking balance'
@@ -650,6 +704,28 @@ export const Header: React.FC<HeaderProps> = ({
                     : 'Direct'}
                 </span>
               </div>
+
+              {/* Smart Interceptor Savings ₹ */}
+              {walletQuota?.metaBilling?.smartSavings && (
+                <div className="px-3 py-2 flex items-center justify-between gap-3 bg-emerald-500/[0.04]">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-zinc-100 text-[12px] leading-snug">
+                      Smart Interceptor Savings
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                      {(walletQuota.metaBilling.smartSavings.freeServiceConversations || 0) +
+                        (walletQuota.metaBilling.smartSavings.ctwaFreeConversations || 0)}{' '}
+                      free-window dispatches
+                    </div>
+                  </div>
+                  <span className="text-[12.5px] font-bold text-[#0f766e] dark:text-teal-400 tabular-nums shrink-0">
+                    ₹{(walletQuota.metaBilling.smartSavings.savedInr ?? 0).toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2
+                    })}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
@@ -670,13 +746,13 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </TahoeAnchoredPopover>
 
-        {/* 2. Suggestions (Desktop/Tablet only; phones show Suggestions in the fixed bottom dock) */}
+        {/* 2. Suggestions (Desktop >= lg only; phones & tablets < lg show Suggestions in the fixed bottom dock) */}
         <button
           type="button"
           onClick={() => onTabChange('suggestions')}
           aria-label="Suggestions"
           data-testid="topbar-suggestions-btn"
-          className={`${actionPillClass(activeTab === 'suggestions')} hidden sm:flex px-2 group`}
+          className={`${actionPillClass(activeTab === 'suggestions')} hidden lg:flex px-2 group`}
         >
           <Sparkles className="w-4 h-4 shrink-0" />
           <span

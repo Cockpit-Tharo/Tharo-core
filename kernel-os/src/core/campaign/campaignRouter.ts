@@ -25,8 +25,11 @@ import {
   removeBroadcastGroupMembers,
   updateBroadcastGroupAccess,
 } from './broadcastService';
+import crypto from 'crypto';
 import BroadcastCampaign from './BroadcastCampaign';
 import ScheduledMessage from '../queue/ScheduledMessage';
+import ShortLink from './ShortLink';
+import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 
 const router = Router();
 
@@ -93,12 +96,24 @@ const CreateCampaignSchema = z.object({
     excludeOptedOut: z.boolean().default(true),
     lastInteractionBeforeDays: z.number().min(1).optional(),
     lastInteractionAfterDays: z.number().min(1).optional(),
-    channelLabel: z.string().optional()
+    channelLabel: z.string().optional(),
+    dynamicRules: z.record(z.any()).optional()
   }).default({ excludeOptedOut: true }),
   csvRecipients: z.array(CsvRecipientSchema).optional(),
   scheduledAt: z.string().datetime({ message: 'scheduledAt must be a valid ISO 8601 datetime' })
     .refine(d => new Date(d) > new Date(), 'scheduledAt must be in the future'),
   timezone: z.string().default('Asia/Kolkata'),
+  channelMode: z.enum(['whatsapp', 'ai_voice_broadcast']).optional().default('whatsapp'),
+  voiceScript: z.string().max(1500).optional(),
+  frequencyCapHours: z.number().min(0).max(720).optional(),
+  csvVariableMap: z.record(z.string()).optional(),
+  abTest: z.object({
+    enabled: z.boolean().default(false),
+    splitPercent: z.number().min(10).max(90).default(50),
+    variantBTemplateName: z.string().optional(),
+    variantBTemplateParams: z.array(z.string()).optional(),
+    metric: z.enum(['read_rate', 'reply_rate', 'click_rate']).optional().default('reply_rate')
+  }).optional(),
   retargetFromCampaignId: z.string().optional(),
   retargetSegment: z.string().optional()
 });
@@ -380,6 +395,71 @@ router.get('/:id/audit', async (req: Request, res: Response) => {
     return res.status(200).json(audit);
   } catch (err: any) {
     return res.status(404).json({ error: err.message });
+  }
+});
+
+// ── GET /api/campaigns/:id/audit/csv ─────────────────────────────────────
+router.get('/:id/audit/csv', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    const audit = await getCampaignAudit(req.params.id, tenantId);
+    const esc = (v: unknown) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = ['Phone', 'DeliveryStatus', 'DeliveredAt', 'ReadAt', 'RepliedAt', 'ClickedAt', 'ClickedButton', 'WAMID', 'Error'].join(',');
+    const rows = (audit.recipients || []).map((r: any) =>
+      [
+        r.phone,
+        r.deliveryStatus || r.status,
+        r.deliveredAt ? new Date(r.deliveredAt).toISOString() : '',
+        r.readAt ? new Date(r.readAt).toISOString() : '',
+        r.repliedAt ? new Date(r.repliedAt).toISOString() : '',
+        r.clickedAt ? new Date(r.clickedAt).toISOString() : '',
+        r.clickedButtonText || '',
+        r.wamid || '',
+        r.error || '',
+      ]
+        .map(esc)
+        .join(',')
+    );
+    const csv = [header, ...rows].join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="campaign-${req.params.id}-audit.csv"`);
+    return res.status(200).send(csv);
+  } catch (err: any) {
+    return res.status(404).json({ error: err.message });
+  }
+});
+
+// ── POST /api/campaigns/short-links ──────────────────────────────────────
+router.post('/short-links', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? (req.body?.tenantId || req.user!.tenantId) : req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+    const targetUrl = String(req.body?.targetUrl || '').trim();
+    if (!isSafeExternalWebhookUrl(targetUrl)) {
+      return res.status(400).json({ error: 'targetUrl must be a safe public https:// or http:// URL.' });
+    }
+    const shortCode = crypto.randomBytes(4).toString('hex');
+    const doc = await ShortLink.create({
+      shortCode,
+      tenantId,
+      ...(req.body?.campaignId ? { campaignId: req.body.campaignId } : {}),
+      ...(req.body?.customerId ? { customerId: req.body.customerId } : {}),
+      targetUrl,
+    });
+    const baseUrl = process.env.PUBLIC_APP_URL || `${req.protocol}://${req.get('host')}`;
+    return res.status(201).json({
+      shortCode: doc.shortCode,
+      shortUrl: `${baseUrl}/r/${doc.shortCode}`,
+      targetUrl: doc.targetUrl,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
   }
 });
 
