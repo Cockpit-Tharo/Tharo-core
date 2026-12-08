@@ -4547,6 +4547,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### Salon Bento Lower-Grid Surface Upgrade, SVG Circle Aspect Fix & Live Floor Snapshot
+* **Author / Contributor**: Himank Lalani
+* **Date**: 08 December 2026
+* **What was added / modified**:
+  * **Hero SVG Aspect & Metric Balance (`web/src/components/widgets/SalonBentoCharts.tsx`, `SalonDashboardHero.tsx`)**:
+    * Switched `TactileMiniSparklineInner` from `preserveAspectRatio="none"` to `useContainerSize` 1:1 pixel coordinates so sparkline marker dots remain circular, and locked `TactileSemiArcGaugeInner` to `aspect-[260/132]` with `showDotOnly` for `< 5%` values to prevent stretched ovals.
+    * Separated `Gross Earnings` growth/bill yield from `Net Margin` deficit styling, added a `Services / Retail` summary pill on Hero Card #2, and filled the middle of `Live Floor & Queue` with a 2-column live ticket/chair snapshot.
+  * **Tactile Fintech Surface Rhythm Across Lower Bento Widgets (`web/src/components/widgets/SalonBento.module.css`, `SalonBentoWidgets.tsx`)**:
+    * Added `.bentoAlabasterLight/Dark` for floor/queue widgets, `.bentoCharcoalSurface` for `salon_google_reputation`, extended `BentoHeader` with circular semantic icon badges across 12 Bento cards, and added a Lavender `#A799FF` at-risk prepaid banner on `salon_loyalty_expiries`.
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npx eslint src/components/widgets/SalonBentoCharts.tsx src/components/widgets/SalonDashboardHero.tsx src/components/widgets/SalonBentoWidgets.tsx && npm run build` -> **0 TypeScript errors, 0 ESLint errors/warnings, Next.js build passed (`exit code 0`)**.
+* **Why it was added**:
+  * Fixes stretched SVG marker circles and empty mid-card space on the Hero, and brings visual hierarchy, surface contrast, and circular icon anchors from the Hero down into the supporting Bento widgets.
+* **Decision Rationale**:
+  * Using `useContainerSize` for sparkline SVGs avoids non-uniform CSS scaling distortion while preserving responsive widths; introducing opaque Alabaster/Stone/Charcoal surface tiers creates visual rhythm without violating Apple HIG solid-surface rules.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

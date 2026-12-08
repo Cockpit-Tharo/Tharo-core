@@ -1,7 +1,26 @@
 'use client';
 
 import React, { memo, useState } from 'react';
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Settings } from 'lucide-react';
+import {
+  AlertCircle,
+  Armchair,
+  ArrowUpRight,
+  Award,
+  CalendarCheck2,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CreditCard,
+  Package,
+  Receipt,
+  Settings,
+  ShieldAlert,
+  Sparkles,
+  Star,
+  TrendingUp,
+  Users
+} from 'lucide-react';
 import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
 import {
@@ -95,11 +114,27 @@ export function getSalonWidgetSurfaceClass(
     return `${bentoStyles.salonBentoSurface} ${resolveSpotlightThemeClass(firstTheme)}`;
   }
 
-  // Subtle editorial stone surface for actionable blind-spot radar cards (distinct from Hero's charcoal/pastel)
+  if (widgetId === 'salon_google_reputation') {
+    return `${bentoStyles.salonBentoSurface} ${bentoStyles.bentoCharcoalSurface}`;
+  }
+
+  // Alabaster tactile surface for high-frequency floor & capacity cards (matches Hero #3)
+  if (
+    widgetId === 'salon_live_floor_queue' ||
+    widgetId === 'salon_walkin_waitlist' ||
+    widgetId === 'salon_chair_utilization' ||
+    widgetId === 'salon_total_bookings'
+  ) {
+    return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.bentoAlabasterDark : bentoStyles.bentoAlabasterLight}`;
+  }
+
+  // Subtle editorial stone surface for actionable blind-spot & audit cards
   if (
     widgetId === 'salon_unbilled_pending_dues' ||
     widgetId === 'salon_retail_product_depletion' ||
-    widgetId === 'salon_consultation_alerts'
+    widgetId === 'salon_consultation_alerts' ||
+    widgetId === 'salon_loyalty_expiries' ||
+    widgetId === 'salon_payroll_statutory_pulse'
   ) {
     return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.bentoStoneDark : bentoStyles.bentoStoneLight}`;
   }
@@ -177,11 +212,29 @@ const DeltaChip: React.FC<{
 const BentoHeader: React.FC<{
   title: string;
   right?: React.ReactNode;
-}> = ({ title, right }) => (
+  icon?: React.ReactNode;
+  iconBgClass?: string;
+  titleClassName?: string;
+}> = ({ title, right, icon, iconBgClass, titleClassName }) => (
   <div className="relative z-10 flex items-center justify-between gap-2 min-w-0 shrink-0 pr-2">
-    <h4 className="text-[13.5px] sm:text-[14px] font-semibold tracking-[-0.02em] text-[#141514] dark:text-zinc-100 leading-snug whitespace-normal break-words">
-      {title}
-    </h4>
+    <div className="flex items-center gap-2 min-w-0">
+      {icon && (
+        <span
+          className={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 ${
+            iconBgClass || 'bg-[#1E1F1E] text-white dark:bg-white/10 dark:text-white'
+          }`}
+        >
+          {icon}
+        </span>
+      )}
+      <h4
+        className={`text-[13.5px] sm:text-[14px] font-semibold tracking-[-0.02em] leading-snug whitespace-normal break-words ${
+          titleClassName || 'text-[#141514] dark:text-zinc-100'
+        }`}
+      >
+        {title}
+      </h4>
+    </div>
     {right && <div className="shrink-0 flex items-center gap-1.5">{right}</div>}
   </div>
 );
@@ -278,6 +331,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Unbilled Visits & Pending Dues"
+          icon={<AlertCircle className="w-3.5 h-3.5" />}
+          iconBgClass={totalAtRisk > 0 ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#EF4444]/20 dark:text-[#F87171]' : 'bg-[#D1FAE5] text-[#059669] dark:bg-[#10B981]/20 dark:text-[#34D399]'}
           right={
             <DeltaChip
               text={totalAtRisk > 0 ? `${fmtCompactInr(totalAtRisk)} at risk` : 'All settled'}
@@ -634,6 +689,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Gross Earnings"
+          icon={<TrendingUp className="w-3.5 h-3.5" />}
+          iconBgClass="bg-[#95F29B] text-[#141514]"
           right={
             <DeltaChip
               text={String(d.change || 'Settled')}
@@ -830,6 +887,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Profitability & P&L Waterfall"
+          icon={<Receipt className="w-3.5 h-3.5" />}
+          iconBgClass={isDeficit ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#EF4444]/20 dark:text-[#F87171]' : 'bg-[#D1FAE5] text-[#059669] dark:bg-[#10B981]/20 dark:text-[#34D399]'}
           right={
             !isXl ? (
               <PillToggle
@@ -1113,6 +1172,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
             title="Bookings Flow"
+            icon={<CalendarCheck2 className="w-3.5 h-3.5" />}
+            iconBgClass="bg-[#1E1F1E] text-white dark:bg-white/12 dark:text-white"
             right={
               <DeltaChip
                 text={unbilled > 0 ? `${unbilled} unbilled` : `${d.conversionPct ?? 0}% billed`}
@@ -1392,6 +1453,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Station Load & Capacity"
+          icon={<Armchair className="w-3.5 h-3.5" />}
+          iconBgClass="bg-[#95F29B] text-[#141514]"
           right={
             <PillToggle
               value={mode}
@@ -1636,6 +1699,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Revenue vs Expense Velocity"
+          icon={<CreditCard className="w-3.5 h-3.5" />}
+          iconBgClass="bg-[#1E1F1E] text-white dark:bg-white/12 dark:text-white"
           right={
             !isXl ? (
               <PillToggle
@@ -1853,6 +1918,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Retention & At-Risk VIPs"
+          icon={<Users className="w-3.5 h-3.5" />}
+          iconBgClass={atRiskCount > 0 ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#EF4444]/20 dark:text-[#F87171]' : 'bg-[#D1FAE5] text-[#059669] dark:bg-[#10B981]/20 dark:text-[#34D399]'}
           right={
             <PillToggle
               value={retentionMode}
@@ -2031,6 +2098,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Stylist Chair Yield"
+          icon={<Award className="w-3.5 h-3.5" />}
+          iconBgClass="bg-[#95F29B] text-[#141514]"
           right={
             <PillToggle
               value={mode}
@@ -2474,6 +2543,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
             title="Inventory Radar"
+            icon={<Package className="w-3.5 h-3.5" />}
+            iconBgClass={outCount > 0 || expiredCount > 0 ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#EF4444]/20 dark:text-[#F87171]' : 'bg-[#FEF3C7] text-[#D97706] dark:bg-[#F59E0B]/20 dark:text-[#FBBF24]'}
             right={
               <DeltaChip
                 text={totalAlerts > 0 ? `${totalAlerts} alerts` : 'Healthy'}
@@ -2626,14 +2697,31 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
           title="Expiring Passes & Credits"
+          icon={<Sparkles className="w-3.5 h-3.5" />}
+          iconBgClass="bg-[#A799FF] text-[#141514]"
           right={
             <DeltaChip
-              text={expCount > 0 ? `${expCount} due · ${String(d.totalBalanceAtRisk || '₹0')}` : `${fmtCompactInr(walletLiability)} wallet`}
+              text={expCount > 0 ? `${expCount} due` : 'Protected'}
               dotTone={expCount > 0 ? 'amber' : 'emerald'}
               isDarkMode={isDarkMode}
             />
           }
         />
+
+        <div className="px-3 py-2 rounded-[14px] bg-[#A799FF] text-[#141514] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[#141514]/75">
+              Prepaid at risk (≤15d)
+            </div>
+            <div className="text-[18px] font-bold tabular-nums tracking-[-0.025em] leading-tight">
+              {String(d.totalBalanceAtRisk || '₹0')}
+            </div>
+          </div>
+          <div className="text-right shrink-0 tabular-nums">
+            <div className="text-[9.5px] font-semibold text-[#141514]/75">Wallet liability</div>
+            <div className="text-[12px] font-bold">{fmtCompactInr(walletLiability)}</div>
+          </div>
+        </div>
 
         <UrgencyRunwayChart urgent3d={u3} soon7d={u7} upcoming15d={u15} isDarkMode={isDarkMode} />
 
@@ -2728,6 +2816,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
           title="Consent, Allergies & Confirmations"
+          icon={<ShieldAlert className="w-3.5 h-3.5" />}
+          iconBgClass={allergyCount > 0 ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#EF4444]/20 dark:text-[#F87171]' : 'bg-[#E0E7FF] text-[#4338CA] dark:bg-[#6366F1]/25 dark:text-[#A5B4FC]'}
           right={
             <DeltaChip
               text={allergyCount > 0 ? `${allergyCount} allergy · ${unconfirmedCount} unconf.` : unconfirmedCount > 0 ? `${unconfirmedCount} unconfirmed` : 'Cleared'}
@@ -2803,9 +2893,12 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const starDist: StarDistDatum[] | undefined = Array.isArray(d.starDistribution) ? d.starDistribution : undefined;
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 text-white">
         <BentoHeader
           title="Google Reputation"
+          icon={<Star className="w-3.5 h-3.5 fill-current" />}
+          iconBgClass="bg-[#95F29B] text-[#141514]"
+          titleClassName="text-white"
           right={
             !isPreview && !isSm ? (
               <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
@@ -2817,10 +2910,10 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 1800);
                     }}
-                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F3F4F1] dark:bg-white/[0.1] hover:bg-[#E6E8E4] dark:hover:bg-white/[0.16] transition-colors cursor-pointer`}
+                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-white hover:bg-white/18 transition-colors cursor-pointer`}
                   >
                     {copiedLink || handlers.copiedReviewLink ? (
-                      <Check className="w-3 h-3 text-[#10B981]" />
+                      <Check className="w-3 h-3 text-[#95F29B]" />
                     ) : (
                       <Copy className="w-3 h-3" />
                     )}
@@ -2831,7 +2924,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                   <button
                     type="button"
                     onClick={() => handlers.onOpenGoogleConfig?.()}
-                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} w-7 h-7 sm:w-6 sm:h-6 rounded-full bg-[#F3F4F1] dark:bg-white/[0.1] hover:bg-[#E6E8E4] flex items-center justify-center cursor-pointer`}
+                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} w-7 h-7 sm:w-6 sm:h-6 rounded-full bg-white/10 text-white hover:bg-white/18 flex items-center justify-center cursor-pointer`}
                     aria-label="Configure Google profile"
                   >
                     <Settings className="w-3 h-3" />
@@ -2839,22 +2932,22 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 )}
               </div>
             ) : (
-              <DeltaChip text={`${reviewCount} reviews`} dotTone="emerald" isDarkMode={isDarkMode} />
+              <DeltaChip text={`${reviewCount} reviews`} dotTone="mint" isDarkMode />
             )
           }
         />
 
         <div className="flex items-center justify-between gap-3 flex-1 min-h-0">
-          <div className="shrink-0 space-y-1">
+          <div className="shrink-0 space-y-1.5">
             <div className="flex items-baseline gap-1">
-              <span className="text-[26px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
+              <span className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-white leading-none">
                 {ratingNum.toFixed(1)}
               </span>
-              <span className="text-[10.5px] text-[#6B7280] dark:text-zinc-500">/ 5.0</span>
+              <span className="text-[11px] text-[#95F29B] font-semibold">/ 5.0</span>
             </div>
-            <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums leading-snug">
-              <div>{direct5} direct 5★</div>
-              <div>{intercepted} recovered</div>
+            <div className="flex flex-col gap-0.5 text-[10px] text-white/70 tabular-nums leading-snug">
+              <div><strong className="text-[#95F29B]">{direct5}</strong> direct 5★</div>
+              <div><strong className="text-[#A799FF]">{intercepted}</strong> recovered</div>
             </div>
           </div>
 
@@ -2862,7 +2955,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             <FiveStarDistributionBars
               distribution={starDist}
               rating={ratingNum}
-              isDarkMode={isDarkMode}
+              isDarkMode
             />
           </div>
         </div>

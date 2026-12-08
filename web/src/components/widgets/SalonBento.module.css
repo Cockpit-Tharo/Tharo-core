@@ -69,6 +69,53 @@
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.44);
 }
 
+/* Alabaster Floor & Schedule Card Surface — Matches Hero #3 Tactile Rhythm */
+.bentoAlabasterLight {
+  background-color: #f3f4f1;
+  border: 1px solid #e2e4df;
+  box-shadow: 0 1px 2px rgba(20, 21, 20, 0.03);
+}
+
+.bentoAlabasterLight:hover {
+  background-color: #eff1ed;
+  border-color: #cfd3cc;
+  box-shadow: 0 6px 18px -6px rgba(20, 21, 20, 0.09);
+}
+
+.bentoAlabasterDark {
+  background-color: #202227;
+  border: 1px solid #30333b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26);
+}
+
+.bentoAlabasterDark:hover {
+  background-color: #24262c;
+  border-color: #3f434e;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.44);
+}
+
+/* Charcoal Showcase Surface — Signature Dark Accent Card for Lower Bento Grid */
+.bentoCharcoalSurface {
+  background-color: #1e1f1e;
+  border: 1px solid #2e302e;
+  box-shadow: 0 2px 10px -4px rgba(20, 21, 20, 0.24);
+  color: #ffffff;
+}
+
+.bentoCharcoalSurface:hover {
+  border-color: #404440;
+  box-shadow: 0 8px 22px -6px rgba(20, 21, 20, 0.34);
+}
+
+:global(.dark) .bentoCharcoalSurface {
+  background-color: #16181c;
+  border-color: #2d3038;
+}
+
+:global(.dark) .bentoCharcoalSurface:hover {
+  border-color: #3f4450;
+}
+
 /* Zero Corner Radial Gradients — Kept as No-Op Exports for Caller Compatibility */
 .bentoTintBlue,
 .bentoTintTeal,

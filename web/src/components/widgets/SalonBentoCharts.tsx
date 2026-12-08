@@ -2182,14 +2182,21 @@ const TactileSemiArcGaugeInner: React.FC<{
     ].join(' ');
   };
 
-  const showSolid = clamped > 2;
+  const showSolid = clamped >= 5;
+  const showDotOnly = clamped > 0 && clamped < 5;
   const showHatch = clamped < 98;
-  const solidPath = showSolid ? describeArcPath(cx, cy, r, startDeg, clamped >= 98 ? endDeg : solidEnd) : '';
-  const hatchPath = showHatch ? buildThickArcOutline(clamped <= 2 ? startDeg : hatchStart, endDeg) : '';
+  const effectiveSolidEnd = Math.max(startDeg + 8, solidEnd);
+  const effectiveHatchStart = Math.max(effectiveSolidEnd + gapDeg, hatchStart);
+  const solidPath = showSolid
+    ? describeArcPath(cx, cy, r, startDeg, clamped >= 98 ? endDeg : effectiveSolidEnd)
+    : '';
+  const hatchPath = showHatch
+    ? buildThickArcOutline(showSolid ? Math.min(endDeg - 4, effectiveHatchStart) : clamped <= 0 ? startDeg : startDeg + 14, endDeg)
+    : '';
 
   return (
-    <div className="relative w-full max-w-[260px] mx-auto select-none">
-      <svg viewBox="0 0 260 132" className="w-full h-auto block overflow-visible">
+    <div className="relative w-full max-w-[260px] aspect-[260/132] mx-auto select-none">
+      <svg viewBox="0 0 260 132" preserveAspectRatio="xMidYMid meet" className="w-full h-full block overflow-visible">
         <defs>
           <pattern
             id={`semi-hatch-${uid}`}
@@ -2219,6 +2226,15 @@ const TactileSemiArcGaugeInner: React.FC<{
             stroke={arcStroke}
             strokeWidth={sw}
             strokeLinecap="round"
+          />
+        )}
+
+        {showDotOnly && (
+          <circle
+            cx={cx - r}
+            cy={cy}
+            r={sw / 2 - 1}
+            fill={arcStroke}
           />
         )}
       </svg>
@@ -2343,8 +2359,7 @@ const TactileMiniSparklineInner: React.FC<{
   tone?: 'positive' | 'negative' | 'neutral';
 }> = ({ values = [], items, tone = 'neutral' }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const w = 240;
-  const h = 62;
+  const { ref, w, h } = useContainerSize(240, 54);
 
   const { isEmpty, pts, pathD, areaD, defaultFocusIdx, bandCount } = useMemo(() => {
     const normalized: SparklinePoint[] =
@@ -2410,7 +2425,7 @@ const TactileMiniSparklineInner: React.FC<{
       defaultFocusIdx: bestIdx,
       bandCount: normalized.length
     };
-  }, [items, values]);
+  }, [items, values, w, h]);
 
   const activeIdx =
     hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < pts.length
@@ -2448,11 +2463,13 @@ const TactileMiniSparklineInner: React.FC<{
         </div>
       )}
 
-      <svg
-        viewBox={`0 0 ${w} ${h}`}
-        preserveAspectRatio="none"
-        className="w-full h-[54px] block overflow-visible"
-      >
+      <div ref={ref} className="w-full h-[54px]">
+        <svg
+          width={w}
+          height={h}
+          viewBox={`0 0 ${w} ${h}`}
+          className="w-full h-full block overflow-visible"
+        >
         {Array.from({ length: bandCount }).map((_, idx) => {
           const isActive = idx === activeIdx;
           const bx = idx * (bandW + gap);
@@ -2520,7 +2537,8 @@ const TactileMiniSparklineInner: React.FC<{
             />
           </g>
         )}
-      </svg>
+        </svg>
+      </div>
     </div>
   );
 };

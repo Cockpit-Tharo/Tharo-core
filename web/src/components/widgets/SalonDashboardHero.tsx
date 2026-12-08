@@ -725,6 +725,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         ? 50
         : 0;
 
+    const grossGrowthNum = Number(gross.growthPct || 0);
     return [
       {
         id: 'gross',
@@ -733,9 +734,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         heroValue: fmtCompactInr(grossAmt),
         heroCaption: 'Settled revenue',
         gaugePct: grossGaugePct,
-        badgePct: `${marginNum}%`,
-        isNegative: marginNum < 0,
+        badgePct: grossGrowthNum !== 0 ? `${grossGrowthNum > 0 ? '+' : ''}${grossGrowthNum}%` : billsLabel,
+        isNegative: grossGrowthNum < 0,
         metaLine: `Avg ticket: ${fmtCompactInr(avgTicket)} · ${billsLabel} · ${leakageLabel}`,
+        subSummary: `Services ${fmtCompactInr(Number(gross.serviceAmount || 0))} · Retail ${fmtCompactInr(Number(gross.retailAmount || 0))}`,
         targetSubTab: 'invoices'
       },
       {
@@ -748,6 +750,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         badgePct: `${marginNum}%`,
         isNegative: marginNum < 0 || netAmt < 0,
         metaLine: `Health ${healthScore}/100 · ${leakageLabel} · Gross ${fmtCompactInr(grossAmt)}`,
+        subSummary: `Expenses ${fmtCompactInr(Number(net.expensesAmount ?? Math.max(0, grossAmt - netAmt)))} · ${net.isDeficit || netAmt < 0 ? 'Deficit' : 'Surplus'}`,
         targetSubTab: 'expenses'
       },
       {
@@ -760,6 +763,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         badgePct: String(gross.change || `${marginNum}%`),
         isNegative: String(gross.change || '').trim().startsWith('-'),
         metaLine: `Services ${fmtCompactInr(Number(gross.serviceAmount || 0))} · Retail ${fmtCompactInr(Number(gross.retailAmount || 0))}`,
+        subSummary: `Catalog avg ${fmtCompactInr(catalogAvg)} · ${billsLabel}`,
         targetSubTab: 'pos'
       }
     ];
@@ -1077,8 +1081,8 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               </div>
             </div>
 
-            <div className={`${bentoStyles.heroMintPanel} p-[20px] sm:p-[22px] flex flex-col sm:flex-row sm:items-stretch justify-between gap-4 min-w-0 flex-1`}>
-              <div className="flex flex-col justify-between gap-4 sm:max-w-[44%] min-w-0">
+            <div className={`${bentoStyles.heroMintPanel} p-[20px] sm:p-[22px] flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0 flex-1`}>
+              <div className="flex flex-col justify-between gap-4 sm:max-w-[46%] min-w-0 h-full">
                 {(() => {
                   const isNeg = isSuperAdmin && 'isNegative' in activeFinance && Boolean(activeFinance.isNegative);
                   const numericPositive = Number(gross.amount || 0) > 0 && !isNeg;
@@ -1134,6 +1138,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         <p className="text-[11px] font-medium text-[#141514]/80 leading-snug tabular-nums">
                           {activeFinance.metaLine}
                         </p>
+                        {'subSummary' in activeFinance && activeFinance.subSummary && (
+                          <div className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/55 text-[10.5px] font-semibold text-[#141514]/85 tabular-nums max-w-full truncate">
+                            {activeFinance.subSummary}
+                          </div>
+                        )}
                       </div>
                     </>
                   );
@@ -1203,6 +1212,51 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   </span>
                 )}
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
+              {filteredFloorTickets.slice(0, 2).map((tk, idx) => {
+                const isChair = tk.status === 'In Chair' || tk.status === 'Completed';
+                return (
+                  <div
+                    key={`${tk.id}-${idx}`}
+                    className={`px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 min-w-0 ${
+                      idx === 0 && filteredFloorTickets.length > 0
+                        ? 'bg-white/85 dark:bg-white/[0.06] border-[#E1E4DD] dark:border-white/[0.09]'
+                        : 'bg-white/55 dark:bg-white/[0.03] border-[#E6E8E2] dark:border-white/[0.06]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: isChair ? '#10B981' : '#F59E0B' }}
+                        />
+                        <span className="text-[11.5px] font-semibold text-[#141514] dark:text-zinc-100 truncate">
+                          {tk.clientName}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#5A5E5A] dark:text-zinc-400 truncate mt-0.5 tabular-nums">
+                        {tk.service} · {tk.stylist}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <div className="text-[11px] font-bold text-[#141514] dark:text-white">
+                        {fmtCompactInr(tk.price)}
+                      </div>
+                      <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400">
+                        {tk.time || tk.status}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredFloorTickets.length === 0 && (
+                <div className="sm:col-span-2 px-3 py-2.5 rounded-[14px] border border-dashed border-[#D8DCD4] dark:border-white/[0.1] flex items-center justify-between text-[11px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+                  <span>{waitingCount} waiting in lobby · {String(floor.formatted || '0 In Chair')}</span>
+                  <span>Tap to assign chair</span>
+                </div>
+              )}
             </div>
 
             <div
@@ -1552,7 +1606,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
       avatarPeople,
       activeTicket,
       queueFilter,
-      filteredFloorTickets.length,
+      filteredFloorTickets,
       showFloorMenu,
       safeRescueIdx,
       activeSlide,
