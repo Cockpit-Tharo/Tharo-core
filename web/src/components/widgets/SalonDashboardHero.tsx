@@ -290,9 +290,8 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
 
   return (
     <div
-      className={`${spanClass} min-w-0 relative flex flex-col ${glassStyles.widgetHost} ${
-        isStack ? glassStyles.stackDeckHost : ''
-      }`}
+      className={`${spanClass} min-w-0 relative flex flex-col ${glassStyles.widgetHost} ${isStack ? glassStyles.stackDeckHost : ''
+        }`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onDoubleClick={(e) => {
@@ -314,15 +313,13 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
         aria-label={`Options for ${activeCardTitle}`}
         aria-expanded={isMenuOpen}
         title={isMenuOpen ? undefined : 'Hero card options'}
-        className={`tahoe-touch-target ${glassStyles.cornerOptionBtn} ${glassStyles.cornerHoverOnly} ${
-          isMenuOpen ? glassStyles.cornerHoverOpen : ''
-        } w-7 h-7 sm:w-6 sm:h-6 rounded-full flex items-center justify-center cursor-pointer ${
-          isMenuOpen
+        className={`tahoe-touch-target ${glassStyles.cornerOptionBtn} ${glassStyles.cornerHoverOnly} ${isMenuOpen ? glassStyles.cornerHoverOpen : ''
+          } w-7 h-7 sm:w-6 sm:h-6 rounded-full flex items-center justify-center cursor-pointer ${isMenuOpen
             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : isDarkMode
-            ? `${glassStyles.pillGlassDark} text-white/80 hover:text-white`
-            : `${glassStyles.pillGlassLight} text-slate-600 hover:text-slate-950`
-        }`}
+              ? `${glassStyles.pillGlassDark} text-white/80 hover:text-white`
+              : `${glassStyles.pillGlassLight} text-slate-600 hover:text-slate-950`
+          }`}
       >
         <MoreHorizontal className="w-3.5 h-3.5" />
       </button>
@@ -362,9 +359,8 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
         {isStack && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-full select-none ${
-              glassStyles.stackPillHoverOnly
-            } ${isMenuOpen ? glassStyles.stackPillVisible : ''} ${pillCls}`}
+            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-full select-none ${glassStyles.stackPillHoverOnly
+              } ${isMenuOpen ? glassStyles.stackPillVisible : ''} ${pillCls}`}
           >
             <button
               type="button"
@@ -391,11 +387,10 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                   className={`tahoe-touch-target ${glassStyles.stackDotBtn} p-0 flex items-center justify-center cursor-pointer`}
                 >
                   <span
-                    className={`block h-1.5 rounded-full transition-all ${
-                      idx === safeIndex
-                        ? 'w-3.5 bg-[#008069] dark:bg-emerald-400'
-                        : 'w-1.5 bg-slate-300 dark:bg-zinc-600'
-                    }`}
+                    className={`block h-1.5 rounded-full transition-all ${idx === safeIndex
+                      ? 'w-3.5 bg-[#008069] dark:bg-emerald-400'
+                      : 'w-1.5 bg-slate-300 dark:bg-zinc-600'
+                      }`}
                   />
                 </button>
               ))}
@@ -460,11 +455,10 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                         onSetSize(activeCardId, sz);
                         setIsMenuOpen(false);
                       }}
-                      className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
-                        active
-                          ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs'
-                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10'
-                      }`}
+                      className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${active
+                        ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10'
+                        }`}
                     >
                       <span>{sz === 'half' ? 'Half' : 'Full'}</span>
                       {active && <Check className="w-2.5 h-2.5" />}
@@ -717,15 +711,15 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
       grossAmt <= 0
         ? 0
         : marginNum > 0
-        ? Math.min(100, marginNum)
-        : Math.max(0, Math.min(100, expenseCoverPct));
+          ? Math.min(100, marginNum)
+          : Math.max(0, Math.min(100, expenseCoverPct));
     const ticketBaseline = prevAvgTicket > 0 ? prevAvgTicket : catalogAvg;
     const ticketGaugePct =
       avgTicket > 0 && ticketBaseline > 0
         ? Math.min(100, Math.round((avgTicket / (ticketBaseline * 1.5)) * 100))
         : avgTicket > 0
-        ? 50
-        : 0;
+          ? 50
+          : 0;
 
     const grossGrowthNum = Number(gross.growthPct || 0);
     return [
@@ -1001,9 +995,9 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
       Array.isArray(activeSlide.kpis) && activeSlide.kpis.length >= 2
         ? activeSlide.kpis.slice(0, 2)
         : [
-            { label: 'Pending Bills', value: '₹0' },
-            { label: 'Expiring Passes', value: '₹0' }
-          ],
+          { label: 'Pending Bills', value: '₹0' },
+          { label: 'Expiring Passes', value: '₹0' }
+        ],
     [activeSlide.kpis]
   );
 
@@ -1013,7 +1007,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         return (
           <article
             onClick={() => handlers?.onNavigateSubTab?.('schedule')}
-            className={`${bentoStyles.heroCharcoal} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer min-w-0 flex-1 h-full`}
+            className={`@container ${bentoStyles.heroCharcoal} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer min-w-0 flex-1 h-full`}
           >
             <div className="flex items-start justify-between gap-3 min-w-0">
               <div className="min-w-0">
@@ -1033,15 +1027,15 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end flex-1 min-w-0">
-              <div className="sm:col-span-4 flex flex-col justify-end gap-2.5 min-w-0">
+            <div className="grid grid-cols-1 @[460px]:grid-cols-12 gap-4 items-end flex-1 min-w-0">
+              <div className="@[460px]:col-span-5 @[540px]:col-span-4 flex flex-col justify-end gap-2.5 min-w-0">
                 <div className="flex items-center gap-2 text-[11.5px] text-white/65 dark:text-[#5A5E5A] font-medium">
                   <span>{heroConversionCaption}</span>
                   <span className="w-6 h-6 rounded-full bg-[#95F29B] text-[#141514] inline-flex items-center justify-center shrink-0">
                     <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.25]" />
                   </span>
                 </div>
-                <div className="text-[34px] sm:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white dark:text-[#141514] leading-none">
+                <div className="text-[28px] @[480px]:text-[32px] @[560px]:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white dark:text-[#141514] leading-none">
                   {heroConversionDisplay}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-white/55 dark:text-[#5A5E5A] tabular-nums pt-1 border-t border-white/10 dark:border-[#141514]/10">
@@ -1051,7 +1045,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 </div>
               </div>
 
-              <div className="sm:col-span-8 min-w-0 h-full flex flex-col justify-end">
+              <div className="@[460px]:col-span-7 @[540px]:col-span-8 min-w-0 h-full flex flex-col justify-end">
                 <TactileHatchedFunnel stages={funnelStages} invertedLight={isDarkMode} />
               </div>
             </div>
@@ -1103,8 +1097,8 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               const gaugeTone: 'positive' | 'negative' | 'neutral' = isNeg
                 ? 'negative'
                 : numericPositive
-                ? 'positive'
-                : 'neutral';
+                  ? 'positive'
+                  : 'neutral';
               const panelClass = isNeg ? bentoStyles.heroCoralPanel : bentoStyles.heroMintPanel;
               if (isSuperAdmin) {
                 return (
@@ -1117,32 +1111,29 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-baseline gap-2 flex-wrap">
                             <span
-                              className={`text-[24px] sm:text-[26px] font-bold tabular-nums tracking-[-0.03em] leading-none ${
-                                isNeg ? 'text-[#991B1B]' : 'text-[#141514]'
-                              }`}
+                              className={`text-[24px] sm:text-[26px] font-bold tabular-nums tracking-[-0.03em] leading-none ${isNeg ? 'text-[#991B1B]' : 'text-[#141514]'
+                                }`}
                             >
                               {activeFinance.heroValue}
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <span
-                                className={`text-[13px] font-bold tabular-nums leading-none ${
-                                  gaugeTone === 'negative'
-                                    ? 'text-[#B91C1C]'
-                                    : gaugeTone === 'positive'
+                                className={`text-[13px] font-bold tabular-nums leading-none ${gaugeTone === 'negative'
+                                  ? 'text-[#B91C1C]'
+                                  : gaugeTone === 'positive'
                                     ? 'text-[#065F46]'
                                     : 'text-[#141514]'
-                                }`}
+                                  }`}
                               >
                                 {activeFinance.badgePct}
                               </span>
                               <span
-                                className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${
-                                  gaugeTone === 'negative'
-                                    ? 'bg-[#DC2626] text-white'
-                                    : gaugeTone === 'positive'
+                                className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${gaugeTone === 'negative'
+                                  ? 'bg-[#DC2626] text-white'
+                                  : gaugeTone === 'positive'
                                     ? 'bg-[#059669] text-white'
                                     : 'bg-white text-[#141514]'
-                                }`}
+                                  }`}
                               >
                                 {isNeg ? (
                                   <ArrowDownRight className="w-2.5 h-2.5 stroke-[2.5]" />
@@ -1191,24 +1182,22 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     <div className="space-y-1.5">
                       <div className="inline-flex items-center gap-1.5">
                         <span
-                          className={`text-[20px] font-bold tabular-nums tracking-[-0.03em] leading-none ${
-                            gaugeTone === 'negative'
-                              ? 'text-[#B91C1C]'
-                              : gaugeTone === 'positive'
+                          className={`text-[20px] font-bold tabular-nums tracking-[-0.03em] leading-none ${gaugeTone === 'negative'
+                            ? 'text-[#B91C1C]'
+                            : gaugeTone === 'positive'
                               ? 'text-[#065F46]'
                               : 'text-[#141514]'
-                          }`}
+                            }`}
                         >
                           {activeFinance.badgePct}
                         </span>
                         <span
-                          className={`w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${
-                            gaugeTone === 'negative'
-                              ? 'bg-[#DC2626] text-white'
-                              : gaugeTone === 'positive'
+                          className={`w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${gaugeTone === 'negative'
+                            ? 'bg-[#DC2626] text-white'
+                            : gaugeTone === 'positive'
                               ? 'bg-[#059669] text-white'
                               : 'bg-white text-[#141514]'
-                          }`}
+                            }`}
                         >
                           {isNeg ? (
                             <ArrowDownRight className="w-3 h-3 stroke-[2.4]" />
@@ -1246,7 +1235,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
           >
             <div className="flex items-center justify-between gap-3 min-w-0">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-[40px] h-[40px] rounded-full bg-[#1E1F1E] dark:bg-[#F3F4F1] text-white dark:text-[#141514] inline-flex items-center justify-center shrink-0">
+                <span className="w-[40px] h-[40px] rounded-full bg-[#1E1F1E] dark:bg-white text-white dark:text-[#141514] inline-flex items-center justify-center shrink-0">
                   <CalendarClock className="w-[18px] h-[18px]" />
                 </span>
                 <div className="min-w-0">
@@ -1265,13 +1254,12 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     <span
                       key={`${person}-${idx}`}
                       title={person}
-                      className={`w-9 h-9 rounded-full ring-2 ring-[#F3F4F1] dark:ring-[#222428] text-[11px] font-bold inline-flex items-center justify-center ${
-                        idx === 0
-                          ? 'bg-[#95F29B] text-[#141514]'
-                          : idx === 1
+                      className={`w-9 h-9 rounded-full ring-2 ring-white dark:ring-[#222428] text-[11px] font-bold inline-flex items-center justify-center ${idx === 0
+                        ? 'bg-[#95F29B] text-[#141514]'
+                        : idx === 1
                           ? 'bg-[#A799FF] text-[#141514]'
                           : 'bg-[#1E1F1E] text-white dark:bg-[#E8EAE6] dark:text-[#141514]'
-                      }`}
+                        }`}
                     >
                       {getInitials(person)}
                     </span>
@@ -1390,11 +1378,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         setQueueFilter(tab.id);
                         setTicketCursor(0);
                       }}
-                      className={`tahoe-touch-target relative px-2 py-[2px] rounded-full transition-colors cursor-pointer ${
-                        queueFilter === tab.id
-                          ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
-                          : 'text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
-                      }`}
+                      className={`tahoe-touch-target relative px-2 py-[2px] rounded-full transition-colors cursor-pointer ${queueFilter === tab.id
+                        ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
+                        : 'text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
+                        }`}
                     >
                       {tab.label}
                     </button>
@@ -1483,9 +1470,9 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
 
       // Default: 'hero_revenue_rescue'
       return (
-        <article className={`${bentoStyles.heroWhiteSplit} p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0 h-full`}>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 flex-1 min-w-0">
-            <div className="sm:col-span-5 flex flex-col justify-between gap-3 min-w-0">
+        <article className={`@container ${bentoStyles.heroWhiteSplit} p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0 h-full`}>
+          <div className="grid grid-cols-1 @[460px]:grid-cols-12 gap-4 flex-1 min-w-0">
+            <div className="@[460px]:col-span-5 @[760px]:col-span-4 flex flex-col justify-between gap-3 min-w-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-[40px] h-[40px] rounded-full bg-[#95F29B] dark:bg-[#82E489] text-[#141514] inline-flex items-center justify-center shrink-0">
                   {safeRescueIdx === 0 ? (
@@ -1504,7 +1491,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 </div>
               </div>
 
-              <div className="relative pl-5 py-1 space-y-3 flex-1 flex flex-col justify-center">
+              <div className="relative pl-5 py-1 space-y-2.5 @[760px]:space-y-3 flex-1 flex flex-col justify-center">
                 <span
                   aria-hidden="true"
                   className="absolute left-[7px] top-3 bottom-3 w-[1.5px] bg-[#D4D7D2] dark:bg-[#353840]"
@@ -1524,25 +1511,23 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                       type="button"
                       onClick={() => setActiveTimelineIdx(idx)}
                       onMouseEnter={() => setActiveTimelineIdx(idx)}
-                      className="relative w-full text-left flex flex-col gap-0.5 cursor-pointer group"
+                      className="relative w-full text-left flex flex-col gap-0.5 cursor-pointer group min-w-0"
                     >
                       <span
-                        className={`absolute -left-[18px] top-[3px] w-[11px] h-[11px] rounded-full transition-colors ${
-                          isSolid
-                            ? 'bg-[#1E1F1E] dark:bg-[#95F29B] border-[1.5px] border-[#1E1F1E] dark:border-[#95F29B]'
-                            : 'bg-white dark:bg-[#1B1D21] border-[1.5px] border-[#A3A8A2] dark:border-zinc-500 group-hover:border-[#1E1F1E] dark:group-hover:border-white'
-                        }`}
+                        className={`absolute -left-[18px] top-[3px] w-[11px] h-[11px] rounded-full transition-colors ${isSolid
+                          ? 'bg-[#1E1F1E] dark:bg-[#95F29B] border-[1.5px] border-[#1E1F1E] dark:border-[#95F29B]'
+                          : 'bg-white dark:bg-[#1B1D21] border-[1.5px] border-[#A3A8A2] dark:border-zinc-500 group-hover:border-[#1E1F1E] dark:group-hover:border-white'
+                          }`}
                       />
                       <span
-                        className={`text-[12.5px] font-semibold leading-tight truncate ${
-                          isSolid
-                            ? 'text-[#141514] dark:text-white'
-                            : 'text-[#4B5563] dark:text-zinc-300'
-                        }`}
+                        className={`text-[12.5px] font-semibold leading-tight break-words ${isSolid
+                          ? 'text-[#141514] dark:text-white'
+                          : 'text-[#4B5563] dark:text-zinc-300'
+                          }`}
                       >
                         {bucket.label}
                       </span>
-                      <span className="text-[10.5px] tabular-nums text-[#6B7280] dark:text-zinc-400 truncate">
+                      <span className="text-[10.5px] tabular-nums text-[#6B7280] dark:text-zinc-400 leading-snug break-words">
                         {subText}
                       </span>
                     </button>
@@ -1565,11 +1550,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         className="p-1 cursor-pointer"
                       >
                         <span
-                          className={`block h-[4px] rounded-full transition-all ${
-                            i === safeRescueIdx
-                              ? 'w-4 bg-[#1E1F1E] dark:bg-[#95F29B]'
-                              : 'w-1.5 bg-[#D4D7D2] dark:bg-white/20 hover:bg-[#9CA3AF]'
-                          }`}
+                          className={`block h-[4px] rounded-full transition-all ${i === safeRescueIdx
+                            ? 'w-4 bg-[#1E1F1E] dark:bg-[#95F29B]'
+                            : 'w-1.5 bg-[#D4D7D2] dark:bg-white/20 hover:bg-[#9CA3AF]'
+                            }`}
                         />
                       </button>
                     ))}
@@ -1602,17 +1586,17 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               )}
             </div>
 
-            <div className="sm:col-span-7 flex flex-col gap-3 min-w-0">
+            <div className="@[460px]:col-span-7 @[760px]:col-span-8 grid grid-cols-1 @[760px]:grid-cols-2 gap-3 min-w-0">
               <div
                 onClick={() => activeSlide.targetSubTab && handlers?.onNavigateSubTab?.(activeSlide.targetSubTab)}
-                className={`${bentoStyles.heroMintPanel} p-4 flex flex-col justify-between gap-3 cursor-pointer flex-1 min-w-0`}
+                className={`${bentoStyles.heroMintPanel} p-3.5 @[520px]:p-4 flex flex-col justify-between gap-3 cursor-pointer h-full min-w-0`}
               >
-                <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-[#141514]/75 truncate">
+                    <div className="text-[10.5px] @[480px]:text-[11px] font-semibold text-[#141514]/75 leading-tight">
                       {safeRescueIdx === 0 ? 'Recoverable pipeline' : activeSlide.tag}
                     </div>
-                    <div className="text-[26px] sm:text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none mt-1">
+                    <div className="text-[22px] @[440px]:text-[25px] @[540px]:text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none mt-1">
                       {activeSlide.heroValue}
                     </div>
                   </div>
@@ -1631,8 +1615,8 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   </button>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-[#141514]/85 truncate">
+                <div className="space-y-2 min-w-0">
+                  <div className="text-[10.5px] @[480px]:text-[11px] font-semibold text-[#141514]/85 leading-snug break-words">
                     {safeRescueIdx === 0
                       ? `${pipelineProgressPct}% settled vs dues (${repeatPct}% CRM repeat)`
                       : activeSlide.headline}
@@ -1641,30 +1625,38 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     pct={pipelineProgressPct}
                     ariaLabel={`${activeSlide.tag} progress`}
                   />
+                  <div className="hidden @[760px]:flex items-center justify-between gap-2 pt-2 border-t border-[#141514]/10 text-[10.5px] font-medium text-[#141514]/75 tabular-nums">
+                    <span>
+                      Top focus: <strong className="text-[#141514]">{timelineBuckets[highestBucketIdx]?.label || 'Pending'}</strong>
+                    </span>
+                    <span className="font-semibold text-[#141514]">
+                      {timelineBuckets[highestBucketIdx]?.valueLabel || fmtCompactInr(Number(timelineBuckets[highestBucketIdx]?.value || 0))}
+                    </span>
+                  </div>
                 </div>
               </div>
 
               <div
                 onClick={() => handlers?.onNavigateSubTab?.(safeRescueIdx === 0 ? 'invoices' : activeSlide.targetSubTab || 'schedule')}
-                className={`${bentoStyles.heroLavenderPanel} p-4 flex flex-col justify-between gap-2 cursor-pointer flex-1 min-w-0`}
+                className={`${bentoStyles.heroLavenderPanel} p-3.5 @[520px]:p-4 flex flex-col justify-between gap-2.5 cursor-pointer h-full min-w-0`}
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="grid grid-cols-2 gap-3 flex-1 min-w-0">
+                  <div className="grid grid-cols-2 gap-2 @[480px]:gap-3 flex-1 min-w-0">
                     {kpiPair.map((kpi) => {
                       const isLossMetric = /loss|discount|pending|expiring|unbilled|low|allergy/i.test(kpi.label);
                       const isZeroVal = /^₹?0(\s|$)/.test(String(kpi.value || '').trim());
                       return (
                         <div key={kpi.label} className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#141514]/80 truncate">
+                          <div className="flex items-start gap-1 text-[9.5px] @[480px]:text-[10.5px] font-semibold text-[#141514]/80 leading-tight">
                             {!isZeroVal && (
                               <span
-                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                className="w-1.5 h-1.5 rounded-full shrink-0 mt-1"
                                 style={{ backgroundColor: isLossMetric ? '#DC2626' : '#059669' }}
                               />
                             )}
-                            <span className="truncate">{kpi.label}</span>
+                            <span className="break-words">{kpi.label}</span>
                           </div>
-                          <div className="text-[20px] sm:text-[22px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-tight mt-0.5 truncate">
+                          <div className="text-[14.5px] @[420px]:text-[16px] @[500px]:text-[18px] @[640px]:text-[20px] @[820px]:text-[22px] font-bold tabular-nums tracking-[-0.025em] text-[#141514] leading-tight mt-0.5 whitespace-nowrap">
                             {kpi.value}
                           </div>
                         </div>

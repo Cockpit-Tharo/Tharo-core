@@ -161,7 +161,7 @@ const PillToggle: React.FC<{
     className={`inline-flex items-center p-[2px] rounded-full text-[10px] font-medium shrink-0 ${
       isDarkMode
         ? 'bg-white/[0.07] border border-white/10'
-        : 'bg-[#F3F4F1] border border-[#E2E4DF]'
+        : 'bg-[#F4F4F5] border border-[#E4E4E7]'
     }`}
   >
     {options.map((opt) => {
@@ -210,7 +210,7 @@ const DeltaChip: React.FC<{
       className={`inline-flex items-center gap-1.5 px-2.5 py-[2px] rounded-full text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 border ${
         isDarkMode
           ? 'bg-white/[0.1] border-white/[0.14] text-zinc-100'
-          : 'bg-[#F3F4F1] border-[#E6E8E4] text-[#141514]'
+          : 'bg-[#F4F4F5] border-[#E4E4E7] text-[#141514]'
       }`}
     >
       <span className="w-[5px] h-[5px] rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
@@ -1167,7 +1167,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     }
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Operating Expense Mix"
           right={
@@ -1178,25 +1178,41 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             />
           }
         />
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-            {fmtCompactInr(expAmt)}
+        <div className={`px-3.5 py-3 rounded-[14px] flex-1 flex flex-col justify-between gap-2.5 min-h-0 ${innerTile}`}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="text-[22px] @[360px]:text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
+              {fmtCompactInr(expAmt)}
+            </div>
+            <span className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+              {cats.length} cost categories
+            </span>
           </div>
-          <span className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
-            {cats.length} cost categories
-          </span>
+          {!isMd && (
+            <div className="grid grid-cols-2 gap-2 text-[10.5px] tabular-nums py-1.5 border-y border-slate-900/[0.06] dark:border-white/[0.07]">
+              <div>
+                <div className="text-[#6B7280] dark:text-zinc-400">Backbar ratio</div>
+                <div className="font-semibold text-[#141514] dark:text-white mt-0.5">{backbarPct}%</div>
+              </div>
+              <div className="text-right">
+                <div className="text-[#6B7280] dark:text-zinc-400">Pending payables</div>
+                <div className={`font-semibold mt-0.5 ${pendingAmt > 0 ? 'text-[#DC2626] dark:text-[#F87171]' : 'text-[#059669] dark:text-[#34D399]'}`}>
+                  {pendingAmt > 0 ? fmtCompactInr(pendingAmt) : '₹0'}
+                </div>
+              </div>
+            </div>
+          )}
+          <ProportionalPillTrack
+            compact={isMd}
+            showLegendRows
+            isDarkMode={isDarkMode}
+            segments={cats.slice(0, isMd ? 3 : 4).map((c, idx) => ({
+              label: c.label,
+              valueLabel: fmtCompactInr(c.amount),
+              pct: catSum > 0 ? (Number(c.amount || 0) / catSum) * 100 : 0,
+              tone: tones[idx % tones.length]
+            }))}
+          />
         </div>
-        <ProportionalPillTrack
-          compact
-          showLegendRows
-          isDarkMode={isDarkMode}
-          segments={cats.slice(0, 3).map((c, idx) => ({
-            label: c.label,
-            valueLabel: fmtCompactInr(c.amount),
-            pct: catSum > 0 ? (Number(c.amount || 0) / catSum) * 100 : 0,
-            tone: tones[idx % tones.length]
-          }))}
-        />
       </div>
     );
   }
@@ -1250,20 +1266,43 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     }
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Settlement & Tender Mix"
           right={<DeltaChip text={`GST ${fmtCompactInr(gstAmt)}`} dotTone="emerald" isDarkMode={isDarkMode} />}
         />
-        <div className={`px-3 py-2.5 rounded-[14px] space-y-2 ${innerTile}`}>
+        <div className={`px-3.5 py-3 rounded-[14px] flex-1 flex flex-col justify-between gap-2.5 min-h-0 ${innerTile}`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-              {fmtCompactInr(totalAmt)}
-            </span>
-            <span className="text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+            <div>
+              <span className="text-[24px] @[420px]:text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
+                {fmtCompactInr(totalAmt)}
+              </span>
+              {!isMd && (
+                <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1 tabular-nums">
+                  Settled tender distribution · {tenders.filter((t) => Number(t.pct || 0) > 0).length} active modes
+                </div>
+              )}
+            </div>
+            <span className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
               {pendingLinks > 0 ? `${fmtCompactInr(pendingLinks)} links open` : 'All links cleared'}
             </span>
           </div>
+          {!isMd && tenders[0] && (
+            <div className="grid grid-cols-2 gap-2 text-[10.5px] tabular-nums py-1.5 border-y border-slate-900/[0.06] dark:border-white/[0.07]">
+              <div className="min-w-0">
+                <div className="text-[#6B7280] dark:text-zinc-400">Primary mode</div>
+                <div className="font-semibold text-[#141514] dark:text-white mt-0.5 truncate">
+                  {tenders[0].label} ({Number(tenders[0].pct || 0)}%)
+                </div>
+              </div>
+              <div className="text-right min-w-0">
+                <div className="text-[#6B7280] dark:text-zinc-400">GST collected</div>
+                <div className="font-semibold text-[#059669] dark:text-[#34D399] mt-0.5">
+                  {fmtCompactInr(gstAmt)}
+                </div>
+              </div>
+            </div>
+          )}
           <ProportionalPillTrack
             compact={isMd}
             showLegendRows={!isMd}
@@ -1455,12 +1494,12 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     }
 
     return (
-      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Lounge Turnaround & Wait SLA"
           right={<DeltaChip text={breaches > 0 ? `${breaches} SLA breach` : 'Within 15m SLA'} dotTone={activeTone} isDarkMode={isDarkMode} />}
         />
-        <div className="grid grid-cols-1 @[340px]:grid-cols-12 items-end gap-3 my-auto min-w-0">
+        <div className="grid grid-cols-1 @[340px]:grid-cols-12 items-center gap-3 flex-1 min-h-0">
           <div className="@[340px]:col-span-5 flex flex-col justify-between gap-2 min-w-0">
             <div>
               <div className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
@@ -1487,6 +1526,14 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             />
           </div>
         </div>
+        {!isMd && (
+          <div className={`px-3 py-2 rounded-[12px] flex items-center justify-between gap-2 text-[10.5px] tabular-nums ${innerTile}`}>
+            <span className="text-[#6B7280] dark:text-zinc-400">
+              15m SLA compliance · <strong className="text-[#141514] dark:text-white">{breaches > 0 ? `${breaches} overdue` : 'All within SLA'}</strong>
+            </span>
+            <span className="font-semibold text-[#141514] dark:text-[#95F29B]">Waitlist →</span>
+          </div>
+        )}
       </div>
     );
   }

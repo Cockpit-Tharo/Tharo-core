@@ -4588,6 +4588,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### Salon Bento Crisp Light Surfaces, Pipo-Responsive Hero Layouts, Stack `lg/xl` Fill & Resize Auto-Scroll
+* **Author / Contributor**: Himank Lalani
+* **Date**: 08 December 2026
+* **What was added / modified**:
+  * **Crisp Light White Card Surfaces (`web/src/components/widgets/SalonBento.module.css`, `SalonBentoWidgets.tsx`, `SalonDashboardHero.tsx`)**:
+    * Updated `.bentoAlabasterLight`, `.bentoStoneLight`, `.heroAlabaster`, and dark-mode inverted light surfaces (`.bentoCharcoalSurface`, `.heroCharcoal`, `.spotlightPurple/Teal/Emerald`, `.floatingCalloutDark`) from muted `#f3f4f1` / `#f5f6f3` / `#f7f8f5` to pure `#ffffff` (`#e6e8e4` border), `.innerTileLight` to `#f8fafc` (`#e5e7eb` border), and `PillToggle` / `DeltaChip` neutral pills to `#F4F4F5` (`#E4E4E7` border).
+  * **Pipo-Open & Full-Width Hero Responsiveness (`web/src/components/widgets/SalonDashboardHero.tsx`, `SalonBentoCharts.tsx`)**:
+    * Switched `Booking-to-Bill Conversion` and `Revenue Rescue` from viewport `sm:` breakpoints to `@container` queries (`@[460px]:`, `@[760px]:`), eliminating `₹19.8k` bar overlap when Pipo AI is open, preventing `Pendin...` / `₹9...` truncation in `Revenue Rescue`'s purple KPI box, and rendering `Revenue Rescue` as a 3-column layout (`Timeline | Green Pipeline | Purple Sparkline`) on full-width (`@[760px]:`) screens.
+    * Bounded `TactileHatchedFunnelInner` (`max-w-[460px] ml-auto`, `max-w-[64px] mx-auto` per bar) so full-width funnel bars stay pill-proportioned.
+  * **Large/Full Smart Stack Fill & Resize Auto-Scroll (`web/src/components/widgets/SalonBentoWidgets.tsx`, `DashboardWidgetGrid.tsx`, `WidgetWrapper.tsx`)**:
+    * Filled `lg`/`xl` Smart Stack heights cleanly in `Settlement & Tender Mix`, `Operating Expense Mix`, and `Lounge Turnaround & Wait SLA` using `flex-1` inner trays and breakdown strips.
+    * Added `data-widget-id` / `data-stack-items` and `handleSetWidgetSizeWithScroll` so resizing any widget smoothly scrolls it into the center of the viewport after `grid-auto-flow: dense` re-packs it.
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npx eslint src/components/widgets/SalonBentoCharts.tsx && npm run build` -> **0 TypeScript errors, 0 ESLint issues, Next.js `16.4.6` Turbopack production build passed (`10/10` static pages, `exit code 0`)**.
+* **Why it was added**:
+  * Removes dull beige-grey card tints, eliminates Pipo-open overlaps and full-width stretching on Hero cards, fixes empty vertical voids in `lg`/`xl` Smart Stacks, and prevents resized widgets from jumping off-screen without visual tracking.
+* **Decision Rationale**:
+  * Using `@container` breakpoints on Hero cards adapts layouts directly to available card width regardless of whether Pipo AI or sidebars are open; scrolling the resized widget into view after `170ms` preserves `grid-auto-flow: dense` packing without losing user focus.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -146,6 +146,24 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
 
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
 
+  const handleSetWidgetSizeWithScroll = useCallback(
+    (widgetId: string, nextSize: WidgetSize) => {
+      setWidgetSize(widgetId, nextSize);
+      if (typeof window === 'undefined') return;
+      window.setTimeout(() => {
+        const container = gridContainerRef.current;
+        if (!container) return;
+        const target =
+          (container.querySelector(`[data-widget-id="${CSS.escape(widgetId)}"]`) as HTMLElement | null) ||
+          (container.querySelector(`[data-stack-items~="${CSS.escape(widgetId)}"]`) as HTMLElement | null);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        }
+      }, 170);
+    },
+    [setWidgetSize]
+  );
+
   const openStackPicker = useCallback((widgetId: string) => {
     const rect = gridContainerRef.current?.getBoundingClientRect();
     if (rect) {
@@ -212,9 +230,8 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     <div ref={gridContainerRef} className={`${styles.widgetGridContainer} select-none`}>
       {widgets.length === 0 ? (
         <div
-          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${
-            effectiveIsDark ? styles.widgetCardDark : styles.widgetCardLight
-          }`}
+          className={`p-8 rounded-[22px] flex flex-col items-center justify-center text-center border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(15,23,42,0.03)] ${effectiveIsDark ? styles.widgetCardDark : styles.widgetCardLight
+            }`}
         >
           <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
             No Widgets Added
@@ -240,14 +257,14 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
               const phoneMode: 'compact' | 'full' = allSupportSm && (stackSize === 'sm' || (stackSize === 'md' && allSupportLg)) ? 'compact' : 'full';
               const spanCls = getWidgetSpanClass(stackSize, phoneMode);
               return (
-                <div key={unit.id} className={`${spanCls} relative`}>
+                <div key={unit.id} data-stack-items={unit.items.map((i) => i.id).join(' ')} className={`${spanCls} relative`}>
                   <WidgetStackDeck
                     stackId={unit.id}
                     items={unit.items}
                     telemetry={telemetry}
                     liveData={liveData}
                     handlers={handlers}
-                    onSetSize={setWidgetSize}
+                    onSetSize={handleSetWidgetSizeWithScroll}
                     onRemove={removeWidget}
                     onAddToStack={
                       unit.items.length < MAX_SMART_STACK_WIDGETS
@@ -293,7 +310,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                 data={mergedData}
                 handlers={handlers}
                 isDarkMode={effectiveIsDark}
-                onSetSize={setWidgetSize}
+                onSetSize={handleSetWidgetSizeWithScroll}
                 onRemove={removeWidget}
                 onAddToStack={openStackPicker}
                 onOpenLibrary={handleOpenGallery}

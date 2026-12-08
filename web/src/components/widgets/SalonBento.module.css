@@ -44,16 +44,16 @@
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.42);
 }
 
-/* Editorial Warm Stone Surface — Subtle Architectural Contrast for Blind-Spot Cards */
+/* Editorial Subtle Contrast Light Surface — Crisp Luminous White for Blind-Spot Cards */
 .bentoStoneLight {
-  background-color: #f7f8f5;
-  border: 1px solid #e2e5de;
+  background-color: #ffffff;
+  border: 1px solid #e6e8e4;
   box-shadow: 0 1px 2px rgba(20, 21, 20, 0.03);
 }
 
 .bentoStoneLight:hover {
-  background-color: #f4f6f2;
-  border-color: #cfd4ca;
+  background-color: #ffffff;
+  border-color: #d4d8d0;
   box-shadow: 0 4px 14px -6px rgba(20, 21, 20, 0.08);
 }
 
@@ -69,17 +69,17 @@
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.44);
 }
 
-/* Alabaster Floor & Schedule Card Surface — Matches Hero #3 Tactile Rhythm */
+/* Crisp Light Floor & Schedule Card Surface */
 .bentoAlabasterLight {
-  background-color: #f3f4f1;
-  border: 1px solid #e2e4df;
+  background-color: #ffffff;
+  border: 1px solid #e6e8e4;
   box-shadow: 0 1px 2px rgba(20, 21, 20, 0.03);
 }
 
 .bentoAlabasterLight:hover {
-  background-color: #eff1ed;
-  border-color: #cfd3cc;
-  box-shadow: 0 6px 18px -6px rgba(20, 21, 20, 0.09);
+  background-color: #ffffff;
+  border-color: #d4d8d0;
+  box-shadow: 0 6px 18px -6px rgba(20, 21, 20, 0.08);
 }
 
 .bentoAlabasterDark {
@@ -108,14 +108,14 @@
 }
 
 :global(.dark) .bentoCharcoalSurface {
-  background-color: #f5f6f3;
-  border-color: #e2e4df;
+  background-color: #ffffff;
+  border-color: #e6e8e4;
   color: #141514;
 }
 
 :global(.dark) .bentoCharcoalSurface:hover {
   background-color: #ffffff;
-  border-color: #cfd3cc;
+  border-color: #d4d8d0;
 }
 
 /* Full Mint Green Surface — Vibrant Tactile Card for Payroll & Staff Gaps */
@@ -185,14 +185,14 @@
 :global(.dark) .spotlightPurple,
 :global(.dark) .spotlightTeal,
 :global(.dark) .spotlightEmerald {
-  background-color: #f5f6f3;
-  border-color: #e2e4df;
+  background-color: #ffffff;
+  border-color: #e6e8e4;
   color: #141514;
 }
 
 :global(.dark) .spotlightSubTile {
-  background-color: rgba(20, 21, 20, 0.05);
-  border: 1px solid rgba(20, 21, 20, 0.1);
+  background-color: #f8fafc;
+  border: 1px solid #e5e7eb;
 }
 
 /* ── Signature 4-Card Tactile Fintech Bento Hero Surfaces ── */
@@ -209,26 +209,26 @@
 }
 
 :global(.dark) .heroCharcoal {
-  background-color: #f5f6f3;
-  border-color: #e2e4df;
+  background-color: #ffffff;
+  border-color: #e6e8e4;
   color: #141514;
 }
 
 :global(.dark) .heroCharcoal:hover {
   background-color: #ffffff;
-  border-color: #cfd3cc;
+  border-color: #d4d8d0;
 }
 
 .heroAlabaster {
-  background-color: #f3f4f1;
-  border: 1px solid #e2e4df;
+  background-color: #ffffff;
+  border: 1px solid #e6e8e4;
   border-radius: 28px;
   color: #141514;
   transition: border-color 160ms ease-out, transform 160ms ease-out;
 }
 
 .heroAlabaster:hover {
-  border-color: #cfd3cc;
+  border-color: #d4d8d0;
 }
 
 :global(.dark) .heroAlabaster {
@@ -358,16 +358,16 @@
 }
 
 .floatingCalloutDark {
-  background-color: #f3f4f1;
-  border: 1px solid #d8dcd5;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
   box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.52);
   color: #141514;
 }
 
-/* Recessed Opaque Inner Tray */
+/* Crisp Light Inner Tray */
 .innerTileLight {
-  background-color: #f5f6f3;
-  border: 1px solid #e6e8e4;
+  background-color: #f8fafc;
+  border: 1px solid #e5e7eb;
 }
 
 .innerTileDark {

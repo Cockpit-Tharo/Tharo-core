@@ -237,6 +237,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   return (
     <div
       ref={hostRef}
+      data-widget-id={definition.id}
       onClick={handleWidgetSurfaceClick}
       onDoubleClick={(e) => {
         const target = e.target as HTMLElement | null;
