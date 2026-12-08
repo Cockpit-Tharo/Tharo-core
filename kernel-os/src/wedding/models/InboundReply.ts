@@ -1,0 +1,88 @@
+import { Schema, Document, Types } from 'mongoose';
+import { getWeddingModel } from '../db/weddingConnection';
+
+export type InboundReplyType = 'text' | 'audio' | 'reaction' | 'other';
+export type InboundReviewStatus = 'unreviewed' | 'applied' | 'dismissed';
+
+export interface IInboundReply extends Document {
+  agencyId: Types.ObjectId;
+  weddingId?: Types.ObjectId | null;
+  householdId?: Types.ObjectId | null;
+  memberId?: Types.ObjectId | null;
+  fromPhoneE164: string;
+  senderProfileName?: string;
+  wamid: string;
+  contextWamid?: string;
+  channelPhoneNumberId: string;
+  replyType: InboundReplyType;
+  textBody?: string;
+  /**
+   * Strict Zero-Audio-Download Metadata Only:
+   * Wedding OS never downloads, streams, caches, or transcribes WhatsApp voice notes.
+   */
+  voiceMeta?: {
+    isVoiceNote: boolean;
+    mimeType?: string;
+    noAudioDownloadEnforced: true;
+  };
+  whatsappOpenLink: string;
+  needsWeddingTag: boolean;
+  isUnlinkedNumber: boolean;
+  reviewStatus: InboundReviewStatus;
+  appliedRsvpSnapshot?: {
+    rsvpStatus: string;
+    notes?: string;
+    appliedByUserId: Types.ObjectId;
+    appliedAt: Date;
+  };
+  receivedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const InboundReplySchema = new Schema<IInboundReply>(
+  {
+    agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
+    weddingId: { type: Schema.Types.ObjectId, default: null, index: true },
+    householdId: { type: Schema.Types.ObjectId, default: null, index: true },
+    memberId: { type: Schema.Types.ObjectId, default: null },
+    fromPhoneE164: { type: String, required: true, trim: true, index: true },
+    senderProfileName: { type: String, trim: true },
+    wamid: { type: String, required: true, unique: true },
+    contextWamid: { type: String, index: true, sparse: true },
+    channelPhoneNumberId: { type: String, required: true },
+    replyType: {
+      type: String,
+      enum: ['text', 'audio', 'reaction', 'other'],
+      required: true,
+    },
+    textBody: { type: String },
+    voiceMeta: {
+      isVoiceNote: { type: Boolean },
+      mimeType: { type: String },
+      noAudioDownloadEnforced: { type: Boolean, default: true },
+    },
+    whatsappOpenLink: { type: String, required: true },
+    needsWeddingTag: { type: Boolean, default: false, index: true },
+    isUnlinkedNumber: { type: Boolean, default: false, index: true },
+    reviewStatus: {
+      type: String,
+      enum: ['unreviewed', 'applied', 'dismissed'],
+      default: 'unreviewed',
+    },
+    appliedRsvpSnapshot: {
+      rsvpStatus: { type: String },
+      notes: { type: String },
+      appliedByUserId: { type: Schema.Types.ObjectId },
+      appliedAt: { type: Date },
+    },
+    receivedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+
+InboundReplySchema.index({ agencyId: 1, weddingId: 1, replyType: 1, reviewStatus: 1 });
+
+export default function getInboundReplyModel() {
+  return getWeddingModel<IInboundReply>('WeddingInboundReply', InboundReplySchema, 'inboundReplies');
+}

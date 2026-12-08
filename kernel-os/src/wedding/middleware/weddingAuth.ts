@@ -1,0 +1,243 @@
+import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
+import { hashWeddingSecret } from '../utils/cryptoUtils';
+import getGuestSessionModel from '../models/GuestSession';
+import getWeddingUserModel from '../models/WeddingUser';
+
+const WEDDING_JWT_SECRET =
+  process.env.WEDDING_JWT_SECRET ||
+  process.env.JWT_ACCESS_SECRET ||
+  'tharo_wedding_os_dev_jwt_secret_change_me';
+
+export const PLANNER_COOKIE_NAME = 'wed_planner_sid';
+export const HOST_COOKIE_NAME = 'wed_host_sid';
+
+export function getWeddingSessionCookieName(weddingId: string): string {
+  return `wed_sid_${String(weddingId)}`;
+}
+
+export interface WeddingUserJwtPayload {
+  userId: string;
+  agencyId: string;
+  role: 'planner' | 'host';
+  allowedWeddingIds: string[];
+  name: string;
+}
+
+export interface ScopedWeddingSessionContext {
+  sessionId: string;
+  weddingId: string;
+  agencyId: string;
+  role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER';
+  householdId?: string;
+  userId?: string;
+  crewPassId?: string;
+  allowedRoutes: string[];
+  deviceSessionId: string;
+}
+
+export type GuestSessionContext = ScopedWeddingSessionContext;
+
+declare global {
+  namespace Express {
+    interface Request {
+      weddingUser?: WeddingUserJwtPayload;
+      weddingGuestSession?: ScopedWeddingSessionContext | null;
+    }
+  }
+}
+
+export function signWeddingUserJwt(payload: WeddingUserJwtPayload): string {
+  return jwt.sign(payload, WEDDING_JWT_SECRET, { expiresIn: '14d' });
+}
+
+export function verifyWeddingUserJwt(token: string): WeddingUserJwtPayload {
+  return jwt.verify(token, WEDDING_JWT_SECRET) as WeddingUserJwtPayload;
+}
+
+export function buildFirstPartyCookieOptions(expiresAt: Date) {
+  const isProd = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax' as const,
+    expires: expiresAt,
+    path: '/',
+  };
+}
+
+function extractTokenFromCookieOrBearer(req: Request, cookieName: string): string | null {
+  const cookieVal = req.cookies?.[cookieName];
+  if (cookieVal && typeof cookieVal === 'string') return cookieVal;
+
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith('Bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return null;
+}
+
+/**
+ * Requires an authenticated Wedding Planner (`wed_planner_sid` or Bearer).
+ */
+export const requireWeddingPlanner = async (req: Request, res: Response, next: NextFunction) => {
+  const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
+  if (!token) {
+    return res.status(401).json({ error: 'Planner authentication required.' });
+  }
+
+  try {
+    const decoded = verifyWeddingUserJwt(token);
+    if (decoded.role !== 'planner') {
+      return res.status(403).json({ error: 'Planner role required.' });
+    }
+    const WeddingUser = getWeddingUserModel();
+    const user = await WeddingUser.findById(decoded.userId).select('_id agencyId role allowedWeddingIds name isActive').lean();
+    if (!user || !user.isActive) {
+      return res.status(401).json({ error: 'Planner account is inactive or missing.' });
+    }
+    req.weddingUser = {
+      userId: String(user._id),
+      agencyId: String(user.agencyId),
+      role: 'planner',
+      allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
+      name: user.name,
+    };
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired planner session.' });
+  }
+};
+
+/**
+ * Non-blocking Planner Demo Preview resolver:
+ * Allows a logged-in planner (`wed_planner_sid` or Bearer matching demo wedding's `agencyId`)
+ * to preview Demo Wedding portals while keeping public requests 404.
+ */
+export async function resolvePlannerSessionFromRequest(
+  req: Request
+): Promise<WeddingUserJwtPayload | null> {
+  const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
+  if (!token) return null;
+  try {
+    const decoded = verifyWeddingUserJwt(token);
+    if (decoded.role !== 'planner') return null;
+    const WeddingUser = getWeddingUserModel();
+    const user = await WeddingUser.findById(decoded.userId)
+      .select('_id agencyId role allowedWeddingIds name isActive')
+      .lean();
+    if (!user || !user.isActive) return null;
+    return {
+      userId: String(user._id),
+      agencyId: String(user.agencyId),
+      role: 'planner',
+      allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
+      name: user.name,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Requires an authenticated Host (`wed_host_sid` or `wed_sid_<weddingId>` with role HOST)
+ * OR an authenticated Planner viewing a wedding in their agency.
+ * Strictly checks `allowedWeddingIds` for Host users.
+ */
+export const requireWeddingHostOrPlanner = async (req: Request, res: Response, next: NextFunction) => {
+  const hostToken = extractTokenFromCookieOrBearer(req, HOST_COOKIE_NAME);
+  const plannerToken = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
+  const token = hostToken || plannerToken;
+
+  if (token) {
+    try {
+      const decoded = verifyWeddingUserJwt(token);
+      const WeddingUser = getWeddingUserModel();
+      const user = await WeddingUser.findById(decoded.userId)
+        .select('_id agencyId role allowedWeddingIds name isActive')
+        .lean();
+      if (user && user.isActive) {
+        req.weddingUser = {
+          userId: String(user._id),
+          agencyId: String(user.agencyId),
+          role: user.role,
+          allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
+          name: user.name,
+        };
+        return next();
+      }
+    } catch {
+      // fall through to wed_sid_<weddingId> check
+    }
+  }
+
+  // Fallback: support namespaced `wed_sid_<weddingId>` when authenticated as HOST via Unified Slug OTP
+  const paramWeddingId = req.params?.weddingId ? String(req.params.weddingId) : '';
+  if (paramWeddingId) {
+    const scopedSession = await resolveGuestSessionFromRequest(req, paramWeddingId);
+    if (scopedSession && (scopedSession.role === 'HOST' || scopedSession.role === 'PLANNER')) {
+      req.weddingUser = {
+        userId: scopedSession.userId || scopedSession.sessionId,
+        agencyId: scopedSession.agencyId,
+        role: scopedSession.role === 'PLANNER' ? 'planner' : 'host',
+        allowedWeddingIds: [paramWeddingId],
+        name: 'Host',
+      };
+      return next();
+    }
+  }
+
+  return res.status(401).json({ error: 'Host or Planner authentication required.' });
+};
+
+/**
+ * Checks whether the current `req.weddingUser` is permitted to access `weddingId` & `agencyId`.
+ */
+export function canUserAccessWedding(
+  user: WeddingUserJwtPayload,
+  weddingAgencyId: string,
+  weddingId: string
+): boolean {
+  if (user.agencyId !== String(weddingAgencyId)) return false;
+  if (user.role === 'planner') return true;
+  return user.allowedWeddingIds.includes(String(weddingId));
+}
+
+/**
+ * Resolves namespaced per-wedding `wed_sid_<weddingId>` HttpOnly session cookie.
+ */
+export async function resolveGuestSessionFromRequest(
+  req: Request,
+  expectedWeddingId: string,
+  expectedHouseholdId?: string
+): Promise<ScopedWeddingSessionContext | null> {
+  const cookieName = getWeddingSessionCookieName(expectedWeddingId);
+  const rawToken = req.cookies?.[cookieName];
+  if (!rawToken || typeof rawToken !== 'string') return null;
+
+  const tokenHash = hashWeddingSecret(rawToken, 'guest_session_v1');
+  const GuestSession = getGuestSessionModel();
+  const session = await GuestSession.findOne({
+    tokenHash,
+    weddingId: expectedWeddingId,
+    ...(expectedHouseholdId ? { householdId: expectedHouseholdId } : {}),
+    revokedAt: { $exists: false },
+    expiresAt: { $gt: new Date() },
+  }).lean();
+
+  if (!session) return null;
+
+  await GuestSession.updateOne({ _id: session._id }, { $set: { lastSeenAt: new Date() } }).catch(() => {});
+
+  return {
+    sessionId: String(session._id),
+    weddingId: String(session.weddingId),
+    agencyId: String(session.agencyId),
+    role: (session.role as ScopedWeddingSessionContext['role']) || 'GUEST',
+    householdId: session.householdId ? String(session.householdId) : undefined,
+    userId: session.userId ? String(session.userId) : undefined,
+    crewPassId: session.crewPassId ? String(session.crewPassId) : undefined,
+    allowedRoutes: session.allowedRoutes || [],
+    deviceSessionId: session.deviceSessionId,
+  };
+}

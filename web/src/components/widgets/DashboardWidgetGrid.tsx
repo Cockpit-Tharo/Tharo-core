@@ -141,7 +141,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     branchId,
     isMultiBranch,
     timeScope,
-    skipTelemetryFetch: Boolean(liveData && vertical === 'salon')
+    skipTelemetryFetch: Boolean(liveData && (vertical === 'salon' || vertical === 'wedding_os'))
   });
 
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
@@ -248,7 +248,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
           </button>
         </div>
       ) : (
-        <div className={`${styles.widgetBentoGrid} ${vertical === 'salon' ? styles.salonBentoGrid : ''}`}>
+        <div className={`${styles.widgetBentoGrid} ${(vertical === 'salon' || vertical === 'wedding_os') ? styles.salonBentoGrid : ''}`}>
           {renderUnits.map((unit) => {
             if (unit.type === 'stack') {
               const stackSize = unit.size || WIDGET_REGISTRY[unit.items[0]?.id]?.defaultSize || 'sm';

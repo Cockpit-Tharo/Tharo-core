@@ -1,0 +1,171 @@
+import crypto from 'node:crypto';
+import {
+  IWeddingMessagingAdapter,
+  MessagingSendFreeFormInput,
+  MessagingSendResult,
+  MessagingSendTemplateInput,
+  ParsedWebhookInboundEvent,
+} from '../interfaces';
+import { normalizeToE164 } from '../../utils/phoneUtils';
+
+export interface SimulatedSendRecord {
+  kind: 'template' | 'free_form';
+  toPhoneE164: string;
+  templateName?: string;
+  body: string;
+  wamid: string;
+  createdAt: Date;
+}
+
+/**
+ * MockMessagingAdapter: Used strictly for `isDemo: true` weddings and test/local dev runs.
+ * Guarantees zero external Meta API calls and zero paid WhatsApp charges.
+ */
+export class MockMessagingAdapter implements IWeddingMessagingAdapter {
+  readonly adapterName = 'mock_wedding_messaging';
+  public readonly sentLog: SimulatedSendRecord[] = [];
+
+  async sendTemplate(input: MessagingSendTemplateInput): Promise<MessagingSendResult> {
+    const wamid = `wamid.sim.${crypto.randomUUID()}`;
+    this.sentLog.push({
+      kind: 'template',
+      toPhoneE164: input.toPhoneE164,
+      templateName: input.templateName,
+      body: input.bodyParams.join(' | '),
+      wamid,
+      createdAt: new Date(),
+    });
+    return { success: true, wamid, simulated: true };
+  }
+
+  async sendFreeForm(input: MessagingSendFreeFormInput): Promise<MessagingSendResult> {
+    const wamid = `wamid.sim.${crypto.randomUUID()}`;
+    this.sentLog.push({
+      kind: 'free_form',
+      toPhoneE164: input.toPhoneE164,
+      body: input.text,
+      wamid,
+      createdAt: new Date(),
+    });
+    return { success: true, wamid, simulated: true };
+  }
+
+  parseWebhook(payload: any): ParsedWebhookInboundEvent[] {
+    return parseMetaWebhookEventsZeroAudioDownload(payload);
+  }
+}
+
+/**
+ * Shared deterministic Meta webhook parser enforcing ZERO audio binary download.
+ * Only extracts message type ('audio' | 'text'), voice flag, sender phone, context wamid, and timestamp.
+ */
+export function parseMetaWebhookEventsZeroAudioDownload(payload: any): ParsedWebhookInboundEvent[] {
+  const results: ParsedWebhookInboundEvent[] = [];
+  if (!payload || payload.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) {
+    return results;
+  }
+
+  for (const entry of payload.entry) {
+    for (const change of entry.changes || []) {
+      const isEchoField = change.field === 'smb_message_echoes';
+      if ((change.field !== 'messages' && !isEchoField) || !change.value) continue;
+      const val = change.value;
+      const phoneNumberId = String(val.metadata?.phone_number_id || '');
+      if (!phoneNumberId) continue;
+
+      if (Array.isArray(val.statuses)) {
+        for (const st of val.statuses) {
+          if (!st.id || !st.status) continue;
+          const mappedStatus =
+            st.status === 'sent' || st.status === 'delivered' || st.status === 'read' || st.status === 'failed'
+              ? st.status
+              : undefined;
+          if (!mappedStatus) continue;
+          results.push({
+            kind: 'status',
+            phoneNumberId,
+            wamid: String(st.id),
+            status: mappedStatus,
+            errorReason: st.errors?.[0]?.message || st.errors?.[0]?.title,
+            timestamp: st.timestamp ? new Date(Number(st.timestamp) * 1000) : new Date(),
+          });
+        }
+      }
+
+      const rawMessages = [
+        ...(Array.isArray(val.messages) ? val.messages : []),
+        ...(Array.isArray(val.message_echoes) ? val.message_echoes : []),
+      ];
+      if (rawMessages.length > 0) {
+        for (const msg of rawMessages) {
+          if (!msg.id) continue;
+          const isEcho = Boolean(isEchoField || (msg as any).is_echo);
+          const rawRecipient = String((msg as any).to || (msg as any).recipient_id || '');
+          const toPhoneE164 = rawRecipient
+            ? normalizeToE164(rawRecipient, 'IN') || `+${rawRecipient.replace(/[^0-9]/g, '')}`
+            : undefined;
+          const fromE164 = normalizeToE164(String(msg.from || ''), 'IN') || `+${String(msg.from || '').replace(/[^0-9]/g, '')}`;
+          const profileName = val.contacts?.[0]?.profile?.name || msg.profile?.name;
+          let messageType: 'text' | 'audio' | 'reaction' | 'other' = 'other';
+          let textBody: string | undefined;
+          let isVoiceNote = false;
+          let audioMimeType: string | undefined;
+
+          if (msg.type === 'text') {
+            messageType = 'text';
+            textBody = String(msg.text?.body || '');
+          } else if (msg.type === 'button') {
+            messageType = 'text';
+            textBody = String(msg.button?.text || msg.button?.payload || '');
+          } else if (msg.type === 'interactive') {
+            messageType = 'text';
+            textBody = String(
+              msg.interactive?.button_reply?.title ||
+                msg.interactive?.list_reply?.title ||
+                ''
+            );
+          } else if (msg.type === 'audio') {
+            // STRICT ZERO-AUDIO-DOWNLOAD: We NEVER read or fetch msg.audio.id or Meta CDN media URLs.
+            messageType = 'audio';
+            isVoiceNote = Boolean(msg.audio?.voice !== false);
+            audioMimeType = msg.audio?.mime_type ? String(msg.audio.mime_type) : undefined;
+          } else if (msg.type === 'reaction') {
+            messageType = 'reaction';
+            textBody = String(msg.reaction?.emoji || '');
+          }
+
+          if (isEcho) {
+            if (!toPhoneE164) continue;
+            results.push({
+              kind: 'echo',
+              phoneNumberId,
+              wamid: String(msg.id),
+              fromPhoneE164: fromE164,
+              toPhoneE164,
+              messageType,
+              textBody: textBody || (messageType === 'audio' ? '[WhatsApp Business App Voice Note]' : '[WhatsApp Business App Message]'),
+              timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
+            });
+            continue;
+          }
+
+          results.push({
+            kind: 'message',
+            phoneNumberId,
+            wamid: String(msg.id),
+            fromPhoneE164: fromE164,
+            profileName: profileName ? String(profileName) : undefined,
+            contextWamid: msg.context?.id ? String(msg.context.id) : undefined,
+            messageType,
+            textBody,
+            isVoiceNote,
+            audioMimeType,
+            timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
+          });
+        }
+      }
+    }
+  }
+
+  return results;
+}

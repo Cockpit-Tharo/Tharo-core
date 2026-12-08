@@ -100,6 +100,13 @@ function getChannelVisuals(
       Icon: Sparkles,
     };
   }
+  if (sourceApp === 'wedding_os') {
+    return {
+      displayName: 'Event Planner OS',
+      solidSquircleClass: 'bg-emerald-600 text-white shadow-[0_2px_6px_rgba(5,150,105,0.28)]',
+      Icon: Sparkles,
+    };
+  }
   if (sourceApp === 'salon_inventory') {
     return {
       displayName: 'Salon System · Inventory',

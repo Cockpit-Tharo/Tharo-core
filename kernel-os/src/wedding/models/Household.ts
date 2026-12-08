@@ -1,0 +1,259 @@
+import crypto from 'node:crypto';
+import { Schema, Document, Types } from 'mongoose';
+import { getWeddingModel } from '../db/weddingConnection';
+
+export function generateFamilyInviteCode(householdName?: string): string {
+  const cleanWord = String(householdName || 'FAMILY')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 6) || 'FAMILY';
+  const num = crypto.randomInt(100, 999);
+  return `${cleanWord}-${num}`;
+}
+
+export function generateMomentsViewerCode(householdName?: string): string {
+  const cleanWord = String(householdName || 'GUEST')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 4) || 'VIEW';
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `BTS-${cleanWord}-${suffix}`;
+}
+
+export type HouseholdSide = 'bride' | 'groom' | 'both' | 'vip';
+export type VipTier = 'standard' | 'vip' | 'vvip';
+export type HouseholdInviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
+export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'declined' | 'partial';
+export type RsvpSource = 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
+
+export interface IMemberCeremonyRsvp {
+  ceremonyId: Types.ObjectId;
+  status: 'pending' | 'attending' | 'declined';
+}
+
+export interface ITravelLeg {
+  _id: Types.ObjectId;
+  direction: 'arrival' | 'departure';
+  mode: 'flight' | 'train' | 'road';
+  carrierCode?: string;
+  arrivalTime?: Date;
+  originCity?: string;
+  terminalOrStation?: string;
+  ticketStorageKey?: string;
+  batchId?: Types.ObjectId | null;
+  pickupStatus: 'pending' | 'picked_up' | 'dropped';
+}
+
+export interface IHouseholdMember {
+  _id: Types.ObjectId;
+  fullName: string;
+  salutation: string;
+  phoneE164?: string;
+  email?: string;
+  ageGroup: 'adult' | 'child' | 'elder';
+  joinSource?: 'planner_import' | 'invite_code' | 'manual';
+  invitedCeremonyIds: Types.ObjectId[];
+  ceremonyRsvps: IMemberCeremonyRsvp[];
+  dietaryTags: string[];
+  accessibilityTags: string[];
+  beverageChoice?: string;
+  rsvpAnswers?: Record<string, string | boolean>;
+  idDocKey?: string;
+  idDocUploadedAt?: Date;
+  travelLegs: ITravelLeg[];
+}
+
+export interface IHousehold extends Document {
+  agencyId: Types.ObjectId;
+  weddingId: Types.ObjectId;
+  householdName: string;
+  salutation: string;
+  accessToken: string;
+  familyInviteCode: string;
+  momentsViewerCode?: string;
+  inviteTierId?: string;
+  inviteScope: HouseholdInviteScope;
+  customGreetingSuffix?: string;
+  invitedSeatCap: number;
+  maxMembersCap: number;
+  side: HouseholdSide;
+  vipTier: VipTier;
+  primaryPhoneE164: string;
+  primaryEmail?: string;
+  preferredLocale?: string;
+  inviteStatus: 'pending' | 'sent' | 'opened';
+  inviteSentAt?: Date;
+  rsvpStatus: HouseholdRsvpStatus;
+  rsvpSource: RsvpSource;
+  declineBlessingNote?: string;
+  replyChannels: Array<'audio' | 'text'>;
+  latestReplyType?: 'audio' | 'text';
+  hasUnreviewedReply: boolean;
+  lastInboundAt?: Date;
+  elderlyFlag: boolean;
+  accessibilityNeeds: string[];
+  roomIds: Types.ObjectId[];
+  customTags: string[];
+  members: IHouseholdMember[];
+  internalNotes?: string;
+  chatDeskTag?: string;
+  chatResolved?: boolean;
+  internalChatNotes?: Array<{
+    _id: Types.ObjectId;
+    text: string;
+    authorName?: string;
+    createdAt: Date;
+  }>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const TravelLegSchema = new Schema<ITravelLeg>(
+  {
+    direction: { type: String, enum: ['arrival', 'departure'], default: 'arrival' },
+    mode: { type: String, enum: ['flight', 'train', 'road'], default: 'flight' },
+    carrierCode: { type: String, trim: true },
+    arrivalTime: { type: Date },
+    originCity: { type: String, trim: true },
+    terminalOrStation: { type: String, trim: true },
+    ticketStorageKey: { type: String },
+    batchId: { type: Schema.Types.ObjectId, default: null },
+    pickupStatus: { type: String, enum: ['pending', 'picked_up', 'dropped'], default: 'pending' },
+  },
+  { _id: true }
+);
+
+const HouseholdMemberSchema = new Schema<IHouseholdMember>(
+  {
+    fullName: { type: String, required: true, trim: true },
+    salutation: { type: String, default: 'Ji', trim: true },
+    phoneE164: { type: String, trim: true },
+    email: { type: String, trim: true, lowercase: true },
+    ageGroup: { type: String, enum: ['adult', 'child', 'elder'], default: 'adult' },
+    joinSource: {
+      type: String,
+      enum: ['planner_import', 'invite_code', 'manual'],
+      default: 'planner_import',
+    },
+    invitedCeremonyIds: { type: [Schema.Types.ObjectId], default: [] },
+    ceremonyRsvps: [
+      {
+        _id: false,
+        ceremonyId: { type: Schema.Types.ObjectId, required: true },
+        status: { type: String, enum: ['pending', 'attending', 'declined'], default: 'pending' },
+      },
+    ],
+    dietaryTags: { type: [String], default: [] },
+    accessibilityTags: { type: [String], default: [] },
+    beverageChoice: { type: String, trim: true },
+    rsvpAnswers: { type: Schema.Types.Mixed, default: {} },
+    idDocKey: { type: String },
+    idDocUploadedAt: { type: Date },
+    travelLegs: { type: [TravelLegSchema], default: [] },
+  },
+  { _id: true }
+);
+
+const HouseholdSchema = new Schema<IHousehold>(
+  {
+    agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
+    weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
+    householdName: { type: String, required: true, trim: true },
+    salutation: { type: String, default: 'Dear', trim: true },
+    accessToken: { type: String, required: true, trim: true },
+    familyInviteCode: {
+      type: String,
+      required: true,
+      uppercase: true,
+      trim: true,
+      default: function (this: any) {
+        return generateFamilyInviteCode(this?.householdName);
+      },
+    },
+    momentsViewerCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      default: function (this: any) {
+        return generateMomentsViewerCode(this?.householdName);
+      },
+    },
+    inviteTierId: { type: String, trim: true },
+    inviteScope: {
+      type: String,
+      enum: ['individual', 'couple', 'sahparivar', 'named_only'],
+      default: 'sahparivar',
+    },
+    customGreetingSuffix: { type: String, trim: true },
+    invitedSeatCap: { type: Number, default: 6, min: 1, max: 30 },
+    maxMembersCap: { type: Number, default: 6, min: 1, max: 30 },
+    side: { type: String, enum: ['bride', 'groom', 'both', 'vip'], default: 'bride' },
+    vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
+    primaryPhoneE164: { type: String, required: true, trim: true },
+    primaryEmail: { type: String, trim: true, lowercase: true },
+    preferredLocale: { type: String },
+    inviteStatus: { type: String, enum: ['pending', 'sent', 'opened'], default: 'pending' },
+    inviteSentAt: { type: Date },
+    rsvpStatus: {
+      type: String,
+      enum: ['pending', 'confirmed', 'declined', 'partial'],
+      default: 'pending',
+    },
+    rsvpSource: {
+      type: String,
+      enum: ['portal', 'whatsapp_audio', 'whatsapp_text', 'manual'],
+      default: 'portal',
+    },
+    declineBlessingNote: { type: String, trim: true },
+    replyChannels: { type: [String], enum: ['audio', 'text'], default: [] },
+    latestReplyType: { type: String, enum: ['audio', 'text'] },
+    hasUnreviewedReply: { type: Boolean, default: false },
+    lastInboundAt: { type: Date },
+    elderlyFlag: { type: Boolean, default: false },
+    accessibilityNeeds: { type: [String], default: [] },
+    roomIds: { type: [Schema.Types.ObjectId], default: [] },
+    customTags: { type: [String], default: [] },
+    members: { type: [HouseholdMemberSchema], default: [] },
+    internalNotes: { type: String },
+    chatDeskTag: { type: String, trim: true },
+    chatResolved: { type: Boolean, default: false },
+    internalChatNotes: [
+      {
+        _id: { type: Schema.Types.ObjectId, auto: true },
+        text: { type: String, required: true },
+        authorName: { type: String, trim: true },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+  },
+  { timestamps: true }
+);
+
+HouseholdSchema.pre('validate', function (next) {
+  const capRaw = this.invitedSeatCap ?? this.maxMembersCap ?? 6;
+  let clamped = Math.max(1, Math.min(30, Number(capRaw) || 6));
+  if (this.inviteScope === 'individual') clamped = 1;
+  else if (this.inviteScope === 'couple') clamped = 2;
+  else if (this.inviteScope === 'named_only' && Array.isArray(this.members) && this.members.length > 0) {
+    clamped = Math.max(1, this.members.length);
+  }
+  this.invitedSeatCap = clamped;
+  this.maxMembersCap = clamped;
+  if (!this.momentsViewerCode) {
+    this.momentsViewerCode = generateMomentsViewerCode(this.householdName);
+  }
+  next();
+});
+
+HouseholdSchema.index({ weddingId: 1, accessToken: 1 }, { unique: true });
+HouseholdSchema.index({ weddingId: 1, familyInviteCode: 1 }, { unique: true });
+HouseholdSchema.index({ weddingId: 1, momentsViewerCode: 1 }, { unique: true, sparse: true });
+HouseholdSchema.index({ accessToken: 1 });
+HouseholdSchema.index({ agencyId: 1, weddingId: 1, rsvpStatus: 1 });
+HouseholdSchema.index({ weddingId: 1, primaryPhoneE164: 1 });
+HouseholdSchema.index({ weddingId: 1, 'members.phoneE164': 1 });
+HouseholdSchema.index({ weddingId: 1, hasUnreviewedReply: 1, replyChannels: 1 });
+
+export default function getHouseholdModel() {
+  return getWeddingModel<IHousehold>('WeddingHousehold', HouseholdSchema, 'households');
+}

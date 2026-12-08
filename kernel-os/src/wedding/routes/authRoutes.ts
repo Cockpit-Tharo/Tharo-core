@@ -1,0 +1,93 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  devBootstrapPlannerSession,
+  requestWeddingOtp,
+  verifyPlannerOrHostOtp,
+} from '../services/authService';
+import {
+  PLANNER_COOKIE_NAME,
+  HOST_COOKIE_NAME,
+  buildFirstPartyCookieOptions,
+  requireWeddingHostOrPlanner,
+} from '../middleware/weddingAuth';
+
+const router = Router();
+
+const RequestOtpSchema = z.object({
+  purpose: z.enum(['planner_auth', 'host_auth', 'guest_rsvp', 'guest_lookup']),
+  identifier: z.string().min(3),
+  identifierType: z.enum(['phone', 'email']),
+  weddingId: z.string().optional(),
+  householdId: z.string().optional(),
+});
+
+router.post('/otp/request', async (req: Request, res: Response) => {
+  const parsed = RequestOtpSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  }
+  try {
+    const result = await requestWeddingOtp(parsed.data);
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message || 'Failed to send OTP.' });
+  }
+});
+
+const VerifyUserOtpSchema = z.object({
+  role: z.enum(['planner', 'host']),
+  challengeId: z.string().min(6),
+  code: z.string().length(6),
+  agencyName: z.string().optional(),
+  name: z.string().optional(),
+});
+
+router.post('/otp/verify', async (req: Request, res: Response) => {
+  const parsed = VerifyUserOtpSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  }
+
+  try {
+    const result = await verifyPlannerOrHostOtp(parsed.data);
+    const cookieName = parsed.data.role === 'planner' ? PLANNER_COOKIE_NAME : HOST_COOKIE_NAME;
+    res.cookie(cookieName, result.token, buildFirstPartyCookieOptions(result.expiresAt));
+    return res.json({ user: result.user, token: result.token });
+  } catch (err: any) {
+    return res.status(err.status || 401).json({ error: err.message || 'OTP verification failed.' });
+  }
+});
+
+router.post('/logout', (_req: Request, res: Response) => {
+  res.clearCookie(PLANNER_COOKIE_NAME, { path: '/' });
+  res.clearCookie(HOST_COOKIE_NAME, { path: '/' });
+  return res.json({ success: true });
+});
+
+router.get('/me', requireWeddingHostOrPlanner, (req: Request, res: Response) => {
+  return res.json({ user: req.weddingUser });
+});
+
+/**
+ * Local-Development-Only Planner Auto-Bootstrap (`POST /api/wedding/auth/dev-bootstrap`):
+ * Strictly returns 403 in production. Used by Tharo Core's bottom-left Settings OS switcher in dev mode.
+ */
+router.post('/dev-bootstrap', async (_req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'Dev bootstrap is disabled in production.' });
+  }
+  try {
+    const result = await devBootstrapPlannerSession();
+    res.cookie(PLANNER_COOKIE_NAME, result.token, buildFirstPartyCookieOptions(result.expiresAt));
+    return res.json({
+      user: result.user,
+      demoWeddingSlug: result.demoWeddingSlug,
+      demoWeddingId: result.demoWeddingId,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message || 'Dev bootstrap failed.' });
+  }
+});
+
+export default router;

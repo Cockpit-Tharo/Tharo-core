@@ -1,0 +1,513 @@
+import type {
+  IDietaryOptionConfig,
+  IHospQuestionConfig,
+  IInviteTierConfig,
+  IWeddingRsvpConfig,
+} from '../models/Wedding';
+
+export type RsvpSuggestionPresetKey =
+  | 'jain_strict'
+  | 'pure_veg_marwari_gujarati'
+  | 'north_indian_fusion'
+  | 'muslim_nikah'
+  | 'south_indian_coastal'
+  | 'christian_grace'
+  | 'custom_blank';
+
+export interface RsvpSuggestionPresetInfo {
+  presetKey: RsvpSuggestionPresetKey;
+  label: string;
+  subtitle: string;
+  rsvpConfig: IWeddingRsvpConfig;
+  tierTemplates: Array<{
+    key: string;
+    label: string;
+    description: string;
+    ceremonyMatchMode: 'all' | 'main' | 'wedding_reception' | 'reception_only';
+    defaultInviteScope: 'individual' | 'couple' | 'sahparivar' | 'named_only';
+    defaultSeatCap: number;
+    vipTier: 'standard' | 'vip' | 'vvip';
+    questionVisibility: {
+      showStayNeeded: boolean;
+      showTravelArrival: boolean;
+      showAccessibility: boolean;
+    };
+  }>;
+}
+
+const DEFAULT_HOSPITALITY_QUESTIONS: IHospQuestionConfig[] = [
+  {
+    key: 'allergy_note',
+    label: 'Food Allergies / Medical Note',
+    type: 'text',
+    required: false,
+    enabled: true,
+    pageGroup: 'dietary',
+    sortOrder: 1,
+  },
+  {
+    key: 'stay_needed',
+    label: 'Hotel / Accommodation Needed',
+    type: 'boolean',
+    required: false,
+    enabled: true,
+    pageGroup: 'travel_stay',
+    sortOrder: 2,
+  },
+  {
+    key: 'arrival_travel',
+    label: 'Flight / Train Arrival Details',
+    type: 'text',
+    required: false,
+    enabled: true,
+    pageGroup: 'travel_stay',
+    sortOrder: 3,
+  },
+  {
+    key: 'wheelchair_assist',
+    label: 'Elder / Wheelchair Mobility Support',
+    type: 'boolean',
+    required: false,
+    enabled: true,
+    pageGroup: 'travel_stay',
+    sortOrder: 4,
+  },
+  {
+    key: 'high_chair',
+    label: 'Baby High Chair Needed',
+    type: 'boolean',
+    required: false,
+    enabled: false,
+    pageGroup: 'travel_stay',
+    sortOrder: 5,
+  },
+];
+
+const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
+  {
+    key: 'tier_close_family',
+    label: 'Close Family & VIP — All Ceremonies',
+    description: 'Full sahparivar access across Haldi, Mehendi, Sangeet, Wedding & Reception with stay & pickup.',
+    ceremonyMatchMode: 'all',
+    defaultInviteScope: 'sahparivar',
+    defaultSeatCap: 5,
+    vipTier: 'vip',
+    questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
+  },
+  {
+    key: 'tier_main_celebrations',
+    label: 'Main Celebrations — Sangeet + Wedding + Reception',
+    description: 'Core celebration events for extended relatives and outstation friends.',
+    ceremonyMatchMode: 'main',
+    defaultInviteScope: 'sahparivar',
+    defaultSeatCap: 4,
+    vipTier: 'standard',
+    questionVisibility: { showStayNeeded: true, showTravelArrival: true, showAccessibility: true },
+  },
+  {
+    key: 'tier_wedding_reception',
+    label: 'Wedding & Reception Only',
+    description: 'Main ceremony & banquet reception invitation for couple or family circles.',
+    ceremonyMatchMode: 'wedding_reception',
+    defaultInviteScope: 'couple',
+    defaultSeatCap: 2,
+    vipTier: 'standard',
+    questionVisibility: { showStayNeeded: false, showTravelArrival: false, showAccessibility: true },
+  },
+  {
+    key: 'tier_reception_only',
+    label: 'Local Reception Only',
+    description: 'Reception evening pass — hides hotel stay and airport pickup forms automatically.',
+    ceremonyMatchMode: 'reception_only',
+    defaultInviteScope: 'individual',
+    defaultSeatCap: 1,
+    vipTier: 'standard',
+    questionVisibility: { showStayNeeded: false, showTravelArrival: false, showAccessibility: false },
+  },
+];
+
+function cloneQuestions(overrides?: Partial<Record<string, boolean>>): IHospQuestionConfig[] {
+  return DEFAULT_HOSPITALITY_QUESTIONS.map((q) => ({
+    ...q,
+    enabled: overrides && q.key in overrides ? Boolean(overrides[q.key]) : q.enabled,
+  }));
+}
+
+export const RSVP_SUGGESTION_PRESETS: Record<RsvpSuggestionPresetKey, RsvpSuggestionPresetInfo> = {
+  jain_strict: {
+    presetKey: 'jain_strict',
+    label: 'Jain Celebration (Sattvic & Chauvihar)',
+    subtitle: 'Strictly pure-veg dry celebration with Jain & Pre-Sunset Chauvihar kitchen rollup.',
+    rsvpConfig: {
+      presetSource: 'jain_strict',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'jain', label: 'Jain (No Onion/Garlic/Roots)', description: 'Prepared separately without root vegetables', enabled: true, sortOrder: 1 },
+        { key: 'jain_chauvihar', label: 'Jain Chauvihar (Pre-Sunset Meal)', description: 'Served before sunset daily', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
+        { key: 'regular_veg', label: 'Regular Pure Veg', enabled: true, sortOrder: 3 },
+        { key: 'kids_meal', label: 'Kids Mild Veg', enabled: true, sortOrder: 4 },
+      ],
+      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+  pure_veg_marwari_gujarati: {
+    presetKey: 'pure_veg_marwari_gujarati',
+    label: 'Pure Veg Heritage (Marwari / Gujarati / Swaminarayan)',
+    subtitle: 'Zero Non-Veg or Bar references — Swaminarayan, Jain & Regular Veg profiles.',
+    rsvpConfig: {
+      presetSource: 'pure_veg_marwari_gujarati',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'regular_veg', label: 'Regular Veg', enabled: true, sortOrder: 1 },
+        { key: 'jain', label: 'Jain (No Onion/Garlic/Roots)', enabled: true, sortOrder: 2 },
+        { key: 'swaminarayan', label: 'Swaminarayan / No Onion-Garlic', enabled: true, sortOrder: 3 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      ],
+      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+  north_indian_fusion: {
+    presetKey: 'north_indian_fusion',
+    label: 'North Indian & Modern Fusion',
+    subtitle: 'Veg, Non-Veg, Jain & Kids meal profiles + ceremony-aware Cocktail/Bar options.',
+    rsvpConfig: {
+      presetSource: 'north_indian_fusion',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 1 },
+        { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 2 },
+        { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, sortOrder: 3 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      ],
+      beverageConfig: {
+        enabled: true,
+        label: 'Cocktail & Bar Preference',
+        options: [
+          { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
+          { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
+          { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
+        ],
+      },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+  muslim_nikah: {
+    presetKey: 'muslim_nikah',
+    label: 'Nikah & Walima Dawat',
+    subtitle: 'Halal Non-Veg, Pure Vegetarian & Dry celebration defaults.',
+    rsvpConfig: {
+      presetSource: 'muslim_nikah',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'halal_non_veg', label: 'Halal Non-Veg', enabled: true, isNonVeg: true, sortOrder: 1 },
+        { key: 'pure_veg', label: 'Pure Vegetarian', enabled: true, sortOrder: 2 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+      ],
+      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+  south_indian_coastal: {
+    presetKey: 'south_indian_coastal',
+    label: 'South Indian & Coastal Feast',
+    subtitle: 'Traditional Sattvic Sadya Veg, Non-Veg, Seafood & Eggetarian with optional Reception bar.',
+    rsvpConfig: {
+      presetSource: 'south_indian_coastal',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'sattvic_veg', label: 'Traditional Sattvic Veg', enabled: true, sortOrder: 1 },
+        { key: 'non_vegetarian', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 2 },
+        { key: 'seafood', label: 'Coastal Seafood', enabled: true, isNonVeg: true, sortOrder: 3 },
+        { key: 'eggetarian', label: 'Eggetarian', enabled: true, isNonVeg: true, sortOrder: 4 },
+      ],
+      beverageConfig: {
+        enabled: true,
+        label: 'Reception Beverage Choice',
+        options: [
+          { key: 'mocktails', label: 'Mocktails / Filter Coffee', enabled: true },
+          { key: 'wine_beer', label: 'Beer & Wine (Reception)', enabled: true },
+        ],
+      },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+  christian_grace: {
+    presetKey: 'christian_grace',
+    label: 'Chapel Vows & Coastal Reception',
+    subtitle: 'Non-Veg, Vegetarian, Vegan/Dairy-Free & Reception Toast Bar.',
+    rsvpConfig: {
+      presetSource: 'christian_grace',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 1 },
+        { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 2 },
+        { key: 'vegan_gf', label: 'Vegan / Dairy-Free', enabled: true, sortOrder: 3 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      ],
+      beverageConfig: {
+        enabled: true,
+        label: 'Reception Toast & Bar',
+        options: [
+          { key: 'non_alcoholic', label: 'Mocktails & Zero-Proof', enabled: true },
+          { key: 'wine_champagne', label: 'Wine & Champagne', enabled: true },
+          { key: 'cocktails', label: 'Full Cocktail Bar', enabled: true },
+        ],
+      },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+  custom_blank: {
+    presetKey: 'custom_blank',
+    label: 'Custom Planner Setup (Start Simple)',
+    subtitle: 'Editable Veg / Non-Veg / Jain starter chips — configure every rule from scratch.',
+    rsvpConfig: {
+      presetSource: 'custom_blank',
+      rsvpDeadline: null,
+      dietaryOptions: [
+        { key: 'vegetarian', label: 'Vegetarian', enabled: true, sortOrder: 1 },
+        { key: 'jain', label: 'Jain', enabled: true, sortOrder: 2 },
+        { key: 'non_vegetarian', label: 'Non-Vegetarian', enabled: true, isNonVeg: true, sortOrder: 3 },
+      ],
+      beverageConfig: { enabled: false, label: 'Beverage Preference', options: [] },
+      questions: cloneQuestions(),
+      allowMomentsViewerSharing: false,
+      momentsViewerCapPerHousehold: 10,
+      allowDeclinedGuestMomentsAccess: true,
+    },
+    tierTemplates: DEFAULT_TIER_TEMPLATES,
+  },
+};
+
+export function inferSuggestedPresetFromTonePack(tonePackKey?: string): RsvpSuggestionPresetKey {
+  const k = String(tonePackKey || '').toLowerCase();
+  if (k.includes('jain')) return 'jain_strict';
+  if (k.includes('gujarati') || k.includes('marwadi') || k.includes('marwari') || k.includes('swaminarayan')) {
+    return 'pure_veg_marwari_gujarati';
+  }
+  if (k.includes('nikah') || k.includes('muslim') || k.includes('walima')) return 'muslim_nikah';
+  if (k.includes('south') || k.includes('tamil') || k.includes('telugu') || k.includes('malayali') || k.includes('konkani')) {
+    return 'south_indian_coastal';
+  }
+  if (k.includes('christian') || k.includes('catholic') || k.includes('goan')) return 'christian_grace';
+  if (k.includes('punjabi') || k.includes('anand') || k.includes('royal') || k.includes('modern')) {
+    return 'north_indian_fusion';
+  }
+  return 'custom_blank';
+}
+
+export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig {
+  const key = inferSuggestedPresetFromTonePack(tonePackKey);
+  const src = RSVP_SUGGESTION_PRESETS[key].rsvpConfig;
+  return {
+    presetSource: src.presetSource,
+    rsvpDeadline: src.rsvpDeadline ?? null,
+    dietaryOptions: src.dietaryOptions.map((d) => ({ ...d })),
+    beverageConfig: {
+      enabled: src.beverageConfig.enabled,
+      label: src.beverageConfig.label,
+      options: src.beverageConfig.options.map((o) => ({ ...o })),
+    },
+    questions: src.questions.map((q) => ({ ...q })),
+    allowMomentsViewerSharing: src.allowMomentsViewerSharing,
+    momentsViewerCapPerHousehold: src.momentsViewerCapPerHousehold,
+    allowDeclinedGuestMomentsAccess: src.allowDeclinedGuestMomentsAccess,
+    prepReminderEnabled: src.prepReminderEnabled !== undefined ? Boolean(src.prepReminderEnabled) : true,
+    prepReminderLeadMinutes:
+      src.prepReminderLeadMinutes !== undefined ? Math.max(15, Math.min(360, Number(src.prepReminderLeadMinutes))) : 120,
+    gate3TravelFilterEnabled:
+      src.gate3TravelFilterEnabled !== undefined ? Boolean(src.gate3TravelFilterEnabled) : true,
+    transitBufferMinutes:
+      src.transitBufferMinutes !== undefined ? Math.max(0, Math.min(360, Number(src.transitBufferMinutes))) : 45,
+    minAttendanceWindowMinutes:
+      src.minAttendanceWindowMinutes !== undefined ? Math.max(0, Math.min(180, Number(src.minAttendanceWindowMinutes))) : 60,
+  };
+}
+
+export function buildStarterInviteTiersFromCeremonies(
+  ceremonies: Array<{ _id: any; title?: string; phaseKey?: string }>
+): IInviteTierConfig[] {
+  const allIds = ceremonies.map((c) => c._id);
+  const mainIds = ceremonies
+    .filter((c) => ['sangeet', 'pheras', 'reception', 'mehendi'].includes(String(c.phaseKey)))
+    .map((c) => c._id);
+  const weddingRecIds = ceremonies
+    .filter((c) => ['pheras', 'reception'].includes(String(c.phaseKey)))
+    .map((c) => c._id);
+  const receptionIds = ceremonies
+    .filter((c) => String(c.phaseKey) === 'reception')
+    .map((c) => c._id);
+
+  return DEFAULT_TIER_TEMPLATES.map((tpl, idx) => {
+    const matched =
+      tpl.ceremonyMatchMode === 'all'
+        ? allIds
+        : tpl.ceremonyMatchMode === 'main'
+        ? mainIds.length > 0
+          ? mainIds
+          : allIds
+        : tpl.ceremonyMatchMode === 'wedding_reception'
+        ? weddingRecIds.length > 0
+          ? weddingRecIds
+          : allIds
+        : receptionIds.length > 0
+        ? receptionIds
+        : allIds.slice(-1);
+
+    return {
+      tierId: tpl.key,
+      label: tpl.label,
+      description: tpl.description,
+      ceremonyIds: matched,
+      defaultInviteScope: tpl.defaultInviteScope,
+      defaultSeatCap: tpl.defaultSeatCap,
+      vipTier: tpl.vipTier,
+      questionVisibility: { ...tpl.questionVisibility },
+      sortOrder: idx + 1,
+    };
+  });
+}
+
+export function resolveEffectiveRsvpConfigForWedding(wedding: {
+  rsvpConfig?: Partial<IWeddingRsvpConfig> | null;
+  tonePackKey?: string;
+}): IWeddingRsvpConfig {
+  const fallback = buildDefaultRsvpConfig(wedding?.tonePackKey);
+  const cfg = wedding?.rsvpConfig;
+  if (!cfg) return fallback;
+  return {
+    presetSource: cfg.presetSource || fallback.presetSource,
+    rsvpDeadline: cfg.rsvpDeadline ?? null,
+    dietaryOptions:
+      Array.isArray(cfg.dietaryOptions) && cfg.dietaryOptions.length > 0
+        ? cfg.dietaryOptions
+        : fallback.dietaryOptions,
+    beverageConfig: cfg.beverageConfig
+      ? {
+          enabled: Boolean(cfg.beverageConfig.enabled),
+          label: cfg.beverageConfig.label || 'Beverage Preference',
+          options: Array.isArray(cfg.beverageConfig.options) ? cfg.beverageConfig.options : [],
+        }
+      : fallback.beverageConfig,
+    questions:
+      Array.isArray(cfg.questions) && cfg.questions.length > 0 ? cfg.questions : fallback.questions,
+    allowMomentsViewerSharing: Boolean(cfg.allowMomentsViewerSharing),
+    momentsViewerCapPerHousehold: Number(cfg.momentsViewerCapPerHousehold || 10),
+    allowDeclinedGuestMomentsAccess:
+      cfg.allowDeclinedGuestMomentsAccess !== undefined
+        ? Boolean(cfg.allowDeclinedGuestMomentsAccess)
+        : true,
+    prepReminderEnabled:
+      cfg.prepReminderEnabled !== undefined
+        ? Boolean(cfg.prepReminderEnabled)
+        : fallback.prepReminderEnabled !== false,
+    prepReminderLeadMinutes:
+      cfg.prepReminderLeadMinutes !== undefined && Number.isFinite(Number(cfg.prepReminderLeadMinutes))
+        ? Math.max(15, Math.min(360, Number(cfg.prepReminderLeadMinutes)))
+        : (fallback.prepReminderLeadMinutes ?? 120),
+    gate3TravelFilterEnabled:
+      cfg.gate3TravelFilterEnabled !== undefined
+        ? Boolean(cfg.gate3TravelFilterEnabled)
+        : fallback.gate3TravelFilterEnabled !== false,
+    transitBufferMinutes:
+      cfg.transitBufferMinutes !== undefined && Number.isFinite(Number(cfg.transitBufferMinutes))
+        ? Math.max(0, Math.min(360, Number(cfg.transitBufferMinutes)))
+        : (fallback.transitBufferMinutes ?? 45),
+    minAttendanceWindowMinutes:
+      cfg.minAttendanceWindowMinutes !== undefined && Number.isFinite(Number(cfg.minAttendanceWindowMinutes))
+        ? Math.max(0, Math.min(180, Number(cfg.minAttendanceWindowMinutes)))
+        : (fallback.minAttendanceWindowMinutes ?? 60),
+  };
+}
+
+export type DietaryBadgeCatalog = IDietaryOptionConfig[];
+
+export interface IContingencySuggestionPreset {
+  presetKey: string;
+  label: string;
+  category: 'weather' | 'heat' | 'curfew' | 'timing' | 'overflow' | 'vip' | 'custom';
+  suggestedVenueSuffix?: string;
+  suggestedDelayMinutes: number;
+  guestNoticeTemplate: string;
+}
+
+export const CONTINGENCY_SUGGESTION_PRESETS: IContingencySuggestionPreset[] = [
+  {
+    presetKey: 'weather_indoor',
+    label: 'Weather / Monsoon Indoor Shift',
+    category: 'weather',
+    suggestedVenueSuffix: 'Crystal Ballroom (Indoor)',
+    suggestedDelayMinutes: 0,
+    guestNoticeTemplate:
+      'For everyone’s comfort due to weather, {{ceremony_title}} has moved indoors to {{venue}}. Same warmth, updated hall!',
+  },
+  {
+    presetKey: 'afternoon_heat',
+    label: 'Afternoon Sun / Heat Comfort Shift',
+    category: 'heat',
+    suggestedVenueSuffix: 'Shaded AC Pavilion',
+    suggestedDelayMinutes: 30,
+    guestNoticeTemplate:
+      'To keep elders and guests comfortable in the afternoon sun, {{ceremony_title}} will now take place in {{venue}} (+30 mins).',
+  },
+  {
+    presetKey: 'sound_curfew',
+    label: '10 PM Sound Curfew Move',
+    category: 'curfew',
+    suggestedVenueSuffix: 'Acoustic Indoor Lounge',
+    suggestedDelayMinutes: 0,
+    guestNoticeTemplate:
+      'The celebration continues indoors! Join us at {{venue}} for music and dinner.',
+  },
+  {
+    presetKey: 'baraat_ritual_delay',
+    label: 'Baraat / Traffic / Muhurat Timing Shift',
+    category: 'timing',
+    suggestedDelayMinutes: 30,
+    guestNoticeTemplate:
+      'Quick schedule update: {{ceremony_title}} has shifted slightly to {{start_time}} at {{venue}}. Take your time & arrive comfortably!',
+  },
+  {
+    presetKey: 'crowd_overflow',
+    label: 'Extended Gathering Space Upgrade',
+    category: 'overflow',
+    suggestedVenueSuffix: 'Grand Courtyard Extension',
+    suggestedDelayMinutes: 0,
+    guestNoticeTemplate:
+      'With so much love and family arriving, {{ceremony_title}} has moved to our larger space: {{venue}}.',
+  },
+  {
+    presetKey: 'vip_elder_comfort',
+    label: 'Senior Citizen / Easy Access Hall',
+    category: 'vip',
+    suggestedVenueSuffix: 'Ground-Level Heritage Hall',
+    suggestedDelayMinutes: 0,
+    guestNoticeTemplate:
+      'For easy wheelchair and senior guest access, {{ceremony_title}} is hosted at {{venue}}.',
+  },
+];

@@ -1,0 +1,1492 @@
+import { Types } from 'mongoose';
+import getWeddingModelDef, { IWedding } from '../models/Wedding';
+import getCeremonyModel from '../models/Ceremony';
+import getHouseholdModel, { IHousehold } from '../models/Household';
+import getGuestGroupModel, { IGuestGroupFilterCriteria } from '../models/GuestGroup';
+import getMessageJobModel, { MessageJobAutoStage } from '../models/MessageJob';
+import getRoomModel from '../models/Room';
+import getWeddingAgencyModel from '../models/Agency';
+import getInboundReplyModel from '../models/InboundReply';
+import getWeddingTemplateModel from '../models/WeddingTemplate';
+import { resolveMessagingAdapter } from '../adapters';
+import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
+import { renderTonePhrase, resolveWeddingToneCopy } from './toneResolverService';
+import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+import { CeremonyGateMode, evaluateCeremonyGates } from '../utils/ceremonyGates';
+import { generateUrlToken } from '../utils/cryptoUtils';
+import { redisLeakyBucketAcquire } from '../../core/resilience/redisClient';
+
+const APP_BASE_DOMAIN = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
+
+export function buildGuestPortalUrl(wedding: Pick<IWedding, 'subdomainSlug' | 'customDomain'>, accessToken: string): string {
+  if (wedding.customDomain) {
+    return `https://${wedding.customDomain}/g/${accessToken}`;
+  }
+  return `https://${wedding.subdomainSlug}.${APP_BASE_DOMAIN}/g/${accessToken}`;
+}
+
+/**
+ * 3-Gate Eligibility Filter for Automated & Live Event Alerts (delegating to pure evaluateCeremonyGates).
+ */
+export function isHouseholdEligibleForCeremonyJob(params: {
+  role?: string;
+  household: Pick<IHousehold, 'members' | 'rsvpStatus'>;
+  ceremonyId: string;
+  ceremonyStartTime: Date;
+  ceremonyEndTime?: Date | null;
+  delayMinutes?: number;
+  isPrivate?: boolean;
+  strictStartTime?: boolean;
+  stage: MessageJobAutoStage | 'portal_access';
+  memberId?: string;
+  includePending?: boolean;
+  gateMode?: CeremonyGateMode;
+  prepReminderEnabled?: boolean;
+  gate3TravelFilterEnabled?: boolean;
+  transitBufferMinutes?: number;
+  minAttendanceWindowMinutes?: number;
+  isPhysicallyCheckedIn?: boolean;
+}): { eligible: boolean; reason?: string; gateStage?: string } {
+  return evaluateCeremonyGates({
+    role: params.role,
+    household: params.household,
+    ceremony: {
+      _id: params.ceremonyId as any,
+      startTime: params.ceremonyStartTime,
+      endTime: params.ceremonyEndTime ?? undefined,
+      delayMinutes: params.delayMinutes,
+      isPrivate: params.isPrivate,
+      strictStartTime: params.strictStartTime,
+    },
+    stage: params.stage,
+    memberId: params.memberId,
+    includePending: params.includePending,
+    gateMode: params.gateMode,
+    prepReminderEnabled: params.prepReminderEnabled,
+    gate3TravelFilterEnabled: params.gate3TravelFilterEnabled,
+    transitBufferMinutes: params.transitBufferMinutes,
+    minAttendanceWindowMinutes: params.minAttendanceWindowMinutes,
+    isPhysicallyCheckedIn: params.isPhysicallyCheckedIn,
+  });
+}
+
+/**
+ * Matches dynamic smart filter criteria or static group membership cleanly.
+ */
+async function resolveGroupHouseholds(params: {
+  weddingId: string;
+  groupId?: string;
+  adHocFilter?: IGuestGroupFilterCriteria;
+  householdIds?: string[];
+}): Promise<IHousehold[]> {
+  const Household = getHouseholdModel();
+
+  if (params.householdIds && params.householdIds.length > 0) {
+    return Household.find({
+      weddingId: params.weddingId,
+      _id: { $in: params.householdIds.map((id) => new Types.ObjectId(id)) },
+    });
+  }
+
+  let filter: IGuestGroupFilterCriteria | undefined = params.adHocFilter;
+  if (params.groupId) {
+    const group = await getGuestGroupModel().findOne({
+      _id: params.groupId,
+      weddingId: params.weddingId,
+    }).lean();
+    if (!group) throw new Error('Guest group not found.');
+    if (group.kind === 'static') {
+      return Household.find({
+        weddingId: params.weddingId,
+        _id: { $in: group.householdIds || [] },
+      });
+    }
+    filter = group.filterCriteria;
+  }
+
+  const query: any = { weddingId: params.weddingId };
+  if (filter) {
+    if (filter.side) query.side = filter.side;
+    if (filter.vipTier) query.vipTier = filter.vipTier;
+    if (filter.rsvpStatus) query.rsvpStatus = filter.rsvpStatus;
+    if (filter.ceremonyId) query['members.invitedCeremonyIds'] = new Types.ObjectId(filter.ceremonyId);
+    if (filter.replyChannel) query.replyChannels = filter.replyChannel;
+    if (typeof filter.hasUnreviewedReply === 'boolean') query.hasUnreviewedReply = filter.hasUnreviewedReply;
+    if (filter.customTag) query.customTags = filter.customTag;
+    if (filter.within24hWindow) {
+      query.lastInboundAt = { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
+    }
+  }
+
+  return Household.find(query);
+}
+
+interface CustomComposeTarget {
+  householdId: string;
+  memberId?: string;
+  recipientName: string;
+  salutation: string;
+  phoneE164: string;
+  isWithin24hWindow: boolean;
+  renderedMessage: string;
+  portalLink: string;
+  waMeLink: string;
+  warnings: string[];
+}
+
+/**
+ * Dry-run & target builder for Manual Custom Group Composer.
+ * Supports 1 per Household vs 1 per Individual Member + merge fields + 24h vs Utility cost preview.
+ */
+export async function previewCustomGroupDispatch(input: {
+  agencyId: string;
+  weddingId: string;
+  audienceMode: 'household' | 'individual_member';
+  messageTemplate: string;
+  groupId?: string;
+  adHocFilter?: IGuestGroupFilterCriteria;
+  householdIds?: string[];
+  ceremonyId?: string;
+  ceremonyGateMode?: CeremonyGateMode;
+}) {
+  const wedding = await getWeddingModelDef().findOne({
+    _id: input.weddingId,
+    agencyId: input.agencyId,
+  }).lean();
+  if (!wedding) throw new Error('Wedding not found.');
+
+  const [households, ceremonies, rooms] = await Promise.all([
+    resolveGroupHouseholds({
+      weddingId: input.weddingId,
+      groupId: input.groupId,
+      adHocFilter: input.adHocFilter,
+      householdIds: input.householdIds,
+    }),
+    getCeremonyModel().find({ weddingId: input.weddingId }).lean(),
+    getRoomModel().find({ weddingId: input.weddingId, assignedHouseholdId: { $ne: null } }).lean(),
+  ]);
+
+  const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding);
+  const ceremonyFilter = input.ceremonyId
+    ? ceremonies.find((c) => String(c._id) === String(input.ceremonyId))
+    : undefined;
+  if (input.ceremonyId && !ceremonyFilter) {
+    throw new Error('Selected ceremony not found for this wedding.');
+  }
+  const gateMode: CeremonyGateMode = input.ceremonyGateMode || 'full_3_gate';
+
+  const ceremonyNameById = new Map(ceremonies.map((c) => [String(c._id), c.title]));
+  const publishedRoomByHh = new Map<string, string>();
+  const checkedInHouseholdSet = new Set<string>();
+  for (const r of rooms) {
+    if (r.visibility === 'published' || r.visibility === 'checked_in') {
+      publishedRoomByHh.set(String(r.assignedHouseholdId), `${r.hotelName} #${r.roomNumber}`);
+    }
+    if (r.visibility === 'checked_in' && r.assignedHouseholdId) {
+      checkedInHouseholdSet.add(String(r.assignedHouseholdId));
+    }
+  }
+
+  const targets: CustomComposeTarget[] = [];
+  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+  const skippedCounts = { gate1: 0, gate2: 0, gate3: 0, total: 0 };
+  const skippedSamples: Array<{ name: string; reason: string; gateStage: string }> = [];
+
+  const recordSkip = (name: string, gateRes: { reason?: string; gateStage?: string }) => {
+    skippedCounts.total += 1;
+    if (gateRes.gateStage === 'gate1') skippedCounts.gate1 += 1;
+    else if (gateRes.gateStage === 'gate2') skippedCounts.gate2 += 1;
+    else if (gateRes.gateStage === 'gate3') skippedCounts.gate3 += 1;
+    if (skippedSamples.length < 10) {
+      skippedSamples.push({
+        name,
+        reason: gateRes.reason || 'FILTERED',
+        gateStage: gateRes.gateStage || 'gate1',
+      });
+    }
+  };
+
+  for (const hh of households) {
+    const is24h = Boolean(hh.lastInboundAt && new Date(hh.lastInboundAt).getTime() >= cutoff24h);
+    const portalLink = buildGuestPortalUrl(wedding, hh.accessToken);
+    const roomNumber = publishedRoomByHh.get(String(hh._id)) || '';
+    const isHhCheckedIn = checkedInHouseholdSet.has(String(hh._id));
+    const toneBlock = resolveWeddingToneCopy(wedding, hh.preferredLocale || wedding.defaultLocale, {
+      salutation: hh.salutation,
+      householdName: hh.householdName,
+    });
+
+    const firstArrival = hh.members
+      .flatMap((m) => m.travelLegs || [])
+      .find((l) => l.direction === 'arrival' && l.arrivalTime);
+    const pickupTime = firstArrival?.arrivalTime
+      ? new Date(firstArrival.arrivalTime).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      : '';
+
+    const invitedNames = Array.from(
+      new Set(
+        hh.members.flatMap((m) => (m.invitedCeremonyIds || []).map((id) => ceremonyNameById.get(String(id)) || ''))
+      )
+    )
+      .filter(Boolean)
+      .join(', ');
+
+    if (input.audienceMode === 'individual_member') {
+      for (const m of hh.members) {
+        if (!m.phoneE164) continue;
+        if (ceremonyFilter) {
+          const gate = evaluateCeremonyGates({
+            household: hh,
+            ceremony: ceremonyFilter,
+            stage: 'custom_group',
+            memberId: String(m._id),
+            gateMode,
+            gate3TravelFilterEnabled: effectiveRsvp.gate3TravelFilterEnabled,
+            transitBufferMinutes: effectiveRsvp.transitBufferMinutes,
+            minAttendanceWindowMinutes: effectiveRsvp.minAttendanceWindowMinutes,
+            isPhysicallyCheckedIn: isHhCheckedIn,
+          });
+          if (!gate.eligible) {
+            recordSkip(`${m.fullName} (${hh.householdName})`, gate);
+            continue;
+          }
+        }
+        const vars = {
+          salutation: m.salutation || hh.salutation,
+          member_name: m.fullName,
+          household_name: hh.householdName,
+          room_number: roomNumber,
+          pickup_time: pickupTime,
+          invited_ceremonies: invitedNames,
+          portal_link: portalLink,
+          greeting: toneBlock.greeting,
+        };
+        const rendered = renderTonePhrase(
+          input.messageTemplate.replace(/\{\{(\w+)\}\}/g, '{$1}'),
+          vars
+        );
+        const warnings: string[] = [];
+        if (input.messageTemplate.includes('{{room_number}}') && !roomNumber) {
+          warnings.push('room_number not yet published');
+        }
+        targets.push({
+          householdId: String(hh._id),
+          memberId: String(m._id),
+          recipientName: m.fullName,
+          salutation: vars.salutation,
+          phoneE164: m.phoneE164,
+          isWithin24hWindow: is24h,
+          renderedMessage: rendered,
+          portalLink,
+          waMeLink: `https://wa.me/${m.phoneE164.replace('+', '')}?text=${encodeURIComponent(rendered)}`,
+          warnings,
+        });
+      }
+    } else {
+      if (ceremonyFilter) {
+        const gate = evaluateCeremonyGates({
+          household: hh,
+          ceremony: ceremonyFilter,
+          stage: 'custom_group',
+          gateMode,
+          gate3TravelFilterEnabled: effectiveRsvp.gate3TravelFilterEnabled,
+          transitBufferMinutes: effectiveRsvp.transitBufferMinutes,
+          minAttendanceWindowMinutes: effectiveRsvp.minAttendanceWindowMinutes,
+          isPhysicallyCheckedIn: isHhCheckedIn,
+        });
+        if (!gate.eligible) {
+          recordSkip(hh.householdName, gate);
+          continue;
+        }
+      }
+      const vars = {
+        salutation: hh.salutation,
+        member_name: hh.members[0]?.fullName || hh.householdName,
+        household_name: hh.householdName,
+        room_number: roomNumber,
+        pickup_time: pickupTime,
+        invited_ceremonies: invitedNames,
+        portal_link: portalLink,
+        greeting: toneBlock.greeting,
+      };
+      const rendered = renderTonePhrase(
+        input.messageTemplate.replace(/\{\{(\w+)\}\}/g, '{$1}'),
+        vars
+      );
+      const warnings: string[] = [];
+      if (input.messageTemplate.includes('{{room_number}}') && !roomNumber) {
+        warnings.push('room_number not yet published');
+      }
+      targets.push({
+        householdId: String(hh._id),
+        recipientName: hh.householdName,
+        salutation: hh.salutation,
+        phoneE164: hh.primaryPhoneE164,
+        isWithin24hWindow: is24h,
+        renderedMessage: rendered,
+        portalLink,
+        waMeLink: `https://wa.me/${hh.primaryPhoneE164.replace('+', '')}?text=${encodeURIComponent(rendered)}`,
+        warnings,
+      });
+    }
+  }
+
+  const free24hCount = targets.filter((t) => t.isWithin24hWindow).length;
+  const utilityTemplateCount = targets.length - free24hCount;
+
+  return {
+    totalRecipients: targets.length,
+    free24hCount,
+    utilityTemplateCount,
+    warningCount: targets.filter((t) => t.warnings.length > 0).length,
+    skippedCounts,
+    skippedSamples,
+    samplePreviews: targets.slice(0, 3),
+    targets,
+  };
+}
+
+/**
+ * Enqueues a custom group campaign cleanly into `MessageJob` with unique `idempotencyKey`.
+ */
+export async function queueCustomGroupDispatch(input: {
+  agencyId: string;
+  weddingId: string;
+  campaignId: string;
+  audienceMode: 'household' | 'individual_member';
+  messageTemplate: string;
+  groupId?: string;
+  adHocFilter?: IGuestGroupFilterCriteria;
+  householdIds?: string[];
+  ceremonyId?: string;
+  ceremonyGateMode?: CeremonyGateMode;
+  scheduledFor?: Date;
+}) {
+  const wedding = await getWeddingModelDef().findOne({
+    _id: input.weddingId,
+    agencyId: input.agencyId,
+  }).lean();
+  if (!wedding) throw new Error('Wedding not found.');
+
+  const preview = await previewCustomGroupDispatch(input);
+  const MessageJob = getMessageJobModel();
+
+  let queuedCount = 0;
+  let dedupedCount = 0;
+  const scheduledFor = input.scheduledFor || new Date();
+
+  for (const t of preview.targets) {
+    const idempotencyKey = `${input.weddingId}:${t.householdId}:${t.memberId || 'hh'}:${input.campaignId}`;
+    try {
+      await MessageJob.create({
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        campaignId: input.campaignId,
+        householdId: t.householdId,
+        memberId: t.memberId,
+        ceremonyId: input.ceremonyId ? new Types.ObjectId(input.ceremonyId) : undefined,
+        recipientPhoneE164: t.phoneE164,
+        recipientName: t.recipientName,
+        idempotencyKey,
+        triggerType: 'manual_custom',
+        autoStage: 'custom_group',
+        templateCategory: t.isWithin24hWindow ? 'service_24h' : 'utility_template',
+        templateName: t.isWithin24hWindow ? undefined : 'tharo_wedding_custom_utility_v1',
+        resolvedBody: t.renderedMessage,
+        templateVariables: [wedding.title, t.renderedMessage, t.portalLink],
+        portalLink: t.portalLink,
+        scheduledFor,
+        priority: 3,
+        status: 'queued',
+        isDemoSimulated: wedding.isDemo,
+      });
+      queuedCount += 1;
+    } catch (err: any) {
+      if (err?.code === 11000) dedupedCount += 1;
+      else throw err;
+    }
+  }
+
+  return {
+    queuedCount,
+    dedupedCount,
+    free24hCount: preview.free24hCount,
+    utilityTemplateCount: preview.utilityTemplateCount,
+    skippedCounts: preview.skippedCounts,
+  };
+}
+
+/**
+ * Enqueues Automated Wedding Invites + Day-5 RSVP Nudge (auto-cancelled if guest confirms).
+ */
+export async function queueWeddingInviteCampaign(input: {
+  agencyId: string;
+  weddingId: string;
+  householdIds?: string[];
+}) {
+  const wedding = await getWeddingModelDef().findOne({
+    _id: input.weddingId,
+    agencyId: input.agencyId,
+  }).lean();
+  if (!wedding) throw new Error('Wedding not found.');
+
+  const Household = getHouseholdModel();
+  const households = await Household.find({
+    weddingId: input.weddingId,
+    ...(input.householdIds && input.householdIds.length > 0
+      ? { _id: { $in: input.householdIds.map((id) => new Types.ObjectId(id)) } }
+      : {}),
+  });
+
+  const MessageJob = getMessageJobModel();
+  let invitesQueued = 0;
+  let nudgesQueued = 0;
+  const now = new Date();
+  const fiveDaysLater = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
+
+  for (const hh of households) {
+    const portalLink = buildGuestPortalUrl(wedding, hh.accessToken);
+    const tone = resolveWeddingToneCopy(wedding, hh.preferredLocale || wedding.defaultLocale, {
+      salutation: hh.salutation,
+      householdName: hh.householdName,
+    });
+
+    try {
+      await MessageJob.create({
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        householdId: hh._id,
+        recipientPhoneE164: hh.primaryPhoneE164,
+        recipientName: hh.householdName,
+        idempotencyKey: `${input.weddingId}:${String(hh._id)}:invite_v1`,
+        triggerType: 'auto',
+        autoStage: 'invite',
+        templateCategory: 'utility_template',
+        templateName: 'tharo_wedding_invite_v1',
+        resolvedBody: `${tone.greeting} ${tone.welcomeLine} ${portalLink}`,
+        templateVariables: [tone.greeting, tone.welcomeLine, portalLink],
+        portalLink,
+        scheduledFor: now,
+        priority: 2,
+        status: 'queued',
+        isDemoSimulated: wedding.isDemo,
+      });
+      invitesQueued += 1;
+
+      hh.inviteStatus = 'sent';
+      hh.inviteSentAt = now;
+      await hh.save();
+    } catch (err: any) {
+      if (err?.code !== 11000) throw err;
+    }
+
+    if (hh.rsvpStatus === 'pending') {
+      try {
+        await MessageJob.create({
+          agencyId: input.agencyId,
+          weddingId: input.weddingId,
+          householdId: hh._id,
+          recipientPhoneE164: hh.primaryPhoneE164,
+          recipientName: hh.householdName,
+          idempotencyKey: `${input.weddingId}:${String(hh._id)}:rsvp_nudge_d5`,
+          triggerType: 'auto',
+          autoStage: 'rsvp_nudge',
+          templateCategory: 'utility_template',
+          templateName: 'tharo_wedding_rsvp_nudge_v1',
+          resolvedBody: `${tone.greeting} Reminder: ${tone.rsvpPrompt} ${portalLink}`,
+          templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
+          portalLink,
+          scheduledFor: fiveDaysLater,
+          priority: 4,
+          status: 'queued',
+          isDemoSimulated: wedding.isDemo,
+        });
+        nudgesQueued += 1;
+      } catch (err: any) {
+        if (err?.code !== 11000) throw err;
+      }
+    }
+  }
+
+  return { invitesQueued, nudgesQueued };
+}
+
+/**
+ * Atomic ticker processor for due Wedding `MessageJob`s.
+ * Respects `isDemo: true` -> `MockMessagingAdapter` (zero external charges) and Redis leaky bucket pacing.
+ */
+export async function dispatchDueWeddingMessageJobs(limit = 50) {
+  const MessageJob = getMessageJobModel();
+  const Wedding = getWeddingModelDef();
+  const Agency = getWeddingAgencyModel();
+  const Household = getHouseholdModel();
+  const Ceremony = getCeremonyModel();
+
+  const now = new Date();
+  const staleCutoff = new Date(now.getTime() - 5 * 60 * 1000);
+  await MessageJob.updateMany(
+    { status: 'processing', lockedAt: { $lt: staleCutoff } },
+    { $set: { status: 'queued' }, $unset: { lockedAt: 1 } }
+  );
+
+  let sentCount = 0;
+  let simulatedCount = 0;
+  let cancelledCount = 0;
+  let failedCount = 0;
+
+  // Claim each due job atomically (status: 'queued' -> 'processing') so overlapping Render cron hits
+  // never double-claim or double-send the same WhatsApp message.
+  for (let claimed = 0; claimed < limit; claimed++) {
+    const locked = await MessageJob.findOneAndUpdate(
+      { status: 'queued', scheduledFor: { $lte: now } },
+      { $set: { status: 'processing', lockedAt: new Date() } },
+      { sort: { priority: 1, scheduledFor: 1 }, new: true }
+    );
+    if (!locked) break;
+
+    try {
+      const [wedding, agency] = await Promise.all([
+        Wedding.findById(locked.weddingId).lean(),
+        Agency.findById(locked.agencyId).lean(),
+      ]);
+      if (!wedding || !agency) {
+        locked.status = 'cancelled';
+        locked.lastError = 'Missing wedding or agency';
+        await locked.save();
+        cancelledCount += 1;
+        continue;
+      }
+
+      // Re-validate RSVP nudge eligibility even when ceremonyId is absent
+      if (locked.householdId && !locked.ceremonyId && locked.autoStage === 'rsvp_nudge') {
+        const hh = await Household.findById(locked.householdId).select('rsvpStatus').lean();
+        if (hh && hh.rsvpStatus !== 'pending') {
+          locked.status = 'cancelled';
+          locked.lastError = 'ALREADY_RSVPED';
+          await locked.save();
+          cancelledCount += 1;
+          continue;
+        }
+      }
+
+      // Re-validate 3-Gate eligibility right before dispatch if tied to ceremony
+      if (locked.householdId && locked.ceremonyId) {
+        const Room = getRoomModel();
+        const [hh, ceremony, checkedInRoom] = await Promise.all([
+          Household.findById(locked.householdId).lean(),
+          Ceremony.findById(locked.ceremonyId).lean(),
+          Room.exists({
+            weddingId: wedding._id,
+            assignedHouseholdId: locked.householdId,
+            visibility: 'checked_in',
+          }),
+        ]);
+        if (hh && ceremony) {
+          const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding);
+          const gate = isHouseholdEligibleForCeremonyJob({
+            household: hh,
+            ceremonyId: String(ceremony._id),
+            ceremonyStartTime: ceremony.startTime,
+            ceremonyEndTime: ceremony.endTime,
+            delayMinutes: ceremony.delayMinutes,
+            isPrivate: ceremony.isPrivate,
+            strictStartTime: ceremony.strictStartTime,
+            stage: locked.autoStage,
+            memberId: locked.memberId ? String(locked.memberId) : undefined,
+            prepReminderEnabled: effectiveRsvp.prepReminderEnabled,
+            gate3TravelFilterEnabled: effectiveRsvp.gate3TravelFilterEnabled,
+            transitBufferMinutes: effectiveRsvp.transitBufferMinutes,
+            minAttendanceWindowMinutes: effectiveRsvp.minAttendanceWindowMinutes,
+            isPhysicallyCheckedIn: Boolean(checkedInRoom),
+          });
+          if (!gate.eligible) {
+            locked.status = 'cancelled';
+            locked.lastError = gate.reason;
+            await locked.save();
+            cancelledCount += 1;
+            continue;
+          }
+        }
+      }
+
+      // Pacing check via shared Redis leaky bucket (fails open if Redis offline)
+      const phoneNumberId =
+        (agency.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.phoneNumberId) ||
+        process.env.WEDDING_SHARED_PHONE_NUMBER_ID ||
+        'wedding_shared_channel';
+      await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
+
+      const accessToken =
+        (agency.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.accessToken) ||
+        process.env.WEDDING_SHARED_WABA_TOKEN ||
+        process.env.META_TEST_ACCESS_TOKEN ||
+        '';
+      const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
+
+      const sendResult =
+        locked.templateCategory === 'service_24h'
+          ? await adapter.sendFreeForm({
+              phoneNumberId,
+              accessToken,
+              toPhoneE164: locked.recipientPhoneE164,
+              text: locked.resolvedBody,
+            })
+          : await adapter.sendTemplate({
+              phoneNumberId,
+              accessToken,
+              toPhoneE164: locked.recipientPhoneE164,
+              templateName: locked.templateName || 'tharo_wedding_utility_v1',
+              languageCode: 'en',
+              bodyParams: locked.templateVariables,
+            });
+
+      if (sendResult.success) {
+        locked.wamid = sendResult.wamid;
+        locked.isDemoSimulated = sendResult.simulated;
+        locked.status = sendResult.simulated ? 'simulated' : 'sent';
+        locked.deliveryStatus = sendResult.simulated ? 'simulated' : 'sent';
+        locked.sentAt = new Date();
+        await locked.save();
+        if (sendResult.simulated) simulatedCount += 1;
+        else sentCount += 1;
+        await emitWeddingDomainEvent({
+          agencyId: String(locked.agencyId),
+          weddingId: String(locked.weddingId),
+          eventName: 'chat.message_updated',
+          audience: 'planner',
+          data: {
+            jobId: String(locked._id),
+            householdId: locked.householdId ? String(locked.householdId) : null,
+            autoStage: locked.autoStage,
+          },
+        }).catch(() => null);
+      } else {
+        throw new Error(sendResult.error || 'Dispatch error');
+      }
+    } catch (err: any) {
+      locked.attempts += 1;
+      locked.lastError = err.message;
+      if (locked.attempts >= 3) {
+        locked.status = 'failed';
+        failedCount += 1;
+      } else {
+        // Exponential backoff (60s, 120s) so one transient Meta hiccup never burns all 3 retries inside the same loop
+        locked.status = 'queued';
+        locked.scheduledFor = new Date(Date.now() + locked.attempts * 60 * 1000);
+        locked.lockedAt = undefined;
+      }
+      await locked.save();
+    }
+  }
+
+  return { sentCount, simulatedCount, cancelledCount, failedCount };
+}
+
+/**
+ * Keeps automated `T-2h` ceremony prep reminders in sync for one household:
+ * - Creates queued `prep_t2h` jobs for future ceremonies where household passes Gate 1 + 2 + 3.
+ * - Cancels queued `prep_t2h` jobs for any ceremony no longer marked `attending`.
+ */
+export async function syncHouseholdPrepReminders(input: {
+  wedding: Pick<
+    IWedding,
+    '_id' | 'agencyId' | 'subdomainSlug' | 'customDomain' | 'isDemo' | 'toneCopy' | 'defaultLocale' | 'enabledLocales'
+  > & Partial<Pick<IWedding, 'rsvpConfig' | 'tonePackKey'>>;
+  ceremonies: Array<any>;
+  household: IHousehold;
+  isPhysicallyCheckedIn?: boolean;
+}) {
+  const MessageJob = getMessageJobModel();
+  const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(input.wedding);
+  const hhCheckedIn =
+    input.isPhysicallyCheckedIn !== undefined
+      ? input.isPhysicallyCheckedIn
+      : Boolean(
+          await getRoomModel().exists({
+            weddingId: input.wedding._id,
+            assignedHouseholdId: input.household._id,
+            visibility: 'checked_in',
+          })
+        );
+  const now = new Date();
+  let scheduled = 0;
+  let cancelled = 0;
+
+  for (const ceremony of input.ceremonies || []) {
+    const ceremonyId = String(ceremony._id);
+    const gate = isHouseholdEligibleForCeremonyJob({
+      household: input.household,
+      ceremonyId,
+      ceremonyStartTime: ceremony.startTime,
+      ceremonyEndTime: ceremony.endTime,
+      delayMinutes: ceremony.delayMinutes,
+      isPrivate: ceremony.isPrivate,
+      strictStartTime: ceremony.strictStartTime,
+      stage: 'prep_t2h',
+      prepReminderEnabled: effectiveRsvp.prepReminderEnabled,
+      gate3TravelFilterEnabled: effectiveRsvp.gate3TravelFilterEnabled,
+      transitBufferMinutes: effectiveRsvp.transitBufferMinutes,
+      minAttendanceWindowMinutes: effectiveRsvp.minAttendanceWindowMinutes,
+      isPhysicallyCheckedIn: hhCheckedIn,
+    });
+
+    if (!gate.eligible) {
+      const cancelRes = await MessageJob.updateMany(
+        {
+          weddingId: input.wedding._id,
+          householdId: input.household._id,
+          ceremonyId: ceremony._id,
+          autoStage: 'prep_t2h',
+          status: 'queued',
+        },
+        { $set: { status: 'cancelled', lastError: gate.reason || 'NOT_ATTENDING' } }
+      );
+      cancelled += cancelRes.modifiedCount;
+      continue;
+    }
+
+    const delayMs = (ceremony.delayMinutes || 0) * 60 * 1000;
+    const leadMinutes =
+      ceremony.customPrepLeadMinutes ?? effectiveRsvp.prepReminderLeadMinutes ?? 120;
+    const leadMs = Math.max(15, Math.min(360, Number(leadMinutes))) * 60 * 1000;
+    const effectiveStart = new Date(new Date(ceremony.startTime).getTime() + delayMs);
+    const scheduledFor = new Date(effectiveStart.getTime() - leadMs);
+    if (effectiveStart.getTime() <= now.getTime()) {
+      continue;
+    }
+
+    const effectiveVenue =
+      ceremony.usingBackupVenue && ceremony.backupVenueName
+        ? ceremony.backupVenueName
+        : ceremony.venueName;
+    const startLabel = effectiveStart.toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const portalLink = buildGuestPortalUrl(input.wedding as any, input.household.accessToken);
+    const body = `Reminder: ${ceremony.title} starts at ${startLabel} · Venue: ${effectiveVenue} · Dress: ${
+      ceremony.dressCode || 'Festive Traditional'
+    }. View map & schedule: ${portalLink}`;
+
+    const idempotencyKey = `${String(input.wedding._id)}:${String(input.household._id)}:prep:${ceremonyId}`;
+    try {
+      await MessageJob.create({
+        agencyId: input.wedding.agencyId,
+        weddingId: input.wedding._id,
+        householdId: input.household._id,
+        recipientPhoneE164: input.household.primaryPhoneE164,
+        recipientName: input.household.householdName,
+        idempotencyKey,
+        triggerType: 'auto',
+        autoStage: 'prep_t2h',
+        ceremonyId: ceremony._id,
+        templateCategory: 'utility_template',
+        templateName: 'tharo_wedding_prep_t2h_v1',
+        resolvedBody: body,
+        templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
+        portalLink,
+        scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
+        priority: 2,
+        status: 'queued',
+        isDemoSimulated: Boolean(input.wedding.isDemo),
+      });
+      scheduled += 1;
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        await MessageJob.updateOne(
+          { idempotencyKey, status: { $in: ['queued', 'cancelled'] } },
+          {
+            $set: {
+              status: 'queued',
+              resolvedBody: body,
+              templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
+              scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
+            },
+            $unset: { lastError: 1 },
+          }
+        );
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  return { scheduled, cancelled };
+}
+
+/**
+ * Syncs BOTH confirmed upcoming ceremony reminders (`prep_t2h`) AND pending guest RSVP nudges (`rsvp_nudge`)
+ * cleanly for a wedding without cross-mixing Demo & Real weddings.
+ */
+export async function syncWeddingAutomatedReminders(input: {
+  agencyId: string;
+  weddingId: string;
+}) {
+  const Wedding = getWeddingModelDef();
+  const Ceremony = getCeremonyModel();
+  const Household = getHouseholdModel();
+  const MessageJob = getMessageJobModel();
+
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId });
+  if (!wedding) throw new Error('Wedding not found.');
+
+  const [ceremonies, households, checkedInRooms] = await Promise.all([
+    Ceremony.find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
+    Household.find({ weddingId: wedding._id }),
+    getRoomModel()
+      .find({ weddingId: wedding._id, visibility: 'checked_in', assignedHouseholdId: { $ne: null } })
+      .select('assignedHouseholdId')
+      .lean(),
+  ]);
+  const checkedInSet = new Set(checkedInRooms.map((r) => String(r.assignedHouseholdId)));
+
+  let prepScheduled = 0;
+  let prepCancelled = 0;
+  let nudgesScheduled = 0;
+  const now = new Date();
+  const startMs = new Date(wedding.startDate).getTime();
+
+  for (const hh of households) {
+    const prepOut = await syncHouseholdPrepReminders({
+      wedding,
+      ceremonies,
+      household: hh,
+      isPhysicallyCheckedIn: checkedInSet.has(String(hh._id)),
+    });
+    prepScheduled += prepOut.scheduled;
+    prepCancelled += prepOut.cancelled;
+
+    if (hh.rsvpStatus === 'pending') {
+      const tone = resolveWeddingToneCopy(wedding, hh.preferredLocale || wedding.defaultLocale, {
+        salutation: hh.salutation,
+        householdName: hh.householdName,
+      });
+      const portalLink = buildGuestPortalUrl(wedding, hh.accessToken);
+      const nudgeCandidates = [
+        {
+          suffix: 'rsvp_nudge_d7',
+          at: new Date(Math.max(now.getTime() + 60 * 60 * 1000, startMs - 7 * 24 * 3600 * 1000)),
+          label: '7-day',
+        },
+        {
+          suffix: 'rsvp_nudge_d2',
+          at: new Date(Math.max(now.getTime() + 2 * 60 * 60 * 1000, startMs - 2 * 24 * 3600 * 1000)),
+          label: '48-hour',
+        },
+      ];
+
+      for (const n of nudgeCandidates) {
+        if (startMs > now.getTime() && n.at.getTime() > startMs) continue;
+        try {
+          await MessageJob.create({
+            agencyId: wedding.agencyId,
+            weddingId: wedding._id,
+            householdId: hh._id,
+            recipientPhoneE164: hh.primaryPhoneE164,
+            recipientName: hh.householdName,
+            idempotencyKey: `${String(wedding._id)}:${String(hh._id)}:${n.suffix}`,
+            triggerType: 'auto',
+            autoStage: 'rsvp_nudge',
+            templateCategory: 'utility_template',
+            templateName: 'tharo_wedding_rsvp_nudge_v1',
+            resolvedBody: `${tone.greeting} (${n.label} reminder) ${tone.rsvpPrompt} ${portalLink}`,
+            templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
+            portalLink,
+            scheduledFor: n.at,
+            priority: 4,
+            status: 'queued',
+            isDemoSimulated: Boolean(wedding.isDemo),
+          });
+          nudgesScheduled += 1;
+        } catch (err: any) {
+          if (err?.code !== 11000) throw err;
+        }
+      }
+    }
+  }
+
+  return { prepScheduled, prepCancelled, nudgesScheduled };
+}
+
+/**
+ * Queues immediate priority-1 WhatsApp alerts strictly to Gate 1 + Gate 2 attending households
+ * when a Planner or Host changes ceremony timing, venue, or contingency live.
+ */
+export async function queueCeremonyLiveAlert(input: {
+  agencyId: string;
+  wedding: Pick<IWedding, '_id' | 'subdomainSlug' | 'customDomain' | 'isDemo'> &
+    Partial<Pick<IWedding, 'rsvpConfig' | 'tonePackKey'>>;
+  ceremony: any;
+  autoStage: 'delay_alert' | 'venue_swap';
+  includePending?: boolean;
+  reasonLabel?: string;
+  customWhatsappMessage?: string;
+}) {
+  const Household = getHouseholdModel();
+  const MessageJob = getMessageJobModel();
+  const Room = getRoomModel();
+  const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(input.wedding);
+  const allowPending = Boolean(input.includePending && input.autoStage === 'venue_swap');
+
+  const [allHouseholds, checkedInRooms] = await Promise.all([
+    Household.find({ weddingId: input.wedding._id }).lean(),
+    Room.find({ weddingId: input.wedding._id, visibility: 'checked_in', assignedHouseholdId: { $ne: null } })
+      .select('assignedHouseholdId')
+      .lean(),
+  ]);
+  const checkedInSet = new Set(checkedInRooms.map((r) => String(r.assignedHouseholdId)));
+
+  const households = allHouseholds.filter(
+    (hh) =>
+      evaluateCeremonyGates({
+        household: hh,
+        ceremony: input.ceremony,
+        stage: input.autoStage,
+        includePending: allowPending,
+        gate3TravelFilterEnabled: effectiveRsvp.gate3TravelFilterEnabled,
+        transitBufferMinutes: effectiveRsvp.transitBufferMinutes,
+        minAttendanceWindowMinutes: effectiveRsvp.minAttendanceWindowMinutes,
+        isPhysicallyCheckedIn: checkedInSet.has(String(hh._id)),
+      }).eligible
+  );
+
+  const now = new Date();
+  const delayMs = (input.ceremony.delayMinutes || 0) * 60 * 1000;
+  const effectiveStart = new Date(new Date(input.ceremony.startTime).getTime() + delayMs);
+  const effectiveVenue =
+    input.ceremony.usingBackupVenue && input.ceremony.backupVenueName
+      ? input.ceremony.backupVenueName
+      : input.ceremony.venueName;
+  const startLabel = effectiveStart.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  let queuedAlerts = 0;
+  const seq = Number(input.ceremony.icsSequence || 1);
+
+  for (const hh of households) {
+    const portalLink = buildGuestPortalUrl(input.wedding as any, hh.accessToken);
+    const defaultMsg = input.reasonLabel
+      ? `Update for ${input.ceremony.title} (${input.reasonLabel}): now at ${startLabel}, Venue: ${effectiveVenue}. Details: ${portalLink}`
+      : `Schedule update for ${input.ceremony.title}: ${startLabel} at ${effectiveVenue}. Details: ${portalLink}`;
+
+    const resolvedBody = (input.customWhatsappMessage || defaultMsg)
+      .replaceAll('{{ceremony_title}}', input.ceremony.title)
+      .replaceAll('{{venue}}', effectiveVenue)
+      .replaceAll('{{start_time}}', startLabel)
+      .replaceAll('{{portal_link}}', portalLink);
+
+    try {
+      await MessageJob.create({
+        agencyId: input.agencyId,
+        weddingId: input.wedding._id,
+        householdId: hh._id,
+        recipientPhoneE164: hh.primaryPhoneE164,
+        recipientName: hh.householdName,
+        idempotencyKey: `${String(input.wedding._id)}:live:${String(input.ceremony._id)}:seq${seq}:${String(hh._id)}`,
+        triggerType: 'auto',
+        autoStage: input.autoStage,
+        ceremonyId: input.ceremony._id,
+        templateCategory: 'utility_template',
+        templateName: 'tharo_wedding_live_update_v1',
+        resolvedBody,
+        templateVariables: [input.ceremony.title, startLabel, effectiveVenue, portalLink],
+        portalLink,
+        scheduledFor: now,
+        priority: 1,
+        status: 'queued',
+        isDemoSimulated: Boolean(input.wedding.isDemo),
+      });
+      queuedAlerts += 1;
+    } catch (err: any) {
+      if (err?.code !== 11000) throw err;
+    }
+  }
+
+  if (queuedAlerts > 0) {
+    await emitWeddingDomainEvent({
+      agencyId: String(input.agencyId),
+      weddingId: String(input.wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: { autoStage: input.autoStage, queuedAlerts },
+    }).catch(() => null);
+  }
+
+  return { queuedAlerts, targetHouseholds: households.length };
+}
+
+/**
+ * Unified cross-device WhatsApp chat history & CRM metadata for a wedding.
+ * Combines all outbound MessageJobs (invites, nudges, prep reminders, live alerts, 1-to-1 replies),
+ * all chronological InboundReplies (text, audio metadata, reactions), and Household internal notes/tags.
+ */
+export async function getWeddingChatTimeline(input: {
+  agencyId: string;
+  weddingId: string;
+}) {
+  const MessageJob = getMessageJobModel();
+  const InboundReply = getInboundReplyModel();
+  const Household = getHouseholdModel();
+
+  const [jobs, replies, householdDocs] = await Promise.all([
+    MessageJob.find({ weddingId: input.weddingId, agencyId: input.agencyId })
+      .sort({ createdAt: -1 })
+      .limit(450)
+      .select(
+        '_id householdId memberId recipientPhoneE164 recipientName triggerType autoStage ceremonyId templateCategory templateName resolvedBody scheduledFor status deliveryStatus lastError wamid sentAt isDemoSimulated createdAt'
+      )
+      .lean(),
+    InboundReply.find({
+      agencyId: input.agencyId,
+      $or: [{ weddingId: input.weddingId }, { householdId: null, weddingId: null }],
+    })
+      .sort({ receivedAt: -1 })
+      .limit(300)
+      .lean(),
+    Household.find({ weddingId: input.weddingId, agencyId: input.agencyId })
+      .select('_id primaryPhoneE164 chatDeskTag chatResolved internalChatNotes internalNotes')
+      .lean(),
+  ]);
+
+  const threadMeta: Record<
+    string,
+    {
+      deskTag?: string;
+      resolved?: boolean;
+      notes?: string;
+      internalChatNotes: Array<{ id: string; text: string; authorName?: string; createdAt: string }>;
+    }
+  > = {};
+
+  for (const h of householdDocs) {
+    threadMeta[String(h._id)] = {
+      deskTag: h.chatDeskTag || undefined,
+      resolved: Boolean(h.chatResolved),
+      notes: h.internalNotes || '',
+      internalChatNotes: (h.internalChatNotes || []).map((n: any) => ({
+        id: String(n._id),
+        text: n.text,
+        authorName: n.authorName,
+        createdAt: n.createdAt ? new Date(n.createdAt).toISOString() : new Date().toISOString(),
+      })),
+    };
+  }
+
+  return {
+    outboundMessages: [...jobs].reverse(),
+    inboundMessages: [...replies].reverse(),
+    threadMeta,
+  };
+}
+
+/**
+ * Sends a 1-to-1 WhatsApp message (or stores an internal planner note) from built-in WhatsApp Chats
+ * directly to MongoDB + WhatsApp Cloud Adapter so EVERY connected device sees the synced thread live.
+ */
+export async function sendWeddingDirectChatMessage(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId?: string;
+  toPhoneE164?: string;
+  text: string;
+  senderName?: string;
+  isInternalNote?: boolean;
+}) {
+  const wedding = await getWeddingModelDef()
+    .findOne({ _id: input.weddingId, agencyId: input.agencyId })
+    .lean();
+  if (!wedding) throw new Error('Wedding not found.');
+
+  const trimmed = String(input.text || '').trim();
+  if (!trimmed) throw new Error('Message text is required.');
+
+  const Household = getHouseholdModel();
+  const household = input.householdId
+    ? await Household.findOne({ _id: input.householdId, weddingId: wedding._id })
+    : null;
+
+  if (input.isInternalNote) {
+    if (!household) throw new Error('Select a linked household to save an internal coordinator note.');
+    const noteId = new Types.ObjectId();
+    const createdAt = new Date();
+    household.internalChatNotes = [
+      ...(household.internalChatNotes || []),
+      {
+        _id: noteId,
+        text: trimmed,
+        authorName: input.senderName || 'Planner Desk',
+        createdAt,
+      },
+    ];
+    await household.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: String(wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: { householdId: String(household._id), direction: 'internal' },
+    }).catch(() => null);
+
+    return {
+      mode: 'internal_note',
+      entry: { id: String(noteId), text: trimmed, authorName: input.senderName || 'Planner Desk', createdAt },
+    };
+  }
+
+  const recipientPhoneE164 = String(input.toPhoneE164 || household?.primaryPhoneE164 || '').trim();
+  if (!recipientPhoneE164) throw new Error('Recipient WhatsApp number is missing.');
+
+  const recipientName = household
+    ? `${household.salutation ? `${household.salutation} ` : ''}${household.householdName}`.trim()
+    : recipientPhoneE164;
+
+  const portalLink = household ? buildGuestPortalUrl(wedding, household.accessToken) : '';
+  const renderedBody = trimmed
+    .replaceAll('{{salutation}}', household?.salutation || 'Dear')
+    .replaceAll('{{household_name}}', household?.householdName || recipientName)
+    .replaceAll('{{member_name}}', household?.members?.[0]?.fullName || recipientName)
+    .replaceAll('{{portal_link}}', portalLink);
+
+  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+  const is24h = Boolean(household?.lastInboundAt && new Date(household.lastInboundAt).getTime() >= cutoff24h);
+
+  const agency = await getWeddingAgencyModel().findById(input.agencyId).lean();
+  const phoneNumberId =
+    (agency?.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.phoneNumberId) ||
+    process.env.WEDDING_SHARED_PHONE_NUMBER_ID ||
+    'wedding_shared_channel';
+  const accessToken =
+    (agency?.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.accessToken) ||
+    process.env.WEDDING_SHARED_WABA_TOKEN ||
+    process.env.META_TEST_ACCESS_TOKEN ||
+    '';
+
+  const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
+  await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
+
+  const templateVars = [wedding.title, renderedBody, portalLink || recipientName];
+  const sendResult = is24h
+    ? await adapter.sendFreeForm({
+        phoneNumberId,
+        accessToken,
+        toPhoneE164: recipientPhoneE164,
+        text: renderedBody,
+      })
+    : await adapter.sendTemplate({
+        phoneNumberId,
+        accessToken,
+        toPhoneE164: recipientPhoneE164,
+        templateName: 'tharo_wedding_custom_utility_v1',
+        languageCode: 'en',
+        bodyParams: templateVars,
+      });
+
+  const job = await getMessageJobModel().create({
+    agencyId: wedding.agencyId,
+    weddingId: wedding._id,
+    householdId: household?._id,
+    recipientPhoneE164,
+    recipientName,
+    idempotencyKey: `chat:${String(wedding._id)}:${household ? String(household._id) : recipientPhoneE164}:${Date.now()}:${generateUrlToken(4)}`,
+    triggerType: 'manual_custom',
+    autoStage: 'custom_group',
+    templateCategory: is24h ? 'service_24h' : 'utility_template',
+    templateName: is24h ? undefined : 'tharo_wedding_custom_utility_v1',
+    resolvedBody: renderedBody,
+    templateVariables: templateVars,
+    portalLink: portalLink || undefined,
+    scheduledFor: new Date(),
+    priority: 1,
+    attempts: 1,
+    status: sendResult.success ? (sendResult.simulated ? 'simulated' : 'sent') : 'failed',
+    deliveryStatus: sendResult.success ? (sendResult.simulated ? 'simulated' : 'sent') : 'failed',
+    wamid: sendResult.wamid,
+    lastError: sendResult.success ? undefined : sendResult.error,
+    sentAt: sendResult.success ? new Date() : undefined,
+    isDemoSimulated: sendResult.simulated,
+  });
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: String(wedding._id),
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: {
+      jobId: String(job._id),
+      householdId: household ? String(household._id) : null,
+      recipientPhoneE164,
+      direction: 'outbound',
+      simulated: sendResult.simulated,
+    },
+  }).catch(() => null);
+
+  return {
+    mode: sendResult.simulated ? 'simulated' : 'whatsapp',
+    success: sendResult.success,
+    error: sendResult.error,
+    job,
+  };
+}
+
+/**
+ * Updates cross-device WhatsApp Inbox CRM metadata (Desk assignment, Resolved state, Dossier notes)
+ * on a Household in MongoDB and notifies connected devices via SSE.
+ */
+export async function updateWeddingChatMeta(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  deskTag?: string | null;
+  resolved?: boolean;
+  notes?: string;
+}) {
+  const Household = getHouseholdModel();
+  const hh = await Household.findOne({
+    _id: input.householdId,
+    weddingId: input.weddingId,
+    agencyId: input.agencyId,
+  });
+  if (!hh) throw new Error('Household not found.');
+
+  if (input.deskTag !== undefined) hh.chatDeskTag = input.deskTag || undefined;
+  if (input.resolved !== undefined) {
+    hh.chatResolved = Boolean(input.resolved);
+    if (hh.chatResolved) hh.hasUnreviewedReply = false;
+  }
+  if (input.notes !== undefined) hh.internalNotes = input.notes;
+  await hh.save();
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'chat.meta_updated',
+    audience: 'planner',
+    data: { householdId: String(hh._id) },
+  }).catch(() => null);
+
+  return {
+    householdId: String(hh._id),
+    deskTag: hh.chatDeskTag || undefined,
+    resolved: Boolean(hh.chatResolved),
+    notes: hh.internalNotes || '',
+  };
+}
+
+/**
+ * Server-persisted Wedding Broadcast campaign summary aggregated directly from MongoDB MessageJob.
+ */
+export async function listWeddingCampaigns(input: { agencyId: string; weddingId: string }) {
+  const MessageJob = getMessageJobModel();
+  const rows = await MessageJob.aggregate([
+    {
+      $match: {
+        weddingId: new Types.ObjectId(input.weddingId),
+        agencyId: new Types.ObjectId(input.agencyId),
+        autoStage: { $in: ['invite', 'custom_group', 'delay_alert', 'venue_swap'] },
+      },
+    },
+    {
+      $group: {
+        _id: { $ifNull: ['$campaignId', '$autoStage'] },
+        autoStage: { $first: '$autoStage' },
+        triggerType: { $first: '$triggerType' },
+        sampleBody: { $first: '$resolvedBody' },
+        createdAt: { $max: '$createdAt' },
+        recipientCount: { $sum: 1 },
+        sentCount: { $sum: { $cond: [{ $in: ['$status', ['sent', 'simulated']] }, 1, 0] } },
+        queuedCount: { $sum: { $cond: [{ $eq: ['$status', 'queued'] }, 1, 0] } },
+        failedCount: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
+      },
+    },
+    { $sort: { createdAt: -1 } },
+    { $limit: 40 },
+  ]);
+
+  const stageTitleMap: Record<string, string> = {
+    invite: 'Official Wedding Invitations',
+    custom_group: 'Custom Broadcast',
+    delay_alert: 'Live Delay Alert',
+    venue_swap: 'Live Venue / Contingency Switch',
+  };
+
+  return rows.map((r: any) => ({
+    id: String(r._id),
+    name: stageTitleMap[r.autoStage] || (String(r._id).startsWith('cmp_') ? 'Grouped Broadcast' : String(r._id)),
+    autoStage: r.autoStage,
+    triggerType: r.triggerType,
+    recipientCount: r.recipientCount,
+    sentCount: r.sentCount,
+    queuedCount: r.queuedCount,
+    failedCount: r.failedCount,
+    status: r.queuedCount > 0 ? 'queued' : r.sentCount > 0 ? 'dispatched' : 'logged',
+    messagePreview: String(r.sampleBody || ''),
+    createdAt: r.createdAt,
+  }));
+}
+
+const DEFAULT_WEDDING_SYSTEM_TEMPLATES = [
+  {
+    name: 'tharo_wedding_invite_v1',
+    title: 'Official Invitation Dispatch',
+    category: 'MARKETING' as const,
+    status: 'APPROVED' as const,
+    body: 'Warmest greetings {{salutation}} {{household_name}}! You are cordially invited to {{wedding_title}}. Access your personalized itinerary & RSVP here: {{portal_link}}',
+  },
+  {
+    name: 'tharo_wedding_prep_t2h_v1',
+    title: 'T-2h Ceremony Prep Reminder',
+    category: 'UTILITY' as const,
+    status: 'APPROVED' as const,
+    body: 'Reminder: {{ceremony_title}} starts at {{start_time}} · Venue: {{venue}} · Dress: {{dress_code}}. View map & schedule: {{portal_link}}',
+  },
+  {
+    name: 'tharo_wedding_rsvp_nudge_v1',
+    title: 'Gentle RSVP Follow-Up',
+    category: 'UTILITY' as const,
+    status: 'APPROVED' as const,
+    body: 'Namaste {{salutation}} {{household_name}}! Kindly share your ceremony attendance & Veg/Jain preferences so our hospitality desk can finalize arrangements: {{portal_link}}',
+  },
+  {
+    name: 'tharo_wedding_live_update_v1',
+    title: 'Live Contingency / Venue Switch',
+    category: 'UTILITY' as const,
+    status: 'APPROVED' as const,
+    body: 'Update for {{ceremony_title}}: now at {{start_time}}, Venue: {{venue}}. View live details & calendar update: {{portal_link}}',
+  },
+  {
+    name: 'tharo_wedding_custom_utility_v1',
+    title: 'Chauffeur / Room Ready Utility',
+    category: 'UTILITY' as const,
+    status: 'APPROVED' as const,
+    body: 'Padharo sa {{household_name}}! Your hospitality updates & portal are ready here: {{portal_link}}',
+  },
+];
+
+export async function listWeddingTemplates(agencyId: string) {
+  const Model = getWeddingTemplateModel();
+  let existing = await Model.find({ agencyId }).sort({ isSystemPreset: -1, createdAt: -1 }).lean();
+  if (existing.length === 0) {
+    for (const tpl of DEFAULT_WEDDING_SYSTEM_TEMPLATES) {
+      await Model.updateOne(
+        { agencyId, name: tpl.name },
+        { $setOnInsert: { agencyId, ...tpl, isSystemPreset: true } },
+        { upsert: true }
+      );
+    }
+    existing = await Model.find({ agencyId }).sort({ isSystemPreset: -1, createdAt: -1 }).lean();
+  }
+  return existing.map((t: any) => ({
+    id: String(t._id),
+    name: t.name,
+    title: t.title,
+    category: t.category,
+    status: t.status,
+    body: t.body,
+    isCustom: !t.isSystemPreset,
+    createdAt: t.createdAt,
+  }));
+}
+
+export async function upsertWeddingTemplate(input: {
+  agencyId: string;
+  name: string;
+  title: string;
+  category: 'UTILITY' | 'MARKETING';
+  body: string;
+}) {
+  const Model = getWeddingTemplateModel();
+  const cleanName =
+    String(input.name || input.title || 'custom_tpl')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .slice(0, 60) || `custom_${Date.now()}`;
+  const doc = await Model.findOneAndUpdate(
+    { agencyId: input.agencyId, name: cleanName },
+    {
+      $set: {
+        title: String(input.title || cleanName).trim(),
+        category: input.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+        status: 'APPROVED',
+        body: String(input.body || '').trim(),
+      },
+      $setOnInsert: { agencyId: input.agencyId, isSystemPreset: false },
+    },
+    { upsert: true, new: true }
+  ).lean();
+  return {
+    id: String(doc!._id),
+    name: doc!.name,
+    title: doc!.title,
+    category: doc!.category,
+    status: doc!.status,
+    body: doc!.body,
+    isCustom: !doc!.isSystemPreset,
+  };
+}
+
+export async function deleteWeddingTemplate(agencyId: string, templateId: string) {
+  const Model = getWeddingTemplateModel();
+  await Model.deleteOne({ _id: templateId, agencyId, isSystemPreset: false });
+  return { deleted: true };
+}
+
+/**
+ * Lightweight, wedding-scoped WhatsApp automation & reminder telemetry for Planner / Host views.
+ */
+export async function getWeddingReminderSummary(weddingId: string) {
+  const MessageJob = getMessageJobModel();
+  const [
+    queuedPrep,
+    queuedNudge,
+    queuedLive,
+    completedCount,
+    gate1Skipped,
+    gate2Skipped,
+    gate3Suppressed,
+    cancelledNudges,
+    prepDisabledCancelled,
+    recentJobs,
+  ] = await Promise.all([
+    MessageJob.countDocuments({ weddingId, autoStage: 'prep_t2h', status: 'queued' }),
+    MessageJob.countDocuments({ weddingId, autoStage: 'rsvp_nudge', status: 'queued' }),
+    MessageJob.countDocuments({
+      weddingId,
+      autoStage: { $in: ['delay_alert', 'venue_swap'] },
+      status: 'queued',
+    }),
+    MessageJob.countDocuments({ weddingId, status: { $in: ['sent', 'simulated'] } }),
+    MessageJob.countDocuments({ weddingId, status: 'cancelled', lastError: 'GATE1_NOT_INVITED' }),
+    MessageJob.countDocuments({ weddingId, status: 'cancelled', lastError: 'GATE2_NOT_CONFIRMED' }),
+    MessageJob.countDocuments({ weddingId, status: 'cancelled', lastError: 'GATE3_ARRIVES_AFTER_CEREMONY' }),
+    MessageJob.countDocuments({ weddingId, autoStage: 'rsvp_nudge', status: 'cancelled' }),
+    MessageJob.countDocuments({ weddingId, status: 'cancelled', lastError: 'PREP_REMINDERS_DISABLED' }),
+    MessageJob.find({
+      weddingId,
+      autoStage: { $in: ['prep_t2h', 'rsvp_nudge', 'delay_alert', 'venue_swap', 'invite', 'custom_group'] },
+    })
+      .sort({ createdAt: -1 })
+      .limit(12)
+      .select('recipientName recipientPhoneE164 autoStage status lastError resolvedBody scheduledFor sentAt isDemoSimulated')
+      .lean(),
+  ]);
+
+  return {
+    queuedPrep,
+    queuedNudge,
+    queuedLive,
+    completedCount,
+    gateDiagnostics: {
+      gate1Skipped,
+      gate2Skipped,
+      gate3Suppressed,
+      cancelledNudges,
+      prepDisabledCancelled,
+    },
+    recentJobs,
+  };
+}

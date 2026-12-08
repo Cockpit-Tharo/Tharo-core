@@ -24,7 +24,8 @@ import {
   User,
   Settings,
   Globe,
-  ChevronDown
+  ChevronDown,
+  Sparkles
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -46,6 +47,8 @@ interface FloatingNavRailProps {
   onDeveloperSubTabChange?: (subTab: string) => void;
   brokerSubTab?: string;
   onBrokerSubTabChange?: (subTab: string) => void;
+  weddingSubTab?: string;
+  onWeddingSubTabChange?: (subTab: string) => void;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
@@ -73,7 +76,8 @@ export const OS_SWITCH_ORDER: IndustryVerticalId[] = [
   'developer_os',
   'broker_os',
   'dental',
-  'salon'
+  'salon',
+  'wedding_os'
 ];
 
 export const OS_CATALOG: OSDefinition[] = [
@@ -124,6 +128,18 @@ export const OS_CATALOG: OSDefinition[] = [
     accentText: 'text-rose-600 dark:text-rose-400',
     icon: (cls = 'w-4 h-4') => <Scissors className={cls} />,
     keywords: ['salon', 'spa', 'beauty', 'hair', 'barber', 'stylist', 'wellness', 'aesthetics', 'chair', 'treatment']
+  },
+  {
+    id: 'wedding_os',
+    tabKey: 'wedding_os',
+    name: 'Event Planner OS',
+    shortName: 'Events',
+    tagline: 'Luxury Indian Weddings, Live Ceremonies & Guest Hospitality',
+    categoryLabel: 'Hospitality',
+    accentBg: 'bg-emerald-500/12 dark:bg-emerald-500/15',
+    accentText: 'text-emerald-600 dark:text-emerald-400',
+    icon: (cls = 'w-4 h-4') => <Sparkles className={cls} />,
+    keywords: ['wedding', 'event', 'planner', 'shaadi', 'hospitality', 'ceremony', 'guest', 'rsvp', 'rooms', 'pickups', 'invite']
   }
 ];
 
@@ -144,6 +160,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onDeveloperSubTabChange,
   brokerSubTab = 'dashboard',
   onBrokerSubTabChange,
+  weddingSubTab = 'dashboard',
+  onWeddingSubTabChange,
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
@@ -224,7 +242,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     }
     return true;
   });
-  const isSalonVertical = activeVertical === 'salon';
+  const isSalonVertical = activeVertical === 'salon' || activeVertical === 'wedding_os';
   const salonNavGroups = React.useMemo(() => {
     if (!isSalonVertical || !currentVertical.navGroups?.length) return null;
     const pageMap = new Map(currentPages.map((p) => [p.id, p]));
@@ -335,6 +353,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     onTabChange(currentVertical.tabKey);
     if (activeVertical === 'salon') {
       onSalonSubTabChange?.(pageId);
+    } else if (activeVertical === 'wedding_os') {
+      onWeddingSubTabChange?.(pageId);
     } else if (activeVertical === 'developer_os') {
       onDeveloperSubTabChange?.(pageId);
     } else if (activeVertical === 'broker_os') {
@@ -348,6 +368,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const isPageActive = (pageId: string) => {
     if (activeVertical === 'salon') return activeTab === 'salon' && salonSubTab === pageId;
+    if (activeVertical === 'wedding_os') return activeTab === 'wedding_os' && weddingSubTab === pageId;
     if (activeVertical === 'developer_os') return activeTab === 'developer_os' && developerSubTab === pageId;
     if (activeVertical === 'broker_os') return activeTab === 'broker_os' && brokerSubTab === pageId;
     if (activeVertical === 'real_estate') return activeTab === 'real_estate' && realEstateSubTab === pageId;

@@ -1,0 +1,116 @@
+import mongoose, { Connection, Model, Schema } from 'mongoose';
+
+const WEDDING_DB_NAME = process.env.WEDDING_DB_NAME || 'tharo_wedding_os';
+
+let dedicatedConn: Connection | null = null;
+let dedicatedConnPromise: Promise<Connection> | null = null;
+const modelCache = new WeakMap<Connection, Map<string, Model<any>>>();
+
+function isValidExternalMongoUri(uri?: string): uri is string {
+  if (!uri) return false;
+  const trimmed = uri.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes('<username>') || trimmed.includes('<wedding_db_user>') || trimmed.includes('cluster0.abcde.mongodb.net')) {
+    return false;
+  }
+  return trimmed.startsWith('mongodb://') || trimmed.startsWith('mongodb+srv://');
+}
+
+/**
+ * Returns the isolated Wedding OS Mongoose connection (`tharo_wedding_os`).
+ * - When `WEDDING_MONGO_URI` is configured (scoped Atlas user `wedding_os_svc` in production),
+ *   opens a dedicated connection pool (maxPoolSize: 15, minPoolSize: 2).
+ * - Otherwise, cleanly binds to logical DB `tharo_wedding_os` on the active Mongoose connection
+ *   via `useDb(..., { useCache: true })`, enabling zero-config local dev & in-memory stress tests.
+ */
+export async function initWeddingConnection(explicitUri?: string): Promise<Connection> {
+  if (dedicatedConn && dedicatedConn.readyState === 1) {
+    return dedicatedConn;
+  }
+
+  const candidateUri = explicitUri || process.env.WEDDING_MONGO_URI;
+  if (isValidExternalMongoUri(candidateUri)) {
+    if (!dedicatedConnPromise) {
+      dedicatedConnPromise = mongoose
+        .createConnection(candidateUri, {
+          dbName: WEDDING_DB_NAME,
+          maxPoolSize: 15,
+          minPoolSize: 2,
+          serverSelectionTimeoutMS: 5000,
+          socketTimeoutMS: 45000,
+        })
+        .asPromise()
+        .then((conn) => {
+          dedicatedConn = conn;
+          return conn;
+        })
+        .catch((err) => {
+          dedicatedConnPromise = null;
+          throw err;
+        });
+    }
+    return dedicatedConnPromise;
+  }
+
+  if (mongoose.connection.readyState === 1) {
+    dedicatedConn = mongoose.connection.useDb(WEDDING_DB_NAME, { useCache: true });
+    return dedicatedConn;
+  }
+
+  throw new Error('Wedding OS database connection requested before MongoDB connected.');
+}
+
+/**
+ * Synchronously resolves the current Wedding OS database handle (`tharo_wedding_os`).
+ * Works both with dedicated `WEDDING_MONGO_URI` connections and `useDb` fallback.
+ */
+export function getWeddingConnection(): Connection {
+  if (dedicatedConn) {
+    return dedicatedConn;
+  }
+  const dbConn = mongoose.connection.useDb(WEDDING_DB_NAME, { useCache: true });
+  return dbConn;
+}
+
+/**
+ * Resets cached connection state (primarily used in isolated test suites).
+ */
+export async function closeWeddingConnection(): Promise<void> {
+  if (dedicatedConn && dedicatedConn !== mongoose.connection && !dedicatedConn.name?.startsWith(WEDDING_DB_NAME)) {
+    await dedicatedConn.close();
+  }
+  dedicatedConn = null;
+  dedicatedConnPromise = null;
+}
+
+/**
+ * Compiles or retrieves a cached Mongoose model strictly scoped to `tharo_wedding_os`.
+ */
+export function getWeddingModel<T>(
+  modelName: string,
+  schema: Schema<T>,
+  collectionName?: string
+): Model<T> {
+  const conn = getWeddingConnection();
+  let connMap = modelCache.get(conn);
+  if (!connMap) {
+    connMap = new Map<string, Model<any>>();
+    modelCache.set(conn, connMap);
+  }
+
+  const existingCached = connMap.get(modelName);
+  if (existingCached) {
+    return existingCached as Model<T>;
+  }
+
+  if (conn.models[modelName]) {
+    connMap.set(modelName, conn.models[modelName]);
+    return conn.models[modelName] as Model<T>;
+  }
+
+  const compiled = conn.model<T>(modelName, schema, collectionName);
+  connMap.set(modelName, compiled);
+  return compiled;
+}
+
+export { WEDDING_DB_NAME };

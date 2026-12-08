@@ -1499,8 +1499,173 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
       md: 'Regional desk count beside active deals and fee totals',
       lg: 'Desk-by-desk breakdown comparing active mandates and monthly commission totals'
     }
+  },
+  // ─────────────────────────────────────────────────────────────────────────────
+  // 5. EVENT PLANNER OS (WEDDING OS)
+  // ─────────────────────────────────────────────────────────────────────────────
+  wedding_confirmed_guests: {
+    id: 'wedding_confirmed_guests',
+    title: 'Confirmed Guests',
+    sublabel: 'Live RSVP & household headcount',
+    category: 'pulse',
+    vertical: 'wedding_os',
+    iconName: 'Users',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'households',
+    description: 'Track confirmed family headcounts, pending invites, and declined blessings across the active wedding.',
+    sizeSummaries: {
+      sm: 'Total confirmed guests and active households count',
+      md: 'Confirmed guests paired with RSVP status breakdown',
+      lg: 'Full RSVP velocity breakdown with direct Households shortcut'
+    }
+  },
+  wedding_room_readiness: {
+    id: 'wedding_room_readiness',
+    title: 'Rooms & Reveal Lock',
+    sublabel: 'Allotted, hidden draft & published suites',
+    category: 'operations',
+    vertical: 'wedding_os',
+    iconName: 'Building2',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'rooms',
+    description: 'Monitor room assignment progress, hidden draft Reveal Lock counts, and confirmed families awaiting rooms.',
+    sizeSummaries: {
+      sm: 'Published vs. total rooms and hidden draft count',
+      md: 'Room reveal lock ratio with unassigned family alert',
+      lg: 'Floor & wing allocation overview with Reveal Lock shortcut'
+    }
+  },
+  wedding_reply_triage: {
+    id: 'wedding_reply_triage',
+    title: 'Zero-Audio Reply Triage',
+    sublabel: 'Inbound voice metadata & text RSVPs',
+    category: 'compliance',
+    vertical: 'wedding_os',
+    iconName: 'MessageCircle',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'triage',
+    description: 'Review unreviewed WhatsApp voice-note metadata (zero audio download), text replies, and unlinked numbers.',
+    sizeSummaries: {
+      sm: 'Pending unreviewed inbound reply count',
+      md: 'Audio, text, and unlinked number triage breakdown',
+      lg: 'Live triage queue with 1-click Apply RSVP jump'
+    }
+  },
+  wedding_ceremony_pulse: {
+    id: 'wedding_ceremony_pulse',
+    title: 'Live Ceremony Control',
+    sublabel: 'Schedule state, delays & rain backup',
+    category: 'operations',
+    vertical: 'wedding_os',
+    iconName: 'Calendar',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'live_control',
+    description: 'Monitor active and upcoming wedding ceremonies, delay cascade minutes, and indoor rain swap readiness.',
+    sizeSummaries: {
+      sm: 'Scheduled ceremonies count and active override state',
+      md: 'Current ceremony pulse with delay and venue status',
+      lg: 'Full ceremony lineup with timings, privacy, and live override shortcut'
+    }
+  },
+  wedding_readiness_radar: {
+    id: 'wedding_readiness_radar',
+    title: 'Readiness Radar',
+    sublabel: 'Pre-event hospitality blockers',
+    category: 'compliance',
+    vertical: 'wedding_os',
+    iconName: 'ShieldCheck',
+    supportedSizes: ['md', 'lg'],
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'households',
+    description: 'Surface unassigned rooms, missing flight arrivals, Host E-Sign approval, and Host theme requests.',
+    sizeSummaries: {
+      md: 'Top readiness items requiring immediate planner action',
+      lg: 'Complete pre-wedding hospitality audit checklist with drilldowns'
+    }
+  },
+  wedding_catering_dietary: {
+    id: 'wedding_catering_dietary',
+    title: 'Catering & Dietary Splits',
+    sublabel: 'Jain, Vegetarian & age group counts',
+    category: 'analytics',
+    vertical: 'wedding_os',
+    iconName: 'PieChart',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'ceremonies',
+    description: 'Real-time catering counts split by Jain, Vegetarian, Kids, and Elder accessibility needs.',
+    sizeSummaries: {
+      sm: 'Total plates confirmed and Jain meal share',
+      md: 'Dietary and age-group count tiles for catering teams',
+      lg: 'Ceremony-by-ceremony plate headcount matrix'
+    }
+  },
+  wedding_pickup_batches: {
+    id: 'wedding_pickup_batches',
+    title: 'Pickups & 72h Crew Passes',
+    sublabel: 'Airport shuttles & offline runner desks',
+    category: 'operations',
+    vertical: 'wedding_os',
+    iconName: 'Activity',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'pickups',
+    description: 'Track auto-clustered airport/rail shuttle cars and active PIN-protected offline Ground Crew passes.',
+    sizeSummaries: {
+      sm: 'Active pickup batches and issued crew passes count',
+      md: 'Driver dispatch status and active runner desks',
+      lg: 'Full airport/rail batch schedule with Crew PWA links'
+    }
+  },
+  wedding_host_approvals: {
+    id: 'wedding_host_approvals',
+    title: 'Host Sign-Off & Theme',
+    sublabel: 'E-Sign proof, invite draft & stationery',
+    category: 'compliance',
+    vertical: 'wedding_os',
+    iconName: 'Sparkles',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'theme_design',
+    description: 'Monitor Host Pre-Broadcast E-Sign status, Host custom invite drafts, and active Shaadi theme preset.',
+    sizeSummaries: {
+      sm: 'Host E-Sign state and active theme name',
+      md: 'E-Sign, invite draft, and pending Host design request status',
+      lg: 'Complete Host collaboration summary with Theme Studio link'
+    }
   }
 };
+
+const WEDDING_DEFAULT_LAYOUT: UserWidgetConfig[] = [
+  { id: 'wedding_confirmed_guests', size: 'sm' },
+  { id: 'wedding_room_readiness', size: 'sm' },
+  { id: 'wedding_reply_triage', size: 'md' },
+  { id: 'wedding_ceremony_pulse', size: 'lg' },
+  { id: 'wedding_readiness_radar', size: 'lg' },
+  { id: 'wedding_catering_dietary', size: 'md' },
+  { id: 'wedding_pickup_batches', size: 'md' },
+  { id: 'wedding_host_approvals', size: 'md' }
+];
 
 const DENTAL_DEFAULT_WIDGET_IDS = new Set([
   'clinic_visits_appointments',
@@ -1638,6 +1803,10 @@ export function getDefaultWidgetsForVertical(
   if (vertical === 'salon') {
     const layout = isSuperAdmin ? SALON_ADMIN_DEFAULT_LAYOUT : SALON_STAFF_DEFAULT_LAYOUT;
     return layout.filter((w) => !!WIDGET_REGISTRY[w.id]).map((w) => ({ ...w }));
+  }
+
+  if (vertical === 'wedding_os') {
+    return WEDDING_DEFAULT_LAYOUT.filter((w) => !!WIDGET_REGISTRY[w.id]).map((w) => ({ ...w }));
   }
 
   const visibleDefaults = allWidgets.filter((w) => {

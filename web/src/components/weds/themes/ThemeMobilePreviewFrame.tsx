@@ -1,0 +1,200 @@
+'use client';
+
+import React from 'react';
+import {
+  buildWeddingThemeCssVars,
+  CeremonyPhaseKey,
+  getThemeCatalogEntry,
+  getThemeTokensForPhase,
+  WeddingVenueSetting,
+} from '@/weds/lib/themeEngine';
+import { DestinationHorizonAccent } from './DestinationHorizonAccent';
+import { IPhone18ProFrame } from './IPhone18ProFrame';
+import { CoupleMonogramCrest, mergeDesignerTokens } from './sharedPrimitives';
+import { WeddingEnvelopeSeal } from '../guest/WeddingEnvelopeSeal';
+import type { DesignerPaletteOverrides } from './types';
+
+interface ThemeMobilePreviewFrameProps {
+  themeKey: string;
+  phase: CeremonyPhaseKey;
+  partner1: string;
+  partner2: string;
+  venueCity: string;
+  venueSetting: WeddingVenueSetting;
+  sacredCrest?: string;
+  greetingLine?: string;
+  dateRangeLabel?: string;
+  customCrestUrl?: string;
+  customPaletteOverrides?: DesignerPaletteOverrides | null;
+  previewEnvelopeSeal?: boolean;
+  onBreakPreviewSeal?: () => void;
+}
+
+const PHASE_LABELS: Record<CeremonyPhaseKey, string> = {
+  pre_wedding: 'Invitation Cover',
+  haldi: 'Haldi / Pithi',
+  mehendi: 'Mehendi',
+  sangeet: 'Sangeet Night',
+  pheras: 'Sacred Vows / Pheras',
+  reception: 'Reception Gala',
+  post_wedding: 'Post-Wedding Memories',
+};
+
+/**
+ * Live interactive mobile phone preview frame used by both World A (Planner)
+ * and World B (Host) Theme & Design tabs to inspect all 9 Shaadi themes across ceremony phases.
+ */
+export function ThemeMobilePreviewFrame({
+  themeKey,
+  phase,
+  partner1,
+  partner2,
+  venueCity,
+  venueSetting,
+  sacredCrest,
+  greetingLine,
+  dateRangeLabel = '14 Nov – 16 Nov',
+  customCrestUrl,
+  customPaletteOverrides,
+  previewEnvelopeSeal = false,
+  onBreakPreviewSeal,
+}: ThemeMobilePreviewFrameProps) {
+  const entry = getThemeCatalogEntry(themeKey);
+  const baseTokens = getThemeTokensForPhase(themeKey, phase);
+  const tokens = mergeDesignerTokens(baseTokens, customPaletteOverrides);
+  const vars = buildWeddingThemeCssVars(tokens);
+  const effectiveCrest = sacredCrest !== undefined ? sacredCrest : entry.defaultSacredCrest;
+
+  return (
+    <IPhone18ProFrame
+      screenStyle={{
+        ...vars,
+        backgroundColor: 'var(--wed-bg)',
+        color: 'var(--wed-ink)',
+      }}
+      screenClassName="text-center"
+    >
+      {previewEnvelopeSeal ? (
+        <WeddingEnvelopeSeal
+          compact
+          showLocaleSwitch={false}
+          partner1={partner1}
+          partner2={partner2}
+          venueCity={venueCity}
+          dateRangeLabel={dateRangeLabel}
+          sacredCrest={effectiveCrest}
+          onOpen={() => onBreakPreviewSeal?.()}
+        />
+      ) : (
+      <div className="flex-1 flex flex-col justify-between px-3.5 pt-1.5 pb-1 text-center">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-[10px] font-semibold">
+            <span
+              className="rounded-full px-2.5 py-0.5 border"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)',
+                color: 'var(--wed-primary)',
+                backgroundColor: 'var(--wed-surface)',
+              }}
+            >
+              {PHASE_LABELS[phase]}
+            </span>
+            <span style={{ color: 'var(--wed-muted-ink)' }}>EN · हिं</span>
+          </div>
+
+          <div
+            className="rounded-[22px] p-3.5 border shadow-sm space-y-2"
+            style={{
+              backgroundColor: 'var(--wed-surface)',
+              borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)',
+            }}
+          >
+            {effectiveCrest && (
+              <p
+                className="text-[9.5px] font-semibold uppercase tracking-[0.18em]"
+                style={{ color: 'var(--wed-primary)' }}
+              >
+                {effectiveCrest}
+              </p>
+            )}
+
+            <p className="text-[11px]" style={{ color: 'var(--wed-muted-ink)' }}>
+              {greetingLine || 'Warmest greetings, Dear Family!'}
+            </p>
+
+            <div className="scale-75 -my-2">
+              <CoupleMonogramCrest
+                partner1={partner1}
+                partner2={partner2}
+                variant="lotus"
+                customCrestUrl={customCrestUrl}
+              />
+            </div>
+
+            <div className="py-0.5">
+              <p className="weds-editorial-heading text-[22px] font-semibold leading-tight">
+                {partner1}
+              </p>
+              <p className="weds-editorial-heading italic text-sm" style={{ color: 'var(--wed-accent)' }}>
+                &amp;
+              </p>
+              <p className="weds-editorial-heading text-[22px] font-semibold leading-tight">
+                {partner2}
+              </p>
+            </div>
+
+            <DestinationHorizonAccent venueCity={venueCity} venueSetting={venueSetting} compact />
+
+            <div
+              className="rounded-xl px-3 py-1 text-[10.5px] font-semibold weds-tabular inline-block"
+              style={{
+                backgroundColor: 'var(--wed-bg)',
+                color: 'var(--wed-primary)',
+              }}
+            >
+              {dateRangeLabel}
+            </div>
+          </div>
+
+          <div
+            className="rounded-2xl p-2.5 text-left border space-y-1"
+            style={{
+              backgroundColor: 'var(--wed-surface)',
+              borderColor: 'color-mix(in srgb, var(--wed-accent) 30%, transparent)',
+            }}
+          >
+            <div className="flex items-center justify-between text-[9.5px] font-semibold">
+              <span style={{ color: 'var(--wed-primary)' }}>LIVE SCHEDULE PREVIEW</span>
+              <span className="weds-tabular" style={{ color: 'var(--wed-accent)' }}>
+                {entry.name}
+              </span>
+            </div>
+            <p className="text-[11.5px] font-semibold leading-snug">
+              {phase === 'haldi'
+                ? 'Pithi & Marigold Brunch'
+                : phase === 'sangeet'
+                ? 'Sangeet & Cocktails Gala'
+                : phase === 'pheras'
+                ? 'Sacred Ceremony & Vows'
+                : 'Welcome & Hospitality Check-In'}
+            </p>
+            <p className="text-[10.5px] leading-snug" style={{ color: 'var(--wed-muted-ink)' }}>
+              {venueCity} · Dress code &amp; live timings shift automatically per ceremony.
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="mt-3 rounded-full py-2 px-4 text-xs font-semibold"
+          style={{
+            backgroundColor: 'var(--wed-primary)',
+            color: 'var(--wed-bg)',
+          }}
+        >
+          Enter Celebration
+        </div>
+      </div>
+      )}
+    </IPhone18ProFrame>
+  );
+}

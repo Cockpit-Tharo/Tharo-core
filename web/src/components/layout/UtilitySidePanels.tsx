@@ -898,7 +898,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                   disabled={isLoadingDemo}
                                   className="w-full py-1.5 px-3 rounded-xl text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/6 text-[11.5px] font-medium flex items-center justify-center transition-colors cursor-pointer"
                                 >
-                                  <span>Apply {demoSizeLabel} to All 4 OSes</span>
+                                  <span>Apply {demoSizeLabel} to All 5 OSes</span>
                                 </button>
                               </div>
                             ) : (
@@ -906,8 +906,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 <div className="text-[11px] text-slate-700 dark:text-zinc-200 leading-snug">
                                   {pendingSeedAction === 'all'
                                     ? activeDemoSize === 'no_data'
-                                      ? 'Clear all 4 OS datasets to 0 records'
-                                      : `Replace all 4 OS datasets with the ${demoSizeLabel.toLowerCase()} tier`
+                                      ? 'Clear all 5 OS datasets to 0 records'
+                                      : `Replace all 5 OS datasets with the ${demoSizeLabel.toLowerCase()} tier`
                                     : activeDemoSize === 'no_data'
                                       ? `Clear ${verticalConfig.shortName || verticalConfig.displayName} dataset to 0 records`
                                       : `Replace ${verticalConfig.shortName || verticalConfig.displayName} dataset with the ${demoSizeLabel.toLowerCase()} tier`}

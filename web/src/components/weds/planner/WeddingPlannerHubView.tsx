@@ -1,0 +1,1227 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  LayoutGrid,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { Tenant } from '@/types';
+import { useBranch } from '@/context/BranchContext';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { buildWeddingHref } from '@/weds/lib/routing';
+import { WeddingPortfolioView } from './WeddingPortfolioView';
+import { WeddingLiveControlView } from './WeddingLiveControlView';
+import { WeddingCeremoniesView } from './WeddingCeremoniesView';
+import { WeddingRetentionArchiveView } from './WeddingRetentionArchiveView';
+import { PlannerHouseholdsTab } from './PlannerHouseholdsTab';
+import { PlannerThemeDesignTab } from './PlannerThemeDesignTab';
+import { PlannerCommsAndTriageTab } from './PlannerCommsAndTriageTab';
+import { PlannerLogisticsTab } from './PlannerLogisticsTab';
+
+export type WeddingPlannerSubTab =
+  | 'dashboard'
+  | 'weddings'
+  | 'live_control'
+  | 'ceremonies'
+  | 'households'
+  | 'triage'
+  | 'wedding_comms'
+  | 'theme_design'
+  | 'rooms'
+  | 'pickups'
+  | 'retention';
+
+interface WeddingPlannerHubViewProps {
+  tenant?: Tenant | null;
+  isDarkMode: boolean;
+  controlledSubTab?: string;
+  onSubTabChange?: (subTab: string) => void;
+  onNavigateToChats?: () => void;
+  initialSlug?: string;
+  standaloneMode?: boolean;
+  host?: string;
+}
+
+const WEDDING_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_wedding_widgets_visible';
+const WEDDING_WIDGETS_STORAGE_EVENT = 'tharo-wedding-widgets-visible-change';
+const ACTIVE_WEDDING_STORAGE_KEY = 'tharo_wedding_active_id';
+
+const weddingDisplayFont = DM_Sans({
+  subsets: ['latin'],
+  weight: ['500', '600'],
+});
+
+const weddingBodyFont = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+});
+
+const subscribeWidgetsStorage = (callback: () => void) => {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener(WEDDING_WIDGETS_STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(WEDDING_WIDGETS_STORAGE_EVENT, callback);
+  };
+};
+
+const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: 'Event Planner Cockpit',
+    subtitle: 'Live wedding readiness, guest confirmations, room reveals, and ceremony command',
+  },
+  weddings: {
+    title: 'Weddings & Demo Hub',
+    subtitle: 'Manage active client weddings, agency credits, and the 40-household Udaipur sandbox',
+  },
+  live_control: {
+    title: 'Live Event Control',
+    subtitle: 'Coordinate ceremony timings, cascade delays, contingency switches, and WhatsApp alerts live',
+  },
+  ceremonies: {
+    title: 'Ceremonies & Timetable',
+    subtitle: 'Configure event venues, contingency plans, attire palettes, privacy gates, and catering plates',
+  },
+  households: {
+    title: 'Households & CSV Staging',
+    subtitle: 'Import guest lists, manage family invite codes, and oversee host portal access',
+  },
+  triage: {
+    title: 'Reply Triage',
+    subtitle: 'Review inbound WhatsApp text and audio replies without storing guest voice notes',
+  },
+  wedding_comms: {
+    title: 'Wedding Broadcasts',
+    subtitle: 'Compose grouped WhatsApp invitations with dynamic household tokens and dry-run previews',
+  },
+  theme_design: {
+    title: 'Theme & Design Studio',
+    subtitle: 'Customize 9 cultural stationery themes, sacred crests, venue scenes, and host requests',
+  },
+  rooms: {
+    title: 'Rooms & Reveal Lock',
+    subtitle: 'Generate hotel room inventory, assign families, swap rooms, and control reveal timing',
+  },
+  pickups: {
+    title: 'Pickups & 72h Crew PWA',
+    subtitle: 'Batch airport and railway transfers and issue expiring offline passes for ground crew',
+  },
+  retention: {
+    title: 'Retention & Post-Wedding',
+    subtitle: 'Govern 10-day ID purge policies, host draft invites, memories mode, and ceremony ZIP exports',
+  },
+};
+
+export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
+  isDarkMode,
+  controlledSubTab = 'dashboard',
+  onSubTabChange,
+  initialSlug,
+  standaloneMode = false,
+  host: hostProp,
+}) => {
+  const currentSubTab = ((MODULE_META as Record<string, unknown>)[controlledSubTab]
+    ? controlledSubTab
+    : 'dashboard') as WeddingPlannerSubTab;
+
+  const { isSuperAdmin, isMultiBranch, currentBranch } = useBranch();
+  const layout = useAdaptiveWorkspaceLayout('wedding-os-workspace');
+  const dashboardHeaderRef = useRef<HTMLElement>(null);
+  const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState(78);
+
+  useEffect(() => {
+    const el = dashboardHeaderRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateHeight = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) setDashboardHeaderHeight(h);
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [currentSubTab]);
+
+  const showKpiWidgets = useSyncExternalStore(
+    subscribeWidgetsStorage,
+    () => {
+      try {
+        return window.localStorage.getItem(WEDDING_WIDGETS_VISIBLE_STORAGE_KEY) !== 'false';
+      } catch {
+        return true;
+      }
+    },
+    () => true
+  );
+
+  const toggleKpiWidgets = () => {
+    const next = !showKpiWidgets;
+    try {
+      window.localStorage.setItem(WEDDING_WIDGETS_VISIBLE_STORAGE_KEY, String(next));
+      window.dispatchEvent(new Event(WEDDING_WIDGETS_STORAGE_EVENT));
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
+
+  const [timeScope, setTimeScope] = useState<'today' | 'week' | 'event'>('event');
+  const [host, setHost] = useState<string>(hostProp || '');
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const [needsOtpLogin, setNeedsOtpLogin] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Production Planner OTP login fallback state
+  const [otpIdentifier, setOtpIdentifier] = useState('');
+  const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpDevHint, setOtpDevHint] = useState<string | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
+
+  // Agency & Portfolio state
+  const [agency, setAgency] = useState<any>(null);
+  const [isDevMode, setIsDevMode] = useState(false);
+  const [weddings, setWeddings] = useState<any[]>([]);
+  const [demoVisibility, setDemoVisibility] = useState<any>(null);
+  const [themes, setThemes] = useState<any[]>([]);
+  const [tonePacks, setTonePacks] = useState<any[]>([]);
+  const [activeWeddingId, setActiveWeddingId] = useState<string | null>(null);
+
+  // Active Wedding Live Telemetry state
+  const [overview, setOverview] = useState<any>(null);
+  const [households, setHouseholds] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<any[]>([]);
+  const [triage, setTriage] = useState<any>(null);
+  const [groups, setGroups] = useState<any[]>([]);
+  const [batches, setBatches] = useState<any[]>([]);
+  const [crewPasses, setCrewPasses] = useState<any[]>([]);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (!hostProp && typeof window !== 'undefined') {
+      setHost(window.location.host);
+    }
+  }, [hostProp]);
+
+  const navigateSubTab = useCallback(
+    (next: string) => {
+      if (onSubTabChange) {
+        onSubTabChange(next);
+      }
+    },
+    [onSubTabChange]
+  );
+
+  const loadPortfolio = useCallback(async () => {
+    const [agencyRes, weddingsRes, presetsRes] = await Promise.all([
+      weddingApiFetch('/planner/agency'),
+      weddingApiFetch('/planner/weddings'),
+      weddingApiFetch('/planner/presets'),
+    ]);
+
+    const list: any[] = weddingsRes.weddings || [];
+    setAgency(agencyRes.agency || null);
+    setIsDevMode(Boolean(agencyRes.isDevMode));
+    setWeddings(list);
+    setDemoVisibility(weddingsRes.demoVisibility || null);
+    setThemes(presetsRes.themes || []);
+    setTonePacks(presetsRes.tonePacks || []);
+
+    setActiveWeddingId((prev) => {
+      if (initialSlug) {
+        const bySlug = list.find((w) => w.subdomainSlug === initialSlug);
+        if (bySlug?._id) return String(bySlug._id);
+      }
+      if (prev && list.some((w) => String(w._id) === prev)) return prev;
+      try {
+        const stored = window.localStorage.getItem(ACTIVE_WEDDING_STORAGE_KEY);
+        if (stored && list.some((w) => String(w._id) === stored)) return stored;
+      } catch {}
+      const preferred = list.find((w) => !w.isDemo) || list[0];
+      return preferred?._id ? String(preferred._id) : null;
+    });
+  }, [initialSlug]);
+
+  const loadActiveWeddingDetails = useCallback(async (weddingId: string | null) => {
+    if (!weddingId) {
+      setOverview(null);
+      return;
+    }
+    setRefreshing(true);
+    const loadSettled = await Promise.allSettled([
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/overview`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/households`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/rooms`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/replies/triage`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/groups`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/pickups`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/crew-passes`),
+    ]);
+    try {
+      const [ov, hh, rm, tr, gr, pk, cp] = loadSettled;
+      if (ov.status === 'fulfilled') setOverview(ov.value);
+      if (hh.status === 'fulfilled') setHouseholds(hh.value.households || []);
+      if (rm.status === 'fulfilled') setRooms(rm.value.rooms || []);
+      if (tr.status === 'fulfilled') setTriage(tr.value);
+      if (gr.status === 'fulfilled') setGroups(gr.value.groups || []);
+      if (pk.status === 'fulfilled') setBatches(pk.value.batches || []);
+      if (cp.status === 'fulfilled') setCrewPasses(cp.value.passes || []);
+    } catch (err: any) {
+      setAuthError(err?.message || 'Unable to load wedding workspace');
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  // Initial session hydration: auto dev-bootstrap in local development, strict OTP in production
+  useEffect(() => {
+    let cancelled = false;
+
+    const init = async () => {
+      setBootstrapping(true);
+      setAuthError(null);
+      try {
+        await loadPortfolio();
+        if (!cancelled) setNeedsOtpLogin(false);
+      } catch {
+        // Attempt dev-mode auto-bootstrap (backend returns 403 in production)
+        try {
+          await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' });
+          if (cancelled) return;
+          await loadPortfolio();
+          if (!cancelled) setNeedsOtpLogin(false);
+        } catch {
+          if (!cancelled) setNeedsOtpLogin(true);
+        }
+      } finally {
+        if (!cancelled) setBootstrapping(false);
+      }
+    };
+
+    init();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadPortfolio]);
+
+  useEffect(() => {
+    if (!activeWeddingId || needsOtpLogin) return;
+    try {
+      window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, activeWeddingId);
+    } catch {}
+    loadActiveWeddingDetails(activeWeddingId);
+  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails]);
+
+  // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
+  useEffect(() => {
+    if (!activeWeddingId || needsOtpLogin || typeof window === 'undefined') return;
+    const es = new EventSource(
+      `/api/wedding/planner/weddings/${encodeURIComponent(activeWeddingId)}/events/stream`,
+      { withCredentials: true }
+    );
+    const refresh = () => {
+      loadActiveWeddingDetails(activeWeddingId);
+    };
+    es.addEventListener('connected', () => setSseConnected(true));
+    es.addEventListener('host.design_requested', refresh);
+    es.addEventListener('host.esign_approved', refresh);
+    es.addEventListener('family_member_joined', refresh);
+    es.addEventListener('ceremony.status_changed', refresh);
+    es.addEventListener('room.published', refresh);
+    es.addEventListener('wedding.theme_published', refresh);
+    es.onerror = () => setSseConnected(false);
+    return () => {
+      es.close();
+      setSseConnected(false);
+    };
+  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails]);
+
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOtpBusy(true);
+    setAuthError(null);
+    try {
+      const trimmed = otpIdentifier.trim();
+      const isEmail = trimmed.includes('@');
+      const res = await weddingApiFetch('/auth/otp/request', {
+        method: 'POST',
+        body: JSON.stringify({
+          purpose: 'planner_auth',
+          identifier: trimmed,
+          identifierType: isEmail ? 'email' : 'phone',
+        }),
+      });
+      setOtpChallengeId(String(res.challengeId || ''));
+      setOtpRequested(true);
+      setOtpDevHint(res.devOtp || res.devOtpCode || null);
+    } catch (err: any) {
+      setAuthError(err?.message || 'Unable to send OTP');
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpChallengeId) {
+      setAuthError('Please request a fresh verification code first.');
+      return;
+    }
+    setOtpBusy(true);
+    setAuthError(null);
+    try {
+      await weddingApiFetch('/auth/otp/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          role: 'planner',
+          challengeId: otpChallengeId,
+          code: otpCode.trim(),
+        }),
+      });
+      setNeedsOtpLogin(false);
+      await loadPortfolio();
+    } catch (err: any) {
+      setAuthError(err?.message || 'Invalid OTP code');
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const activeWedding = overview?.wedding || weddings.find((w) => String(w._id) === activeWeddingId) || null;
+  const ceremonies = overview?.ceremonies || [];
+  const catering = overview?.catering || null;
+
+  // Greeting message matching Salon OS calm typography
+  const greetingText = useMemo(() => {
+    const hour = new Date().getHours();
+    const salutation = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    const agencyName = agency?.name ? agency.name.replace(' — Dev Studio', '') : 'Event Planner Studio';
+    return `${salutation}, ${agencyName}`;
+  }, [agency?.name]);
+
+  // Live MongoDB Telemetry payload for DashboardWidgetGrid's 8 Event Planner widgets
+  const weddingLiveWidgets = useMemo<Record<string, unknown>>(() => {
+    const confirmedPax = catering?.totalAttendingPax ?? catering?.totalConfirmedPax ?? 0;
+    const totalHouseholds = households.length || 0;
+    const confirmedHh = households.filter((h) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial').length;
+    const declinedHh = households.filter((h) => h.rsvpStatus === 'declined').length;
+    const pendingHh = Math.max(0, totalHouseholds - confirmedHh - declinedHh);
+    const rsvpPct = totalHouseholds > 0 ? Math.round((confirmedHh / totalHouseholds) * 100) : 0;
+
+    const assignedRooms = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
+    const revealedRooms = rooms.filter((r) => r.visibility === 'published' || r.visibility === 'checked_in').length;
+    const draftLockedRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
+    const availableRoomsCount = Math.max(0, rooms.length - revealedRooms - draftLockedRooms);
+    const roomPct = rooms.length > 0 ? Math.round((assignedRooms / rooms.length) * 100) : 0;
+
+    const hhNameById = new Map<string, string>();
+    for (const h of households) {
+      if (h?._id) hhNameById.set(String(h._id), h.householdName || '');
+    }
+
+    const audioReplies = triage?.audioReplies?.length ?? 0;
+    const textReplies = triage?.textReplies?.length ?? 0;
+    const followUps = triage?.changedFollowUp?.length ?? 0;
+    const unlinkedNums = triage?.unlinkedNumbers?.length ?? 0;
+    const noReplyCount = triage?.noReplyYet?.length ?? triage?.no_reply_yet ?? pendingHh;
+    const totalTriage = audioReplies + textReplies + followUps + unlinkedNums;
+
+    const liveCeremony = ceremonies.find((c: any) => c.state === 'live');
+    const nextCeremony = ceremonies.find((c: any) => c.state !== 'ended') || ceremonies[0];
+    const activeDelay = activeWedding?.liveOverride?.delayMinutes || 0;
+
+    const unassignedConfirmed = Math.max(0, confirmedHh - assignedRooms);
+    const pendingHostDesign = activeWedding?.hostDesignRequest?.status === 'pending' ? 1 : 0;
+    const pendingESign = activeWedding?.eSignApproval?.approved ? 0 : 1;
+    const pendingDrafts = activeWedding?.customInviteMedia?.status === 'host_draft' ? 1 : 0;
+    const blockersCount =
+      (unassignedConfirmed > 0 ? 1 : 0) +
+      (audioReplies > 0 ? 1 : 0) +
+      pendingHostDesign +
+      pendingESign +
+      pendingDrafts;
+
+    const dietaryTotals: Record<string, number> = catering?.dietaryTotals || {};
+    const dietaryEntries = Object.entries(dietaryTotals)
+      .filter(([, count]) => Number(count) > 0)
+      .map(([label, count]) => ({ label, count: Number(count) }));
+    const chauviharCount = Number(catering?.chauviharCount || 0);
+    const jainPlates =
+      dietaryEntries
+        .filter((row) => row.label.toLowerCase().includes('jain'))
+        .reduce((acc, row) => acc + row.count, 0) || dietaryTotals.Jain || 0;
+    const vegPlates = dietaryTotals.Vegetarian || dietaryTotals['Regular Veg'] || 0;
+    const nonVegPlates = dietaryTotals['Non-Vegetarian'] || dietaryTotals['Non-Veg'] || 0;
+
+    const nowMs = Date.now();
+    const activePasses = crewPasses.filter(
+      (p) => !p.revokedAt && (!p.expiresAt || new Date(p.expiresAt).getTime() > nowMs)
+    ).length;
+    const hostApprovalsPending = pendingHostDesign + pendingESign + pendingDrafts;
+
+    return {
+      wedding_confirmed_guests: {
+        formatted: `${confirmedPax} Pax`,
+        status: `${confirmedHh}/${totalHouseholds} families confirmed`,
+        percentage: rsvpPct,
+        change: `${rsvpPct}% RSVP`,
+        confirmedHh,
+        pendingHh,
+        declinedHh,
+        items: households.slice(0, 4).map((h) => ({
+          name: h.householdName,
+          category: `${h.side || 'common'} · ${h.members?.length || 0} members`,
+          status: h.rsvpStatus || 'pending',
+          time: h.familyInviteCode || '',
+        })),
+      },
+      wedding_room_readiness: {
+        formatted: `${assignedRooms}/${rooms.length}`,
+        status: `${revealedRooms} revealed to guests`,
+        percentage: roomPct,
+        publishedRooms: revealedRooms,
+        draftRooms: draftLockedRooms,
+        availableRooms: availableRoomsCount,
+        items: rooms.slice(0, 4).map((r) => ({
+          name: `${r.hotelName} · ${r.roomNumber}`,
+          category: r.roomType || 'suite',
+          status:
+            r.visibility === 'published' || r.visibility === 'checked_in'
+              ? 'Revealed'
+              : r.visibility === 'draft_assigned'
+              ? 'Reveal Lock'
+              : 'Available',
+          time: (r.assignedHouseholdId && hhNameById.get(String(r.assignedHouseholdId))) || 'Unassigned',
+        })),
+      },
+      wedding_reply_triage: {
+        formatted: `${totalTriage} Pending`,
+        status: `${audioReplies} audio · ${textReplies} text`,
+        channels: 'Zero-audio storage policy',
+        audioReplies,
+        textReplies,
+        followUps,
+        unlinkedNums,
+        noReplyCount,
+        items: [
+          ...(triage?.audioReplies || []).slice(0, 2).map((m: any) => ({
+            name: m.householdName || m.senderProfileName || m.fromPhoneE164,
+            category: 'Audio reply — open in WhatsApp',
+            status: 'Audio',
+          })),
+          ...(triage?.textReplies || []).slice(0, 2).map((m: any) => ({
+            name: m.householdName || m.senderProfileName || m.fromPhoneE164,
+            category: m.textBody || 'Text reply',
+            status: 'Text',
+          })),
+        ],
+      },
+      wedding_ceremony_pulse: {
+        formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'Scheduled',
+        status: activeDelay > 0 ? `+${activeDelay}m active delay` : 'On schedule',
+        upcomingNext: nextCeremony?.venueName || activeWedding?.venueCity || 'Venue ready',
+        items: ceremonies.slice(0, 4).map((c: any) => ({
+          name: c.title,
+          category: c.usingBackupVenue
+            ? `${c.activeNoticeReason || 'Alternate Venue'}: ${c.backupVenueName}`
+            : c.venueName,
+          status: c.state || 'upcoming',
+          time: c.delayMinutes ? `+${c.delayMinutes}m` : 'On time',
+        })),
+      },
+      wedding_readiness_radar: {
+        formatted: `${blockersCount} Blockers`,
+        status: blockersCount === 0 ? 'All systems ready' : 'Action needed before ceremony',
+        blockersCount,
+        unassignedRooms: unassignedConfirmed,
+        pendingTriage: totalTriage,
+        unansweredHouseholds: noReplyCount,
+        pendingApprovals: hostApprovalsPending,
+        confirmedPax,
+        confirmedHh,
+        pendingHh,
+        publishedRooms: revealedRooms,
+        pickupBatchesCount: batches.length,
+        items: [
+          {
+            name: 'Unassigned Confirmed Rooms',
+            category: 'Hospitality & Reveal Lock',
+            status: unassignedConfirmed > 0 ? `${unassignedConfirmed} families` : 'Clear',
+          },
+          {
+            name: 'Host E-Sign Verification',
+            category: 'Family Host Portal',
+            status: pendingESign ? 'Pending' : 'Signed',
+          },
+          {
+            name: 'Pending Host Design Request',
+            category: 'Theme & Design Studio',
+            status: pendingHostDesign ? 'Review' : 'Clear',
+          },
+          {
+            name: 'Inbound Audio Replies',
+            category: 'Zero-Audio WhatsApp Triage',
+            status: audioReplies > 0 ? `${audioReplies} waiting` : 'Clear',
+          },
+        ],
+      },
+      wedding_catering_dietary: {
+        formatted: `${confirmedPax} Plates`,
+        status:
+          dietaryEntries.length > 0
+            ? dietaryEntries.map((e) => `${e.label} ${e.count}`).join(' · ')
+            : `No confirmed plates yet`,
+        dietaryEntries,
+        chauviharCount,
+        jainPlates,
+        vegPlates,
+        nonVegPlates,
+        items:
+          dietaryEntries.length > 0
+            ? dietaryEntries.map((e) => ({
+                name: e.label,
+                category: 'Configured dietary preference',
+                status: `${e.count}`,
+              }))
+            : [
+                { name: 'Confirmed Ceremonies', category: 'Active meal events', status: `${ceremonies.length}` },
+              ],
+      },
+      wedding_pickup_batches: {
+        formatted: `${batches.length} Batches`,
+        status: `${activePasses} active 72h crew passes`,
+        activePasses,
+        batchesCount: batches.length,
+        items: batches.slice(0, 4).map((b) => ({
+          name: b.batchLabel || `${b.mode || 'flight'} Transfer`,
+          category: `${b.driverName || 'TBA'} · ${b.vehiclePlate || b.vehicleLabel || 'Assign vehicle'}`,
+          status: b.status || 'scheduled',
+          time: `${b.memberStops?.length || 0} stops`,
+        })),
+      },
+      wedding_host_approvals: {
+        formatted: `${hostApprovalsPending} Pending`,
+        status: activeWedding?.eSignApproval?.approved ? 'E-Sign completed' : 'Awaiting Host E-Sign',
+        pendingCount: hostApprovalsPending,
+        items: [
+          {
+            name: 'Host Final E-Sign',
+            category: 'Ceremony schedule lock',
+            status: activeWedding?.eSignApproval?.approved ? 'Approved' : 'Pending',
+          },
+          {
+            name: 'Host Design Request',
+            category: activeWedding?.hostDesignRequest?.themeKey || 'No pending change',
+            status: pendingHostDesign ? 'Pending' : 'Synced',
+          },
+          {
+            name: 'Host Draft Broadcast',
+            category: activeWedding?.customInviteMedia?.status || 'none',
+            status: pendingDrafts ? 'Review' : 'Clear',
+          },
+        ],
+      },
+    };
+  }, [activeWedding, batches, catering, ceremonies, crewPasses, households, rooms, triage]);
+
+  const readinessAlerts = useMemo(() => {
+    if (!activeWedding) return [];
+    const alerts: Array<{ id: string; label: string; actionLabel: string; targetTab: WeddingPlannerSubTab }> = [];
+    if (activeWedding.hostDesignRequest?.status === 'pending') {
+      alerts.push({
+        id: 'host-design',
+        label: 'Host requested a stationery theme or crest update',
+        actionLabel: 'Review Design',
+        targetTab: 'theme_design',
+      });
+    }
+    if (activeWedding.customInviteMedia?.status === 'host_draft') {
+      alerts.push({
+        id: 'host-draft',
+        label: 'Host submitted a draft WhatsApp invite for planner approval',
+        actionLabel: 'Open Retention',
+        targetTab: 'retention',
+      });
+    }
+    if ((triage?.audioReplies?.length || 0) > 0) {
+      alerts.push({
+        id: 'audio-triage',
+        label: `${triage.audioReplies.length} inbound WhatsApp audio replies awaiting zero-audio triage`,
+        actionLabel: 'Open Triage',
+        targetTab: 'triage',
+      });
+    }
+    return alerts;
+  }, [activeWedding, triage]);
+
+  const moduleMeta = MODULE_META[currentSubTab] || MODULE_META.dashboard;
+
+  // Production Planner OTP Sign-In Surface (calm macOS Tahoe card)
+  if (needsOtpLogin) {
+    return (
+      <div
+        id="wedding-os-workspace"
+        className="@container relative flex-1 min-h-0 min-w-0 flex items-center justify-center p-6 overflow-auto"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white/95 dark:bg-[#121216] p-6 shadow-sm space-y-5">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Event Planner Studio Access</span>
+            </div>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+              Sign in with Planner OTP
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Enter your studio email or phone number to verify your planner session
+            </p>
+          </div>
+
+          {authError && (
+            <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              {authError}
+            </div>
+          )}
+
+          {!otpRequested ? (
+            <form onSubmit={handleRequestOtp} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300 mb-1">
+                  Studio Email or Mobile
+                </label>
+                <input
+                  required
+                  value={otpIdentifier}
+                  onChange={(e) => setOtpIdentifier(e.target.value)}
+                  placeholder="planner@studio.in or +919800000001"
+                  className="w-full h-9 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181a22] px-3 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={otpBusy}
+                className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {otpBusy ? 'Sending OTP...' : 'Send Verification Code'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300 mb-1">
+                  6-Digit OTP Code
+                </label>
+                <input
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="123456"
+                  className="w-full h-9 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181a22] px-3 text-xs font-mono tracking-widest text-slate-900 dark:text-white"
+                />
+                {otpDevHint && (
+                  <p className="mt-1 text-[11px] text-teal-700 dark:text-teal-400 tabular-nums">
+                    Dev verification code: {otpDevHint}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpRequested(false);
+                    setOtpCode('');
+                  }}
+                  className="h-9 px-3 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="submit"
+                  disabled={otpBusy}
+                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {otpBusy ? 'Verifying...' : 'Verify & Open Studio'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-tahoe-tooltip-scope="true"
+      className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+    >
+      <TahoeDelegatedTooltips />
+      <MotionConfig reducedMotion="user">
+        {/* ── UNIFIED ACTION HEADER BAR (Floating Sequoia Matte Vibrancy Overlay on Dashboard; Frosted Bar on Sub-Modules) ── */}
+        <header
+          ref={dashboardHeaderRef}
+          className={
+            currentSubTab === 'dashboard'
+              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 salon-tahoe-header flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              : 'px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+          }
+        >
+          {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
+          <div className="min-w-0 flex-1 py-0.5">
+            {currentSubTab === 'dashboard' ? (
+              <div className="min-w-0 max-w-2xl">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={activeWeddingId || 'default'}
+                    initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
+                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                    transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <h1
+                      className={`${weddingDisplayFont.className} text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
+                    >
+                      {greetingText}
+                    </h1>
+                    <motion.p
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                      className={`${weddingBodyFont.className} text-[13.5px] sm:text-[15px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`}
+                    >
+                      {activeWedding
+                        ? `${activeWedding.title} · ${activeWedding.venueCity} · ${sseConnected ? 'Live SSE synced' : 'Synced'}`
+                        : moduleMeta.subtitle}
+                    </motion.p>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            ) : (
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                  {moduleMeta.title}
+                </h1>
+                <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">
+                  {moduleMeta.subtitle}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Active Wedding Switcher (Tahoe SalonSelect) */}
+            {weddings.length > 0 && (
+              <SalonSelect
+                value={activeWeddingId || ''}
+                onChange={(e) => setActiveWeddingId(e.target.value)}
+                aria-label="Select active wedding"
+                className="h-8 min-w-[196px] max-w-[260px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
+              >
+                {weddings.map((w) => (
+                  <option key={String(w._id)} value={String(w._id)}>
+                    {w.title} ({w.venueCity}){w.isDemo ? ' · Demo' : ''}
+                  </option>
+                ))}
+              </SalonSelect>
+            )}
+
+            {/* Dashboard Time Scope Switcher */}
+            {currentSubTab === 'dashboard' && (
+              <SalonSegmentedControl
+                layoutId="wedding-dashboard-scope"
+                ariaLabel="Dashboard horizon"
+                equalWidth={false}
+                value={timeScope}
+                onChange={(v) => setTimeScope(v as 'today' | 'week' | 'event')}
+                options={[
+                  { value: 'today', label: 'Today' },
+                  { value: 'week', label: 'Week' },
+                  { value: 'event', label: 'Full Event' },
+                ]}
+              />
+            )}
+
+            {/* Quick Connected Guest & Host Previews */}
+            {activeWedding?.subdomainSlug && (
+              <div className="hidden @[640px]:inline-flex items-center gap-1.5">
+                <a
+                  href={buildWeddingHref(host, activeWedding.subdomainSlug, '')}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-tahoe-tooltip="Open live Guest Invite"
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition"
+                >
+                  <span>Guest Invite</span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
+                <a
+                  href={buildWeddingHref(host, activeWedding.subdomainSlug, 'host')}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-tahoe-tooltip="Open connected Host View"
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition"
+                >
+                  <span>Host View</span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
+              </div>
+            )}
+
+            {/* Manual Refresh Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                loadPortfolio();
+                if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
+              }}
+              aria-label="Refresh wedding data"
+              data-tahoe-tooltip="Refresh live telemetry"
+              className="h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+
+            {/* Hide / Show KPI Widgets Toggle Pill (Matches Salon OS Header) */}
+            {currentSubTab !== 'dashboard' && (() => {
+              const tabHasKpiWidgets = [
+                'weddings',
+                'live_control',
+                'ceremonies',
+                'households',
+                'triage',
+                'rooms',
+                'pickups',
+                'retention',
+              ].includes(currentSubTab);
+              const widgetTooltipLabel = !tabHasKpiWidgets
+                ? 'No summary widgets on this view'
+                : showKpiWidgets
+                  ? 'Hide Widgets'
+                  : 'Show Widgets';
+              return (
+                <button
+                  type="button"
+                  disabled={!tabHasKpiWidgets}
+                  aria-disabled={!tabHasKpiWidgets || undefined}
+                  onClick={() => {
+                    if (tabHasKpiWidgets) toggleKpiWidgets();
+                  }}
+                  aria-pressed={tabHasKpiWidgets ? showKpiWidgets : undefined}
+                  data-tahoe-tooltip={widgetTooltipLabel}
+                  aria-label={widgetTooltipLabel}
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 ${
+                    !tabHasKpiWidgets
+                      ? 'border border-slate-200/75 dark:border-white/[0.06] bg-slate-100/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
+                      : showKpiWidgets
+                        ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer'
+                        : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white cursor-pointer'
+                  }`}
+                >
+                  <LayoutGrid
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      !tabHasKpiWidgets
+                        ? 'text-slate-400 dark:text-zinc-500'
+                        : showKpiWidgets
+                          ? 'text-slate-600 dark:text-slate-300'
+                          : 'text-teal-600 dark:text-teal-400'
+                    }`}
+                  />
+                  {!layout.isPipoOpen && (
+                    <span className="hidden md:inline whitespace-nowrap">
+                      {!tabHasKpiWidgets || showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                    </span>
+                  )}
+                  {tabHasKpiWidgets && showKpiWidgets ? (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                  ) : (
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        tabHasKpiWidgets ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-zinc-500'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })()}
+          </div>
+        </header>
+
+        {/* ── WEDDING WORKSPACE ROOT + SCROLLABLE BODY (Matches #salon-os-workspace 1:1) ── */}
+        <div
+          id="wedding-os-workspace"
+          className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+        >
+          <div
+            className={
+              currentSubTab !== 'dashboard'
+                ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4 space-y-3 lg:space-y-0 scrollbar-none'
+                : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pb-5 sm:pb-6 space-y-3 scrollbar-none'
+            }
+            style={
+              currentSubTab === 'dashboard'
+                ? { paddingTop: `${dashboardHeaderHeight + 12}px` }
+                : undefined
+            }
+          >
+            {/* Standalone Mode Navigation Bar (when accessed directly via weds.tharo.tech/planner or /[slug]/planner-live) */}
+            {standaloneMode && (
+              <div className="shrink-0 pb-3 overflow-x-auto scrollbar-none">
+                <div className="inline-flex items-center gap-1.5">
+                  {(Object.keys(MODULE_META) as WeddingPlannerSubTab[]).map((tabKey) => {
+                    const active = currentSubTab === tabKey;
+                    return (
+                      <button
+                        key={tabKey}
+                        type="button"
+                        onClick={() => navigateSubTab(tabKey)}
+                        className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-teal-700 text-white'
+                            : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                        }`}
+                      >
+                        {MODULE_META[tabKey].title}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Loading State */}
+            {bootstrapping ? (
+              <div className="flex-1 flex items-center justify-center">
+                <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] px-6 py-5 text-center space-y-2 shadow-2xs">
+                  <RefreshCw className="w-5 h-5 mx-auto animate-spin text-teal-600 dark:text-teal-400" />
+                  <p className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                    Loading Event Planner Workspace
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Connecting studio portfolio, households, and live ceremony telemetry
+                  </p>
+                </div>
+              </div>
+            ) : (
+              /* Main Active Module Canvas */
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                {currentSubTab === 'dashboard' && (
+                  <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-2">
+                    {/* Calm Actionable Readiness Alerts Strip (only shown when blockers exist) */}
+                    {readinessAlerts.length > 0 && (
+                      <div className="grid grid-cols-1 @[760px]:grid-cols-2 gap-2.5">
+                        {readinessAlerts.map((al) => (
+                          <div
+                            key={al.id}
+                            className="rounded-2xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/85 dark:bg-amber-950/30 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                              <span className="text-xs font-medium text-amber-950 dark:text-amber-200">
+                                {al.label}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => navigateSubTab(al.targetTab)}
+                              className="h-7 px-2.5 rounded-lg bg-white/90 dark:bg-white/10 border border-amber-300/60 dark:border-white/15 text-[11px] font-semibold text-slate-900 dark:text-white shrink-0 cursor-pointer"
+                            >
+                              {al.actionLabel}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Modular macOS 26 Tahoe Dashboard Bento Widget Grid */}
+                    <DashboardWidgetGrid
+                      vertical="wedding_os"
+                      isSuperAdmin={isSuperAdmin}
+                      branchId={currentBranch?.id}
+                      isMultiBranch={isMultiBranch}
+                      timeScope={timeScope}
+                      isDarkMode={isDarkMode}
+                      liveData={weddingLiveWidgets}
+                      handlers={{
+                        onNavigateSubTab: navigateSubTab,
+                      }}
+                    />
+                  </div>
+                )}
+
+            {currentSubTab === 'weddings' && (
+              <WeddingPortfolioView
+                agency={agency}
+                isDevMode={isDevMode}
+                weddings={weddings}
+                activeWeddingId={activeWeddingId}
+                demoVisibility={demoVisibility}
+                tonePacks={tonePacks}
+                host={host}
+                showKpiWidgets={showKpiWidgets}
+                onSelectWedding={(id) => {
+                  setActiveWeddingId(id);
+                  navigateSubTab('dashboard');
+                }}
+                onRefresh={async () => {
+                  await loadPortfolio();
+                  if (activeWeddingId) await loadActiveWeddingDetails(activeWeddingId);
+                }}
+                onNavigateSubTab={navigateSubTab}
+              />
+            )}
+
+            {currentSubTab === 'live_control' && activeWedding && (
+              <WeddingLiveControlView
+                wedding={activeWedding}
+                ceremonies={ceremonies}
+                showKpiWidgets={showKpiWidgets}
+                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+              />
+            )}
+
+            {currentSubTab === 'ceremonies' && activeWedding && (
+              <WeddingCeremoniesView
+                wedding={activeWedding}
+                ceremonies={ceremonies}
+                households={households}
+                catering={catering}
+                showKpiWidgets={showKpiWidgets}
+                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+              />
+            )}
+
+            {currentSubTab === 'households' && activeWedding && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PlannerHouseholdsTab
+                  wedding={activeWedding}
+                  host={host}
+                  households={households}
+                  ceremonies={ceremonies}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'triage' && activeWedding && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PlannerCommsAndTriageTab
+                  mode="triage"
+                  wedding={activeWedding}
+                  triage={triage}
+                  households={households}
+                  groups={groups}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'wedding_comms' && activeWedding && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PlannerCommsAndTriageTab
+                  mode="composer"
+                  wedding={activeWedding}
+                  triage={triage}
+                  households={households}
+                  groups={groups}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'theme_design' && activeWedding && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PlannerThemeDesignTab
+                  wedding={activeWedding}
+                  themes={themes}
+                  tonePacks={tonePacks}
+                  showKpiWidgets={showKpiWidgets}
+                  onPublished={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'rooms' && activeWedding && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PlannerLogisticsTab
+                  mode="rooms"
+                  wedding={activeWedding}
+                  host={host}
+                  rooms={rooms}
+                  households={households}
+                  batches={batches}
+                  crewPasses={crewPasses}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'pickups' && activeWedding && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PlannerLogisticsTab
+                  mode="pickups"
+                  wedding={activeWedding}
+                  host={host}
+                  rooms={rooms}
+                  households={households}
+                  batches={batches}
+                  crewPasses={crewPasses}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'retention' && activeWedding && (
+              <WeddingRetentionArchiveView
+                wedding={activeWedding}
+                ceremonies={ceremonies}
+                showKpiWidgets={showKpiWidgets}
+                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+              />
+            )}
+
+            {currentSubTab !== 'dashboard' && currentSubTab !== 'weddings' && !activeWedding && (
+              <div className="flex-1 flex items-center justify-center">
+                <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] p-6 text-center space-y-3 max-w-sm shadow-2xs">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    No Active Wedding Selected
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Open the Weddings &amp; Demo Hub to select or create a wedding workspace
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigateSubTab('weddings')}
+                    className="h-8 px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Open Weddings Hub
+                  </button>
+                </div>
+              </div>
+            )}
+              </div>
+            )}
+          </div>
+        </div>
+      </MotionConfig>
+    </div>
+  );
+};

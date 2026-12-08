@@ -1,0 +1,81 @@
+import { cookies, headers } from 'next/headers';
+import type { PublicInviteCoverData } from '@/components/weds/themes/types';
+
+const KERNEL_API_URL = (
+  process.env.KERNEL_API_URL ||
+  process.env.RENDER_KERNEL_URL ||
+  'http://localhost:5000'
+).replace(/\/+$/, '');
+
+export interface WeddingServerSession {
+  authenticated: boolean;
+  role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER' | null;
+  isDemoPlannerPreview?: boolean;
+  weddingId?: string;
+  slug?: string;
+  linkedHouseholdId?: string | null;
+  defaultRoute?: string;
+  allowedRoutes?: string[];
+  sampleGuestToken?: string | null;
+}
+
+async function buildForwardCookieHeader(): Promise<string> {
+  const cookieStore = await cookies();
+  return cookieStore
+    .getAll()
+    .map((c) => `${c.name}=${c.value}`)
+    .join('; ');
+}
+
+export async function getWeddingRequestHost(): Promise<string> {
+  const hdrs = await headers();
+  return hdrs.get('x-wedding-host') || hdrs.get('host') || 'localhost';
+}
+
+export async function fetchPublicInviteServer(slug: string): Promise<PublicInviteCoverData | null> {
+  try {
+    const cookieHeader = await buildForwardCookieHeader();
+    const res = await fetch(`${KERNEL_API_URL}/api/wedding/${encodeURIComponent(slug)}/public-invite`, {
+      method: 'GET',
+      headers: cookieHeader ? { Cookie: cookieHeader } : {},
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PublicInviteCoverData;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchWeddingSessionServer(slug: string): Promise<WeddingServerSession | null> {
+  try {
+    const cookieHeader = await buildForwardCookieHeader();
+    const res = await fetch(`${KERNEL_API_URL}/api/wedding/${encodeURIComponent(slug)}/session`, {
+      method: 'GET',
+      headers: cookieHeader ? { Cookie: cookieHeader } : {},
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as WeddingServerSession;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTokenPortalServer(slug: string, accessToken: string): Promise<any | null> {
+  try {
+    const cookieHeader = await buildForwardCookieHeader();
+    const res = await fetch(
+      `${KERNEL_API_URL}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}`,
+      {
+        method: 'GET',
+        headers: cookieHeader ? { Cookie: cookieHeader } : {},
+        cache: 'no-store',
+      }
+    );
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}

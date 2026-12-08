@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import type { IndustryVerticalId } from '@/config/verticals/types';
 
 export interface AppNotification {
   id: string;
@@ -32,11 +33,16 @@ export interface AppNotification {
 }
 
 const CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_v1';
+const WEDDING_CUSTOM_NOTIFICATIONS_KEY = 'tharo_custom_notifications_wedding_os_v1';
 
-function readPersistedNotifications(): AppNotification[] {
+function getStorageKeyForVertical(vertical?: IndustryVerticalId): string {
+  return vertical === 'wedding_os' ? WEDDING_CUSTOM_NOTIFICATIONS_KEY : CUSTOM_NOTIFICATIONS_KEY;
+}
+
+function readPersistedNotifications(vertical?: IndustryVerticalId): AppNotification[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(CUSTOM_NOTIFICATIONS_KEY);
+    const raw = localStorage.getItem(getStorageKeyForVertical(vertical));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as Array<Omit<AppNotification, 'timestamp'> & { timestamp: string }>;
     if (!Array.isArray(parsed)) return [];
@@ -50,11 +56,11 @@ function readPersistedNotifications(): AppNotification[] {
   }
 }
 
-function writePersistedNotifications(list: AppNotification[]): void {
+function writePersistedNotifications(list: AppNotification[], vertical?: IndustryVerticalId): void {
   if (typeof window === 'undefined') return;
   try {
     const persistable = list.filter((item) => item.persist);
-    localStorage.setItem(CUSTOM_NOTIFICATIONS_KEY, JSON.stringify(persistable));
+    localStorage.setItem(getStorageKeyForVertical(vertical), JSON.stringify(persistable));
   } catch {
     // Ignore storage quota errors
   }
@@ -143,20 +149,62 @@ const DEFAULT_NOTIFICATIONS: AppNotification[] = [
   }
 ];
 
-export function useNotificationManager() {
+const WEDDING_DEFAULT_NOTIFICATIONS: AppNotification[] = [
+  {
+    id: 'wed_notif_1',
+    type: 'message',
+    sourceApp: 'wedding_os',
+    category: 'Event Planner OS · Reply Triage',
+    title: 'Inbound Voice Note — Singhania Parivar',
+    body: 'Metadata captured under Zero-Audio policy. Tap to listen in WhatsApp & apply official RSVP.',
+    timestamp: new Date(Date.now() - 5 * 60 * 1000),
+    read: false,
+    actionTab: 'wedding_os',
+    actionSubTab: 'triage',
+    priority: 'high'
+  },
+  {
+    id: 'wed_notif_2',
+    type: 'system',
+    sourceApp: 'wedding_os',
+    category: 'Event Planner OS · Rooms',
+    title: 'Reveal Lock Active (6 Draft Suites)',
+    body: 'Six assigned Heritage Lake Resort rooms are staged in Draft mode awaiting guest release.',
+    timestamp: new Date(Date.now() - 28 * 60 * 1000),
+    read: false,
+    actionTab: 'wedding_os',
+    actionSubTab: 'rooms',
+    priority: 'normal'
+  },
+  {
+    id: 'wed_notif_3',
+    type: 'system',
+    sourceApp: 'wedding_os',
+    category: 'Event Planner OS · Senders',
+    title: 'Wedding Invite Sender Ready',
+    body: 'Shared "Wedding Invite" line active — switch anytime to Your Own Number in Connectors.',
+    timestamp: new Date(Date.now() - 75 * 60 * 1000),
+    read: true,
+    actionTab: 'connectors',
+    priority: 'normal'
+  }
+];
+
+export function useNotificationManager(activeVertical?: IndustryVerticalId) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const [isPushPaused, setIsPushPaused] = useState<boolean>(false);
   const originalTitleRef = useRef<string>('');
+  const activeVerticalRef = useRef<IndustryVerticalId | undefined>(activeVertical);
+  activeVerticalRef.current = activeVertical;
 
-  // Initial load: Register Service Worker & check desktop permission
+  // Initial load: Register Service Worker & hydrate vertical-scoped notifications
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     originalTitleRef.current = document.title;
 
-    // Hydrate client preferences & initial notifications immediately post-mount
     let isCancelled = false;
     queueMicrotask(() => {
       if (isCancelled) return;
@@ -174,11 +222,11 @@ export function useNotificationManager() {
         setPermission(Notification.permission);
       }
 
-      const persisted = readPersistedNotifications();
-      setNotifications([...persisted, ...DEFAULT_NOTIFICATIONS]);
+      const persisted = readPersistedNotifications(activeVertical);
+      const defaults = activeVertical === 'wedding_os' ? WEDDING_DEFAULT_NOTIFICATIONS : DEFAULT_NOTIFICATIONS;
+      setNotifications([...persisted, ...defaults]);
     });
 
-    // Register Service Worker for background Web Push
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .register('/sw.js')
@@ -193,7 +241,7 @@ export function useNotificationManager() {
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [activeVertical]);
 
   // Update browser document title with unread badge count
   useEffect(() => {
@@ -280,7 +328,7 @@ export function useNotificationManager() {
           ? prev.filter((existing) => existing.suggestionId !== newNotif.suggestionId)
           : prev;
         const next = [newNotif, ...deduped];
-        writePersistedNotifications(next);
+        writePersistedNotifications(next, activeVerticalRef.current);
         return next;
       });
 
@@ -319,7 +367,7 @@ export function useNotificationManager() {
   const markAsRead = useCallback((id: string) => {
     setNotifications((prev) => {
       const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
-      writePersistedNotifications(next);
+      writePersistedNotifications(next, activeVerticalRef.current);
       return next;
     });
   }, []);
@@ -327,20 +375,20 @@ export function useNotificationManager() {
   const markAllAsRead = useCallback(() => {
     setNotifications((prev) => {
       const next = prev.map((n) => ({ ...n, read: true }));
-      writePersistedNotifications(next);
+      writePersistedNotifications(next, activeVerticalRef.current);
       return next;
     });
   }, []);
 
   const clearAll = useCallback(() => {
     setNotifications([]);
-    writePersistedNotifications([]);
+    writePersistedNotifications([], activeVerticalRef.current);
   }, []);
 
   const dismissNotification = useCallback((id: string) => {
     setNotifications((prev) => {
       const next = prev.filter((n) => n.id !== id);
-      writePersistedNotifications(next);
+      writePersistedNotifications(next, activeVerticalRef.current);
       return next;
     });
   }, []);
@@ -349,7 +397,7 @@ export function useNotificationManager() {
     const set = new Set(ids);
     setNotifications((prev) => {
       const next = prev.filter((n) => !set.has(n.id));
-      writePersistedNotifications(next);
+      writePersistedNotifications(next, activeVerticalRef.current);
       return next;
     });
   }, []);

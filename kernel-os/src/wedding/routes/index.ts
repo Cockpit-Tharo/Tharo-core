@@ -1,0 +1,375 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import authRoutes from './authRoutes';
+import plannerRoutes from './plannerRoutes';
+import hostRoutes from './hostRoutes';
+import guestPortalRoutes from './guestPortalRoutes';
+import crewOfflineRoutes from './crewOfflineRoutes';
+import webhookRoutes from './webhookRoutes';
+import adminThemeRoutes from './adminThemeRoutes';
+import { requireInternalHmacSignature } from '../middleware/hmacInternalAuth';
+import { applyInternalEntitlementUpdate } from '../services/entitlementService';
+import {
+  buildFirstPartyCookieOptions,
+  resolveGuestSessionFromRequest,
+  resolvePlannerSessionFromRequest,
+} from '../middleware/weddingAuth';
+import {
+  assertValidWeddingSlug,
+  buildRbacRoutesForRole,
+  requestUnifiedSlugOtp,
+  verifyUnifiedSlugOtp,
+} from '../services/authService';
+import { submitGuestRsvp } from '../services/householdImportExportService';
+import {
+  buildHouseholdIcsCalendar,
+  resolvePortalCeremonyStateForHousehold,
+} from '../services/ceremonyStateService';
+import getCeremonyModel from '../models/Ceremony';
+import getHouseholdModel from '../models/Household';
+import getWeddingModelDef from '../models/Wedding';
+
+const weddingRouter = Router();
+
+weddingRouter.get('/health', (_req: Request, res: Response) => {
+  res.json({ status: 'online', vertical: 'wedding_os', db: 'tharo_wedding_os', zeroAudioDownload: true });
+});
+
+weddingRouter.use('/auth', authRoutes);
+weddingRouter.use('/planner', plannerRoutes);
+weddingRouter.use('/host', hostRoutes);
+weddingRouter.use('/guest', guestPortalRoutes);
+weddingRouter.use('/crew', crewOfflineRoutes);
+weddingRouter.use('/admin/theme-presets', adminThemeRoutes);
+
+/**
+ * Direct Zero-OTP Decline endpoint for WhatsApp invitation links (`POST /api/wedding/g/:token/decline`).
+ */
+weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
+  try {
+    const Household = getHouseholdModel();
+    const household = await Household.findOne({ accessToken: String(req.params.token) }).lean();
+    if (!household) return res.status(404).json({ error: 'Invite link not found.' });
+
+    const wedding = await getWeddingModelDef().findById(household.weddingId).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    if (wedding.isDemo) {
+      const planner = await resolvePlannerSessionFromRequest(req);
+      if (!planner || planner.agencyId !== String(wedding.agencyId)) {
+        return res.status(404).json({ error: 'Not found.' });
+      }
+    }
+
+    const updated = await submitGuestRsvp({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      householdId: String(household._id),
+      mode: 'declined',
+      declineBlessingNote: req.body?.blessingNote,
+      source: 'portal',
+    });
+
+    return res.json({
+      rsvpStatus: updated.rsvpStatus,
+      declineBlessingNote: updated.declineBlessingNote,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+weddingRouter.use('/', webhookRoutes);
+
+const UnifiedSlugOtpRequestSchema = z.object({
+  identifier: z.string().min(3),
+  identifierType: z.enum(['phone', 'email']),
+  familyInviteCode: z.string().min(3).max(32).optional(),
+  momentsViewerCode: z.string().min(4).max(32).optional(),
+  memberName: z.string().min(2).max(100).optional(),
+});
+
+/**
+ * Public Wedding Invitation Cover (`GET /api/wedding/:slug/public-invite`):
+ * Returns strictly public cover data (couple names, cover card/video, cultural greeting,
+ * base theme, enabledLocales) with ZERO private venues, ceremony schedules, feed posts, or logistics.
+ */
+weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    const planner = await resolvePlannerSessionFromRequest(req);
+    const isDemoPlannerPreview = Boolean(
+      wedding.isDemo && planner && planner.agencyId === String(wedding.agencyId)
+    );
+    if (wedding.isDemo && !isDemoPlannerPreview) {
+      return res.status(404).json({ error: 'Wedding not found.' });
+    }
+
+    const publishedCoverMedia =
+      wedding.customInviteMedia?.status === 'published'
+        ? {
+            url: wedding.customInviteMedia.url,
+            mediaType: wedding.customInviteMedia.mediaType,
+          }
+        : null;
+
+    return res.json({
+      weddingId: String(wedding._id),
+      slug: wedding.subdomainSlug,
+      title: wedding.title,
+      coupleNames: wedding.coupleNames,
+      startDate: wedding.startDate,
+      endDate: wedding.endDate,
+      venueCity: wedding.venueCity,
+      venueSetting: wedding.venueSetting || 'city_banquet',
+      sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
+      tonePackKey: wedding.tonePackKey,
+      status: wedding.status,
+      isDemoPlannerPreview,
+      allowMomentsViewerSharing: Boolean(wedding.rsvpConfig?.allowMomentsViewerSharing),
+      coverMedia: publishedCoverMedia,
+      baseThemeTokens: wedding.baseThemeTokens,
+      themePresetKey: wedding.themePresetKey,
+      customCrestUrl: wedding.customCrestUrl || '',
+      customCoverBannerUrl: wedding.customCoverBannerUrl || '',
+      customPaletteOverrides: wedding.customPaletteOverrides || null,
+      defaultLocale: wedding.defaultLocale,
+      enabledLocales: wedding.enabledLocales,
+      toneCopy: {
+        default: {
+          blessingHeader: wedding.toneCopy?.default?.blessingHeader || '',
+          greeting: wedding.toneCopy?.default?.greeting || '',
+          welcomeLine: wedding.toneCopy?.default?.welcomeLine || '',
+          rsvpPrompt: wedding.toneCopy?.default?.rsvpPrompt || '',
+        },
+        locales: wedding.toneCopy?.locales || {},
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Unified Slug Auth OTP Request (`POST /api/wedding/:slug/auth/otp/request`):
+ * Resolves `PLANNER > HOST > CREW > GUEST`, supports joining via `familyInviteCode`,
+ * rejects unlisted contacts with 404 BEFORE burning OTP, and blocks reserved route slugs.
+ */
+weddingRouter.post('/:slug/auth/otp/request', async (req: Request, res: Response) => {
+  const parsed = UnifiedSlugOtpRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  }
+
+  try {
+    const planner = await resolvePlannerSessionFromRequest(req);
+    const out = await requestUnifiedSlugOtp({
+      slug: String(req.params.slug),
+      identifier: parsed.data.identifier,
+      identifierType: parsed.data.identifierType,
+      familyInviteCode: parsed.data.familyInviteCode,
+      momentsViewerCode: parsed.data.momentsViewerCode,
+      memberName: parsed.data.memberName,
+      plannerPreviewAgencyId: planner?.agencyId || null,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+const UnifiedSlugOtpVerifySchema = z.object({
+  challengeId: z.string().min(6),
+  code: z.string().length(6),
+});
+
+/**
+ * Unified Slug Auth OTP Verify (`POST /api/wedding/:slug/auth/otp/verify`):
+ * Sets agency-wide `wed_planner_sid` for PLANNER or namespaced `wed_sid_<weddingId>` (`endDate + 30d`)
+ * for HOST / CREW / GUEST, returning `{ role, defaultRoute, allowedRoutes, linkedHouseholdId }`.
+ */
+weddingRouter.post('/:slug/auth/otp/verify', async (req: Request, res: Response) => {
+  const parsed = UnifiedSlugOtpVerifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  }
+
+  try {
+    const out = await verifyUnifiedSlugOtp({
+      slug: String(req.params.slug),
+      challengeId: parsed.data.challengeId,
+      code: parsed.data.code,
+      userAgent: req.headers['user-agent'],
+    });
+    res.cookie(out.cookieName, out.cookieToken, buildFirstPartyCookieOptions(out.expiresAt));
+    return res.json({
+      verified: true,
+      role: out.role,
+      weddingId: out.weddingId,
+      slug: out.slug,
+      cookieName: out.cookieName,
+      defaultRoute: out.defaultRoute,
+      allowedRoutes: out.allowedRoutes,
+      linkedHouseholdId: out.linkedHouseholdId,
+      joinedViaInviteCode: Boolean((out as any).joinedViaInviteCode),
+      joinedAsMomentsViewer: Boolean((out as any).joinedAsMomentsViewer),
+      expiresAt: out.expiresAt,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 401).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Resolves the active role/cover context for `weds.tharo.tech/<slug>` (including Demo Planner Preview).
+ */
+weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    const planner = await resolvePlannerSessionFromRequest(req);
+    const isDemoPlannerPreview = Boolean(
+      wedding.isDemo && planner && planner.agencyId === String(wedding.agencyId)
+    );
+
+    if (wedding.isDemo && !isDemoPlannerPreview) {
+      return res.status(404).json({ error: 'Wedding not found.' });
+    }
+
+    if (planner && planner.agencyId === String(wedding.agencyId)) {
+      const sampleHh = wedding.isDemo
+        ? await getHouseholdModel().findOne({ weddingId: wedding._id }).select('_id accessToken').lean()
+        : null;
+      return res.json({
+        authenticated: true,
+        role: 'PLANNER',
+        isDemoPlannerPreview,
+        weddingId: String(wedding._id),
+        slug: wedding.subdomainSlug,
+        ...buildRbacRoutesForRole(wedding.subdomainSlug, 'PLANNER'),
+        sampleGuestToken: sampleHh?.accessToken || null,
+      });
+    }
+
+    const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
+    if (scoped) {
+      return res.json({
+        authenticated: true,
+        role: scoped.role,
+        isDemoPlannerPreview: false,
+        weddingId: String(wedding._id),
+        slug: wedding.subdomainSlug,
+        linkedHouseholdId: scoped.householdId || null,
+        ...buildRbacRoutesForRole(wedding.subdomainSlug, scoped.role),
+      });
+    }
+
+    return res.json({
+      authenticated: false,
+      role: null,
+      isDemoPlannerPreview: false,
+      weddingId: String(wedding._id),
+      slug: wedding.subdomainSlug,
+      title: wedding.title,
+      coupleNames: wedding.coupleNames,
+      startDate: wedding.startDate,
+      endDate: wedding.endDate,
+      venueCity: wedding.venueCity,
+      baseThemeTokens: wedding.baseThemeTokens,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Live Apple & Google Calendar subscription feed (`GET /api/wedding/:slug/calendar.ics`
+ * and rewritten `weds.tharo.tech/<slug>/calendar.ics` / `/weds/<slug>/calendar.ics`).
+ * - Strictly Gate 1 filtered: unauthenticated requests include non-private ceremonies only;
+ *   requests with `?token=<accessToken>` or valid household/planner session resolve exact tier/ceremony scope.
+ * - Demo weddings remain 404 to public without a matching Planner session.
+ */
+weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).send('Wedding not found.');
+
+    const planner = await resolvePlannerSessionFromRequest(req);
+    const isPlannerOwner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+    if (wedding.isDemo && !isPlannerOwner) {
+      return res.status(404).send('Wedding not found.');
+    }
+
+    const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
+    if (scoped?.role === 'MOMENTS_VIEWER') {
+      return res.status(403).send('Virtual Moments passes do not include ceremony schedules.');
+    }
+
+    const ceremonies = await getCeremonyModel()
+      .find({ weddingId: wedding._id })
+      .sort({ sortOrder: 1 })
+      .lean();
+
+    const tokenParam = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const hhIdParam = typeof req.query.householdId === 'string' ? req.query.householdId.trim() : '';
+    const Household = getHouseholdModel();
+
+    let household: any = null;
+    if (tokenParam) {
+      household = await Household.findOne({ weddingId: wedding._id, accessToken: tokenParam }).lean();
+    } else if (scoped?.householdId) {
+      household = await Household.findOne({ _id: scoped.householdId, weddingId: wedding._id }).lean();
+    } else if (isPlannerOwner && hhIdParam) {
+      household = await Household.findOne({ _id: hhIdParam, weddingId: wedding._id }).lean();
+    }
+
+    const visibleCeremonies = household
+      ? (await resolvePortalCeremonyStateForHousehold(wedding as any, ceremonies as any, household))
+          .visibleCeremonies
+      : (ceremonies as any[]).filter((c) => !c.isPrivate);
+
+    const attendingOnly = req.query.attendingOnly === '1' || req.query.attendingOnly === 'true';
+    const ics = buildHouseholdIcsCalendar(wedding as any, visibleCeremonies as any, {
+      household: household || undefined,
+      attendingOnly,
+    });
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${wedding.subdomainSlug}-schedule.ics"`);
+    res.setHeader('Cache-Control', 'no-cache, max-age=0');
+    return res.send(ics);
+  } catch (err: any) {
+    return res.status(err.status || 400).send(err.message || 'Invalid calendar request.');
+  }
+});
+
+/**
+ * Internal HMAC-signed billing/entitlements gateway called by main website pricing backend.
+ * Mounted at `/api/internal/v1/wedding`.
+ */
+export const weddingInternalRouter = Router();
+
+weddingInternalRouter.post(
+  '/agencies/:agencyId/entitlements',
+  requireInternalHmacSignature,
+  async (req: Request, res: Response) => {
+    try {
+      const idempotencyKey = String(req.headers['idempotency-key']);
+      const result = await applyInternalEntitlementUpdate({
+        agencyId: String(req.params.agencyId),
+        idempotencyKey,
+        ...req.body,
+      });
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+  }
+);
+
+export default weddingRouter;

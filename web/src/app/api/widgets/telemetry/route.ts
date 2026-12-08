@@ -1174,7 +1174,41 @@ export async function POST(req: NextRequest) {
               { city: 'Dubai DIFC Desk', activeDeals: 9, revenue: 'AED 6.4M' }
             ]
           }
-        : null
+        : null,
+      wedding_confirmed_guests: {
+        formatted: '56 Pax',
+        subtext: '28 of 40 households confirmed',
+        percentage: 70
+      },
+      wedding_room_readiness: {
+        formatted: '5 / 15 Live',
+        subtext: '5 hidden drafts under Reveal Lock',
+        percentage: 67
+      },
+      wedding_reply_triage: {
+        formatted: '2 Unreviewed',
+        subtext: '1 voice metadata (zero download) · 1 text'
+      },
+      wedding_ceremony_pulse: {
+        formatted: '4 Ceremonies',
+        subtext: 'Auto-Schedule active · 0m delay'
+      },
+      wedding_readiness_radar: {
+        formatted: 'Ready Check',
+        subtext: 'Rooms, travel & Host sign-off pulse'
+      },
+      wedding_catering_dietary: {
+        formatted: '56 Plates',
+        subtext: 'Jain, Vegetarian & Elder care tracked'
+      },
+      wedding_pickup_batches: {
+        formatted: '4 Shuttles',
+        subtext: 'UDR Terminal 1 · 1 active Crew Pass'
+      },
+      wedding_host_approvals: {
+        formatted: 'Royal Rajasthani',
+        subtext: 'Host E-Sign & design status synced'
+      }
     };
 
     const authHeader = req.headers.get('authorization');

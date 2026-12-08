@@ -637,13 +637,30 @@ export async function processWebhookPayload(payload: any) {
         continue;
       }
 
-      if (change.field !== 'messages' || !change.value) continue;
+      const isWeddingField = change.field === 'messages' || change.field === 'smb_message_echoes';
+      if (!isWeddingField || !change.value) continue;
 
       const value = change.value;
       const metadata = value.metadata;
       if (!metadata || !metadata.phone_number_id) continue;
 
       const incomingPhoneNumberId = metadata.phone_number_id;
+
+      // WEDDING OS ISOLATION HOOK: Route registered Wedding WABA numbers directly to
+      // Wedding OS (strictly zero audio downloads, zero CRM Tenant/Customer/AI contamination).
+      try {
+        const { isWeddingPhoneNumberId, processWeddingInboundWebhook } = await import('../../wedding/services/inboundReplyService');
+        if (await isWeddingPhoneNumberId(incomingPhoneNumberId)) {
+          await processWeddingInboundWebhook({
+            object: 'whatsapp_business_account',
+            entry: [{ id: e.id, changes: [change] }]
+          });
+          continue;
+        }
+      } catch (wedHookErr: any) {
+        console.warn('[Wedding Webhook Hook Warning]', wedHookErr.message);
+      }
+      if (change.field === 'smb_message_echoes') continue;
 
       // MULTI-TENANT RESOLUTION: Find tenant and specific channel by phoneNumberId (Redis-cached <1ms)
       const tenant = await getTenantByPhoneNumberIdCached(incomingPhoneNumberId);

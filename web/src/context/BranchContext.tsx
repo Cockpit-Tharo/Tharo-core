@@ -172,7 +172,8 @@ const DEFAULT_DEMO_SIZE_MAP: Record<IndustryVerticalId, DemoDatasetSize> = {
   salon: 'medium',
   developer_os: 'medium',
   broker_os: 'medium',
-  real_estate: 'medium'
+  real_estate: 'medium',
+  wedding_os: 'medium'
 };
 
 function isStoredNoDataTier(verticalId: IndustryVerticalId): boolean {
@@ -570,7 +571,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         const urlVert = new URLSearchParams(window.location.search).get('vertical') as IndustryVerticalId | null;
         const storedVert = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
         const resolvedVert = urlVert || storedVert;
-        if (resolvedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate'].includes(resolvedVert)) {
+        if (resolvedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate', 'wedding_os'].includes(resolvedVert)) {
           currentActive = resolvedVert;
           activeVerticalRef.current = resolvedVert;
           setInternalVertical(resolvedVert);
@@ -866,6 +867,31 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   useEffect(() => {
     activeVerticalRef.current = activeVertical;
+    // Ensure cross-vertical branch lists never leak across OS boundaries (e.g. dental branches staying loaded under wedding_os)
+    if (activeVertical !== 'dental') {
+      const hasDentalBranch = branches.some(
+        (b) =>
+          ['branch_calicut', 'branch_kochi', 'branch_bangalore'].includes(
+            String(b?.id || b?.branchId || '')
+          ) || /abc clinic/i.test(String(b?.name || ''))
+      );
+      if (hasDentalBranch || branches.length === 0) {
+        const cleanBranches = getStoredBranchesForVertical(activeVertical);
+        const cleanStaff = getStoredStaffForVertical(activeVertical);
+        const cleanRoles = getStoredRolesForVertical(activeVertical);
+        setBranches(cleanBranches);
+        setStaff(cleanStaff);
+        setRoles(cleanRoles);
+        const primary = cleanBranches.find((b) => b.isPrimary) || cleanBranches[0];
+        if (primary) {
+          const nextId = primary.id || primary.branchId || '';
+          setSelectedBranchId(nextId);
+          try {
+            localStorage.setItem('tharo_active_branch_id', nextId);
+          } catch {}
+        }
+      }
+    }
     refreshBranches();
     refreshStaff();
     refreshRoles();

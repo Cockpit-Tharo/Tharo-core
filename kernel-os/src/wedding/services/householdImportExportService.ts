@@ -1,0 +1,793 @@
+import { Types } from 'mongoose';
+import ExcelJS from 'exceljs';
+import { parse as parseCsvSync } from 'csv-parse/sync';
+import { stringify as stringifyCsvSync } from 'csv-stringify/sync';
+import getHouseholdModel, {
+  generateFamilyInviteCode,
+  generateMomentsViewerCode,
+  HouseholdInviteScope,
+  IHousehold,
+} from '../models/Household';
+import getCeremonyModel from '../models/Ceremony';
+import getWeddingModelDef from '../models/Wedding';
+import getMessageJobModel from '../models/MessageJob';
+import getRoomModel from '../models/Room';
+import getTravelBatchModel from '../models/TravelBatch';
+import { normalizeToE164 } from '../utils/phoneUtils';
+import { generateUrlToken } from '../utils/cryptoUtils';
+import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
+import { assertWithinGuestQuota } from './entitlementService';
+import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
+import { syncHouseholdPrepReminders } from './messagingOrchestrator';
+
+export interface GuestImportRow {
+  householdName: string;
+  salutation?: string;
+  memberName: string;
+  phone: string;
+  email?: string;
+  side?: 'bride' | 'groom' | 'both' | 'vip';
+  vipTier?: 'standard' | 'vip' | 'vvip';
+  invitedCeremonies?: string; // comma-separated titles or 'ALL'
+  dietary?: string;
+  ageGroup?: 'adult' | 'child' | 'elder';
+  preferredLocale?: string;
+}
+
+/**
+ * Prevents CSV formula injection in Microsoft Excel / Google Sheets.
+ */
+export function sanitizeSpreadsheetCell(value: unknown): string {
+  const str = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+/**
+ * Parses CSV or XLSX buffer into staging preview rows with strict E.164 cleanup & duplicate detection.
+ */
+export async function stageHouseholdSpreadsheetImport(input: {
+  agencyId: string;
+  weddingId: string;
+  fileBuffer: Buffer;
+  fileName: string;
+}) {
+  let rawRows: Record<string, any>[] = [];
+  const lower = input.fileName.toLowerCase();
+
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(input.fileBuffer as any);
+    const sheet = wb.worksheets[0];
+    if (sheet) {
+      const headers: string[] = [];
+      sheet.eachRow((row, rowNum) => {
+        const vals = row.values as any[];
+        if (rowNum === 1) {
+          for (let i = 1; i < vals.length; i++) {
+            headers[i] = String(vals[i] ?? '').trim().toLowerCase();
+          }
+        } else {
+          const obj: Record<string, any> = {};
+          for (let i = 1; i < headers.length; i++) {
+            if (headers[i]) obj[headers[i]] = vals[i] ?? '';
+          }
+          if (Object.values(obj).some((v) => String(v).trim() !== '')) {
+            rawRows.push(obj);
+          }
+        }
+      });
+    }
+  } else {
+    const text = input.fileBuffer.toString('utf8').replace(/^\uFEFF/, '');
+    rawRows = parseCsvSync(text, {
+      columns: (hdrs: string[]) => hdrs.map((h) => h.trim().toLowerCase()),
+      skip_empty_lines: true,
+      trim: true,
+    });
+  }
+
+  const existingHouseholds = await getHouseholdModel()
+    .find({ weddingId: input.weddingId })
+    .select('primaryPhoneE164 householdName')
+    .lean();
+  const existingPhones = new Set(existingHouseholds.map((h) => h.primaryPhoneE164));
+  const seenInFile = new Set<string>();
+
+  const staged = rawRows.map((r, idx) => {
+    const rawPhone = String(r.phone || r.mobile || r['phone number'] || r.whatsapp || '').trim();
+    const phoneE164 = normalizeToE164(rawPhone, 'IN');
+    const householdName = String(r.householdname || r['household name'] || r.family || r.membername || `Guest ${idx + 1}`).trim();
+    const memberName = String(r.membername || r['member name'] || r.name || householdName).trim();
+
+    const errors: string[] = [];
+    if (!phoneE164) errors.push('Invalid phone number');
+    const duplicateInDb = Boolean(phoneE164 && existingPhones.has(phoneE164));
+    const duplicateInFile = Boolean(phoneE164 && seenInFile.has(phoneE164));
+    if (phoneE164) seenInFile.add(phoneE164);
+
+    return {
+      rowIndex: idx + 1,
+      householdName,
+      salutation: String(r.salutation || 'Dear').trim(),
+      memberName,
+      phoneRaw: rawPhone,
+      phoneE164,
+      email: r.email ? String(r.email).trim().toLowerCase() : undefined,
+      side: (['bride', 'groom', 'both', 'vip'].includes(String(r.side || '').toLowerCase())
+        ? String(r.side).toLowerCase()
+        : 'bride') as 'bride' | 'groom' | 'both' | 'vip',
+      vipTier: (['standard', 'vip', 'vvip'].includes(String(r.viptier || r.vip || '').toLowerCase())
+        ? String(r.viptier || r.vip).toLowerCase()
+        : 'standard') as 'standard' | 'vip' | 'vvip',
+      invitedCeremonies: String(r.invitedceremonies || r.ceremonies || 'ALL'),
+      inviteTier: String(r.invitetier || r['invite tier'] || r.tier || '').trim() || undefined,
+      inviteScope: (['individual', 'couple', 'sahparivar', 'named_only'].includes(
+        String(r.invitescope || r['invite scope'] || r.scope || '').toLowerCase()
+      )
+        ? String(r.invitescope || r['invite scope'] || r.scope).toLowerCase()
+        : undefined) as HouseholdInviteScope | undefined,
+      seatCap:
+        r.seatcap !== undefined || r['seat cap'] !== undefined || r.seats !== undefined
+          ? Number(r.seatcap ?? r['seat cap'] ?? r.seats) || undefined
+          : undefined,
+      dietaryTags: String(r.dietary || r['dietary tags'] || 'Vegetarian')
+        .split(/[,;|]/)
+        .map((t) => t.trim())
+        .filter(Boolean),
+      ageGroup: (['adult', 'child', 'elder'].includes(String(r.agegroup || '').toLowerCase())
+        ? String(r.agegroup).toLowerCase()
+        : 'adult') as 'adult' | 'child' | 'elder',
+      preferredLocale: r.preferredlocale ? String(r.preferredlocale).trim() : undefined,
+      valid: errors.length === 0,
+      errors,
+      duplicateInDb,
+      duplicateInFile,
+    };
+  });
+
+  return {
+    totalRows: staged.length,
+    validRows: staged.filter((s) => s.valid).length,
+    duplicateCount: staged.filter((s) => s.duplicateInDb || s.duplicateInFile).length,
+    rows: staged,
+  };
+}
+
+/**
+ * Commits validated guest rows into the 3-level Household -> Members graph.
+ * Groups rows sharing identical (householdName + primaryPhoneE164) into one Household.
+ */
+export async function commitStagedHouseholds(input: {
+  agencyId: string;
+  weddingId: string;
+  rows: Array<{
+    householdName: string;
+    salutation?: string;
+    memberName: string;
+    phoneE164: string;
+    email?: string;
+    side?: 'bride' | 'groom' | 'both' | 'vip';
+    vipTier?: 'standard' | 'vip' | 'vvip';
+    invitedCeremonies?: string;
+    inviteTier?: string;
+    inviteTierId?: string;
+    inviteScope?: HouseholdInviteScope;
+    seatCap?: number;
+    dietaryTags?: string[];
+    ageGroup?: 'adult' | 'child' | 'elder';
+    preferredLocale?: string;
+  }>;
+}) {
+  const Household = getHouseholdModel();
+  const Ceremony = getCeremonyModel();
+  const [ceremonies, wedding] = await Promise.all([
+    Ceremony.find({ weddingId: input.weddingId }).lean(),
+    getWeddingModelDef().findById(input.weddingId).select('inviteTiers rsvpConfig tonePackKey').lean(),
+  ]);
+  const tiers = wedding?.inviteTiers || [];
+
+  const currentMemberAgg = await Household.aggregate([
+    { $match: { weddingId: new Types.ObjectId(input.weddingId) } },
+    { $project: { memberCount: { $size: '$members' } } },
+    { $group: { _id: null, total: { $sum: '$memberCount' } } },
+  ]);
+  const existingGuests = currentMemberAgg[0]?.total || 0;
+  await assertWithinGuestQuota(input.agencyId, input.weddingId, existingGuests + input.rows.length);
+
+  const grouped = new Map<string, typeof input.rows>();
+  for (const r of input.rows) {
+    const key = `${r.householdName.toLowerCase()}::${r.phoneE164}`;
+    const list = grouped.get(key) || [];
+    list.push(r);
+    grouped.set(key, list);
+  }
+
+  let createdHouseholds = 0;
+  let createdMembers = 0;
+
+  for (const [, membersRows] of grouped.entries()) {
+    const first = membersRows[0];
+    const tokenBase = first.householdName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .slice(0, 10) || 'guest';
+    const accessToken = `${tokenBase}-${generateUrlToken(3).toLowerCase()}`;
+
+    const matchedTier =
+      (first.inviteTierId && tiers.find((t: any) => t.tierId === first.inviteTierId)) ||
+      (first.inviteTier &&
+        tiers.find(
+          (t: any) =>
+            t.tierId === first.inviteTier ||
+            String(t.label || '').toLowerCase() === String(first.inviteTier).toLowerCase()
+        )) ||
+      null;
+
+    const resolveCeremonyIds = (spec?: string) => {
+      if ((!spec || spec.trim().toUpperCase() === 'ALL') && matchedTier?.ceremonyIds?.length) {
+        return matchedTier.ceremonyIds;
+      }
+      if (!spec || spec.trim().toUpperCase() === 'ALL') {
+        return ceremonies.map((c) => c._id);
+      }
+      const wanted = spec
+        .split(/[,;|]/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      return ceremonies
+        .filter((c) => wanted.some((w) => c.title.toLowerCase().includes(w) || c.phaseKey === w))
+        .map((c) => c._id);
+    };
+
+    const effectiveScope: HouseholdInviteScope =
+      first.inviteScope || matchedTier?.defaultInviteScope || 'sahparivar';
+    const rawCap =
+      first.seatCap ??
+      matchedTier?.defaultSeatCap ??
+      (effectiveScope === 'individual'
+        ? 1
+        : effectiveScope === 'couple'
+        ? 2
+        : effectiveScope === 'named_only'
+        ? membersRows.length
+        : Math.max(6, membersRows.length + 2));
+    const effectiveSeatCap = Math.max(
+      membersRows.length,
+      Math.min(30, effectiveScope === 'individual' ? 1 : effectiveScope === 'couple' ? 2 : Number(rawCap) || 6)
+    );
+
+    const members = membersRows.map((m) => {
+      const invitedCeremonyIds = resolveCeremonyIds(m.invitedCeremonies);
+      return {
+        fullName: m.memberName,
+        salutation: m.salutation || 'Ji',
+        phoneE164: m.phoneE164,
+        email: m.email,
+        ageGroup: m.ageGroup || 'adult',
+        invitedCeremonyIds,
+        ceremonyRsvps: invitedCeremonyIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const })),
+        dietaryTags: m.dietaryTags || ['Vegetarian'],
+        accessibilityTags: m.ageGroup === 'elder' ? ['Lower Floor Assist'] : [],
+        travelLegs: [],
+      };
+    });
+
+    let familyInviteCode = generateFamilyInviteCode(first.householdName);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const clash = await Household.findOne({ weddingId: input.weddingId, familyInviteCode })
+        .select('_id')
+        .lean();
+      if (!clash) break;
+      familyInviteCode = generateFamilyInviteCode(first.householdName);
+    }
+
+    let momentsViewerCode = generateMomentsViewerCode(first.householdName);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const mvClash = await Household.findOne({ weddingId: input.weddingId, momentsViewerCode })
+        .select('_id')
+        .lean();
+      if (!mvClash) break;
+      momentsViewerCode = generateMomentsViewerCode(first.householdName);
+    }
+
+    await Household.create({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      householdName: first.householdName,
+      salutation: first.salutation || 'Dear',
+      accessToken,
+      familyInviteCode,
+      momentsViewerCode,
+      inviteTierId: matchedTier?.tierId,
+      inviteScope: effectiveScope,
+      invitedSeatCap: effectiveSeatCap,
+      maxMembersCap: effectiveSeatCap,
+      side: first.side || 'bride',
+      vipTier: first.vipTier || matchedTier?.vipTier || 'standard',
+      primaryPhoneE164: first.phoneE164,
+      primaryEmail: first.email,
+      preferredLocale: first.preferredLocale,
+      elderlyFlag: membersRows.some((m) => m.ageGroup === 'elder'),
+      members,
+    });
+    createdHouseholds += 1;
+    createdMembers += members.length;
+  }
+
+  return { createdHouseholds, createdMembers };
+}
+
+/**
+ * Guest RSVP submission (per-member x per-ceremony OR 1-tap All Invited + optional travel legs)
+ * and zero-OTP 1-tap Decline with optional blessing note.
+ */
+export async function submitGuestRsvp(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  mode: 'attending' | 'declined';
+  declineBlessingNote?: string;
+  source?: 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
+  memberUpdates?: Array<{
+    memberId: string;
+    allInvitedAttending?: boolean;
+    ceremonyRsvps?: Array<{ ceremonyId: string; status: 'attending' | 'declined' }>;
+    attendingCeremonyIds?: string[];
+    dietaryTags?: string[];
+    accessibilityTags?: string[];
+    beverageChoice?: string;
+    rsvpAnswers?: Record<string, string | boolean>;
+    travelLeg?: {
+      direction: 'arrival' | 'departure';
+      mode: 'flight' | 'train' | 'road';
+      carrierCode?: string;
+      arrivalTime?: string | Date;
+      originCity?: string;
+      terminalOrStation?: string;
+    };
+  }>;
+  applyFirstTravelToAllMembers?: boolean;
+}) {
+  const Household = getHouseholdModel();
+  const household = await Household.findOne({
+    _id: input.householdId,
+    weddingId: input.weddingId,
+  });
+  if (!household) throw new Error('Household not found.');
+
+  if (input.mode === 'declined') {
+    household.rsvpStatus = 'declined';
+    household.rsvpSource = input.source || 'portal';
+    household.declineBlessingNote = input.declineBlessingNote?.trim() || undefined;
+    for (const member of household.members) {
+      for (const r of member.ceremonyRsvps) {
+        r.status = 'declined';
+      }
+    }
+  } else {
+    let anyAttending = false;
+    let anyDeclined = false;
+    const sharedTravel = input.applyFirstTravelToAllMembers
+      ? input.memberUpdates?.find((u) => u.travelLeg)?.travelLeg
+      : undefined;
+
+    for (const member of household.members) {
+      const upd = input.memberUpdates?.find((u) => u.memberId === String(member._id));
+      if (upd?.allInvitedAttending) {
+        member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
+          ceremonyId: cid,
+          status: 'attending',
+        }));
+      } else if (upd?.ceremonyRsvps) {
+        for (const cr of upd.ceremonyRsvps) {
+          const existing = member.ceremonyRsvps.find((x) => String(x.ceremonyId) === cr.ceremonyId);
+          if (existing) {
+            existing.status = cr.status;
+          } else if (member.invitedCeremonyIds.some((id) => String(id) === cr.ceremonyId)) {
+            member.ceremonyRsvps.push({
+              ceremonyId: new Types.ObjectId(cr.ceremonyId),
+              status: cr.status,
+            });
+          }
+        }
+      } else if (Array.isArray(upd?.attendingCeremonyIds)) {
+        const chosen = new Set(upd.attendingCeremonyIds.map(String));
+        member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
+          ceremonyId: cid,
+          status: chosen.has(String(cid)) ? 'attending' : 'declined',
+        }));
+      } else if (!input.memberUpdates || input.memberUpdates.length === 0) {
+        member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
+          ceremonyId: cid,
+          status: 'attending',
+        }));
+      }
+
+      if (upd?.dietaryTags) member.dietaryTags = upd.dietaryTags;
+      if (upd?.accessibilityTags) member.accessibilityTags = upd.accessibilityTags;
+      if (upd?.beverageChoice !== undefined) member.beverageChoice = upd.beverageChoice;
+      if (upd?.rsvpAnswers) {
+        member.rsvpAnswers = { ...(member.rsvpAnswers || {}), ...upd.rsvpAnswers };
+      }
+
+      const leg = upd?.travelLeg || sharedTravel;
+      if (leg) {
+        const direction = leg.direction || 'arrival';
+        const existingLeg = member.travelLegs.find((l) => l.direction === direction);
+        if (existingLeg) {
+          existingLeg.mode = leg.mode || existingLeg.mode || 'flight';
+          existingLeg.carrierCode = leg.carrierCode;
+          existingLeg.arrivalTime = leg.arrivalTime ? new Date(leg.arrivalTime) : undefined;
+          existingLeg.originCity = leg.originCity;
+          existingLeg.terminalOrStation = leg.terminalOrStation;
+          if (!existingLeg.pickupStatus) {
+            existingLeg.pickupStatus = 'pending';
+          }
+        } else {
+          member.travelLegs.push({
+            _id: new Types.ObjectId(),
+            direction,
+            mode: leg.mode || 'flight',
+            carrierCode: leg.carrierCode,
+            arrivalTime: leg.arrivalTime ? new Date(leg.arrivalTime) : undefined,
+            originCity: leg.originCity,
+            terminalOrStation: leg.terminalOrStation,
+            pickupStatus: 'pending',
+          });
+        }
+      }
+
+      for (const cr of member.ceremonyRsvps) {
+        if (cr.status === 'attending') anyAttending = true;
+        if (cr.status === 'declined') anyDeclined = true;
+      }
+    }
+
+    if (anyAttending || anyDeclined) {
+      household.rsvpStatus = anyAttending && anyDeclined ? 'partial' : anyAttending ? 'confirmed' : 'declined';
+    }
+    household.rsvpSource = input.source || 'portal';
+  }
+
+  await household.save();
+
+  // Auto-cancel pending RSVP nudges immediately upon confirm or decline!
+  const cancelled = await getMessageJobModel().updateMany(
+    {
+      weddingId: household.weddingId,
+      householdId: household._id,
+      autoStage: 'rsvp_nudge',
+      status: 'queued',
+    },
+    { $set: { status: 'cancelled' } }
+  );
+
+  // Sync automated T-2h ceremony prep reminders cleanly with confirmed Split RSVP attendance
+  try {
+    const [weddingDoc, ceremonyDocs] = await Promise.all([
+      getWeddingModelDef().findById(household.weddingId).lean(),
+      getCeremonyModel().find({ weddingId: household.weddingId }).lean(),
+    ]);
+    if (weddingDoc) {
+      await syncHouseholdPrepReminders({
+        wedding: weddingDoc as any,
+        ceremonies: ceremonyDocs as any[],
+        household,
+      });
+    }
+  } catch {
+    // Non-blocking reminder sync
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: String(household.agencyId),
+    weddingId: String(household.weddingId),
+    eventName: 'rsvp.updated',
+    audience: 'all',
+    householdId: String(household._id),
+    data: {
+      householdId: String(household._id),
+      householdName: household.householdName,
+      rsvpStatus: household.rsvpStatus,
+      cancelledNudges: cancelled.modifiedCount,
+    },
+    activity: {
+      actorRole: input.source && input.source !== 'portal' ? 'planner' : 'guest',
+      actorName: household.householdName,
+      summary: `${household.householdName} updated RSVP to "${household.rsvpStatus}"`,
+      entityType: 'household',
+      entityId: String(household._id),
+      hostVisible: true,
+    },
+  });
+
+  return household;
+}
+
+/**
+ * Computes real-time Ceremony & Catering Headcount Aggregation across the 3-level household graph.
+ */
+export async function computeWeddingCateringSummary(weddingId: string) {
+  const [wedding, ceremonies, households] = await Promise.all([
+    getWeddingModelDef().findById(weddingId).select('rsvpConfig tonePackKey').lean(),
+    getCeremonyModel().find({ weddingId }).sort({ sortOrder: 1 }).lean(),
+    getHouseholdModel().find({ weddingId }).lean(),
+  ]);
+
+  const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding || {});
+  const chauviharKeys = new Set(
+    effectiveRsvp.dietaryOptions
+      .filter((d) => d.isChauviharEarlyMeal)
+      .flatMap((d) => [d.key.toLowerCase(), d.label.toLowerCase()])
+  );
+  const nonVegKeys = new Set(
+    effectiveRsvp.dietaryOptions
+      .filter((d) => d.isNonVeg)
+      .flatMap((d) => [d.key.toLowerCase(), d.label.toLowerCase()])
+  );
+
+  let confirmedHouseholds = 0;
+  let declinedHouseholds = 0;
+  let pendingHouseholds = 0;
+  let totalAttendingPax = 0;
+  let chauviharCount = 0;
+  const dietaryTotals: Record<string, number> = {};
+  const beverageTotals: Record<string, number> = {};
+  const ageTotals = { adult: 0, child: 0, elder: 0 };
+
+  const ceremonyMetaById = new Map<string, any>();
+  const perCeremonyMap = new Map<
+    string,
+    {
+      ceremonyId: string;
+      title: string;
+      phaseKey: string;
+      isPrivate: boolean;
+      attendingCount: number;
+      pendingCount: number;
+      declinedCount: number;
+      chauviharCount: number;
+      dietarySplit: Record<string, number>;
+      beverageSplit: Record<string, number>;
+    }
+  >();
+
+  for (const c of ceremonies) {
+    ceremonyMetaById.set(String(c._id), c);
+    perCeremonyMap.set(String(c._id), {
+      ceremonyId: String(c._id),
+      title: c.title,
+      phaseKey: c.phaseKey,
+      isPrivate: c.isPrivate,
+      attendingCount: 0,
+      pendingCount: 0,
+      declinedCount: 0,
+      chauviharCount: 0,
+      dietarySplit: {},
+      beverageSplit: {},
+    });
+  }
+
+  for (const hh of households) {
+    if (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') confirmedHouseholds += 1;
+    else if (hh.rsvpStatus === 'declined') declinedHouseholds += 1;
+    else pendingHouseholds += 1;
+
+    for (const m of hh.members || []) {
+      let memberAttendingAny = false;
+      const defaultFallbackTag =
+        effectiveRsvp.dietaryOptions.find((d) => d.enabled)?.label || 'Vegetarian';
+      const rawTags = m.dietaryTags && m.dietaryTags.length > 0 ? m.dietaryTags : [defaultFallbackTag];
+
+      for (const r of m.ceremonyRsvps || []) {
+        const entry = perCeremonyMap.get(String(r.ceremonyId));
+        const ceremonyObj = ceremonyMetaById.get(String(r.ceremonyId));
+        if (!entry) continue;
+        if (r.status === 'attending') {
+          entry.attendingCount += 1;
+          memberAttendingAny = true;
+
+          const effectiveCeremonyTags = ceremonyObj?.rsvpOverrides?.pureVegOnly
+            ? rawTags.map((t: string) =>
+                nonVegKeys.has(t.toLowerCase()) || t.toLowerCase().includes('non-veg')
+                  ? defaultFallbackTag
+                  : t
+              )
+            : rawTags;
+
+          for (const tag of effectiveCeremonyTags) {
+            entry.dietarySplit[tag] = (entry.dietarySplit[tag] || 0) + 1;
+            if (chauviharKeys.has(tag.toLowerCase()) || tag.toLowerCase().includes('chauvihar')) {
+              entry.chauviharCount += 1;
+            }
+          }
+          if (
+            effectiveRsvp.beverageConfig.enabled &&
+            !ceremonyObj?.rsvpOverrides?.barDisabled &&
+            m.beverageChoice
+          ) {
+            entry.beverageSplit[m.beverageChoice] = (entry.beverageSplit[m.beverageChoice] || 0) + 1;
+          }
+        } else if (r.status === 'declined') {
+          entry.declinedCount += 1;
+        } else {
+          entry.pendingCount += 1;
+        }
+      }
+
+      if (memberAttendingAny) {
+        totalAttendingPax += 1;
+        const ag = (m.ageGroup || 'adult') as 'adult' | 'child' | 'elder';
+        ageTotals[ag] = (ageTotals[ag] || 0) + 1;
+
+        for (const tag of rawTags) {
+          dietaryTotals[tag] = (dietaryTotals[tag] || 0) + 1;
+          if (chauviharKeys.has(tag.toLowerCase()) || tag.toLowerCase().includes('chauvihar')) {
+            chauviharCount += 1;
+          }
+        }
+        if (effectiveRsvp.beverageConfig.enabled && m.beverageChoice) {
+          beverageTotals[m.beverageChoice] = (beverageTotals[m.beverageChoice] || 0) + 1;
+        }
+      }
+    }
+  }
+
+  return {
+    householdsTotal: households.length,
+    confirmedHouseholds,
+    declinedHouseholds,
+    pendingHouseholds,
+    totalAttendingPax,
+    totalConfirmedPax: totalAttendingPax,
+    dietaryTotals,
+    chauviharCount,
+    beverageTotals,
+    ageTotals,
+    perCeremony: Array.from(perCeremonyMap.values()),
+  };
+}
+
+export type WeddingExportType = 'caterer' | 'hotel' | 'pickup' | 'hamper';
+
+/**
+ * Generates Indian-Excel-safe UTF-8 BOM CSV or native XLSX exports with text-formatted phones
+ * and CSV formula-injection protection.
+ */
+export async function generateSafeOperationalExport(input: {
+  weddingId: string;
+  exportType: WeddingExportType;
+  format: 'csv' | 'xlsx';
+}): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
+  let columns: string[] = [];
+  let rows: string[][] = [];
+
+  if (input.exportType === 'caterer') {
+    const summary = await computeWeddingCateringSummary(input.weddingId);
+    const dynamicTagKeys = Array.from(
+      new Set(summary.perCeremony.flatMap((c) => Object.keys(c.dietarySplit)))
+    );
+    const dynamicBeverageKeys = Array.from(
+      new Set(summary.perCeremony.flatMap((c) => Object.keys(c.beverageSplit || {})))
+    );
+    columns = [
+      'Ceremony',
+      'Phase',
+      'Private',
+      'Attending Pax',
+      'Pending Pax',
+      'Declined Pax',
+      ...dynamicTagKeys.map((k) => sanitizeSpreadsheetCell(k)),
+      ...(summary.chauviharCount > 0 ? ['Chauvihar Early Meals'] : []),
+      ...dynamicBeverageKeys.map((b) => sanitizeSpreadsheetCell(`Drink: ${b}`)),
+      'Dietary Split Summary',
+    ];
+    rows = summary.perCeremony.map((c) => [
+      sanitizeSpreadsheetCell(c.title),
+      sanitizeSpreadsheetCell(c.phaseKey),
+      c.isPrivate ? 'Yes' : 'No',
+      String(c.attendingCount),
+      String(c.pendingCount),
+      String(c.declinedCount),
+      ...dynamicTagKeys.map((k) => String(c.dietarySplit[k] || 0)),
+      ...(summary.chauviharCount > 0 ? [String(c.chauviharCount || 0)] : []),
+      ...dynamicBeverageKeys.map((b) => String((c.beverageSplit || {})[b] || 0)),
+      sanitizeSpreadsheetCell(
+        Object.entries(c.dietarySplit)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(', ')
+      ),
+    ]);
+  } else if (input.exportType === 'hotel' || input.exportType === 'hamper') {
+    const [rooms, households] = await Promise.all([
+      getRoomModel().find({ weddingId: input.weddingId }).sort({ hotelName: 1, floor: 1, roomNumber: 1 }).lean(),
+      getHouseholdModel().find({ weddingId: input.weddingId }).lean(),
+    ]);
+    const hhMap = new Map(households.map((h) => [String(h._id), h]));
+    if (input.exportType === 'hotel') {
+      columns = ['Hotel', 'Wing', 'Floor', 'Room #', 'Type', 'Visibility', 'Household', 'Primary Phone (Text)', 'Pax', 'Check-In IDs Uploaded', 'Host Note'];
+      rows = rooms.map((r) => {
+        const hh = r.assignedHouseholdId ? hhMap.get(String(r.assignedHouseholdId)) : null;
+        const idCount = hh ? hh.members.filter((m) => Boolean(m.idDocKey)).length : 0;
+        return [
+          sanitizeSpreadsheetCell(r.hotelName),
+          sanitizeSpreadsheetCell(r.wing),
+          String(r.floor),
+          sanitizeSpreadsheetCell(r.roomNumber),
+          sanitizeSpreadsheetCell(r.roomType),
+          sanitizeSpreadsheetCell(r.visibility),
+          sanitizeSpreadsheetCell(hh?.householdName || 'Unassigned'),
+          hh?.primaryPhoneE164 ? sanitizeSpreadsheetCell(hh.primaryPhoneE164) : '',
+          String(hh?.members?.length || 0),
+          hh ? `${idCount}/${hh.members.length}` : '0/0',
+          sanitizeSpreadsheetCell(r.hostPreferenceNote || ''),
+        ];
+      });
+    } else {
+      columns = ['Room #', 'Wing', 'Household', 'VIP Tier', 'Dietary / Accessibility', 'Hamper Placed', 'Primary Phone'];
+      rows = rooms
+        .filter((r) => Boolean(r.assignedHouseholdId))
+        .map((r) => {
+          const hh = hhMap.get(String(r.assignedHouseholdId));
+          const dietary = Array.from(new Set((hh?.members || []).flatMap((m) => m.dietaryTags || []))).join(', ');
+          return [
+            sanitizeSpreadsheetCell(r.roomNumber),
+            sanitizeSpreadsheetCell(r.wing),
+            sanitizeSpreadsheetCell(hh?.householdName || ''),
+            sanitizeSpreadsheetCell(hh?.vipTier || 'standard'),
+            sanitizeSpreadsheetCell(dietary),
+            r.hamperPlaced ? 'Yes' : 'No',
+            sanitizeSpreadsheetCell(hh?.primaryPhoneE164 || ''),
+          ];
+        });
+    }
+  } else {
+    const batches = await getTravelBatchModel()
+      .find({ weddingId: input.weddingId })
+      .sort({ windowStart: 1 })
+      .lean();
+    columns = ['Batch', 'Carrier', 'Window Start', 'Vehicle', 'Plate', 'Driver', 'Driver Phone', 'Gate', 'Status', 'Passengers'];
+    rows = batches.map((b) => [
+      sanitizeSpreadsheetCell(b.batchLabel),
+      sanitizeSpreadsheetCell(b.carrierCode || b.mode),
+      new Date(b.windowStart).toISOString(),
+      sanitizeSpreadsheetCell(b.vehicleLabel),
+      sanitizeSpreadsheetCell(b.vehiclePlate || ''),
+      sanitizeSpreadsheetCell(b.driverName),
+      sanitizeSpreadsheetCell(b.driverPhoneE164),
+      sanitizeSpreadsheetCell(b.pickupGate || ''),
+      sanitizeSpreadsheetCell(b.status),
+      sanitizeSpreadsheetCell(b.memberStops.map((s) => `${s.memberName} (${s.householdName})`).join('; ')),
+    ]);
+  }
+
+  if (input.format === 'xlsx') {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(input.exportType.toUpperCase());
+    ws.addRow(columns);
+    rows.forEach((row) => {
+      const added = ws.addRow(row);
+      added.eachCell((cell) => {
+        cell.numFmt = '@'; // Force text format so Excel never mangles E.164 phone numbers into scientific notation
+      });
+    });
+    const arrayBuf = await wb.xlsx.writeBuffer();
+    return {
+      buffer: Buffer.from(arrayBuf),
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      fileName: `wedding-${input.exportType}-export.xlsx`,
+    };
+  }
+
+  const csvBody = stringifyCsvSync([columns, ...rows]);
+  // Prepend UTF-8 BOM (\uFEFF) so Microsoft Excel renders Hindi/Gujarati/Tamil scripts cleanly
+  const bomBuffer = Buffer.concat([Buffer.from('\uFEFF', 'utf8'), Buffer.from(csvBody, 'utf8')]);
+  return {
+    buffer: bomBuffer,
+    mimeType: 'text/csv; charset=utf-8',
+    fileName: `wedding-${input.exportType}-export.csv`,
+  };
+}

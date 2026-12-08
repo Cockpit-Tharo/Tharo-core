@@ -1,0 +1,412 @@
+import { Types } from 'mongoose';
+import getHouseholdModel from '../models/Household';
+import getTravelBatchModel from '../models/TravelBatch';
+import getCrewPassModel, { CrewRole } from '../models/CrewPass';
+import getCrewSyncReceiptModel from '../models/CrewSyncReceipt';
+import getRoomModel from '../models/Room';
+import getWeddingModelDef from '../models/Wedding';
+import getCeremonyModel from '../models/Ceremony';
+import { generateUrlToken, hashWeddingSecret, verifyWeddingSecret } from '../utils/cryptoUtils';
+import { normalizeToE164 } from '../utils/phoneUtils';
+import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
+import { syncHouseholdPrepReminders } from './messagingOrchestrator';
+
+/**
+ * Deterministic 30–45 minute Pickup Batch Clusterer.
+ * Groups unbatched arriving members sharing carrier or 45-minute landing windows.
+ */
+export async function autoClusterArrivalBatches(input: {
+  agencyId: string;
+  weddingId: string;
+  windowMinutes?: number;
+  defaultDriverName?: string;
+  defaultDriverPhoneE164?: string;
+}) {
+  const windowMs = (input.windowMinutes || 45) * 60 * 1000;
+  const households = await getHouseholdModel()
+    .find({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      rsvpStatus: { $in: ['confirmed', 'partial'] },
+    })
+    .lean();
+
+  interface UnbatchedLeg {
+    householdId: Types.ObjectId;
+    householdName: string;
+    memberId: Types.ObjectId;
+    memberName: string;
+    travelLegId: Types.ObjectId;
+    mode: 'flight' | 'train' | 'road';
+    carrierCode: string;
+    arrivalTime: Date;
+    terminalOrStation?: string;
+  }
+
+  const unbatched: UnbatchedLeg[] = [];
+  for (const hh of households) {
+    for (const m of hh.members || []) {
+      for (const leg of m.travelLegs || []) {
+        if (leg.direction === 'arrival' && !leg.batchId && leg.arrivalTime) {
+          unbatched.push({
+            householdId: hh._id as Types.ObjectId,
+            householdName: hh.householdName,
+            memberId: m._id as Types.ObjectId,
+            memberName: m.fullName,
+            travelLegId: leg._id as Types.ObjectId,
+            mode: leg.mode || 'flight',
+            carrierCode: leg.carrierCode || 'GENERIC',
+            arrivalTime: new Date(leg.arrivalTime),
+            terminalOrStation: leg.terminalOrStation,
+          });
+        }
+      }
+    }
+  }
+
+  unbatched.sort((a, b) => a.arrivalTime.getTime() - b.arrivalTime.getTime());
+
+  const clusters: UnbatchedLeg[][] = [];
+  for (const leg of unbatched) {
+    const match = clusters.find((group) => {
+      if (group.length >= 4) return false; // 4 passengers max per Innova batch
+      const first = group[0];
+      const sameCarrier = first.carrierCode === leg.carrierCode;
+      const withinWindow = Math.abs(leg.arrivalTime.getTime() - first.arrivalTime.getTime()) <= windowMs;
+      return first.mode === leg.mode && (sameCarrier || withinWindow);
+    });
+
+    if (match) match.push(leg);
+    else clusters.push([leg]);
+  }
+
+  const TravelBatch = getTravelBatchModel();
+  const Household = getHouseholdModel();
+  const createdBatches = [];
+
+  for (let idx = 0; idx < clusters.length; idx++) {
+    const group = clusters[idx];
+    const start = group[0].arrivalTime;
+    const end = new Date(group[group.length - 1].arrivalTime.getTime() + 15 * 60 * 1000);
+
+    const batch = await TravelBatch.create({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      batchLabel: `Auto Batch #${idx + 1} (${group[0].carrierCode})`,
+      direction: 'arrival',
+      mode: group[0].mode,
+      carrierCode: group[0].carrierCode,
+      windowStart: start,
+      windowEnd: end,
+      vehicleLabel: `Innova #${idx + 1}`,
+      driverName: input.defaultDriverName || 'Assigned Wedding Fleet',
+      driverPhoneE164: input.defaultDriverPhoneE164 || '+919820000101',
+      pickupGate: group[0].terminalOrStation || 'Main Arrival Gate',
+      memberStops: group.map((g) => ({
+        householdId: g.householdId,
+        memberId: g.memberId,
+        travelLegId: g.travelLegId,
+        memberName: g.memberName,
+        householdName: g.householdName,
+        paxCount: 1,
+        arrivalTime: g.arrivalTime,
+      })),
+      status: 'scheduled',
+    });
+
+    for (const g of group) {
+      await Household.updateOne(
+        { _id: g.householdId, 'members._id': g.memberId },
+        { $set: { 'members.$.travelLegs.$[leg].batchId': batch._id } },
+        { arrayFilters: [{ 'leg._id': g.travelLegId }] }
+      );
+    }
+    createdBatches.push(batch);
+  }
+
+  return { createdBatchesCount: createdBatches.length, batches: createdBatches };
+}
+
+/**
+ * Issues a time-boxed 72-hour Ground Crew PWA Pass (optional 4-digit PIN, enabled by default).
+ */
+export async function createCrewPass(input: {
+  agencyId: string;
+  weddingId: string;
+  role: CrewRole;
+  label: string;
+  phone?: string;
+  email?: string;
+  pin?: string; // defaults to random or '0000' if omitted while pinRequired true
+  pinRequired?: boolean;
+  assignedBatchIds?: string[];
+  createdByRole: 'planner' | 'host';
+  createdByUserId: string;
+}) {
+  const pinRequired = input.pinRequired ?? true;
+  const plainPin = pinRequired ? (input.pin || String(Math.floor(1000 + Math.random() * 9000))) : undefined;
+  const passToken = generateUrlToken(14);
+  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  const phoneE164 = input.phone ? normalizeToE164(input.phone, 'IN') || undefined : undefined;
+  const email = input.email ? input.email.trim().toLowerCase() : undefined;
+
+  const pass = await getCrewPassModel().create({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    role: input.role,
+    label: input.label.trim(),
+    phoneE164,
+    email,
+    passToken,
+    pinRequired,
+    pinHash: plainPin ? hashWeddingSecret(plainPin, 'crew_pin_v1') : undefined,
+    assignedBatchIds: (input.assignedBatchIds || []).map((id) => new Types.ObjectId(id)),
+    createdByRole: input.createdByRole,
+    createdByUserId: new Types.ObjectId(input.createdByUserId),
+    expiresAt,
+  });
+
+  return {
+    pass,
+    plainPin, // returned ONCE at creation for sharing with driver/runner
+    crewUrlPath: `/crew/${pass.passToken}`,
+  };
+}
+
+/**
+ * Validates crew pass token, 72h TTL, and optional 4-digit PIN.
+ */
+export async function validateCrewPassAccess(passToken: string, pin?: string) {
+  const pass = await getCrewPassModel().findOne({ passToken });
+  if (!pass || pass.revokedAt || pass.expiresAt.getTime() < Date.now()) {
+    const err: any = new Error('Crew pass expired or revoked.');
+    err.status = 401;
+    throw err;
+  }
+
+  if (pass.pinRequired) {
+    if (!pin || !pass.pinHash || !verifyWeddingSecret(String(pin).trim(), pass.pinHash, 'crew_pin_v1')) {
+      const err: any = new Error('Valid 4-digit Crew PIN required.');
+      err.status = 403;
+      err.code = 'CREW_PIN_REQUIRED';
+      throw err;
+    }
+  }
+
+  return pass;
+}
+
+export interface OfflineCrewSyncActionInput {
+  clientActionId: string;
+  actionType: 'pickup_picked_up' | 'pickup_dropped' | 'room_checked_in' | 'hamper_placed' | 'room_published';
+  targetId: string;
+  expectedVersion?: number;
+  clientTimestamp: string;
+}
+
+/**
+ * Processes idempotent offline PWA sync batches from Ground Crew (airport/hotel/family helpers).
+ * Guarantees zero duplicate WhatsApp welcomes or corrupted room states on reconnect.
+ */
+export async function syncOfflineCrewActions(input: {
+  passToken: string;
+  pin?: string;
+  actions: OfflineCrewSyncActionInput[];
+}) {
+  const pass = await validateCrewPassAccess(input.passToken, input.pin);
+  const Receipt = getCrewSyncReceiptModel();
+  const TravelBatch = getTravelBatchModel();
+  const Household = getHouseholdModel();
+  const Room = getRoomModel();
+
+  const results: Array<{
+    clientActionId: string;
+    status: 'applied' | 'deduped' | 'conflict' | 'not_found';
+    serverState?: any;
+  }> = [];
+  const touchedHouseholdIds = new Set<string>();
+
+  for (const act of input.actions) {
+    // 1. Check idempotency receipt
+    const existingReceipt = await Receipt.findOne({
+      weddingId: pass.weddingId,
+      clientActionId: act.clientActionId,
+    }).lean();
+
+    if (existingReceipt) {
+      results.push({
+        clientActionId: act.clientActionId,
+        status: 'deduped',
+        serverState: existingReceipt.responseSnapshot,
+      });
+      continue;
+    }
+
+    if (act.actionType === 'pickup_picked_up' || act.actionType === 'pickup_dropped') {
+      const batch = await TravelBatch.findOne({
+        _id: act.targetId,
+        weddingId: pass.weddingId,
+      });
+      if (!batch) {
+        results.push({ clientActionId: act.clientActionId, status: 'not_found' });
+        continue;
+      }
+
+      if (typeof act.expectedVersion === 'number' && batch.version !== act.expectedVersion) {
+        results.push({
+          clientActionId: act.clientActionId,
+          status: 'conflict',
+          serverState: { version: batch.version, status: batch.status },
+        });
+        continue;
+      }
+
+      const nextStatus = act.actionType === 'pickup_picked_up' ? 'picked_up' : 'dropped';
+      batch.status = nextStatus;
+      batch.version += 1;
+      await batch.save();
+
+      // Update each passenger leg status & mark households for Gate 3 reminder re-sync
+      for (const stop of batch.memberStops) {
+        await Household.updateOne(
+          { _id: stop.householdId, 'members._id': stop.memberId },
+          { $set: { 'members.$.travelLegs.$[leg].pickupStatus': nextStatus } },
+          { arrayFilters: [{ 'leg._id': stop.travelLegId }] }
+        );
+        if (stop.householdId) {
+          touchedHouseholdIds.add(String(stop.householdId));
+        }
+      }
+
+      const snapshot = { batchId: String(batch._id), status: batch.status, version: batch.version };
+      await Receipt.create({
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+        crewPassId: pass._id,
+        clientActionId: act.clientActionId,
+        actionType: act.actionType,
+        targetId: batch._id,
+        clientTimestamp: new Date(act.clientTimestamp),
+        resultStatus: 'applied',
+        responseSnapshot: snapshot,
+      });
+
+      await emitWeddingDomainEvent({
+        agencyId: String(pass.agencyId),
+        weddingId: String(pass.weddingId),
+        eventName: 'pickup.updated',
+        audience: 'host',
+        data: {
+          batchId: String(batch._id),
+          batchLabel: batch.batchLabel,
+          status: batch.status,
+          guests: batch.memberStops.map((s) => s.memberName),
+        },
+        activity: {
+          actorRole: 'crew',
+          actorId: String(pass._id),
+          actorName: pass.label,
+          summary: `${batch.memberStops.map((s) => s.householdName).join(', ')} marked "${nextStatus}" (${batch.vehicleLabel})`,
+          entityType: 'travelBatch',
+          entityId: String(batch._id),
+          hostVisible: true,
+        },
+      });
+
+      results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
+    } else {
+      const room = await Room.findOne({ _id: act.targetId, weddingId: pass.weddingId });
+      if (!room) {
+        results.push({ clientActionId: act.clientActionId, status: 'not_found' });
+        continue;
+      }
+      if (typeof act.expectedVersion === 'number' && room.version !== act.expectedVersion) {
+        results.push({
+          clientActionId: act.clientActionId,
+          status: 'conflict',
+          serverState: { version: room.version, visibility: room.visibility, hamperPlaced: room.hamperPlaced },
+        });
+        continue;
+      }
+
+      if (act.actionType === 'hamper_placed') room.hamperPlaced = true;
+      if (act.actionType === 'room_published') room.visibility = 'published';
+      if (act.actionType === 'room_checked_in') {
+        room.visibility = 'checked_in';
+        if (room.assignedHouseholdId) {
+          touchedHouseholdIds.add(String(room.assignedHouseholdId));
+        }
+      }
+      room.version += 1;
+      await room.save();
+
+      const snapshot = {
+        roomId: String(room._id),
+        roomNumber: room.roomNumber,
+        visibility: room.visibility,
+        hamperPlaced: room.hamperPlaced,
+        version: room.version,
+      };
+      await Receipt.create({
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+        crewPassId: pass._id,
+        clientActionId: act.clientActionId,
+        actionType: act.actionType,
+        targetId: room._id,
+        clientTimestamp: new Date(act.clientTimestamp),
+        resultStatus: 'applied',
+        responseSnapshot: snapshot,
+      });
+
+      await emitWeddingDomainEvent({
+        agencyId: String(pass.agencyId),
+        weddingId: String(pass.weddingId),
+        eventName: act.actionType === 'room_published' ? 'room.published' : 'room.updated',
+        audience: room.assignedHouseholdId ? 'all' : 'host',
+        data: snapshot,
+        activity: {
+          actorRole: 'crew',
+          actorId: String(pass._id),
+          actorName: pass.label,
+          summary: `Room ${room.roomNumber}: ${act.actionType.replace(/_/g, ' ')}`,
+          entityType: 'room',
+          entityId: String(room._id),
+          hostVisible: true,
+        },
+      });
+
+      results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
+    }
+  }
+
+  pass.lastSyncedAt = new Date();
+  await pass.save();
+
+  // Re-sync prep reminders for any household marked picked_up / dropped / checked_in so previously
+  // Gate-3-cancelled future reminders get re-queued automatically upon physical arrival.
+  if (touchedHouseholdIds.size > 0) {
+    try {
+      const [weddingDoc, ceremonyDocs, hhDocs] = await Promise.all([
+        getWeddingModelDef().findById(pass.weddingId).lean(),
+        getCeremonyModel().find({ weddingId: pass.weddingId }).lean(),
+        Household.find({ _id: { $in: Array.from(touchedHouseholdIds) }, weddingId: pass.weddingId }),
+      ]);
+      if (weddingDoc && hhDocs.length > 0) {
+        await Promise.all(
+          hhDocs.map((hh) =>
+            syncHouseholdPrepReminders({
+              wedding: weddingDoc as any,
+              ceremonies: ceremonyDocs as any[],
+              household: hh,
+            })
+          )
+        );
+      }
+    } catch {
+      // Non-blocking Gate 3 re-sync after crew check-in
+    }
+  }
+
+  return { syncedAt: pass.lastSyncedAt, results };
+}

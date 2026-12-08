@@ -1,0 +1,70 @@
+import type React from 'react';
+import type { WeddingThemeTokens, WeddingVenueSetting } from '@/weds/lib/themeEngine';
+
+export interface DesignerPaletteOverrides {
+  background?: string;
+  surface?: string;
+  primary?: string;
+  accent?: string;
+  ink?: string;
+  mutedInk?: string;
+}
+
+export interface PublicInviteCoverData {
+  weddingId: string;
+  slug: string;
+  title: string;
+  coupleNames: {
+    partner1: string;
+    partner2: string;
+  };
+  startDate: string;
+  endDate: string;
+  venueCity: string;
+  venueSetting?: WeddingVenueSetting;
+  sacredCrest?: string;
+  tonePackKey?: string;
+  status: string;
+  allowMomentsViewerSharing?: boolean;
+  isDemoPlannerPreview?: boolean;
+  coverMedia?: {
+    url?: string;
+    mediaType?: 'image' | 'pdf' | 'video';
+  } | null;
+  baseThemeTokens: WeddingThemeTokens;
+  themePresetKey?: string;
+  customCrestUrl?: string;
+  customCoverBannerUrl?: string;
+  customPaletteOverrides?: DesignerPaletteOverrides | null;
+  defaultLocale: string;
+  enabledLocales: string[];
+  toneCopy: {
+    default: {
+      blessingHeader: string;
+      greeting: string;
+      welcomeLine: string;
+      rsvpPrompt: string;
+    };
+    locales?: Record<
+      string,
+      Partial<{
+        blessingHeader: string;
+        greeting: string;
+        welcomeLine: string;
+        rsvpPrompt: string;
+      }>
+    >;
+  };
+}
+
+export interface WeddingCoverThemeProps {
+  cover: PublicInviteCoverData;
+  resolvedGreeting: string;
+  resolvedBlessing: string;
+  resolvedWelcome: string;
+  dateRangeLabel: string;
+  daysToGo: number | null;
+  topBarSlot?: React.ReactNode;
+  personalizedSlot?: React.ReactNode;
+  footerActionSlot?: React.ReactNode;
+}

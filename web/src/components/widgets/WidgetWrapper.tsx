@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
+import { getWeddingWidgetSurfaceClass } from './WeddingBentoWidgets';
 
 interface WidgetWrapperProps {
   definition: WidgetDefinition;
@@ -189,6 +190,8 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   const cardSurfaceClass =
     definition.vertical === 'salon'
       ? getSalonWidgetSurfaceClass(definition.id, size, data, isDarkMode)
+      : definition.vertical === 'wedding_os'
+      ? getWeddingWidgetSurfaceClass(definition.id, size, data, isDarkMode)
       : isDarkMode
       ? styles.widgetCardDark
       : styles.widgetCardLight;

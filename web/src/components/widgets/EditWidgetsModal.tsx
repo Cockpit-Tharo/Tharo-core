@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
+import { getWeddingWidgetSurfaceClass } from './WeddingBentoWidgets';
 
 interface EditWidgetsModalProps {
   isOpen: boolean;
@@ -351,6 +352,8 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
       ? 'Clinic OS'
       : vertical === 'salon'
       ? 'Salon OS'
+      : vertical === 'wedding_os'
+      ? 'Event Planner OS'
       : vertical === 'developer_os'
       ? 'Developer OS'
       : 'Channel Partner OS';
@@ -1240,6 +1243,13 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                       telemetry[inspectedWidget.id],
                                       isDarkMode
                                     )
+                                  : inspectedWidget.vertical === 'wedding_os'
+                                  ? getWeddingWidgetSurfaceClass(
+                                      inspectedWidget.id,
+                                      spotlightStageSize,
+                                      telemetry[inspectedWidget.id],
+                                      isDarkMode
+                                    )
                                   : cardSurfaceClass
                               }
                               stageHeightPx={
@@ -1431,6 +1441,13 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                     surfaceClass={
                                       def.vertical === 'salon'
                                         ? getSalonWidgetSurfaceClass(
+                                            def.id,
+                                            previewSize,
+                                            telemetry[def.id],
+                                            isDarkMode
+                                          )
+                                        : def.vertical === 'wedding_os'
+                                        ? getWeddingWidgetSurfaceClass(
                                             def.id,
                                             previewSize,
                                             telemetry[def.id],

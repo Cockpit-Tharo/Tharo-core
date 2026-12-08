@@ -1,0 +1,357 @@
+import { Schema, Document, Types } from 'mongoose';
+import { getWeddingModel } from '../db/weddingConnection';
+import { IThemeTokens } from './ThemePreset';
+
+export type WeddingStatus = 'draft' | 'active' | 'live' | 'post_wedding' | 'archived';
+
+export type WeddingVenueSetting =
+  | 'palace_fort'
+  | 'beach_resort'
+  | 'hills_garden'
+  | 'temple_heritage'
+  | 'city_banquet';
+
+export interface IDesignerPaletteOverrides {
+  background?: string;
+  surface?: string;
+  primary?: string;
+  accent?: string;
+  ink?: string;
+  mutedInk?: string;
+}
+
+export interface IHostDesignRequest {
+  themeKey?: string;
+  sacredCrest?: string;
+  venueSetting?: WeddingVenueSetting;
+  note?: string;
+  requestedAt?: Date;
+  requestedByName?: string;
+  status: 'pending' | 'published';
+}
+
+export type InviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
+
+export interface IInviteTierConfig {
+  tierId: string;
+  label: string;
+  description?: string;
+  ceremonyIds: Types.ObjectId[];
+  defaultInviteScope: InviteScope;
+  defaultSeatCap: number;
+  vipTier?: 'standard' | 'vip' | 'vvip';
+  questionVisibility: {
+    showStayNeeded: boolean;
+    showTravelArrival: boolean;
+    showAccessibility: boolean;
+  };
+  sortOrder: number;
+}
+
+export interface IDietaryOptionConfig {
+  key: string;
+  label: string;
+  description?: string;
+  enabled: boolean;
+  isChauviharEarlyMeal?: boolean;
+  isNonVeg?: boolean;
+  sortOrder: number;
+}
+
+export interface IHospQuestionConfig {
+  key: string;
+  label: string;
+  type: 'boolean' | 'text' | 'single_choice';
+  options?: string[];
+  required?: boolean;
+  enabled: boolean;
+  pageGroup: 'attendance' | 'dietary' | 'travel_stay';
+  sortOrder: number;
+}
+
+export interface IWeddingRsvpConfig {
+  presetSource?: string;
+  rsvpDeadline?: Date | null;
+  dietaryOptions: IDietaryOptionConfig[];
+  beverageConfig: {
+    enabled: boolean;
+    label: string;
+    options: Array<{ key: string; label: string; enabled: boolean }>;
+  };
+  questions: IHospQuestionConfig[];
+  allowMomentsViewerSharing: boolean;
+  momentsViewerCapPerHousehold: number;
+  allowDeclinedGuestMomentsAccess: boolean;
+  prepReminderEnabled?: boolean;
+  prepReminderLeadMinutes?: number;
+  gate3TravelFilterEnabled?: boolean;
+  transitBufferMinutes?: number;
+  minAttendanceWindowMinutes?: number;
+}
+
+export interface IToneCopyLocaleBlock {
+  blessingHeader: string;
+  greeting: string;
+  welcomeLine: string;
+  rsvpPrompt: string;
+  thankYou: string;
+  whatsappClosing: string;
+  arrivalWelcome: string;
+}
+
+export interface IWedding extends Document {
+  agencyId: Types.ObjectId;
+  title: string;
+  coupleNames: {
+    partner1: string;
+    partner2: string;
+  };
+  subdomainSlug: string;
+  customDomain?: string | null;
+  startDate: Date;
+  endDate: Date;
+  venueCity: string;
+  venueSetting: WeddingVenueSetting;
+  sacredCrest?: string;
+  hospitalityDeskPhoneE164?: string;
+  isDemo: boolean;
+  isPublished: boolean;
+  status: WeddingStatus;
+  activeCeremonyId?: Types.ObjectId | null;
+  liveOverride: {
+    mode: 'auto' | 'pinned' | 'delayed';
+    pinnedCeremonyId?: Types.ObjectId | null;
+    delayMinutes: number;
+    cascadeApplied: boolean;
+    reason?: string;
+    updatedAt?: Date;
+    updatedByUserId?: Types.ObjectId;
+  };
+  themePresetKey: string;
+  baseThemeTokens: IThemeTokens;
+  postWeddingThemeTokens?: IThemeTokens;
+  customCrestUrl?: string;
+  customCoverBannerUrl?: string;
+  customPaletteOverrides?: IDesignerPaletteOverrides;
+  hostDesignRequest?: IHostDesignRequest;
+  customInviteMedia: {
+    url?: string;
+    storageKey?: string;
+    mediaType?: 'image' | 'pdf' | 'video';
+    status: 'none' | 'host_draft' | 'published';
+    uploadedByRole?: 'planner' | 'host';
+    ceremonyPageMap?: Record<string, number>;
+    updatedAt?: Date;
+  };
+  eSignApproval: {
+    approved: boolean;
+    approvedAt?: Date;
+    approvedByUserId?: Types.ObjectId;
+    approvedByName?: string;
+    snapshotHash?: string;
+    snapshot?: Record<string, any>;
+  };
+  defaultLocale: string;
+  enabledLocales: string[];
+  tonePackKey: string;
+  toneCopy: {
+    default: IToneCopyLocaleBlock;
+    locales?: Record<string, Partial<IToneCopyLocaleBlock>>;
+  };
+  guestCamMode: 'auto_live' | 'approve_first';
+  postWeddingGalleryOpenToAll: boolean;
+  inviteTiers?: IInviteTierConfig[];
+  rsvpConfig?: IWeddingRsvpConfig;
+  idRetentionDays: number; // Default: 10 days post-wedding for sensitive ID docs & travel tickets
+  galleryRetentionDays: number; // Default: 45 days post-wedding for BTS & wedding photos/ZIPs
+  retentionState: {
+    idReminderSentAt?: Date | null;
+    idPurgedAt?: Date | null;
+    idReminderScheduledFor?: Date | null;
+    idPurgeScheduledFor?: Date | null;
+    galleryReminderSentAt?: Date | null;
+    mediaPurgedAt?: Date | null;
+    galleryReminderScheduledFor?: Date | null;
+    galleryPurgeScheduledFor?: Date | null;
+  };
+  masterArchive: {
+    status: 'idle' | 'building' | 'ready' | 'failed';
+    storageKey?: string;
+    fileCount?: number;
+    builtAt?: Date;
+    error?: string;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ToneCopyBlockSchema = new Schema<IToneCopyLocaleBlock>(
+  {
+    blessingHeader: { type: String, default: '' },
+    greeting: { type: String, default: 'Namaste, {salutation} {householdName}!' },
+    welcomeLine: { type: String, default: 'We are delighted to invite your family to celebrate with us.' },
+    rsvpPrompt: { type: String, default: 'Please confirm your presence below.' },
+    thankYou: { type: String, default: 'Thank you for blessing our celebration!' },
+    whatsappClosing: { type: String, default: 'With warm regards' },
+    arrivalWelcome: { type: String, default: 'Welcome! Here are your stay and ceremony details.' },
+  },
+  { _id: false }
+);
+
+const ThemeTokenInlineSchema = new Schema<IThemeTokens>(
+  {
+    background: { type: String, required: true },
+    surface: { type: String, required: true },
+    primary: { type: String, required: true },
+    accent: { type: String, required: true },
+    ink: { type: String, required: true },
+    mutedInk: { type: String, required: true },
+    motifAsset: { type: String, required: true },
+    headerBanner: { type: String },
+  },
+  { _id: false }
+);
+
+const InviteTierSubSchema = new Schema<IInviteTierConfig>(
+  {
+    tierId: { type: String, required: true, trim: true },
+    label: { type: String, required: true, trim: true },
+    description: { type: String, trim: true },
+    ceremonyIds: { type: [Schema.Types.ObjectId], default: [] },
+    defaultInviteScope: {
+      type: String,
+      enum: ['individual', 'couple', 'sahparivar', 'named_only'],
+      default: 'sahparivar',
+    },
+    defaultSeatCap: { type: Number, default: 4, min: 1, max: 30 },
+    vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
+    questionVisibility: {
+      showStayNeeded: { type: Boolean, default: true },
+      showTravelArrival: { type: Boolean, default: true },
+      showAccessibility: { type: Boolean, default: true },
+    },
+    sortOrder: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+const WeddingSchema = new Schema<IWedding>(
+  {
+    agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
+    title: { type: String, required: true, trim: true },
+    coupleNames: {
+      partner1: { type: String, required: true, trim: true },
+      partner2: { type: String, required: true, trim: true },
+    },
+    subdomainSlug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    customDomain: { type: String, default: null, lowercase: true, trim: true },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    venueCity: { type: String, required: true, trim: true },
+    venueSetting: {
+      type: String,
+      enum: ['palace_fort', 'beach_resort', 'hills_garden', 'temple_heritage', 'city_banquet'],
+      default: 'city_banquet',
+    },
+    sacredCrest: { type: String, trim: true, default: '' },
+    hospitalityDeskPhoneE164: { type: String },
+    isDemo: { type: Boolean, default: false, index: true },
+    isPublished: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: ['draft', 'active', 'live', 'post_wedding', 'archived'],
+      default: 'draft',
+      index: true,
+    },
+    activeCeremonyId: { type: Schema.Types.ObjectId, default: null },
+    liveOverride: {
+      mode: { type: String, enum: ['auto', 'pinned', 'delayed'], default: 'auto' },
+      pinnedCeremonyId: { type: Schema.Types.ObjectId, default: null },
+      delayMinutes: { type: Number, default: 0 },
+      cascadeApplied: { type: Boolean, default: false },
+      reason: { type: String },
+      updatedAt: { type: Date },
+      updatedByUserId: { type: Schema.Types.ObjectId },
+    },
+    themePresetKey: { type: String, default: 'royal_rajasthani' },
+    baseThemeTokens: { type: ThemeTokenInlineSchema, required: true },
+    postWeddingThemeTokens: { type: ThemeTokenInlineSchema },
+    customCrestUrl: { type: String, trim: true, default: '' },
+    customCoverBannerUrl: { type: String, trim: true, default: '' },
+    customPaletteOverrides: {
+      background: { type: String, trim: true },
+      surface: { type: String, trim: true },
+      primary: { type: String, trim: true },
+      accent: { type: String, trim: true },
+      ink: { type: String, trim: true },
+      mutedInk: { type: String, trim: true },
+    },
+    hostDesignRequest: {
+      themeKey: { type: String },
+      sacredCrest: { type: String },
+      venueSetting: {
+        type: String,
+        enum: ['palace_fort', 'beach_resort', 'hills_garden', 'temple_heritage', 'city_banquet'],
+      },
+      note: { type: String },
+      requestedAt: { type: Date },
+      requestedByName: { type: String },
+      status: { type: String, enum: ['pending', 'published'] },
+    },
+    customInviteMedia: {
+      url: { type: String },
+      storageKey: { type: String },
+      mediaType: { type: String, enum: ['image', 'pdf', 'video'] },
+      status: { type: String, enum: ['none', 'host_draft', 'published'], default: 'none' },
+      uploadedByRole: { type: String, enum: ['planner', 'host'] },
+      ceremonyPageMap: { type: Schema.Types.Mixed },
+      updatedAt: { type: Date },
+    },
+    eSignApproval: {
+      approved: { type: Boolean, default: false },
+      approvedAt: { type: Date },
+      approvedByUserId: { type: Schema.Types.ObjectId },
+      approvedByName: { type: String },
+      snapshotHash: { type: String },
+      snapshot: { type: Schema.Types.Mixed },
+    },
+    defaultLocale: { type: String, default: 'en' },
+    enabledLocales: { type: [String], default: ['en', 'hi'] },
+    tonePackKey: { type: String, default: 'pack_modern_en' },
+    toneCopy: {
+      default: { type: ToneCopyBlockSchema, required: true },
+      locales: { type: Schema.Types.Mixed, default: {} },
+    },
+    guestCamMode: { type: String, enum: ['auto_live', 'approve_first'], default: 'approve_first' },
+    postWeddingGalleryOpenToAll: { type: Boolean, default: false },
+    inviteTiers: { type: [InviteTierSubSchema], default: [] },
+    rsvpConfig: { type: Schema.Types.Mixed, default: undefined },
+    idRetentionDays: { type: Number, default: 10, min: 1, max: 365 },
+    galleryRetentionDays: { type: Number, default: 45, min: 1, max: 365 },
+    retentionState: {
+      idReminderSentAt: { type: Date, default: null },
+      idPurgedAt: { type: Date, default: null },
+      idReminderScheduledFor: { type: Date, default: null },
+      idPurgeScheduledFor: { type: Date, default: null },
+      galleryReminderSentAt: { type: Date, default: null },
+      mediaPurgedAt: { type: Date, default: null },
+      galleryReminderScheduledFor: { type: Date, default: null },
+      galleryPurgeScheduledFor: { type: Date, default: null },
+    },
+    masterArchive: {
+      status: { type: String, enum: ['idle', 'building', 'ready', 'failed'], default: 'idle' },
+      storageKey: { type: String },
+      fileCount: { type: Number },
+      builtAt: { type: Date },
+      error: { type: String },
+    },
+  },
+  { timestamps: true }
+);
+
+WeddingSchema.index({ customDomain: 1 }, { unique: true, sparse: true });
+WeddingSchema.index({ agencyId: 1, status: 1, isDemo: 1 });
+
+export default function getWeddingModelDef() {
+  return getWeddingModel<IWedding>('Wedding', WeddingSchema, 'weddings');
+}

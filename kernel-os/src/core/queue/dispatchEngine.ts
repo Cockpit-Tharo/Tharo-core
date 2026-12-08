@@ -424,6 +424,20 @@ export async function handleCronDispatch(req: Request, res: Response) {
       console.warn('[Cron Weekly Workflow Scheduler Error]', weeklyErr.message);
     }
 
+    // ── STEP H: WEDDING OS ISOLATED QUEUE & RETENTION SWEEP ──────────────────
+    let weddingSweeps: any = null;
+    try {
+      const { dispatchDueWeddingMessageJobs } = await import('../../wedding/services/messagingOrchestrator');
+      const { runWeddingRetentionSweep } = await import('../../wedding/services/mediaAndArchiveService');
+      const [dispatchStats, retentionStats] = await Promise.all([
+        dispatchDueWeddingMessageJobs(50),
+        runWeddingRetentionSweep(now)
+      ]);
+      weddingSweeps = { ...dispatchStats, ...retentionStats };
+    } catch (wedErr: any) {
+      console.warn('[Cron Wedding Sweeps Warning]', wedErr.message);
+    }
+
     return res.status(200).json({
       status: 'completed',
       timestamp: now.toISOString(),
@@ -433,7 +447,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
       slaBreachedCount: slaSummary.breachedCount,
       inactiveWorkflowsTriggered,
       dentalSweeps,
-      weeklyWorkflows
+      weeklyWorkflows,
+      weddingSweeps
     });
   } catch (globalErr: any) {
     console.error('[Queue Fatal Error]:', globalErr);

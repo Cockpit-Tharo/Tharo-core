@@ -1,0 +1,316 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
+
+export type WeddingSenderMode = 'platform_shared' | 'agency_waba';
+
+export interface WeddingSenderConfig {
+  mode: WeddingSenderMode;
+  brandName: string;
+  phoneNumber: string;
+  phoneNumberId: string;
+  wabaId: string;
+  hasAccessToken: boolean;
+  accessTokenMask: string;
+  wabaConnected: boolean;
+  coExHandReply: boolean;
+}
+
+export interface WeddingTemplateItem {
+  id: string;
+  name: string;
+  title: string;
+  category: 'UTILITY' | 'MARKETING';
+  status: 'APPROVED' | 'DRAFT';
+  language: string;
+  body: string;
+  isCustom?: boolean;
+}
+
+export interface WeddingCampaignLogItem {
+  id: string;
+  name: string;
+  audienceMode: 'household' | 'individual_member';
+  groupName: string;
+  recipientCount: number;
+  deliveredCount?: number;
+  failedCount?: number;
+  status: 'completed' | 'queued' | 'failed';
+  senderLabel: string;
+  createdAt: string;
+  messagePreview: string;
+}
+
+export const WEDDING_SENDER_EVENT = 'tharo-wedding-sender-updated';
+
+export const DEFAULT_WEDDING_SENDER_CONFIG: WeddingSenderConfig = {
+  mode: 'platform_shared',
+  brandName: 'Wedding Invite',
+  phoneNumber: '+91 98765 43210',
+  phoneNumberId: '',
+  wabaId: '',
+  hasAccessToken: false,
+  accessTokenMask: '',
+  wabaConnected: true,
+  coExHandReply: true,
+};
+
+export function mapApiWabaConfig(apiCfg: any): WeddingSenderConfig {
+  if (!apiCfg) return DEFAULT_WEDDING_SENDER_CONFIG;
+  const mode: WeddingSenderMode = apiCfg.mode === 'agency_waba' ? 'agency_waba' : 'platform_shared';
+  return {
+    mode,
+    brandName:
+      mode === 'platform_shared'
+        ? 'Wedding Invite'
+        : String(apiCfg.brandName || 'Wedding Studio'),
+    phoneNumber:
+      mode === 'platform_shared'
+        ? '+91 98765 43210'
+        : String(apiCfg.displayPhoneNumber || '+91 90123 45678'),
+    phoneNumberId: String(apiCfg.phoneNumberId || ''),
+    wabaId: String(apiCfg.wabaId || ''),
+    hasAccessToken: Boolean(apiCfg.hasAccessToken),
+    accessTokenMask: String(apiCfg.accessTokenMask || ''),
+    wabaConnected: mode === 'platform_shared' ? true : Boolean(apiCfg.phoneNumberId),
+    coExHandReply: apiCfg.coExEnabled !== false,
+  };
+}
+
+export const BUILTIN_WEDDING_TEMPLATES: WeddingTemplateItem[] = [
+  {
+    id: 'tpl_official_invite',
+    name: 'tharo_wedding_invite_v1',
+    title: 'Official Wedding Invitation',
+    category: 'MARKETING',
+    status: 'APPROVED',
+    language: 'en',
+    body: 'Warmest greetings {{salutation}} {{household_name}}! You are cordially invited to celebrate with our family. View itinerary & confirm presence: {{portal_link}}',
+  },
+  {
+    id: 'tpl_haldi_private',
+    name: 'tharo_wedding_private_ceremony_v1',
+    title: 'Private Family Pithi & Mayra Invite',
+    category: 'UTILITY',
+    status: 'APPROVED',
+    language: 'en',
+    body: 'Khamma Ghani {{salutation}} {{household_name}} — your family is specially invited to the intimate Pithi & Mayra ceremony. Check timing & dress code: {{portal_link}}',
+  },
+  {
+    id: 'tpl_room_reveal',
+    name: 'tharo_wedding_room_ready_v1',
+    title: 'Hotel Suite & Check-In Reveal',
+    category: 'UTILITY',
+    status: 'APPROVED',
+    language: 'en',
+    body: 'Padharo sa {{household_name}}! Your hospitality suite is ready for check-in. View your room details & welcome note: {{portal_link}}',
+  },
+  {
+    id: 'tpl_pickup_batch',
+    name: 'tharo_wedding_pickup_assigned_v1',
+    title: 'Airport / Rail Chauffeur Dispatch',
+    category: 'UTILITY',
+    status: 'APPROVED',
+    language: 'en',
+    body: 'Welcome {{household_name}}! Chauffeur & shuttle dispatch details are live on your guest pass. Track your arrival batch: {{portal_link}}',
+  },
+  {
+    id: 'tpl_rsvp_gentle',
+    name: 'tharo_wedding_rsvp_nudge_v1',
+    title: 'Gentle RSVP & Dietary Nudge',
+    category: 'MARKETING',
+    status: 'APPROVED',
+    language: 'en',
+    body: 'Namaste {{salutation}} {{household_name}} — kindly share your attendance, Jain/Veg meal count & flight timing so our hospitality desk can reserve suites: {{portal_link}}',
+  },
+  {
+    id: 'tpl_memories_album',
+    name: 'tharo_wedding_memories_open_v1',
+    title: 'Post-Wedding Memories & Album Open',
+    category: 'MARKETING',
+    status: 'APPROVED',
+    language: 'en',
+    body: 'Ghani Khamma {{household_name}}! Relive celebration photos and thank-you notes now live on the Moments wall: {{portal_link}}',
+  },
+];
+
+export function useActiveWeddingBundle() {
+  const [wedding, setWedding] = useState<any>(null);
+  const [households, setHouseholds] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<any[]>([]);
+  const [triage, setTriage] = useState<any>(null);
+  const [ceremonies, setCeremonies] = useState<any[]>([]);
+  const [groups, setGroups] = useState<any[]>([]);
+  const [batches, setBatches] = useState<any[]>([]);
+  const [wabaConfig, setWabaConfig] = useState<WeddingSenderConfig>(DEFAULT_WEDDING_SENDER_CONFIG);
+  const [templates, setTemplates] = useState<WeddingTemplateItem[]>(BUILTIN_WEDDING_TEMPLATES);
+  const [campaigns, setCampaigns] = useState<WeddingCampaignLogItem[]>([]);
+  const [chatTimeline, setChatTimeline] = useState<{
+    outboundMessages: any[];
+    inboundMessages: any[];
+    threadMeta: Record<string, any>;
+  }>({ outboundMessages: [], inboundMessages: [], threadMeta: {} });
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      let weddingsRes: any;
+      try {
+        weddingsRes = await weddingApiFetch('/planner/weddings');
+      } catch {
+        await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' });
+        weddingsRes = await weddingApiFetch('/planner/weddings');
+      }
+      const list: any[] = weddingsRes?.weddings || [];
+      const activeId =
+        (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
+        String((list.find((w) => !w.isDemo) || list[0])?._id || '');
+      const selected = list.find((w) => String(w._id) === activeId) || list[0] || null;
+      setWedding(selected);
+
+      const agencyLevelCalls = Promise.allSettled([
+        weddingApiFetch('/planner/waba-config'),
+        weddingApiFetch('/planner/templates'),
+      ]);
+
+      if (selected?._id) {
+        const wid = encodeURIComponent(String(selected._id));
+        const [ov, hh, tr, rm, gr, pk, ct, cmp, agencySettled] = await Promise.all([
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/overview`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/households`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/replies/triage`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/rooms`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/groups`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/pickups`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/chats/timeline`)]).then((r) => r[0]),
+          Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/campaigns`)]).then((r) => r[0]),
+          agencyLevelCalls,
+        ]);
+        if (ov.status === 'fulfilled') setCeremonies(ov.value.ceremonies || []);
+        if (hh.status === 'fulfilled') setHouseholds(hh.value.households || []);
+        if (tr.status === 'fulfilled') setTriage(tr.value);
+        if (rm.status === 'fulfilled') setRooms(rm.value.rooms || []);
+        if (gr.status === 'fulfilled') setGroups(gr.value.groups || []);
+        if (pk.status === 'fulfilled') setBatches(pk.value.batches || []);
+        if (ct.status === 'fulfilled' && ct.value) {
+          setChatTimeline({
+            outboundMessages: ct.value.outboundMessages || [],
+            inboundMessages: ct.value.inboundMessages || [],
+            threadMeta: ct.value.threadMeta || {},
+          });
+        }
+        if (cmp.status === 'fulfilled' && Array.isArray(cmp.value?.campaigns)) {
+          setCampaigns(cmp.value.campaigns);
+        }
+        const [wb, tpl] = agencySettled;
+        if (wb.status === 'fulfilled') {
+          setWabaConfig(mapApiWabaConfig(wb.value));
+        }
+        if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
+          setTemplates(
+            tpl.value.templates.map((t: any) => ({
+              id: String(t._id || t.id || t.name),
+              name: String(t.name || ''),
+              title: String(t.title || t.name || 'Template'),
+              category: t.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+              status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
+              language: String(t.language || 'en'),
+              body: String(t.body || ''),
+              isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
+            }))
+          );
+        }
+      } else {
+        const [wb, tpl] = await agencyLevelCalls;
+        if (wb.status === 'fulfilled') {
+          setWabaConfig(mapApiWabaConfig(wb.value));
+        }
+        if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
+          setTemplates(
+            tpl.value.templates.map((t: any) => ({
+              id: String(t._id || t.id || t.name),
+              name: String(t.name || ''),
+              title: String(t.title || t.name || 'Template'),
+              category: t.category === 'MARKETING' ? 'MARKETING' : 'UTILITY',
+              status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
+              language: String(t.language || 'en'),
+              body: String(t.body || ''),
+              isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
+            }))
+          );
+        }
+      }
+    } catch {
+      // Safe fallback
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(false);
+  }, [load]);
+
+  // Listen for cross-component sender updates (Connectors -> Broadcast / Templates / Chats)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSenderChanged = () => {
+      void load(true);
+    };
+    window.addEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
+    return () => window.removeEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
+  }, [load]);
+
+  // Real-time cross-device WhatsApp chat & webhook updates via Planner SSE + 15s quiet fallback
+  useEffect(() => {
+    if (!wedding?._id || typeof window === 'undefined') return;
+    const wid = encodeURIComponent(String(wedding._id));
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`/api/wedding/planner/weddings/${wid}/events/stream`, {
+        withCredentials: true,
+      });
+      const onUpdate = () => {
+        void load(true);
+      };
+      es.addEventListener('chat.message_updated', onUpdate);
+      es.addEventListener('chat.status_updated', onUpdate);
+      es.addEventListener('chat.meta_updated', onUpdate);
+      es.addEventListener('reply.text_received', onUpdate);
+      es.addEventListener('reply.audio_received', onUpdate);
+      es.addEventListener('ceremony.status_changed', onUpdate);
+    } catch {
+      // Safe fallback if EventSource unavailable
+    }
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void load(true);
+      }
+    }, 15000);
+
+    return () => {
+      es?.close();
+      window.clearInterval(interval);
+    };
+  }, [wedding?._id, load]);
+
+  return {
+    wedding,
+    households,
+    rooms,
+    triage,
+    ceremonies,
+    groups,
+    batches,
+    wabaConfig,
+    templates,
+    campaigns,
+    chatTimeline,
+    loading,
+    reload: () => load(false),
+    silentReload: () => load(true),
+  };
+}

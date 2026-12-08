@@ -81,6 +81,9 @@ import siteVisitRouter from './core/pipo/siteVisitRouter';
 import realtimeEventRouter, { subscribeTenantEvents } from './core/events/realtimeEventHub';
 import { broadcastRealtimeEvent } from './core/events/pusherService';
 import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnectorsRouter';
+import weddingRouter, { weddingInternalRouter } from './wedding/routes';
+import { initWeddingConnection } from './wedding/db/weddingConnection';
+import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
 
 // Tenant, Adapters & Wallet
 import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
@@ -102,11 +105,18 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/whatsapp_k
 app.set('trust proxy', 1); // Essential for rate limiting behind reverse proxies
 app.use(helmet({ contentSecurityPolicy: false }));
 
-// CORS: Whitelist frontend domains in production
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000').split(',');
+// CORS: Whitelist frontend domains in production (including https://weds.tharo.tech & *.tharo.tech)
+const allowedOrigins = new Set([
+  ...(process.env.ALLOWED_ORIGINS || 'http://localhost:3000').split(',').map((s) => s.trim()).filter(Boolean),
+  'http://localhost:3000',
+  'http://weds.localhost:3000',
+  'https://weds.tharo.tech',
+  'https://app.tharo.tech',
+]);
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV === 'development') {
+    const isTharoSubdomain = Boolean(origin && /^https:\/\/[a-z0-9-]+\.tharo\.tech$/i.test(origin));
+    if (!origin || allowedOrigins.has(origin) || isTharoSubdomain || process.env.NODE_ENV === 'development') {
       callback(null, true);
     } else {
       callback(new Error(`CORS: Origin "${origin}" not allowed.`));
@@ -253,6 +263,10 @@ app.use('/api/webhook', omnichannelRouter);
 app.use('/api/omnichannel', omnichannelRouter);
 app.use('/api/whatsapp-calling', tenantApiLimiter, whatsappCallingRouter);
 app.use('/api/connectors/ecosystem', tenantApiLimiter, ecosystemConnectorsRouter);
+
+// ── 17I. WEDDING OS (ISOLATED LOGICAL DB + BESPOKE ENGINE) ────────────────────
+app.use('/api/wedding', tenantApiLimiter, weddingRouter);
+app.use('/api/internal/v1/wedding', weddingInternalRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
@@ -3378,6 +3392,14 @@ async function bootstrap() {
       }
     }
 
+    // Initialize isolated Wedding OS DB (`tharo_wedding_os`) & system presets (non-fatal if standalone Wedding URI unreachable)
+    try {
+      await initWeddingConnection();
+      ensureSystemPresetsSeeded().catch(err => console.warn('[Wedding Presets Warning]', err.message));
+    } catch (wedInitErr: any) {
+      console.warn('[Wedding Connection Warning] Other OS verticals unaffected:', wedInitErr?.message || wedInitErr);
+    }
+
     // Initialize distributed Redis cache and rate limiting engine
     initRedis();
     startBullMqWorkers(processSingleScheduledMessageById);
@@ -3445,6 +3467,24 @@ async function bootstrap() {
         console.warn('[Weekly Scheduler Error]', err?.message || err)
       );
     }, 60 * 1000);
+
+    // Background 60s automated Wedding WhatsApp reminder & live alert worker (dispatches due `prep_t2h`, `rsvp_nudge`, etc.)
+    if (process.env.NODE_ENV !== 'test') {
+      let weddingDispatchInFlight = false;
+      const weddingDispatchInterval = setInterval(async () => {
+        if (weddingDispatchInFlight) return;
+        weddingDispatchInFlight = true;
+        try {
+          const { dispatchDueWeddingMessageJobs } = await import('./wedding/services/messagingOrchestrator');
+          await dispatchDueWeddingMessageJobs(50);
+        } catch {
+          // Non-blocking cron fallback
+        } finally {
+          weddingDispatchInFlight = false;
+        }
+      }, 60 * 1000);
+      weddingDispatchInterval.unref?.();
+    }
 
     app.listen(PORT, () => {
       console.log(` [Kernel OS] Running on http://localhost:${PORT}`);

@@ -7,6 +7,7 @@ export type WorkspaceId =
   | 'salon-os-workspace'
   | 'broker-os-workspace'
   | 'developer-os-workspace'
+  | 'wedding-os-workspace'
   | 'contacts-os-workspace'
   | 'contacts-workspace'
   | 'templates-workspace'

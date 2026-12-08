@@ -393,12 +393,93 @@ const PROFILES: Record<string, VerticalWhatsAppProfile> = {
       },
     ],
   },
+  wedding_os: {
+    vertical: 'wedding_os',
+    osDisplayName: 'Event Planner OS',
+    contactNoun: 'Household',
+    emptyChatHeading: 'Select a Wedding Household Thread',
+    emptyChatDescription:
+      'Choose a family or inbound reply to inspect zero-audio metadata, review dietary notes, or apply their official RSVP.',
+    staffRoleLabel: 'Lead Planner',
+    sampleStaffName: 'Riya Kapoor',
+    ltvLabel: 'Confirmed Pax',
+    sampleLtv: '54 Guests',
+    noteVisibilityHint: 'Private hospitality note (visible to planning team only)',
+    defaultOrgFallback: 'Tharo Royal Events Studio',
+    templateTestPresets: {
+      wedding_invite: {
+        label: 'Official Wedding Invite',
+        values: ['Shri & Smt. Verma', 'Ananya & Kabir', 'Udaipur · 12–14 Dec', 'Wedding Invite'],
+      },
+      room_reveal: {
+        label: 'Room Reveal',
+        values: ['Singhania Parivar', 'Heritage Lake Resort', 'Suite 301', 'Concierge Desk'],
+      },
+      pickup_batch: {
+        label: 'Pickup Dispatch',
+        values: ['Mehta Parivar', 'Flight 6E-2045', 'Innova RJ-27-TA-4010', 'Mahendra Singh'],
+      },
+      auth_otp: {
+        label: 'Guest Portal OTP',
+        values: ['642190', '10 minutes'],
+      },
+    },
+    broadcastPresets: [
+      {
+        id: 'pending_rsvp',
+        label: 'Pending RSVP Nudge',
+        title: 'Gentle Celebration RSVP Reminder',
+        tags: ['pending'],
+        category: 'UTILITY',
+      },
+      {
+        id: 'bride_vips',
+        label: 'Bride Side VIPs',
+        title: 'VIP Arrival & Suite Hospitality Note',
+        tags: ['bride', 'vvip'],
+        category: 'UTILITY',
+      },
+      {
+        id: 'groom_baraat',
+        label: 'Groom Side Baraatis',
+        title: 'Safa Tying & Baraat Departure Call',
+        tags: ['groom', 'confirmed'],
+        category: 'UTILITY',
+      },
+      {
+        id: 'haldi_private',
+        label: 'Private Haldi Gate',
+        title: 'Inner Circle Pithi & Mayra Timing',
+        tags: ['haldi-gate'],
+        category: 'UTILITY',
+      },
+    ],
+    previewSamples: [
+      {
+        name: 'Verma Parivar',
+        phone: '+91 98201 10000',
+        doctor: 'Riya Kapoor',
+        date: 'Dec 12 · 10:15 AM',
+        treatment: 'Confirmed · 2 Pax · Jain',
+        dueBalance: 'Suite 301',
+      },
+      {
+        name: 'Singhania Parivar',
+        phone: '+91 98201 10001',
+        doctor: 'Kabir Malhotra',
+        date: 'Dec 12 · 04:00 PM',
+        treatment: 'Audio Reply Pending Triage',
+        dueBalance: 'Room 104',
+      },
+    ],
+  },
 };
 
 export function getVerticalWhatsAppProfile(
   vertical?: IndustryVerticalId | string | null
 ): VerticalWhatsAppProfile {
   if (vertical === 'salon') return PROFILES.salon;
+  if (vertical === 'wedding_os') return PROFILES.wedding_os;
   if (vertical === 'developer_os' || vertical === 'real_estate') return PROFILES.developer_os;
   if (vertical === 'broker_os') return PROFILES.broker_os;
   return PROFILES.dental;

@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 import { SalonBentoCardContent } from './SalonBentoWidgets';
+import { WeddingBentoCardContent } from './WeddingBentoWidgets';
 
 export interface SalonWaitlistItem {
   id: string;
@@ -806,6 +807,18 @@ const WidgetCardContentInner: React.FC<WidgetCardContentProps> = ({
     );
   }
 
+  if (definition.vertical === 'wedding_os') {
+    return (
+      <WeddingBentoCardContent
+        definition={definition}
+        size={size}
+        data={data}
+        handlers={handlers}
+        isDarkMode={isDarkMode}
+        isPreview={isPreview}
+      />
+    );
+  }
   const primaryValue = extractPrimaryValue(d);
   const secondaryLine = extractSecondaryLine(d, definition);
   const squircleColor = CATEGORY_SQUIRCLE_COLORS[definition.category];

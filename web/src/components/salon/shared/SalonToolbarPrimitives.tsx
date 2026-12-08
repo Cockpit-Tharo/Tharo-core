@@ -512,6 +512,12 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
   const showCollapsedTrigger = isCompact && !isCompactExpanded && value.trim() === '';
 
   useEffect(() => {
+    if (!isCompactExpanded) return;
+    const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
+  }, [isCompactExpanded]);
+
+  useEffect(() => {
     if (!enableSlashShortcut) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -541,6 +547,10 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
     return (
       <button
         type="button"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         onClick={() => {
           setIsCompactExpanded(true);
           window.requestAnimationFrame(() => inputRef.current?.focus());

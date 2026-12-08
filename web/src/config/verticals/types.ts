@@ -1,7 +1,7 @@
 import React from 'react';
 import { TabType } from '@/types';
 
-export type IndustryVerticalId = 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate';
+export type IndustryVerticalId = 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate' | 'wedding_os';
 
 export interface VerticalTerminology {
   orgLabel: string;

@@ -372,6 +372,13 @@ export const Header: React.FC<HeaderProps> = ({
   const isWhatsAppTabActive = WHATSAPP_TABS.some((t) => t.id === activeTab);
   const showExpandedSearchInput = isDesktopSearchBar && (!isWhatsAppExpanded || isSearchOpen);
 
+  useEffect(() => {
+    if (isSearchOpen && showExpandedSearchInput) {
+      const id = window.setTimeout(() => inlineSearchInputRef.current?.focus(), 20);
+      return () => window.clearTimeout(id);
+    }
+  }, [isSearchOpen, showExpandedSearchInput]);
+
   const actionPillClass = (isActiveState = false) =>
     `h-8 rounded-full flex items-center transition-colors duration-150 cursor-pointer shrink-0 ${
       isActiveState
@@ -794,6 +801,7 @@ export const Header: React.FC<HeaderProps> = ({
               {searchQuery ? (
                 <button
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
                   className="p-0.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"

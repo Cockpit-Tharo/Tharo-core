@@ -123,6 +123,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     onExternalQueryChange?.(val);
   };
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [weddingRecords, setWeddingRecords] = useState<SearchItem[]>([]);
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -130,8 +131,153 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Load / Search customers from API
+  const selectWeddingRecord = useCallback(
+    (payload: { type: 'household' | 'ceremony' | 'room'; id: string; query?: string }, targetTab: TabType, subTab?: string) => {
+      try {
+        window.sessionStorage.setItem('tharo_wedding_search_target', JSON.stringify(payload));
+        window.dispatchEvent(new CustomEvent('tharo:wedding-search-select', { detail: payload }));
+      } catch {}
+      onTabChange(targetTab);
+      if (subTab && onNavigateSubTab) {
+        onNavigateSubTab('wedding_os', subTab);
+      }
+      onClose();
+    },
+    [onTabChange, onNavigateSubTab, onClose]
+  );
+
+  // Load / Search customers (or strictly Wedding Households + Ceremonies + Rooms in wedding_os)
   const loadCustomers = useCallback(async (searchStr: string, showSpinner = true) => {
+    if (activeVertical === 'wedding_os') {
+      if (showSpinner) setIsLoadingCustomers(true);
+      try {
+        let weddingsRes = await fetch('/api/wedding/planner/weddings', { credentials: 'include' });
+        if (weddingsRes.status === 401) {
+          await fetch('/api/wedding/auth/dev-bootstrap', { method: 'POST', credentials: 'include' }).catch(() => null);
+          weddingsRes = await fetch('/api/wedding/planner/weddings', { credentials: 'include' });
+        }
+        const weddingsJson = weddingsRes.ok ? await weddingsRes.json() : { weddings: [] };
+        const wList: any[] = weddingsJson?.weddings || [];
+        const activeId =
+          (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
+          String((wList.find((w) => !w.isDemo) || wList[0])?._id || '');
+        if (!activeId) {
+          setCustomers([]);
+          setWeddingRecords([]);
+          return;
+        }
+        const [hhRes, ovRes, rmRes] = await Promise.all([
+          fetch(`/api/wedding/planner/weddings/${encodeURIComponent(activeId)}/households`, {
+            credentials: 'include',
+          }),
+          fetch(`/api/wedding/planner/weddings/${encodeURIComponent(activeId)}/overview`, {
+            credentials: 'include',
+          }),
+          fetch(`/api/wedding/planner/weddings/${encodeURIComponent(activeId)}/rooms`, {
+            credentials: 'include',
+          }),
+        ]);
+        const hhJson = hhRes.ok ? await hhRes.json() : { households: [] };
+        const ovJson = ovRes.ok ? await ovRes.json() : { ceremonies: [] };
+        const rmJson = rmRes.ok ? await rmRes.json() : { rooms: [] };
+
+        const q = searchStr.trim().toLowerCase();
+        const mapped: Customer[] = (hhJson.households || [])
+          .filter((h: any) => {
+            if (!q) return true;
+            const inMember = (h.members || []).some((m: any) =>
+              String(m.fullName || '').toLowerCase().includes(q)
+            );
+            return (
+              inMember ||
+              String(h.householdName || '').toLowerCase().includes(q) ||
+              String(h.primaryPhoneE164 || '').toLowerCase().includes(q) ||
+              String(h.familyInviteCode || '').toLowerCase().includes(q) ||
+              String(h.side || '').toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 8)
+          .map((h: any) => ({
+            _id: String(h._id),
+            tenantId: 'wedding_os',
+            name: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`,
+            householdName: String(h.householdName || ''),
+            phone: h.primaryPhoneE164 || '',
+            tags: [h.side || 'bride', h.rsvpStatus || 'pending'],
+            chatStatus: 'open',
+            leadStage: h.rsvpStatus || 'pending',
+            lastMessagePreview: {
+              content: `${h.side || 'bride'} side · ${h.rsvpStatus || 'pending'} · Code ${h.familyInviteCode || ''}`,
+            },
+          }));
+        setCustomers(mapped);
+
+        const matchedCeremonies: SearchItem[] = (ovJson.ceremonies || [])
+          .filter((c: any) => {
+            if (!q) return false;
+            return (
+              String(c.title || '').toLowerCase().includes(q) ||
+              String(c.venueName || '').toLowerCase().includes(q) ||
+              String(c.backupVenueName || '').toLowerCase().includes(q) ||
+              String(c.dressCode || '').toLowerCase().includes(q) ||
+              String(c.phaseKey || '').toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 4)
+          .map((c: any) => ({
+            id: `wed-ceremony-${c._id}`,
+            category: 'Projects & Inventory' as const,
+            title: c.title,
+            badge: c.isPrivate ? 'Private' : 'Ceremony',
+            subtitle: `${c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName || 'Venue'} · ${c.dressCode || 'Festive'}`,
+            icon: <Calendar className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+            iconContainerClass: 'bg-amber-500/10',
+            tags: [c.title, c.venueName || '', c.phaseKey || ''],
+            action: () =>
+              selectWeddingRecord(
+                { type: 'ceremony', id: String(c._id), query: c.title },
+                'wedding_os',
+                'ceremonies'
+              ),
+          }));
+
+        const matchedRooms: SearchItem[] = (rmJson.rooms || [])
+          .filter((r: any) => {
+            if (!q) return false;
+            return (
+              String(r.hotelName || '').toLowerCase().includes(q) ||
+              String(r.roomNumber || '').toLowerCase().includes(q) ||
+              String(r.wing || '').toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 4)
+          .map((r: any) => ({
+            id: `wed-room-${r._id}`,
+            category: 'Projects & Inventory' as const,
+            title: `${r.hotelName} · Room #${r.roomNumber}`,
+            badge: r.visibility || 'Room',
+            subtitle: `${r.wing || 'Standard'} wing · ${r.roomType || 'Suite'}`,
+            icon: <KeyRound className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+            iconContainerClass: 'bg-purple-500/10',
+            tags: [r.hotelName || '', r.roomNumber || '', r.wing || ''],
+            action: () =>
+              selectWeddingRecord(
+                { type: 'room', id: String(r._id), query: r.roomNumber || r.hotelName },
+                'wedding_os',
+                'rooms'
+              ),
+          }));
+
+        setWeddingRecords([...matchedCeremonies, ...matchedRooms]);
+      } catch {
+        setCustomers([]);
+        setWeddingRecords([]);
+      } finally {
+        setIsLoadingCustomers(false);
+      }
+      return;
+    }
+
     if (!tenant) return;
     if (showSpinner) setIsLoadingCustomers(true);
     try {
@@ -146,7 +292,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     } finally {
       setIsLoadingCustomers(false);
     }
-  }, [tenant]);
+  }, [tenant, activeVertical]);
 
   // Focus input and reset state on open
   useEffect(() => {
@@ -194,6 +340,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       const vert = tab === 'developer_os' ? 'developer_os'
         : tab === 'broker_os' ? 'broker_os'
         : tab === 'salon' ? 'salon'
+        : tab === 'wedding_os' ? 'wedding_os'
         : 'dental';
       onNavigateSubTab(vert, subTab);
     }
@@ -202,6 +349,175 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   const isDental = activeVertical === 'dental';
   const isBroker = activeVertical === 'broker_os';
+  const isWedding = activeVertical === 'wedding_os';
+
+  const weddingFeatures: SearchItem[] = useMemo(() => [
+    {
+      id: 'wed-dashboard',
+      category: 'Navigation & Tools',
+      title: 'Event Planner Cockpit',
+      badge: 'Wedding OS',
+      subtitle: 'Live readiness radar, confirmed pax, room lock & ceremony pulse',
+      icon: <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['dashboard', 'cockpit', 'wedding', 'readiness', 'overview'],
+      action: () => navigateToView('wedding_os', 'dashboard')
+    },
+    {
+      id: 'wed-households',
+      category: 'Navigation & Tools',
+      title: 'Households & CSV Staging',
+      badge: '40 Families',
+      subtitle: 'Baraati guest tree, family invite codes & caterer/hotel exports',
+      icon: <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['households', 'guests', 'csv', 'rsvp', 'invite code'],
+      action: () => navigateToView('wedding_os', 'households')
+    },
+    {
+      id: 'wed-triage',
+      category: 'Navigation & Tools',
+      title: 'Zero-Audio Reply Triage',
+      badge: 'WhatsApp Inbox',
+      subtitle: 'Audio metadata, text replies, unlinked spouse numbers & 1-click RSVP',
+      icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['triage', 'audio', 'reply', 'whatsapp'],
+      action: () => navigateToView('wedding_os', 'triage')
+    },
+    {
+      id: 'wed-ceremonies',
+      category: 'Navigation & Tools',
+      title: 'Ceremonies & Live Control',
+      badge: 'Timetable',
+      subtitle: 'Haldi Gate 1, Mehendi, Sangeet, Baraat & Pheras + Rain Swaps',
+      icon: <Calendar className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      iconContainerClass: 'bg-amber-500/10',
+      tags: ['ceremonies', 'haldi', 'mehendi', 'sangeet', 'pheras', 'delay', 'rain'],
+      action: () => navigateToView('wedding_os', 'ceremonies')
+    },
+    {
+      id: 'wed-rooms',
+      category: 'Navigation & Tools',
+      title: 'Rooms & Reveal Lock',
+      badge: 'Hospitality',
+      subtitle: 'Hotel room allotment, swap engine & Reveal Lock release',
+      icon: <KeyRound className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+      iconContainerClass: 'bg-purple-500/10',
+      tags: ['rooms', 'hotel', 'reveal lock', 'suites'],
+      action: () => navigateToView('wedding_os', 'rooms')
+    },
+    {
+      id: 'wed-theme',
+      category: 'Navigation & Tools',
+      title: 'Theme & Design Studio',
+      badge: '9 Themes',
+      subtitle: 'Cultural stationery presets, sacred crests & designer overrides',
+      icon: <Sparkles className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+      iconContainerClass: 'bg-rose-500/10',
+      tags: ['theme', 'design', 'crest', 'stationery'],
+      action: () => navigateToView('wedding_os', 'theme_design')
+    },
+    {
+      id: 'wed-chats',
+      category: 'Navigation & Tools',
+      title: 'WhatsApp Family Chats',
+      badge: 'Cross-Device Inbox',
+      subtitle: 'Live guest conversations, automated prep reminders, notes & Cloud replies',
+      icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['chats', 'whatsapp', 'inbox', 'messages', 'replies'],
+      action: () => navigateToView('chats')
+    },
+    {
+      id: 'wed-broadcast',
+      category: 'Navigation & Tools',
+      title: 'Wedding Broadcast Studio',
+      badge: 'Campaigns',
+      subtitle: 'Ceremony Gate-filtered broadcasts, invite blasts & dry-run previews',
+      icon: <Megaphone className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['broadcast', 'campaign', 'bulk', 'whatsapp', 'invite'],
+      action: () => navigateToView('broadcast')
+    },
+    {
+      id: 'wed-templates',
+      category: 'Navigation & Tools',
+      title: 'WhatsApp Templates',
+      badge: 'Utility & Invite',
+      subtitle: 'Curated & custom Wedding WhatsApp templates with tokens',
+      icon: <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+      iconContainerClass: 'bg-blue-500/10',
+      tags: ['templates', 'whatsapp', 'utility', 'marketing'],
+      action: () => navigateToView('templates')
+    },
+    {
+      id: 'wed-automations',
+      category: 'Navigation & Tools',
+      title: 'Wedding Automations',
+      badge: 'Rules',
+      subtitle: 'T-2h prep reminders, pending RSVP nudges & 3-gate guardrails',
+      icon: <Workflow className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
+      iconContainerClass: 'bg-purple-500/10',
+      tags: ['automations', 'workflows', 'reminders', 'gates', 'prep'],
+      action: () => navigateToView('automation')
+    },
+    {
+      id: 'wed-live-control',
+      category: 'Navigation & Tools',
+      title: 'Live Event Control',
+      badge: 'Live Day',
+      subtitle: 'Cascade ceremony delays, switch contingency venues & dispatch WhatsApp alerts',
+      icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      iconContainerClass: 'bg-amber-500/10',
+      tags: ['live', 'control', 'delay', 'contingency', 'alerts'],
+      action: () => navigateToView('wedding_os', 'live_control')
+    },
+    {
+      id: 'wed-pickups',
+      category: 'Navigation & Tools',
+      title: 'Pickups & 72h Crew PWA',
+      badge: 'Logistics',
+      subtitle: 'Airport/rail pickup clusters, drivers & expiring crew runner links',
+      icon: <Truck className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />,
+      iconContainerClass: 'bg-cyan-500/10',
+      tags: ['pickups', 'crew', 'airport', 'flight', 'train', 'transfer'],
+      action: () => navigateToView('wedding_os', 'pickups')
+    },
+    {
+      id: 'wed-weddings',
+      category: 'Navigation & Tools',
+      title: 'Weddings & Demo Hub',
+      badge: 'Portfolio',
+      subtitle: 'Switch client weddings, credits & Udaipur Demo sandbox',
+      icon: <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      iconContainerClass: 'bg-indigo-500/10',
+      tags: ['weddings', 'demo', 'portfolio', 'credits', 'sandbox'],
+      action: () => navigateToView('wedding_os', 'weddings')
+    },
+    {
+      id: 'wed-retention',
+      category: 'Navigation & Tools',
+      title: 'Retention & Archive',
+      badge: 'Vault',
+      subtitle: '10-day ID purge policy, post-wedding gallery & ceremony ZIP exports',
+      icon: <ShieldCheck className="w-4 h-4 text-slate-600 dark:text-zinc-300" />,
+      iconContainerClass: 'bg-slate-500/10',
+      tags: ['retention', 'archive', 'zip', 'memories', 'privacy'],
+      action: () => navigateToView('wedding_os', 'retention')
+    },
+    {
+      id: 'wed-connectors',
+      category: 'Navigation & Tools',
+      title: 'WhatsApp Senders (Our vs Own Number)',
+      badge: 'Connectors',
+      subtitle: 'Switch between shared Wedding Invite or your own branded number',
+      icon: <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['connectors', 'sender', 'our number', 'own number', 'whatsapp'],
+      action: () => navigateToView('connectors')
+    }
+  ], [onClose, onTabChange, onNavigateSubTab]);
 
   const brokerFeatures: SearchItem[] = useMemo(() => [
     {
@@ -461,8 +777,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const systemFeatures: SearchItem[] = useMemo(() => [
     ...(isDental ? dentalFeatures : []),
     ...(isBroker ? brokerFeatures : []),
+    ...(isWedding ? weddingFeatures : []),
     // ── Developer OS Features (shown only in Developer OS) ──
-    ...(!isDental && !isBroker ? [
+    ...(!isDental && !isBroker && !isWedding ? [
     {
       id: 'feat-dev-cockpit',
       category: 'Navigation & Tools',
@@ -575,7 +892,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
     ] as SearchItem[] : []),
 
-    // ── Omni-Channel Hub Operations ──
+    // ── Omni-Channel Hub Operations (hidden in isolated Wedding OS which uses its own dedicated Wedding WhatsApp/Templates/Connectors search entries) ──
+    ...(!isWedding ? [
     {
       id: 'feat-omni-chats',
       category: 'Navigation & Tools',
@@ -674,7 +992,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       iconContainerClass: 'bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60',
       tags: ['simulator', 'phone', 'testing', 'sandbox', 'handset', 'test lab'],
       action: () => navigateToView('simulator')
-    },
+    }
+    ] as SearchItem[] : []),
 
     // ── System & Administrative Tools ──
     {
@@ -798,10 +1117,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onClose();
       }
     }
-  ], [isDental, isBroker, dentalFeatures, brokerFeatures, terminology, verticalConfig, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
+  ], [isDental, isBroker, isWedding, dentalFeatures, brokerFeatures, weddingFeatures, terminology, verticalConfig, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
 
-  // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS & Channel Partner OS)
-  const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental || isBroker ? [] : [
+  // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS, Channel Partner OS & Wedding OS)
+  const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental || isBroker || isWedding ? [] : [
     {
       id: 'data-proj-skyline',
       category: 'Projects & Inventory',
@@ -859,13 +1178,13 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
   ]), [isDental, isBroker, onClose, onTabChange, onNavigateSubTab]);
 
-  // 3. CUSTOMER / PATIENT CONTACTS
+  // 3. CUSTOMER / PATIENT / WEDDING HOUSEHOLD CONTACTS
   const customerItems: SearchItem[] = useMemo(() => {
     return customers.map((c) => ({
       id: `customer-${c._id}`,
       category: 'Patients & Contacts',
       title: c.name || c.whatsappName || c.phone,
-      subtitle: c.lastMessagePreview?.content || c.phone || 'Patient record',
+      subtitle: c.lastMessagePreview?.content || c.phone || (isWedding ? 'Wedding household' : 'Patient record'),
       tags: c.tags || [],
       iconContainerClass: 'bg-emerald-500/10',
       icon: (
@@ -874,6 +1193,14 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         </span>
       ),
       action: () => {
+        if (isWedding) {
+          selectWeddingRecord(
+            { type: 'household', id: c._id, query: (c as any).householdName || c.name },
+            'wedding_os',
+            'households'
+          );
+          return;
+        }
         if (onSelectCustomer) {
           onSelectCustomer(c);
         }
@@ -885,10 +1212,17 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         }
       }
     }));
-  }, [customers, isDental, onSelectCustomer, onTabChange, onClose]);
+  }, [customers, isDental, isWedding, onSelectCustomer, onTabChange, onClose]);
 
   // 4. RECOMMENDED FREQUENT NAVIGATION & INITIAL SUGGESTIONS
   const recommendedItems: SearchItem[] = useMemo(() => {
+    if (isWedding) {
+      return weddingFeatures.slice(0, 5).map((item) => ({
+        ...item,
+        id: `rec-${item.id}`,
+        category: 'Recommended Features' as const,
+      }));
+    }
     if (isDental) {
       return [
         {
@@ -1027,7 +1361,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         action: () => navigateToView('chats')
       }
     ];
-  }, [isDental, isBroker, onClose, onTabChange, onNavigateSubTab]);
+  }, [isDental, isBroker, isWedding, weddingFeatures, onClose, onTabChange, onNavigateSubTab]);
 
   // Deep Search Query Filtering
   const filteredItems = useMemo(() => {
@@ -1046,11 +1380,11 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     };
 
     const matchedFeatures = systemFeatures.filter(matchesQuery);
-    const matchedData = realEstateDataRecords.filter(matchesQuery);
-    const matchedCustomers = customerItems.filter(matchesQuery);
+    const matchedData = [...realEstateDataRecords.filter(matchesQuery), ...(isWedding ? weddingRecords : [])];
+    const matchedCustomers = isWedding ? customerItems : customerItems.filter(matchesQuery);
 
     return [...matchedFeatures, ...matchedData, ...matchedCustomers];
-  }, [query, recommendedItems, systemFeatures, realEstateDataRecords, customerItems]);
+  }, [query, recommendedItems, systemFeatures, realEstateDataRecords, isWedding, weddingRecords, customerItems]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -1148,7 +1482,13 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             type="text"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
-            placeholder={isDental ? 'Search patients, clinic tools, POS, Rx, settings' : 'Search features, leads, projects, settings'}
+            placeholder={
+              isWedding
+                ? 'Search wedding tools, families, guests, ceremonies, rooms'
+                : isDental
+                ? 'Search patients, clinic tools, POS, Rx, settings'
+                : 'Search features, leads, projects, settings'
+            }
             className="flex-1 bg-transparent text-xs sm:text-[13px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
           />
 
@@ -1178,7 +1518,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               No matching features or records
             </p>
             <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-              {isDental
+              {isWedding
+                ? 'Try searching by family name, guest phone, invite code, Haldi/Sangeet, room, or WhatsApp chats'
+                : isDental
                 ? 'Try searching by patient name, chart, POS, sterilization, or payroll'
                 : 'Try searching by project name, unit number, lead, or system tool'}
             </p>

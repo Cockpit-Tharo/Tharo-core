@@ -1550,3 +1550,36 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
     z-index: 9999 !important;
   }
 }
+
+/* ── WEDDING / EVENT PLANNER OS ISOLATED TAHOE WORKSPACE RULES (ZERO OTHER VERTICAL IMPACT) ── */
+#wedding-os-workspace table:not(.no-grid-lines) {
+  border-collapse: collapse;
+}
+
+#wedding-os-workspace table:not(.no-grid-lines) :is(th, td) {
+  border-bottom: 1px solid rgba(226, 232, 240, 0.84);
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+#wedding-os-workspace table:not(.no-grid-lines) :is(th:not(:last-child), td:not(:last-child)) {
+  border-right: 1px solid rgba(226, 232, 240, 0.78);
+}
+
+.dark #wedding-os-workspace table:not(.no-grid-lines) :is(th, td) {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.dark #wedding-os-workspace table:not(.no-grid-lines) :is(th:not(:last-child), td:not(:last-child)) {
+  border-right: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+#wedding-os-workspace :is(.grid-cols-2, .sm\:grid-cols-2, .md\:grid-cols-2) > div:has(> label):has(:is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, [data-salon-select], [data-date-picker-trigger])):not(.flex-row):not(.items-center) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#wedding-os-workspace :is(.grid-cols-2, .sm\:grid-cols-2, .md\:grid-cols-2) > div:has(> label):not(.flex-row):not(.items-center) > label + :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, div, button) {
+  margin-top: auto;
+}
