@@ -88,6 +88,8 @@ export interface SalonClientTreatment {
   price: number;
   notes?: string;
   colorFormula?: string;
+  source?: 'treatment' | 'appointment' | 'invoice';
+  invoiceId?: string;
 }
 
 export interface SalonClient {
@@ -97,6 +99,7 @@ export interface SalonClient {
   phone: string;
   email?: string;
   gender?: 'female' | 'male' | 'other';
+  dateOfBirth?: string;
   segment: 'VIP' | 'Regular' | 'New' | 'At-Risk' | 'Inactive';
   membershipTier: 'None' | 'Silver' | 'Gold' | 'Platinum';
   loyaltyPoints: number;

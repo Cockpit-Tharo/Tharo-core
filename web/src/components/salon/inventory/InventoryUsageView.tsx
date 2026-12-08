@@ -94,37 +94,37 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
         ) : (
           <>
             {/* Mobile Ledger Cards */}
-            <div className="md:hidden space-y-2 pb-2">
+            <div className="md:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-2 pb-2">
               {paginatedMovements.map((m) => {
                 const meta = getMovementTypeMeta(m.type);
                 const isPos = m.delta >= 0;
                 return (
                   <div
                     key={`mob_mv_${m._id}`}
-                    className="p-3.5 rounded-2xl salon-tahoe-grid-card space-y-2"
+                    className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {m.productName}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
                           {m.sku} · {formatDateTime(m.createdAt)}
                         </div>
                       </div>
                       <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${meta.cls}`}
+                        className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold border shrink-0 ${meta.cls}`}
                       >
                         {meta.label}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-xs tabular-nums">
+                    <div className="flex items-center justify-between text-[11px] tabular-nums">
                       <span
                         className={`font-bold ${
                           isPos ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        {isPos ? `+${m.delta}` : m.delta} units ({m.previousStock} → {m.newStock})
+                        {isPos ? `+${m.delta}` : m.delta}u ({m.previousStock}→{m.newStock})
                       </span>
                       <span className="font-semibold text-slate-700 dark:text-zinc-300">
                         {m.totalCostImpact !== 0
@@ -133,7 +133,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                       </span>
                     </div>
                     {(m.reason || m.staffName || m.invoiceId) && (
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                         {[m.reason, m.staffName ? `Stylist: ${m.staffName}` : '', m.invoiceId].filter(Boolean).join(' · ')}
                       </div>
                     )}

@@ -41,6 +41,7 @@ import {
   MicroProportionalTrack,
 } from '@/components/widgets/SalonBentoCharts';
 import {
+  SALON_STANDARD_GRID_BREAKPOINTS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -160,12 +161,7 @@ const EMPTY_STATS: SalonInventoryStats = {
   lastAuditDate: null,
 };
 
-const CATALOG_GRID_BREAKPOINTS = [
-  { minWidth: 1120, cols: 4 },
-  { minWidth: 780, cols: 3 },
-  { minWidth: 460, cols: 2 },
-  { minWidth: 0, cols: 1 },
-] as const;
+const CATALOG_GRID_BREAKPOINTS = SALON_STANDARD_GRID_BREAKPOINTS;
 
 function computeDateRange(
   preset: DatePeriodPreset,
@@ -624,9 +620,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     isRightInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: activeSubPage === 'catalog' ? 56 : 54,
-    gridCardHeight: 204,
+    gridCardHeight: 168,
+    mobileCardHeight: 108,
+    maxGridCols: 4,
     gridBreakpoints: CATALOG_GRID_BREAKPOINTS,
-    minRows: 4,
+    minRows: 3,
     layoutKey: `${activeSubPage}-${ordersSection}-${usageSection}-${viewMode}-${filterCtrl.isDockedOpen}-${isRightInspectorOpen}-${showKpiWidgets}`,
   });
 
@@ -1985,12 +1983,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           )}
         </div>
 
-        {/* Unified Adaptive Split Inspector (surface="slate") */}
+        {/* Unified Adaptive Split Inspector (glass for forms/actions, slate for read-only detail views) */}
         <SalonSplitInspector
           isOpen={drawer !== null}
           panelKey={drawer ? `${drawer.kind}-${'productId' in drawer ? drawer.productId : 'orderId' in drawer ? drawer.orderId : 'active'}` : null}
           onClose={() => setDrawer(null)}
-          surface="slate"
+          surface="glass"
           size="standard"
           ariaLabel="Inventory Inspector"
         >

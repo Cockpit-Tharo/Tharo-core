@@ -1,8 +1,15 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
+import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -33,19 +40,11 @@ import {
   MicroStepDots
 } from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm } from '../shared/SalonPagedForm';
-import {
-  SalonValidationError,
-  SalonValidationPopover,
-  validateSalonFormContainer,
-} from '../shared/SalonValidationPopover';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Tenant } from '@/types';
-import { SalonClient, SalonClientTreatment, SalonService, SalonStaff } from '@/types/salon';
+import { SalonClient, SalonClientTreatment, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
-import {
-  ALL_SALON_SERVICES,
-  SALON_STYLISTS,
-} from '@/components/salon/schedule/SalonScheduleView';
+import { SALON_STYLISTS } from '@/components/salon/schedule/SalonScheduleView';
 import {
   ArrowDown,
   ArrowLeft,
@@ -53,14 +52,15 @@ import {
   ArrowUpDown,
   CalendarPlus,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Edit2,
   History,
   LayoutGrid,
   List,
-  Mail,
   MessageSquare,
+  MoreVertical,
   PanelLeftClose,
-  Phone,
   Plus,
   RotateCw,
   ShieldAlert,
@@ -100,7 +100,43 @@ const SORT_OPTIONS: Array<{ value: SortField; label: string }> = [
   { value: 'alerts', label: 'Allergy Alerts First' },
 ];
 
-const SERVICE_CATEGORIES = Array.from(new Set(ALL_SALON_SERVICES.map((s) => s.category)));
+function getTodayIsoLocal(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function parseIsoDob(dob?: string): { year: number; month: number; day: number } | null {
+  if (!dob) return null;
+  const trimmed = dob.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
+function calculateAgeFromDob(dob?: string): number | null {
+  const parsed = parseIsoDob(dob);
+  if (!parsed) return null;
+  const today = new Date();
+  let age = today.getFullYear() - parsed.year;
+  const mDiff = today.getMonth() + 1 - parsed.month;
+  if (mDiff < 0 || (mDiff === 0 && today.getDate() < parsed.day)) {
+    age -= 1;
+  }
+  if (age < 0 || age > 130) return null;
+  return age;
+}
+
+function formatDobDisplay(dob?: string): string {
+  const parsed = parseIsoDob(dob);
+  if (!parsed) return '—';
+  return `${parsed.day}/${parsed.month}/${parsed.year}`;
+}
 
 function formatShortDate(dateValue?: string): string {
   if (!dateValue) return 'No visits yet';
@@ -111,6 +147,100 @@ function formatShortDate(dateValue?: string): string {
     month: 'short',
     year: 'numeric',
   });
+}
+
+function formatClientGenderLabel(gender?: SalonClient['gender']): string | null {
+  if (gender === 'female') return 'Female';
+  if (gender === 'male') return 'Male';
+  if (gender === 'other') return 'Other';
+  return null;
+}
+
+function getActiveClientPackageCount(client: SalonClient): number {
+  return (client.packages || []).filter((p) => p.isActive && p.remainingSessions > 0).length;
+}
+
+const CLIENT_DRAWER_CARD_CLS =
+  'rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3.5';
+
+function getClientTierNameClass(tier?: SalonClient['membershipTier']): string | null {
+  if (tier === 'Gold') {
+    return 'inline-block px-1.5 py-0.5 rounded-md bg-[linear-gradient(110deg,#f5df7b_0%,#fbf0a8_32%,#dfb142_68%,#f2d06b_100%)] text-[#1f1909] shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] dark:bg-[linear-gradient(110deg,#edd15d_0%,#f8e38a_35%,#c9982c_70%,#e6bf4d_100%)] dark:text-[#171204]';
+  }
+  if (tier === 'Silver') {
+    return 'inline-block px-1.5 py-0.5 rounded-md bg-[linear-gradient(90deg,#c5cbd3_0%,#f1f4f7_30%,#9ea6b2_56%,#eaeef2_82%,#bfc6cf_100%)] text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.78)] dark:bg-[linear-gradient(90deg,#9da5b1_0%,#e2e6ec_30%,#7d8591_56%,#cfd5de_82%,#9da5b1_100%)] dark:text-slate-950';
+  }
+  if (tier === 'Platinum') {
+    return 'inline-block px-1.5 py-0.5 rounded-md bg-[linear-gradient(110deg,#1e293b_0%,#475569_36%,#0f172a_70%,#334155_100%)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[linear-gradient(110deg,#334155_0%,#64748b_36%,#1e293b_70%,#475569_100%)] dark:text-white dark:ring-1 dark:ring-white/25';
+  }
+  return null;
+}
+
+function renderClientTierName(
+  client: SalonClient,
+  variant: 'card' | 'table' | 'drawer' = 'card'
+): React.ReactNode {
+  const tierCls = getClientTierNameClass(client.membershipTier);
+  const baseTextCls =
+    variant === 'drawer'
+      ? 'text-[15px] font-bold tracking-tight leading-snug'
+      : variant === 'table'
+      ? 'text-[12.5px] font-semibold leading-snug'
+      : 'text-[13px] font-semibold leading-snug';
+  const titleAttr =
+    client.membershipTier && client.membershipTier !== 'None'
+      ? `${client.membershipTier} Membership Tier`
+      : undefined;
+
+  if (!tierCls) {
+    return (
+      <span className={`${baseTextCls} text-slate-900 dark:text-white whitespace-normal break-words`}>
+        {client.name}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      title={titleAttr}
+      className={`${baseTextCls} ${tierCls} whitespace-normal break-words align-baseline`}
+    >
+      {client.name}
+    </span>
+  );
+}
+
+function renderClientAllergyAlert(
+  client: SalonClient,
+  variant: 'card' | 'table' = 'card'
+): React.ReactNode {
+  const alertText = client.patchTestAlert?.trim();
+  if (!alertText) return null;
+
+  if (variant === 'table') {
+    return (
+      <div
+        title={alertText}
+        className="inline-flex items-start gap-1 text-[10.5px] text-amber-800 dark:text-amber-300 font-medium whitespace-normal break-words leading-snug text-left"
+      >
+        <ShieldAlert className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <span>{alertText}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="pl-2 border-l-2 border-amber-500/85 text-[10.5px] text-slate-700 dark:text-zinc-300 flex items-start gap-1.5 whitespace-normal break-words leading-snug mt-0.5"
+      title={alertText}
+    >
+      <ShieldAlert className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+      <span className="whitespace-normal break-words">
+        <span className="font-semibold text-slate-800 dark:text-zinc-200">Allergy: </span>
+        {alertText}
+      </span>
+    </div>
+  );
 }
 
 function getSegmentTextClass(segment: SalonClient['segment']): string {
@@ -159,31 +289,28 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
   // Unified single inspector / sheet state (never stacked)
   const [panelMode, setPanelMode] = useState<PanelMode>(null);
+  const [detailsPage, setDetailsPage] = useState<'overview' | 'history'>('overview');
   const [selectedClient, setSelectedClient] = useState<SalonClient | null>(null);
   const [editingClient, setEditingClient] = useState<SalonClient | null>(null);
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
-  const [isTreatmentComposerOpen, setIsTreatmentComposerOpen] = useState<boolean>(false);
+  const [deleteConfirmClient, setDeleteConfirmClient] = useState<SalonClient | null>(null);
+  const [deleteConfirmAnchorRect, setDeleteConfirmAnchorRect] = useState<DOMRect | null>(null);
+  const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState<boolean>(false);
+  const [headerMenuCoords, setHeaderMenuCoords] = useState<{ top: number; left: number; isDark: boolean } | null>(null);
+  const headerMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const headerMenuPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  // Read-only paginated Treatment History state
+  const [clientHistoryItems, setClientHistoryItems] = useState<SalonClientTreatment[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
+  const [historyPage, setHistoryPage] = useState<number>(1);
+  const [historyPageSize, setHistoryPageSize] = useState<number>(4);
+  const historyBodyRef = useRef<HTMLDivElement | null>(null);
 
   const [formError, setFormError] = useState<string>('');
-  const [treatmentValidationError, setTreatmentValidationError] = useState<SalonValidationError | null>(null);
-  const [liveServices, setLiveServices] = useState(ALL_SALON_SERVICES);
   const [liveStylists, setLiveStylists] = useState<string[]>(() => SALON_STYLISTS.map((s) => s.name));
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const treatmentSectionRef = useRef<HTMLDivElement | null>(null);
-
-  // Treatment logger state
-  const defaultService = ALL_SALON_SERVICES[0];
-  const [selectedPresetServiceId, setSelectedPresetServiceId] = useState<string>(
-    defaultService?.id || ''
-  );
-  const [treatmentForm, setTreatmentForm] = useState({
-    serviceName: defaultService?.name || '',
-    stylistName: defaultService?.recommendedStylist || SALON_STYLISTS[0]?.name || 'Simran K.',
-    price: defaultService?.price || 1500,
-    colorFormula: '',
-    notes: '',
-  });
+  const todayIso = useMemo(() => getTodayIsoLocal(), []);
 
   // Client Add / Edit form state (every field bound cleanly to UI)
   const [formData, setFormData] = useState({
@@ -191,6 +318,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     phone: '+91 ',
     email: '',
     gender: 'female' as 'female' | 'male' | 'other',
+    dateOfBirth: '',
     segment: 'New' as SalonClient['segment'],
     membershipTier: 'None' as SalonClient['membershipTier'],
     preferredStylist: '',
@@ -209,22 +337,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   useEffect(() => {
     const loadCatalog = async () => {
       try {
-        const [srvRes, stfRes] = await Promise.all([
-          apiClient<{ services?: SalonService[] }>('/api/salon/services'),
-          apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff'),
-        ]);
-        if (srvRes?.services?.length) {
-          setLiveServices(
-            srvRes.services.map((s) => ({
-              id: s._id || s.name,
-              name: s.name,
-              price: Number(s.price) || 0,
-              durationMinutes: Number(s.durationMinutes) || 45,
-              recommendedStylist: liveStylists[0] || 'Simran K.',
-              category: s.category || 'Haircuts & Styling',
-            }))
-          );
-        }
+        const stfRes = await apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff');
         if (stfRes?.staff?.length) {
           setLiveStylists(stfRes.staff.filter((st) => st.isActive !== false).map((st) => st.name));
         }
@@ -282,27 +395,126 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     };
   }, []);
 
-  const closeInspector = () => {
-    setPanelMode(null);
-    setConfirmingDeleteId(null);
-    setFormError('');
-    setIsTreatmentComposerOpen(false);
+  const loadClientHistory = useCallback(async (client: SalonClient) => {
+    setClientHistoryItems(client.treatmentHistory || []);
+    setHistoryPage(1);
+    if (!client._id || client._id.startsWith('cli-')) {
+      setIsLoadingHistory(false);
+      return;
+    }
+    setIsLoadingHistory(true);
+    try {
+      const res = await apiClient<{ success?: boolean; history?: SalonClientTreatment[] }>(
+        `/api/salon/clients/${client._id}/history`
+      );
+      if (res && Array.isArray(res.history)) {
+        setClientHistoryItems(res.history);
+      }
+    } catch {
+      // Retain client.treatmentHistory fallback gracefully
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, []);
+
+  // Dynamically size Treatment History pagination to the drawer body height so full-height view needs zero scroll
+  useEffect(() => {
+    if (panelMode !== 'details' || detailsPage !== 'history') return;
+    const recomputeHistoryCapacity = () => {
+      const body = historyBodyRef.current;
+      const bodyH = body?.clientHeight || 380;
+      const cardPitch = 82;
+      const nextCount = Math.max(2, Math.min(8, Math.floor((bodyH + 8) / cardPitch)));
+      setHistoryPageSize(nextCount);
+    };
+    const rafId = window.requestAnimationFrame(recomputeHistoryCapacity);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && historyBodyRef.current
+        ? new ResizeObserver(recomputeHistoryCapacity)
+        : null;
+    if (ro && historyBodyRef.current) ro.observe(historyBodyRef.current);
+    window.addEventListener('resize', recomputeHistoryCapacity);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', recomputeHistoryCapacity);
+    };
+  }, [panelMode, detailsPage, showKpiWidgets]);
+
+  // Dismiss header actions menu on outside click / Escape / scroll
+  useEffect(() => {
+    if (!isHeaderMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (
+        headerMenuBtnRef.current?.contains(target) ||
+        headerMenuPopoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsHeaderMenuOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsHeaderMenuOpen(false);
+      }
+    };
+    const handleScroll = () => setIsHeaderMenuOpen(false);
+    document.addEventListener('mousedown', handlePointerDown, true);
+    window.addEventListener('keydown', handleKey, true);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown, true);
+      window.removeEventListener('keydown', handleKey, true);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [isHeaderMenuOpen]);
+
+  const toggleHeaderMenu = () => {
+    if (isHeaderMenuOpen) {
+      setIsHeaderMenuOpen(false);
+      return;
+    }
+    const btn = headerMenuBtnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const menuW = 168;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuW - 12));
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 104);
+    const isDark =
+      Boolean(btn.closest('.dark')) || document.documentElement.classList.contains('dark');
+    setHeaderMenuCoords({ top, left, isDark });
+    setIsHeaderMenuOpen(true);
   };
 
-  // Close active panel or cancel two-step delete on Escape
+  const closeInspector = () => {
+    setPanelMode(null);
+    setDetailsPage('overview');
+    setIsHeaderMenuOpen(false);
+    setDeleteConfirmClient(null);
+    setDeleteConfirmAnchorRect(null);
+    setFormError('');
+  };
+
+  // Close active panel on Escape
   useEffect(() => {
     if (!panelMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (confirmingDeleteId) {
-        setConfirmingDeleteId(null);
+      if (deleteConfirmClient) {
+        setDeleteConfirmClient(null);
+      } else if (isHeaderMenuOpen) {
+        setIsHeaderMenuOpen(false);
+      } else if (panelMode === 'details' && detailsPage === 'history') {
+        setDetailsPage('overview');
       } else {
         closeInspector();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [panelMode, confirmingDeleteId]);
+  }, [panelMode, detailsPage, deleteConfirmClient, isHeaderMenuOpen]);
 
   const handleSelectClient = (client: SalonClient) => {
     // Toggle closed when re-clicking the currently inspected client in details mode
@@ -312,16 +524,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     }
     setSelectedClient(client);
     setEditingClient(null);
-    setConfirmingDeleteId(null);
-    setIsTreatmentComposerOpen(false);
+    setDetailsPage('overview');
+    setIsHeaderMenuOpen(false);
+    setDeleteConfirmClient(null);
+    setDeleteConfirmAnchorRect(null);
     setFormError('');
-    setTreatmentForm((prev) => ({
-      ...prev,
-      stylistName: client.preferredStylist || prev.stylistName,
-      colorFormula: client.colorFormulaNotes || '',
-      notes: '',
-    }));
     setPanelMode('details');
+    void loadClientHistory(client);
   };
 
   const handleOpenAdd = () => {
@@ -330,13 +539,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       return;
     }
     setEditingClient(null);
-    setConfirmingDeleteId(null);
+    setIsHeaderMenuOpen(false);
+    setDeleteConfirmClient(null);
+    setDeleteConfirmAnchorRect(null);
     setFormError('');
     setFormData({
       name: '',
       phone: '+91 ',
       email: '',
       gender: 'female',
+      dateOfBirth: '',
       segment: 'New',
       membershipTier: 'None',
       preferredStylist: '',
@@ -351,13 +563,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const handleOpenEdit = (client: SalonClient) => {
     setSelectedClient(client);
     setEditingClient(client);
-    setConfirmingDeleteId(null);
+    setIsHeaderMenuOpen(false);
+    setDeleteConfirmClient(null);
+    setDeleteConfirmAnchorRect(null);
     setFormError('');
     setFormData({
       name: client.name,
       phone: client.phone,
       email: client.email || '',
       gender: client.gender || 'female',
+      dateOfBirth: client.dateOfBirth || '',
       segment: client.segment,
       membershipTier: client.membershipTier,
       preferredStylist: client.preferredStylist || '',
@@ -373,12 +588,17 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     e.preventDefault();
     const cleanName = formData.name.trim();
     const cleanPhone = formData.phone.trim();
+    const cleanDob = formData.dateOfBirth.trim();
     if (!cleanName) {
       setFormError('Client name is required');
       return;
     }
     if (cleanPhone.replace(/\D/g, '').length < 7) {
       setFormError('Enter a valid phone number');
+      return;
+    }
+    if (!cleanDob || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
+      setFormError('Date of birth is required');
       return;
     }
 
@@ -395,6 +615,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       phone: cleanPhone,
       email: formData.email.trim() || undefined,
       gender: formData.gender,
+      dateOfBirth: cleanDob,
       segment: formData.segment,
       membershipTier: formData.membershipTier,
       preferredStylist: formData.preferredStylist.trim() || undefined,
@@ -472,7 +693,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setClients((prev) => prev.filter((c) => c._id !== client._id));
     setSelectedClient(null);
     setEditingClient(null);
-    setConfirmingDeleteId(null);
+    setDeleteConfirmClient(null);
+    setIsHeaderMenuOpen(false);
+    setDetailsPage('overview');
     setPanelMode(null);
     showToast(`${client.name} removed`);
 
@@ -482,73 +705,6 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       });
     } catch {
       // Removed optimistically
-    }
-  };
-
-  const handlePresetServiceChange = (serviceId: string) => {
-    setSelectedPresetServiceId(serviceId);
-    const found = liveServices.find((s) => s.id === serviceId) || ALL_SALON_SERVICES.find((s) => s.id === serviceId);
-    if (found) {
-      setTreatmentForm((prev) => ({
-        ...prev,
-        serviceName: found.name,
-        price: found.price,
-        stylistName: prev.stylistName || found.recommendedStylist,
-      }));
-    }
-  };
-
-  const handleAddTreatment = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const err = validateSalonFormContainer(e.currentTarget);
-    if (err) {
-      err.anchorEl?.focus({ preventScroll: true });
-      setTreatmentValidationError(err);
-      return;
-    }
-    setTreatmentValidationError(null);
-    if (!selectedClient || !treatmentForm.serviceName.trim()) return;
-
-    const priceNum = Number(treatmentForm.price) || 0;
-    const newTreatment: SalonClientTreatment = {
-      date: new Date().toISOString(),
-      serviceName: treatmentForm.serviceName.trim(),
-      stylistName: treatmentForm.stylistName.trim() || 'Simran K.',
-      price: priceNum,
-      colorFormula: treatmentForm.colorFormula.trim() || undefined,
-      notes: treatmentForm.notes.trim() || undefined,
-    };
-
-    const earnedPoints = Math.max(0, Math.floor(priceNum / 100));
-    const updatedClient: SalonClient = {
-      ...selectedClient,
-      totalVisits: (selectedClient.totalVisits || 0) + 1,
-      totalSpent: (selectedClient.totalSpent || 0) + priceNum,
-      loyaltyPoints: (selectedClient.loyaltyPoints || 0) + earnedPoints,
-      lastVisit: newTreatment.date,
-      colorFormulaNotes: newTreatment.colorFormula || selectedClient.colorFormulaNotes,
-      treatmentHistory: [newTreatment, ...(selectedClient.treatmentHistory || [])],
-    };
-
-    setClients((prev) =>
-      prev.map((c) => (c._id === selectedClient._id ? updatedClient : c))
-    );
-    setSelectedClient(updatedClient);
-    setIsTreatmentComposerOpen(false);
-    setTreatmentForm((prev) => ({
-      ...prev,
-      colorFormula: '',
-      notes: '',
-    }));
-    showToast(`Recorded ${newTreatment.serviceName}`);
-
-    try {
-      await apiClient(`/api/salon/clients/${selectedClient._id}/treatment`, {
-        method: 'POST',
-        body: JSON.stringify(newTreatment),
-      });
-    } catch {
-      // Updated optimistically
     }
   };
 
@@ -634,6 +790,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         (c.preferredStylist && c.preferredStylist.toLowerCase().includes(query)) ||
         (c.colorFormulaNotes && c.colorFormulaNotes.toLowerCase().includes(query)) ||
         (c.patchTestAlert && c.patchTestAlert.toLowerCase().includes(query)) ||
+        (c.generalNotes && c.generalNotes.toLowerCase().includes(query)) ||
         (c.tags && c.tags.some((t) => t.toLowerCase().includes(query)))
       );
     });
@@ -788,7 +945,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         ),
       },
       {
-        id: 'client-gender-stylist',
+        id: 'client-gender-dob',
         content: (
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
             <div className="min-w-0">
@@ -813,6 +970,28 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
             <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                Date of Birth *
+              </label>
+              <SalonDatePicker
+                required
+                value={formData.dateOfBirth}
+                onChange={(e) => setFormData((p) => ({ ...p, dateOfBirth: e.target.value }))}
+                min="1920-01-01"
+                max={todayIso}
+                aria-label="Date of Birth"
+                placeholder="dd-mm-yyyy"
+                className="w-full min-h-[44px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'client-stylist-keywords',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 items-end">
+            <div className="min-w-0">
+              <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                 Preferred Stylist
               </label>
               <SalonSelect
@@ -830,11 +1009,24 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 ))}
               </SalonSelect>
             </div>
+
+            <div className="flex flex-col justify-end min-w-0">
+              <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                Profile Keywords
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Keratin Care, VIP"
+                value={formData.tagsInput}
+                onChange={(e) => setFormData((p) => ({ ...p, tagsInput: e.target.value }))}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+              />
+            </div>
           </div>
         ),
       },
       {
-        id: 'client-allergy-keywords',
+        id: 'client-allergy-formula',
         content: (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div className="flex flex-col justify-end min-w-0">
@@ -854,35 +1046,18 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
             <div className="flex flex-col justify-end min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                Profile Keywords
+                Color Formula Notes
               </label>
               <input
                 type="text"
-                placeholder="e.g. Keratin Care, VIP"
-                value={formData.tagsInput}
-                onChange={(e) => setFormData((p) => ({ ...p, tagsInput: e.target.value }))}
+                placeholder="e.g. Majirel 7.1 + 20 Vol"
+                value={formData.colorFormulaNotes}
+                onChange={(e) =>
+                  setFormData((p) => ({ ...p, colorFormulaNotes: e.target.value }))
+                }
                 className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
               />
             </div>
-          </div>
-        ),
-      },
-      {
-        id: 'client-color-formula',
-        content: (
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-              Color Formula Notes
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. L'Oréal Majirel 7.1 + 20 Vol root touchup"
-              value={formData.colorFormulaNotes}
-              onChange={(e) =>
-                setFormData((p) => ({ ...p, colorFormulaNotes: e.target.value }))
-              }
-              className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-            />
           </div>
         ),
       },
@@ -906,7 +1081,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         ),
       },
     ],
-    [formData, liveStylists]
+    [formData, liveStylists, todayIso]
   );
 
   const isAnyPanelOpen = panelMode !== null;
@@ -927,19 +1102,21 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     onZoomIn: () => setViewMode('grid'),
   });
   const dynamicPageSize = useSalonDynamicPageSize({
+    layoutKey: 'clients',
     viewMode: viewMode === 'list' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isAnyPanelOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
-    tableRowHeight: 62,
-    gridCardHeight: 142,
-    mobileCardHeight: 128,
-    maxGridCols: 3,
+    tableRowHeight: 58,
+    gridCardHeight: 146,
+    mobileCardHeight: 118,
+    rowFillTolerance: 0.85,
+    tableFillTolerance: 0.85,
+    maxGridCols: 4,
     containerRef: clientsCanvasRef,
-    gridBreakpoints: [
-      { minWidth: 560, cols: 2 },
-      { minWidth: 900, cols: 3 },
-    ],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
+    deterministicTransition: true,
+    rightInspectorSize: 'standard',
   });
   useSalonAnchorPage({
     items: visibleClients,
@@ -993,6 +1170,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         id: client._id,
         index,
         title: client.name,
+        titleClassName: getClientTierNameClass(client.membershipTier) ?? undefined,
+        titleTooltip:
+          client.membershipTier && client.membershipTier !== 'None'
+            ? `${client.membershipTier} Membership Tier`
+            : undefined,
         subtitle: [client.phone, client.preferredStylist].filter(Boolean).join(' · '),
         metric: `₹${Math.round(client.totalSpent || 0).toLocaleString('en-IN')}`,
         statusLabel: getSegmentDisplayLabel(client.segment),
@@ -1021,7 +1203,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
-          <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               {editingClient && (
                 <button
@@ -1089,421 +1271,103 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       const activePackages = (selectedClient.packages || []).filter(
         (p) => p.isActive && p.remainingSessions > 0
       );
-      const history = selectedClient.treatmentHistory || [];
+      const clientAge = calculateAgeFromDob(selectedClient.dateOfBirth);
 
-      return (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          {/* Header */}
-          <div className="px-4 py-3.5 flex items-start justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                  {selectedClient.name}
-                </h2>
-                <span className={`text-xs ${getSegmentTextClass(selectedClient.segment)}`}>
-                  {getSegmentDisplayLabel(selectedClient.segment)}
-                </span>
+      if (detailsPage === 'history') {
+        const totalHistory = clientHistoryItems.length;
+        const totalHistoryPages = Math.max(1, Math.ceil(totalHistory / historyPageSize));
+        const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+        const startIdx = (safeHistoryPage - 1) * historyPageSize;
+        const endIdx = Math.min(startIdx + historyPageSize, totalHistory);
+        const pagedHistory = clientHistoryItems.slice(startIdx, endIdx);
+
+        return (
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+            {/* Page 2 Header: Back + Treatment History + Close */}
+            <div className="shrink-0 px-4 pt-3 pb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setDetailsPage('overview')}
+                  aria-label="Back to account overview"
+                  className="tahoe-touch-target relative w-8 h-8 -ml-1.5 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
+                    Treatment History
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug truncate tabular-nums">
+                    {selectedClient.name} · {totalHistory}{' '}
+                    {totalHistory === 1 ? 'visit' : 'visits'}
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug">
-                {selectedClient.membershipTier !== 'None'
-                  ? `${selectedClient.membershipTier} Tier`
-                  : 'Standard Member'}
-                {selectedClient.preferredStylist
-                  ? ` · Stylist ${selectedClient.preferredStylist}`
-                  : ''}
-              </p>
-            </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleOpenEdit(selectedClient)}
-                title="Edit client profile"
-                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-              </button>
               <button
                 type="button"
                 onClick={closeInspector}
                 aria-label="Close dossier"
-                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
 
-          {/* Scrollable Dossier Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-4">
-            {/* Direct Contact Links */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 dark:text-zinc-300">
-              <a
-                href={`tel:${selectedClient.phone.replace(/\s+/g, '')}`}
-                className="tahoe-touch-target relative inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white tabular-nums transition"
-              >
-                <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span>{selectedClient.phone}</span>
-              </a>
-              {selectedClient.email && (
-                <a
-                  href={`mailto:${selectedClient.email}`}
-                  className="tahoe-touch-target relative inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition min-w-0"
-                >
-                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="whitespace-normal break-all">{selectedClient.email}</span>
-                </a>
-              )}
-            </div>
-
-            {/* Quick Workflow Actions */}
-            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
-              {onNavigateToSchedule ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNavigateToSchedule({
-                      id: selectedClient._id,
-                      name: selectedClient.name,
-                      phone: selectedClient.phone,
-                    })
-                  }
-                  className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Book Appointment</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsTreatmentComposerOpen(true);
-                    treatmentSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Log Visit</span>
-                </button>
-              )}
-
-              {onNavigateToChats && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateToChats(selectedClient.phone)}
-                  className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                  <span>Send WhatsApp</span>
-                </button>
-              )}
-            </div>
-
-            {/* 4 Key Client Figures (Monochrome tabular metrics) */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="min-w-0 p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Total Visits</div>
-                <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                  {selectedClient.totalVisits || 0}
+            {/* Read-Only Paginated Treatment History Feed */}
+            <div
+              ref={historyBodyRef}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1"
+            >
+              {isLoadingHistory && totalHistory === 0 ? (
+                <div className={`${CLIENT_DRAWER_CARD_CLS} text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2`}>
+                  <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Loading visit history…</span>
                 </div>
-              </div>
-              <div className="min-w-0 p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Lifetime Spend</div>
-                <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5 break-words">
-                  ₹{(selectedClient.totalSpent || 0).toLocaleString('en-IN')}
-                </div>
-              </div>
-              <div className="min-w-0 p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Loyalty Points</div>
-                <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5 break-words">
-                  {(selectedClient.loyaltyPoints || 0).toLocaleString('en-IN')} pts
-                </div>
-              </div>
-              <div className="min-w-0 p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Last Visit</div>
-                <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums mt-1 break-words">
-                  {formatShortDate(selectedClient.lastVisit)}
-                </div>
-              </div>
-            </div>
-
-            {/* Technical & Safety Dossier */}
-            {(selectedClient.patchTestAlert ||
-              selectedClient.colorFormulaNotes ||
-              selectedClient.generalNotes ||
-              (selectedClient.tags && selectedClient.tags.length > 0)) && (
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                  Clinical &amp; Styling Profile
-                </h3>
-
-                {selectedClient.patchTestAlert && (
-                  <div className="p-2.5 rounded-xl border-l-2 border-amber-500 bg-white/75 dark:bg-white/[0.04] flex items-start gap-2">
-                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200">
-                        Scalp &amp; Allergy Alert
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed mt-0.5">
-                        {selectedClient.patchTestAlert}
-                      </p>
-                    </div>
+              ) : totalHistory === 0 ? (
+                <div className={`${CLIENT_DRAWER_CARD_CLS} space-y-1.5`}>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                    <History className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+                    <span>No past visits recorded yet</span>
                   </div>
-                )}
-
-                {selectedClient.colorFormulaNotes && (
-                  <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                    <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                      Color Formula Recipe
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed mt-0.5">
-                      {selectedClient.colorFormulaNotes}
-                    </p>
-                  </div>
-                )}
-
-                {selectedClient.generalNotes && (
-                  <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                    <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                      Consultation Notes
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed mt-0.5">
-                      {selectedClient.generalNotes}
-                    </p>
-                  </div>
-                )}
-
-                {selectedClient.tags && selectedClient.tags.length > 0 && (
-                  <div className="text-xs text-slate-500 dark:text-zinc-400">
-                    <span className="font-medium text-slate-700 dark:text-zinc-300">Focus: </span>
-                    {selectedClient.tags.map((t) => t.replace(/^#/, '')).join(' · ')}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Active Prepaid Packages */}
-            {activePackages.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                  Active Packages
-                </h3>
-                {activePackages.map((pkg) => {
-                  const pct = Math.min(
-                    100,
-                    Math.max(
-                      0,
-                      Math.round((pkg.remainingSessions / Math.max(1, pkg.totalSessions)) * 100)
-                    )
-                  );
-                  return (
-                    <div
-                      key={pkg._id}
-                      className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-800 dark:text-white truncate">
-                          {pkg.name}
-                        </span>
-                        <span className="text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
-                          {pkg.remainingSessions}/{pkg.totalSessions} left
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
-                        <div
-                          className="h-full bg-teal-600 dark:bg-teal-500 rounded-full"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      {pkg.expiryDate && (
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          Expires {formatShortDate(pkg.expiryDate)}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Quick Treatment / Visit Logger */}
-            <div ref={treatmentSectionRef} className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                  Treatment History
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsTreatmentComposerOpen((p) => !p)}
-                  className="tahoe-touch-target relative min-h-[32px] md:min-h-0 inline-flex items-center text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
-                >
-                  {isTreatmentComposerOpen ? 'Close Form' : '+ Record Visit'}
-                </button>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {isTreatmentComposerOpen && (
-                  <motion.form
-                    noValidate
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.18 }}
-                    onSubmit={handleAddTreatment}
-                    className="overflow-hidden"
-                  >
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-2.5 mb-2">
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                          Service Preset
-                        </label>
-                        <SalonSelect
-                          value={selectedPresetServiceId}
-                          onChange={(e) => handlePresetServiceChange(e.target.value)}
-                          className="w-full min-h-[44px] md:min-h-[32px] px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                        >
-                          {Array.from(new Set(liveServices.map((s) => s.category || 'Haircuts & Styling'))).map((group) => (
-                            <optgroup key={group} label={group}>
-                              {liveServices.filter((s) => (s.category || 'Haircuts & Styling') === group).map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.name} (₹{s.price})
-                                </option>
-                              ))}
-                            </optgroup>
-                          ))}
-                        </SalonSelect>
-                      </div>
-
-                      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                            Service Performed
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={treatmentForm.serviceName}
-                            onChange={(e) =>
-                              setTreatmentForm((p) => ({ ...p, serviceName: e.target.value }))
-                            }
-                            className="w-full min-h-[44px] md:min-h-[32px] px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                            Bill Amount (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            required
-                            value={treatmentForm.price}
-                            onChange={(e) =>
-                              setTreatmentForm((p) => ({
-                                ...p,
-                                price: Number(e.target.value) || 0,
-                              }))
-                            }
-                            className="w-full min-h-[44px] md:min-h-[32px] px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                          Stylist
-                        </label>
-                        <SalonSelect
-                          value={treatmentForm.stylistName}
-                          onChange={(e) =>
-                            setTreatmentForm((p) => ({ ...p, stylistName: e.target.value }))
-                          }
-                          className="w-full min-h-[44px] md:min-h-[32px] px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                        >
-                          {liveStylists.map((stylistName) => (
-                            <option key={stylistName} value={stylistName}>
-                              {stylistName}
-                            </option>
-                          ))}
-                        </SalonSelect>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                          Color Formula Used (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Majirel 7.1 + 20 Vol"
-                          value={treatmentForm.colorFormula}
-                          onChange={(e) =>
-                            setTreatmentForm((p) => ({ ...p, colorFormula: e.target.value }))
-                          }
-                          className="w-full min-h-[44px] md:min-h-[32px] px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                          Session Notes (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Processing time, aftercare recommended"
-                          value={treatmentForm.notes}
-                          onChange={(e) =>
-                            setTreatmentForm((p) => ({ ...p, notes: e.target.value }))
-                          }
-                          className="w-full min-h-[44px] md:min-h-[32px] px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white dark:bg-[#181920] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                        />
-                      </div>
-
-                      <div className="flex justify-end pt-1">
-                        <button
-                          type="submit"
-                          className="min-h-[44px] md:min-h-0 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition cursor-pointer"
-                        >
-                          Save Visit Record
-                        </button>
-                      </div>
-                    </div>
-                  </motion.form>
-                )}
-              </AnimatePresence>
-
-              {/* Chronological History List */}
-              {history.length === 0 ? (
-                <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/60 dark:border-white/10 text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2">
-                  <History className="w-3.5 h-3.5 shrink-0" />
-                  <span>No past visits recorded yet</span>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                    Completed appointments and paid salon invoices appear here automatically.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {history.map((item, index) => (
+                  {pagedHistory.map((item, index) => (
                     <div
-                      key={`${item.date}-${index}`}
-                      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 76px' }}
-                      className="p-2.5 rounded-xl bg-white dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 space-y-1"
+                      key={`${item.date}-${item.serviceName}-${startIdx + index}`}
+                      className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3 py-2.5 space-y-1"
                     >
                       <div className="flex items-start justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900 dark:text-white break-words min-w-0">
+                        <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words min-w-0">
                           {item.serviceName}
                         </span>
                         <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums shrink-0">
-                          ₹{(item.price || 0).toLocaleString('en-IN')}
+                          ₹{Math.round(item.price || 0).toLocaleString('en-IN')}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
-                        <span className="truncate">{item.stylistName}</span>
-                        <span className="tabular-nums shrink-0">{formatShortDate(item.date)}</span>
+                        <span className="whitespace-normal break-words">
+                          {item.stylistName || 'Salon Team'}
+                        </span>
+                        <span className="tabular-nums shrink-0">
+                          {formatShortDate(item.date)}
+                        </span>
                       </div>
                       {item.colorFormula && (
-                        <div className="text-[11px] text-slate-600 dark:text-zinc-300 break-words">
-                          Formula: {item.colorFormula}
+                        <div className="text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                          <span className="font-medium text-slate-700 dark:text-zinc-200">
+                            Formula:{' '}
+                          </span>
+                          {item.colorFormula}
                         </div>
                       )}
                       {item.notes && (
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-words">
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
                           {item.notes}
                         </div>
                       )}
@@ -1512,52 +1376,299 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Borderless Page 2 Footer: < Back + History Pagination */}
+            <div className="shrink-0 px-4 pt-2 pb-3 flex items-center justify-between gap-2 bg-transparent">
+              <button
+                type="button"
+                onClick={() => setDetailsPage('overview')}
+                className="h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+
+              {totalHistory > 0 && (
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                  <span>
+                    {startIdx + 1}–{endIdx} of {totalHistory}
+                  </span>
+                  {totalHistoryPages > 1 && (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={safeHistoryPage <= 1}
+                        onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                        aria-label="Previous history page"
+                        className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeHistoryPage >= totalHistoryPages}
+                        onClick={() =>
+                          setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))
+                        }
+                        aria-label="Next history page"
+                        className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+          {/* Page 1 Header: Tier Gradient Name + Segment + ⋮ Menu (Edit/Delete) + Close X */}
+          <div className="shrink-0 px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+              <h2 className="min-w-0">{renderClientTierName(selectedClient, 'drawer')}</h2>
+              <span
+                className={`text-[11px] font-semibold shrink-0 ${getSegmentTextClass(
+                  selectedClient.segment
+                )}`}
+              >
+                {getSegmentDisplayLabel(selectedClient.segment)}
+              </span>
+              <button
+                ref={headerMenuBtnRef}
+                type="button"
+                onClick={toggleHeaderMenu}
+                aria-label="Client actions"
+                aria-haspopup="menu"
+                aria-expanded={isHeaderMenuOpen}
+                className="tahoe-touch-target relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={closeInspector}
+              aria-label="Close dossier"
+              className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* Two-Step Non-Blocking Delete Footer */}
-          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-transparent">
-            {confirmingDeleteId === selectedClient._id ? (
-              <div className="flex flex-wrap items-center justify-between w-full gap-2">
-                <span className="text-xs text-rose-700 dark:text-rose-400 font-medium whitespace-normal break-words">
-                  Remove client permanently?
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingDeleteId(null)}
-                    className="min-h-[44px] md:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmDeleteClient(selectedClient)}
-                    className="min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition cursor-pointer"
-                  >
-                    Confirm Delete
-                  </button>
-                </div>
+          {/* Page 1 Body: Compact Zero-Scroll Account Overview Card + Treatment History > */}
+          <div
+            data-testid="client-overview-body"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1"
+          >
+            <div className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 pb-1.5 border-b border-slate-200/70 dark:border-white/10">
+                Account Overview
               </div>
-            ) : (
-              <>
+
+              <dl className="divide-y divide-slate-200/50 dark:divide-white/[0.06] text-xs">
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">DOB</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right tabular-nums">
+                    {formatDobDisplay(selectedClient.dateOfBirth)}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Age</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right tabular-nums">
+                    {clientAge !== null ? clientAge : '—'}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Phone</dt>
+                  <dd className="text-right min-w-0">
+                    <a
+                      href={`tel:${selectedClient.phone.replace(/\s+/g, '')}`}
+                      className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                    >
+                      {selectedClient.phone}
+                    </a>
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Mail</dt>
+                  <dd className="text-right min-w-0">
+                    {selectedClient.email ? (
+                      <a
+                        href={`mailto:${selectedClient.email}`}
+                        className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 break-all transition"
+                      >
+                        {selectedClient.email}
+                      </a>
+                    ) : (
+                      <span className="text-slate-400 dark:text-zinc-500">—</span>
+                    )}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Total Visits</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right tabular-nums">
+                    {selectedClient.totalVisits || 0}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Last Visit</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right tabular-nums">
+                    {formatShortDate(selectedClient.lastVisit)}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Lifetime Spend</dt>
+                  <dd className="font-semibold text-slate-900 dark:text-white text-right tabular-nums">
+                    ₹{(selectedClient.totalSpent || 0).toLocaleString('en-IN')}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Loyalty Points</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right tabular-nums">
+                    {(selectedClient.loyaltyPoints || 0).toLocaleString('en-IN')} pts
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Wallet Balance</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right tabular-nums">
+                    ₹{(selectedClient.walletBalance || 0).toLocaleString('en-IN')}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Membership Tier</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right">
+                    {selectedClient.membershipTier !== 'None'
+                      ? selectedClient.membershipTier
+                      : 'Standard'}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Preferred Stylist</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right whitespace-normal break-words">
+                    {selectedClient.preferredStylist || 'No preference'}
+                  </dd>
+                </div>
+
+                {activePackages.length > 0 && (
+                  <div className="py-[5px] flex items-baseline justify-between gap-3">
+                    <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Active Passes</dt>
+                    <dd className="font-medium text-teal-700 dark:text-teal-400 text-right whitespace-normal break-words tabular-nums">
+                      {activePackages
+                        .map((p) => `${p.name} (${p.remainingSessions}/${p.totalSessions})`)
+                        .join(', ')}
+                    </dd>
+                  </div>
+                )}
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Allergy</dt>
+                  <dd className="text-right min-w-0 whitespace-normal break-words">
+                    {selectedClient.patchTestAlert?.trim() ? (
+                      <span className="inline-flex items-start justify-end gap-1 font-medium text-amber-800 dark:text-amber-300">
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span>{selectedClient.patchTestAlert.trim()}</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 dark:text-zinc-500">—</span>
+                    )}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">
+                    Color Formula Recipe
+                  </dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right min-w-0 whitespace-normal break-words">
+                    {selectedClient.colorFormulaNotes?.trim() || (
+                      <span className="text-slate-400 dark:text-zinc-500 font-normal">—</span>
+                    )}
+                  </dd>
+                </div>
+
+                <div className="py-[5px] flex items-baseline justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-zinc-400 shrink-0">Notes</dt>
+                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right min-w-0 whitespace-normal break-words">
+                    {selectedClient.generalNotes?.trim() || (
+                      <span className="text-slate-400 dark:text-zinc-500 font-normal">—</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+
+              {/* Treatment History Disclosure Row (Navigates to Read-Only Page 2) */}
+              <div className="mt-1 pt-1 border-t border-slate-200/70 dark:border-white/10">
                 <button
                   type="button"
-                  onClick={() => setConfirmingDeleteId(selectedClient._id)}
-                  className="min-h-[44px] md:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
+                  data-testid="open-treatment-history"
+                  onClick={() => {
+                    setHistoryPage(1);
+                    setDetailsPage('history');
+                  }}
+                  className="w-full -mx-1.5 px-1.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.07] transition cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Profile</span>
+                  <span>Treatment History</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {clientHistoryItems.length > 0 ? clientHistoryItems.length : ''}
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(selectedClient)}
-                  className="min-h-[44px] md:min-h-0 px-3.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-xs font-medium text-slate-800 dark:text-white transition cursor-pointer"
-                >
-                  Edit Profile
-                </button>
-              </>
-            )}
+              </div>
+            </div>
           </div>
+
+          {/* Borderless Pinned Action Footer: Book Visit + WhatsApp */}
+          {(onNavigateToSchedule || onNavigateToChats) && (
+            <div className="shrink-0 px-4 pt-2 pb-3 bg-transparent">
+              <div
+                className={`grid gap-2 ${
+                  onNavigateToSchedule && onNavigateToChats ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                {onNavigateToSchedule && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigateToSchedule({
+                        id: selectedClient._id,
+                        name: selectedClient.name,
+                        phone: selectedClient.phone,
+                      })
+                    }
+                    className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Book Visit</span>
+                  </button>
+                )}
+
+                {onNavigateToChats && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToChats(selectedClient.phone)}
+                    className="h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span>WhatsApp</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       );
     }
@@ -1568,9 +1679,80 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
-        <SalonValidationPopover
-          error={treatmentValidationError}
-          onDismiss={() => setTreatmentValidationError(null)}
+        {/* Portaled ⋮ Header Actions Menu (Liquid Glass) */}
+        {isHeaderMenuOpen &&
+          headerMenuCoords &&
+          selectedClient &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div className={headerMenuCoords.isDark ? 'dark' : ''}>
+              <div
+                ref={headerMenuPopoverRef}
+                role="menu"
+                aria-label="Client profile actions"
+                style={{
+                  position: 'fixed',
+                  top: headerMenuCoords.top,
+                  left: headerMenuCoords.left,
+                  width: 168,
+                  zIndex: 9999,
+                }}
+                className={`${TAHOE_GLASS_MENU_SURFACE} rounded-2xl p-1.5`}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleOpenEdit(selectedClient);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09] flex items-center gap-2 transition cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                  <span>Edit Profile</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    setDeleteConfirmAnchorRect(
+                      headerMenuBtnRef.current?.getBoundingClientRect() ?? null
+                    );
+                    setDeleteConfirmClient(selectedClient);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Delete Profile</span>
+                </button>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {/* Liquid Glass Anchored Confirmation Dialog for Client Deletion */}
+        <SalonConfirmDialog
+          open={Boolean(deleteConfirmClient)}
+          title="Delete client profile?"
+          description={
+            deleteConfirmClient
+              ? `Permanently remove ${deleteConfirmClient.name} and their salon profile record.`
+              : ''
+          }
+          confirmLabel="Delete Profile"
+          cancelLabel="Cancel"
+          tone="danger"
+          anchorRect={deleteConfirmAnchorRect}
+          onConfirm={() => {
+            if (deleteConfirmClient) {
+              void handleConfirmDeleteClient(deleteConfirmClient);
+            }
+          }}
+          onCancel={() => {
+            setDeleteConfirmClient(null);
+            setDeleteConfirmAnchorRect(null);
+          }}
         />
         {/* Status Toast Feedback */}
         <AnimatePresence>
@@ -1843,7 +2025,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
-                    placeholder="Search name, phone, formula"
+                    placeholder="Search name, phone, email, formula, notes"
                     compact={filterController.isSearchCompact}
                     enableSlashShortcut={false}
                     className="flex-1 min-w-0 max-w-[320px]"
@@ -1912,7 +2094,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           {/* Main Scrollable Client List / Cards Container */}
           <div
             ref={clientsCanvasRef}
-            className={`flex-1 min-w-0 lg:min-h-0 pb-2 @container ${
+            className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
               viewMode === 'list' && pagedClients.length > 0
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
                 : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
@@ -1984,14 +2166,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 onExitAtlas={() => setViewMode('grid')}
               />
             ) : viewMode === 'grid' ? (
-              /* ── GRID VIEW (Calm Monochrome Clickable Cards) ── */
+              /* ── GRID VIEW (Clean Monochrome Clickable Cards Matching Reference Stack) ── */
               <SalonZoomCanvas modeKey="clients-grid">
-                <div className="grid gap-3 grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3">
+                <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                   {pagedClients.map((client) => {
                     const isSelected = selectedClient?._id === client._id && panelMode !== null;
-                    const activePasses = (client.packages || []).filter(
-                      (p) => p.isActive && p.remainingSessions > 0
-                    ).length;
+                    const genderLabel = formatClientGenderLabel(client.gender);
+                    const clientAge = calculateAgeFromDob(client.dateOfBirth);
 
                     return (
                       <div
@@ -2005,116 +2186,99 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             handleSelectClient(client);
                           }
                         }}
-                        className={`group rounded-2xl px-3.5 py-3 salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                        className={`group rounded-2xl p-2.5 salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                           isSelected
                             ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
                             : ''
                         } ${highlightedClientId === client._id ? 'salon-atlas-target-ring' : ''}`}
                       >
-                      <div className="space-y-1.5 min-w-0">
-                        {/* Identity Header */}
-                        <div className="flex items-start justify-between gap-2 min-w-0">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <h3 className="font-semibold text-[15px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                {client.name}
-                              </h3>
-                              {client.membershipTier !== 'None' && (
-                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 shrink-0">
-                                  {client.membershipTier}
+                        <div className="space-y-0.5 min-w-0 text-[11px] leading-tight">
+                          {/* Row 1: Metallic Tier Name | Gender | Age (left) + Segment (right) */}
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <h3 className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                              {renderClientTierName(client, 'card')}
+                              {genderLabel && (
+                                <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                  {' | '}
+                                  {genderLabel}
                                 </span>
                               )}
-                            </div>
-                            <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 whitespace-normal break-words leading-snug">
-                              {client.phone}
-                              {client.preferredStylist
-                                ? ` · ${client.preferredStylist}`
-                                : ''}
-                            </div>
+                              {clientAge !== null && (
+                                <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                  {' | '}
+                                  {clientAge}
+                                </span>
+                              )}
+                            </h3>
+                            <span className={`text-[11px] font-semibold shrink-0 ${getSegmentTextClass(client.segment)}`}>
+                              {getSegmentDisplayLabel(client.segment)}
+                            </span>
                           </div>
 
-                          <span className={`text-xs shrink-0 ${getSegmentTextClass(client.segment)}`}>
-                            {getSegmentDisplayLabel(client.segment)}
-                          </span>
-                        </div>
-
-                        {/* Allergy / Formula Highlights (Minimal Monochrome + Clinical Accent Only) */}
-                        {client.patchTestAlert && (
-                          <div
-                            className="pl-2.5 border-l-2 border-amber-500/80 text-xs text-slate-700 dark:text-zinc-300 flex items-start gap-1.5 whitespace-normal break-words leading-snug"
-                            title={client.patchTestAlert}
-                          >
-                            <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                            <span className="whitespace-normal break-words">{client.patchTestAlert}</span>
+                          {/* Row 2: Phone */}
+                          <div className="text-slate-700 dark:text-zinc-200 tabular-nums font-medium">
+                            {client.phone}
                           </div>
-                        )}
 
-                        {client.colorFormulaNotes && (
-                          <div className="px-2.5 py-1 rounded-xl salon-tahoe-inset-well">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                              Color Formula
+                          {/* Row 3: Email */}
+                          {client.email && (
+                            <div className="text-slate-600 dark:text-zinc-300 whitespace-normal break-all">
+                              {client.email}
                             </div>
-                            <div
-                              className="text-xs text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none mt-0.5"
-                              title={client.colorFormulaNotes}
-                            >
-                              {client.colorFormulaNotes}
-                            </div>
-                          </div>
-                        )}
-
-                        {!client.patchTestAlert && !client.colorFormulaNotes && (
-                          <div className="text-xs text-slate-500 dark:text-zinc-400">
-                            Last visit: {formatShortDate(client.lastVisit)}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Card Footer: Tabular Stats & Quiet Action Icons */}
-                      <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-xs text-slate-600 dark:text-zinc-300 tabular-nums whitespace-normal break-words leading-snug min-w-0">
-                          <span className="font-semibold text-slate-900 dark:text-white">
-                            ₹{(client.totalSpent || 0).toLocaleString('en-IN')}
-                          </span>
-                          <span className="text-slate-400 dark:text-zinc-500"> · </span>
-                          <span>{client.totalVisits || 0} visits</span>
-                          {activePasses > 0 && (
-                            <>
-                              <span className="text-slate-400 dark:text-zinc-500"> · </span>
-                              <span className="text-teal-700 dark:text-teal-400 font-medium">
-                                {activePasses} pass{activePasses > 1 ? 'es' : ''}
-                              </span>
-                            </>
                           )}
+
+                          {/* Row 4: Stylist */}
+                          <div className="text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                            Stylist: {client.preferredStylist || 'Any'}
+                          </div>
+
+                          {/* Row 5: Last Visit */}
+                          <div className="text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                            Last: {formatShortDate(client.lastVisit)}
+                          </div>
+
+                          {/* Row 6: Conditional Allergy Alert ONLY (Notes & Formula live in Right Drawer) */}
+                          {renderClientAllergyAlert(client, 'card')}
                         </div>
 
-                        <div
-                          className="flex items-center gap-1 shrink-0 ml-auto"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {onNavigateToChats && (
+                        {/* Stack Footer: Points + Wallet (left) & Actions (right) */}
+                        <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2">
+                          <div className="flex-1 min-w-0 text-[11px] font-medium text-slate-700 dark:text-zinc-300 tabular-nums whitespace-normal break-words leading-tight">
+                            <span>{(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts</span>
+                            {(client.walletBalance || 0) > 0 && (
+                              <span> · ₹{(client.walletBalance || 0).toLocaleString('en-IN')} Wallet</span>
+                            )}
+                          </div>
+
+                          <div
+                            className="flex items-center gap-0.5 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {onNavigateToChats && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigateToChats(client.phone)}
+                                title="Send WhatsApp"
+                                aria-label={`Send WhatsApp to ${client.name}`}
+                                className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition cursor-pointer"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => onNavigateToChats(client.phone)}
-                              title="Send WhatsApp"
-                              className="tahoe-touch-target relative w-8 h-8 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition cursor-pointer"
+                              onClick={() => handleOpenEdit(client)}
+                              title="Edit client"
+                              aria-label={`Edit ${client.name}`}
+                              className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition cursor-pointer"
                             >
-                              <MessageSquare className="w-3.5 h-3.5" />
+                              <Edit2 className="w-3.5 h-3.5" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(client)}
-                            title="Edit client"
-                            className="tahoe-touch-target relative w-8 h-8 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition cursor-pointer"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
                 </div>
               </SalonZoomCanvas>
             ) : (
@@ -2124,8 +2288,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
-                      <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-xs font-semibold text-slate-600 dark:text-zinc-400">
-                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-[11px] font-semibold text-slate-600 dark:text-zinc-400">
+                        <th className="py-2.5 px-3 @[960px]:px-3.5 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('name')}
@@ -2135,10 +2299,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('name')}
                           </button>
                         </th>
-                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Phone</th>
-                        <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Segment</th>
-                        <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Stylist</th>
-                        <th className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                        <th className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Contact</th>
+                        <th className="hidden @[580px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Segment</th>
+                        <th className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Stylist</th>
+                        <th className="hidden @[1020px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Allergy</th>
+                        <th className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('lastVisit')}
@@ -2148,13 +2313,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('lastVisit')}
                           </button>
                         </th>
-                        <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                        <th className="hidden @[780px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('totalVisits')}
                             className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
                           >
-                            <span>Visits</span>
+                            <span>Visits &amp; Points</span>
                             {renderSortIcon('totalVisits')}
                           </button>
                         </th>
@@ -2168,13 +2333,17 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('totalSpent')}
                           </button>
                         </th>
-                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-3.5 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
                       {pagedClients.map((client) => {
                         const isSelected =
                           selectedClient?._id === client._id && panelMode !== null;
+                        const genderLabel = formatClientGenderLabel(client.gender);
+                        const clientAge = calculateAgeFromDob(client.dateOfBirth);
+                        const activePasses = getActiveClientPackageCount(client);
+                        const hasAllergy = Boolean(client.patchTestAlert?.trim());
 
                         return (
                           <tr
@@ -2186,66 +2355,98 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
                             }`}
                           >
-                            <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
-                                  {client.name}
-                                </span>
-                                {client.patchTestAlert && (
-                                  <span
-                                    title={client.patchTestAlert}
-                                    className="inline-flex shrink-0"
-                                  >
-                                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                                  </span>
-                                )}
+                            <td className="py-2 px-3 @[960px]:px-3.5 text-left align-middle">
+                              <div className="whitespace-normal break-words leading-snug">
+                                {renderClientTierName(client, 'table')}
                               </div>
-                              {client.membershipTier !== 'None' && (
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-words leading-snug">
-                                  {client.membershipTier} Tier
+                              {(genderLabel || clientAge !== null) && (
+                                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5 tabular-nums">
+                                  {genderLabel}
+                                  {genderLabel && clientAge !== null ? ' | ' : ''}
+                                  {clientAge !== null ? clientAge : ''}
                                 </div>
                               )}
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words mt-0.5 @[720px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Phone:</span> {client.phone}
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words mt-0.5 @[660px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Contact:</span>{' '}
+                                {client.phone}
+                                {client.email ? ` · ${client.email}` : ''}
                               </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5 @[580px]:hidden">
                                 <span className="font-semibold text-slate-600 dark:text-zinc-300">Segment:</span>{' '}
                                 <span className={getSegmentTextClass(client.segment)}>
                                   {getSegmentDisplayLabel(client.segment)}
                                 </span>
                               </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 break-words leading-snug mt-0.5 @[880px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Stylist:</span> {client.preferredStylist || 'Any'}
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5 @[860px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Stylist:</span>{' '}
+                                {client.preferredStylist || 'Any'}
                               </div>
+                              {hasAllergy && (
+                                <div className="mt-1 @[1020px]:hidden">
+                                  {renderClientAllergyAlert(client, 'table')}
+                                </div>
+                              )}
                             </td>
-                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums">
-                              {client.phone}
+                            <td className="hidden @[660px]:table-cell py-2 px-2.5 @[960px]:px-3 min-w-[175px] text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums">
+                              <div className="font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                                {client.phone}
+                              </div>
+                              {client.email && (
+                                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5">
+                                  {client.email}
+                                </div>
+                              )}
                             </td>
-                            <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle">
+                            <td className="hidden @[580px]:table-cell py-2 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                               <span className={getSegmentTextClass(client.segment)}>
                                 {getSegmentDisplayLabel(client.segment)}
                               </span>
                             </td>
-                            <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 break-words leading-snug">
+                            <td className="hidden @[860px]:table-cell py-2 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 whitespace-normal break-words leading-snug">
                               {client.preferredStylist || 'Any'}
                             </td>
-                            <td className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums">
+                            <td className="hidden @[1020px]:table-cell py-2 px-2.5 @[960px]:px-3 text-center align-middle max-w-[210px]">
+                              {hasAllergy ? (
+                                renderClientAllergyAlert(client, 'table')
+                              ) : (
+                                <span className="text-slate-400 dark:text-zinc-500">—</span>
+                              )}
+                            </td>
+                            <td className="hidden @[920px]:table-cell py-2 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
                               {formatShortDate(client.lastVisit)}
                             </td>
-                            <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
-                              {client.totalVisits || 0}
-                            </td>
-                            <td className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle font-semibold text-slate-900 dark:text-white tabular-nums">
-                              <div>₹{(client.totalSpent || 0).toLocaleString('en-IN')}</div>
-                              <div className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5 @[800px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Visits:</span> {client.totalVisits || 0}
+                            <td className="hidden @[780px]:table-cell py-2 px-2.5 @[960px]:px-3 text-center align-middle tabular-nums">
+                              <div className="font-medium text-slate-800 dark:text-zinc-200">
+                                {client.totalVisits || 0} visits
                               </div>
-                              <div className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5 @[960px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Last Visit:</span> {formatShortDate(client.lastVisit)}
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                {(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts
+                                {(client.walletBalance || 0) > 0
+                                  ? ` · ₹${(client.walletBalance || 0).toLocaleString('en-IN')}`
+                                  : ''}
+                              </div>
+                            </td>
+                            <td className="py-2 px-2.5 @[960px]:px-3 text-center align-middle font-semibold text-slate-900 dark:text-white tabular-nums">
+                              <div>₹{(client.totalSpent || 0).toLocaleString('en-IN')}</div>
+                              {activePasses > 0 && (
+                                <div className="text-[10px] font-medium text-teal-700 dark:text-teal-400 mt-0.5">
+                                  {activePasses} pass{activePasses > 1 ? 'es' : ''}
+                                </div>
+                              )}
+                              <div className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5 @[780px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Visits:</span>{' '}
+                                {client.totalVisits || 0} · {(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts
+                                {(client.walletBalance || 0) > 0
+                                  ? ` · ₹${(client.walletBalance || 0).toLocaleString('en-IN')} wallet`
+                                  : ''}
+                              </div>
+                              <div className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5 @[920px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Last Visit:</span>{' '}
+                                {formatShortDate(client.lastVisit)}
                               </div>
                             </td>
                             <td
-                              className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                              className="py-2 pl-2 pr-3 @[960px]:px-3.5 text-center align-middle whitespace-nowrap"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
@@ -2277,10 +2478,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </div>
 
                 {/* Mobile Responsive Client Cards (Zero Horizontal Overflow) */}
-                <div className="md:hidden min-h-0 overflow-y-auto scrollbar-none divide-y divide-slate-100 dark:divide-white/[0.06]">
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {pagedClients.map((client) => {
                     const isSelected =
                       selectedClient?._id === client._id && panelMode !== null;
+                    const genderLabel = formatClientGenderLabel(client.gender);
+                    const clientAge = calculateAgeFromDob(client.dateOfBirth);
+                    const activePasses = getActiveClientPackageCount(client);
 
                     return (
                       <div
@@ -2294,52 +2498,70 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             handleSelectClient(client);
                           }
                         }}
-                        className={`p-3.5 space-y-2 transition cursor-pointer ${
+                        className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition cursor-pointer ${
                           isSelected
-                            ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                            : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'
+                            ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                            : ''
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2 min-w-0">
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                              <span className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                {client.name}
-                              </span>
-                              {client.patchTestAlert && (
-                                <span title={client.patchTestAlert} className="inline-flex shrink-0">
-                                  <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        <div className="space-y-0.5 min-w-0 text-[11px] leading-tight">
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <div className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                              {renderClientTierName(client, 'card')}
+                              {genderLabel && (
+                                <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                  {' | '}
+                                  {genderLabel}
                                 </span>
                               )}
-                              <span className={`text-[11px] shrink-0 ${getSegmentTextClass(client.segment)}`}>
-                                {getSegmentDisplayLabel(client.segment)}
-                              </span>
+                              {clientAge !== null && (
+                                <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                  {' | '}
+                                  {clientAge}
+                                </span>
+                              )}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words leading-snug">
-                              {client.phone}
-                              {client.preferredStylist ? ` · ${client.preferredStylist}` : ''}
-                            </div>
+                            <span className={`text-[11px] font-semibold shrink-0 ${getSegmentTextClass(client.segment)}`}>
+                              {getSegmentDisplayLabel(client.segment)}
+                            </span>
                           </div>
 
-                          <div className="text-right tabular-nums shrink-0">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                              ₹{(client.totalSpent || 0).toLocaleString('en-IN')}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                              {client.membershipTier !== 'None' ? `${client.membershipTier} Tier` : 'Member'}
-                            </div>
+                          <div className="text-slate-700 dark:text-zinc-200 tabular-nums font-medium">
+                            {client.phone}
                           </div>
+                          {client.email && (
+                            <div className="text-slate-600 dark:text-zinc-300 whitespace-normal break-all">
+                              {client.email}
+                            </div>
+                          )}
+                          <div className="text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                            Stylist: {client.preferredStylist || 'Any'}
+                          </div>
+                          <div className="text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                            Last: {formatShortDate(client.lastVisit)}
+                          </div>
+
+                          {renderClientAllergyAlert(client, 'card')}
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100/80 dark:border-white/[0.05]">
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
-                            <span>{client.totalVisits || 0} visits</span>
-                            <span> · </span>
-                            <span>Last: {formatShortDate(client.lastVisit)}</span>
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100/80 dark:border-white/[0.05]">
+                          <div className="flex-1 min-w-0 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums whitespace-normal break-words">
+                            <span className="font-medium text-slate-800 dark:text-zinc-200">
+                              {(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts
+                            </span>
+                            {(client.walletBalance || 0) > 0 && (
+                              <span> · ₹{(client.walletBalance || 0).toLocaleString('en-IN')} Wallet</span>
+                            )}
+                            {activePasses > 0 && (
+                              <span className="text-teal-700 dark:text-teal-400 font-medium">
+                                {' · '}
+                                {activePasses} pass{activePasses > 1 ? 'es' : ''}
+                              </span>
+                            )}
                           </div>
 
                           <div
-                            className="flex items-center gap-1.5 shrink-0 ml-auto"
+                            className="flex items-center gap-1 shrink-0"
                             onClick={(e) => e.stopPropagation()}
                           >
                             {onNavigateToChats && (
@@ -2376,10 +2598,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           {/* ── RIGHT SPLIT INSPECTOR / MOBILE SHEET (Sibling in horizontal workspace row) ── */}
           <SalonSplitInspector
             isOpen={isAnyPanelOpen}
-            panelKey={panelMode ? `${panelMode}-${selectedClient?._id || 'new'}` : null}
+            panelKey={
+              panelMode === 'details' && selectedClient
+                ? `details-${selectedClient._id}-${detailsPage}`
+                : panelMode
+                ? `${panelMode}-${selectedClient?._id || 'new'}`
+                : null
+            }
             onClose={closeInspector}
             ariaLabel="Client Inspector Panel"
-            surface={panelMode === 'form' ? 'glass' : 'slate'}
+            surface="glass"
             size="standard"
           >
             {renderInspectorContent()}

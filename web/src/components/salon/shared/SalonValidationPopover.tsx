@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle } from 'lucide-react';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export interface SalonValidationError {
   anchorEl: HTMLElement | null;
@@ -18,6 +20,7 @@ function resolveFieldLabel(el: HTMLElement): string {
   const container = el.closest('div, label') || el.parentElement;
   const labelNode =
     container?.querySelector('label') ||
+    container?.parentElement?.querySelector(':scope > label') ||
     el.parentElement?.previousElementSibling;
   if (labelNode?.textContent) {
     const raw = labelNode.textContent.replace(/\*/g, '').trim();
@@ -61,15 +64,21 @@ export function validateSalonFormContainer(
     if ((field as HTMLInputElement).type === 'hidden') continue;
     if (!opts?.checkHiddenMeasured && !isElementVisible(field)) continue;
 
+    const isProxyInput = field.getAttribute('data-salon-proxy-input') === 'true';
+    const anchorEl: HTMLElement = isProxyInput
+      ? field.parentElement?.querySelector<HTMLElement>(
+          '[data-date-picker-trigger="true"], [data-salon-select="true"], button'
+        ) ?? field
+      : field;
     const label = resolveFieldLabel(field);
     const val = (field.value || '').trim();
-    const isSelect = field.tagName === 'SELECT';
-    const phoneField = field.tagName === 'INPUT' && isPhoneInput(field, label);
+    const isSelect = field.tagName === 'SELECT' || isProxyInput;
+    const phoneField = !isProxyInput && field.tagName === 'INPUT' && isPhoneInput(field, label);
 
     if (field.required) {
       if (!val || (phoneField && val === '+91')) {
         return {
-          anchorEl: field,
+          anchorEl,
           fieldLabel: label,
           message: isSelect ? `Select ${label}` : `Enter ${label}`,
         };
@@ -133,11 +142,13 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
     placement: 'above' | 'below';
   } | null>(null);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const anchor = error?.anchorEl;
     if (!error || !anchor || typeof window === 'undefined') {
       return;
     }
+
+    anchor.setAttribute('data-salon-invalid', 'true');
 
     const updatePosition = () => {
       const rect = anchor.getBoundingClientRect();
@@ -174,7 +185,9 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
       const target = ev.target as Node | null;
       if (!target) return;
       if (anchor.contains(target)) return;
-      if ((target as HTMLElement)?.closest?.('[data-salon-validation-popover="true"]')) return;
+      const el = target as HTMLElement;
+      if (el?.closest?.('[data-salon-validation-popover="true"]')) return;
+      if (el?.closest?.('[data-paged-form-footer="true"] button')) return;
       onDismiss();
     };
 
@@ -183,17 +196,23 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
     window.addEventListener('keydown', handleKey);
     anchor.addEventListener('input', handleFieldEdit);
     anchor.addEventListener('change', handleFieldEdit);
+    const handleTriggerClick = () => {
+      if (anchor.tagName === 'BUTTON') onDismiss();
+    };
+    anchor.addEventListener('click', handleTriggerClick);
     const timer = window.setTimeout(() => {
       document.addEventListener('mousedown', handlePointerDown);
     }, 60);
 
     return () => {
+      anchor.removeAttribute('data-salon-invalid');
       window.clearTimeout(timer);
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
       window.removeEventListener('keydown', handleKey);
       anchor.removeEventListener('input', handleFieldEdit);
       anchor.removeEventListener('change', handleFieldEdit);
+      anchor.removeEventListener('click', handleTriggerClick);
       document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [error, onDismiss]);

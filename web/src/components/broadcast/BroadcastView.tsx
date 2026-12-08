@@ -2442,7 +2442,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         </TahoeAnchoredPopover>
 
         {/* ── CLASSIC NON-STICKY TOP ACTION HEADER ── */}
-        <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-[min(100%,280px)] flex-1 flex items-center gap-2.5">
             {viewMode === 'composer' && (
               <button

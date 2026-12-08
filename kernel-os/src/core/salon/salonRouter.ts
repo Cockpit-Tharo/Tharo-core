@@ -1874,10 +1874,14 @@ router.post('/clients', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { name, phone, email, gender, segment, membershipTier, preferredStylist, colorFormulaNotes, patchTestAlert, generalNotes, tags } = req.body;
+    const { name, phone, email, gender, dateOfBirth, segment, membershipTier, preferredStylist, colorFormulaNotes, patchTestAlert, generalNotes, tags } = req.body;
 
     if (!name || !phone) {
       return res.status(400).json({ success: false, error: 'Name and phone number are required.' });
+    }
+    const cleanDob = typeof dateOfBirth === 'string' ? dateOfBirth.trim() : '';
+    if (!cleanDob || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
+      return res.status(400).json({ success: false, error: 'Valid date of birth (yyyy-mm-dd) is required.' });
     }
 
     const client = await SalonClient.create({
@@ -1887,6 +1891,7 @@ router.post('/clients', async (req: Request, res: Response) => {
       phone: normalizeIndianPhone(String(phone)) || String(phone).trim(),
       email: email ? String(email).trim() : undefined,
       gender: gender || 'female',
+      dateOfBirth: cleanDob,
       segment: segment || 'New',
       membershipTier: membershipTier || 'None',
       preferredStylist,
@@ -1929,6 +1934,135 @@ router.get('/clients/:id', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/salon/clients/:id/history
+ * Read-only aggregated treatment history merged from SalonClient.treatmentHistory,
+ * completed SalonAppointments, and paid SalonInvoice service line items.
+ */
+router.get('/clients/:id/history', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const client = await SalonClient.findOne({ _id: req.params.id, tenantId: tenantScope }).lean() as any;
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const clientIdStr = String(client._id);
+    const rawDigits = String(client.phone || '').replace(/\D/g, '');
+    const lastTen = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+    const phoneMatchOr: any[] = [{ clientId: clientIdStr }];
+    if (lastTen) {
+      phoneMatchOr.push({ clientPhone: { $regex: `${lastTen}$` } });
+    }
+
+    const [completedAppointments, paidInvoices] = await Promise.all([
+      SalonAppointment.find({
+        tenantId: tenantScope,
+        status: 'completed',
+        $or: phoneMatchOr,
+      })
+        .sort({ completedAt: -1, scheduledTime: -1 })
+        .limit(100)
+        .lean(),
+      SalonInvoice.find({
+        tenantId: tenantScope,
+        status: 'paid',
+        $or: phoneMatchOr,
+      })
+        .sort({ paidAt: -1, createdAt: -1 })
+        .limit(100)
+        .lean(),
+    ]);
+
+    type MergedVisit = {
+      date: string;
+      serviceName: string;
+      stylistName: string;
+      price: number;
+      notes?: string;
+      colorFormula?: string;
+      source: 'treatment' | 'appointment' | 'invoice';
+      invoiceId?: string;
+    };
+
+    const merged: MergedVisit[] = [];
+    const seenKeys = new Set<string>();
+
+    const toDayKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const pushUnique = (entry: MergedVisit) => {
+      const dt = new Date(entry.date);
+      const validIso = Number.isNaN(dt.getTime()) ? new Date().toISOString() : dt.toISOString();
+      const day = Number.isNaN(dt.getTime()) ? '' : toDayKey(dt);
+      const key = `${day}|${entry.serviceName.trim().toLowerCase()}|${Math.round(entry.price || 0)}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      merged.push({ ...entry, date: validIso });
+    };
+
+    // 1. Direct treatmentHistory entries (highest detail: includes colorFormula)
+    for (const t of Array.isArray(client.treatmentHistory) ? client.treatmentHistory : []) {
+      if (!t?.serviceName) continue;
+      pushUnique({
+        date: t.date ? new Date(t.date).toISOString() : new Date().toISOString(),
+        serviceName: String(t.serviceName).trim(),
+        stylistName: String(t.stylistName || client.preferredStylist || 'Salon Stylist').trim(),
+        price: Number(t.price) || 0,
+        notes: t.notes ? String(t.notes).trim() : undefined,
+        colorFormula: t.colorFormula ? String(t.colorFormula).trim() : undefined,
+        source: 'treatment',
+      });
+    }
+
+    // 2. Paid invoices (service line items)
+    for (const inv of paidInvoices as any[]) {
+      const invDate = inv.paidAt || inv.createdAt || new Date();
+      for (const item of Array.isArray(inv.lineItems) ? inv.lineItems : []) {
+        if (!item?.name || (item.itemType && item.itemType !== 'service')) continue;
+        pushUnique({
+          date: new Date(invDate).toISOString(),
+          serviceName: String(item.name).trim(),
+          stylistName: String(item.staffName || client.preferredStylist || 'Salon Stylist').trim(),
+          price: Number(item.totalPrice ?? item.unitPrice) || 0,
+          notes: inv.notes ? String(inv.notes).trim() : undefined,
+          source: 'invoice',
+          invoiceId: inv.invoiceId ? String(inv.invoiceId) : undefined,
+        });
+      }
+    }
+
+    // 3. Completed appointments
+    for (const appt of completedAppointments as any[]) {
+      if (!appt?.serviceName) continue;
+      const apptDate = appt.completedAt || appt.scheduledTime || appt.createdAt || new Date();
+      pushUnique({
+        date: new Date(apptDate).toISOString(),
+        serviceName: String(appt.serviceName).trim(),
+        stylistName: String(appt.stylistName || client.preferredStylist || 'Salon Stylist').trim(),
+        price: Number(appt.price) || 0,
+        notes: appt.notes ? String(appt.notes).trim() : undefined,
+        source: 'appointment',
+      });
+    }
+
+    merged.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    return res.status(200).json({
+      success: true,
+      count: merged.length,
+      history: merged,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /clients/:id/history error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * PUT /api/salon/clients/:id
  * Update client details or color formulas.
  */
@@ -1944,6 +2078,7 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
       'phone',
       'email',
       'gender',
+      'dateOfBirth',
       'segment',
       'membershipTier',
       'preferredStylist',

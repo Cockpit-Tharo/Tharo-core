@@ -1342,7 +1342,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         className={
           currentSubTab === 'dashboard'
             ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 salon-tahoe-header flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
-            : 'px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+            : 'px-3 sm:px-6 py-2.5 bg-transparent flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
         }
       >
         {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}

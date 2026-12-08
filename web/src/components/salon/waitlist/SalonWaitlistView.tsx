@@ -4,6 +4,9 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -463,14 +466,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     isRightInspectorOpen: isWaitlistInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 60,
-    gridCardHeight: 164,
-    mobileCardHeight: 134,
-    maxGridCols: 3,
+    gridCardHeight: 138,
+    mobileCardHeight: 108,
+    maxGridCols: 4,
     containerRef: waitlistCanvasRef,
-    gridBreakpoints: [
-      { minWidth: 520, cols: 2 },
-      { minWidth: 860, cols: 3 },
-    ],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
   });
   useSalonAnchorPage({
     items: waitlist,
@@ -842,26 +842,26 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         ) : viewMode === 'grid' && waitlist.length > 0 ? (
           <div ref={waitlistCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="waitlist-grid">
-            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
+            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
             {paginatedWaitlist.map(entry => (
               <div
                 key={`grid_${entry._id}`}
-                className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${highlightedWaitlistId === entry._id ? 'salon-atlas-target-ring' : ''}`}
+                className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${highlightedWaitlistId === entry._id ? 'salon-atlas-target-ring' : ''}`}
               >
                 <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-1.5">
                     <div className="min-w-0">
-                      <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                      <div className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                         {entry.clientName}
                       </div>
-                      <div className="text-[11px] text-slate-500 tabular-nums flex items-center gap-1 mt-0.5">
+                      <div className="text-[10.5px] text-slate-500 tabular-nums flex items-center gap-1 mt-0.5">
                         <Phone className="w-3 h-3 shrink-0" />
                         <span>{entry.clientPhone}</span>
                       </div>
                     </div>
 
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border shrink-0 ${
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
                         entry.status === 'Waiting'
                           ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                           : entry.status === 'Notified'
@@ -886,7 +886,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="p-2 rounded-xl salon-tahoe-inset-well text-[11px] space-y-1">
+                  <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well text-[10.5px] space-y-0.5">
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-slate-400 shrink-0">Service</span>
                       <span
@@ -906,14 +906,14 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 tabular-nums">
-                      <span className="text-slate-400 shrink-0">Preferred Slot</span>
+                      <span className="text-slate-400 shrink-0">Slot</span>
                       <span className="font-medium text-slate-800 dark:text-zinc-300 text-right">
                         {entry.requestedDate} · {entry.preferredTime}
                       </span>
                     </div>
                     {entry.notes && (
                       <div
-                        className="text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:border-white/[0.09] whitespace-normal break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                        className="text-[10.5px] text-slate-500 pt-1 border-t border-slate-100 dark:border-white/[0.09] whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none"
                         title={entry.notes}
                       >
                         {entry.notes}
@@ -922,12 +922,12 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center justify-end gap-1.5">
+                <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center justify-end gap-1">
                   {entry.status !== 'Booked' && (
                     <button
                       type="button"
                       onClick={() => handleOpenNotifyModal(entry)}
-                      className="tahoe-touch-target relative flex-1 min-h-[38px] sm:min-h-0 py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 min-h-[34px] sm:min-h-0 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[10.5px] flex items-center justify-center gap-1 transition cursor-pointer"
                     >
                       <Send className="w-3 h-3" />
                       <span>Notify</span>
@@ -938,7 +938,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       type="button"
                       disabled={bookingEntryId === entry._id}
                       onClick={() => handleBookFromWaitlist(entry)}
-                      className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                      className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[10.5px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3 h-3" />
                       <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
@@ -949,18 +949,18 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     onClick={() => handleOpenEditEntry(entry)}
                     title="Edit waitlist entry"
                     aria-label={`Edit ${entry.clientName}`}
-                    className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
                   >
-                    <Edit2 className="w-3.5 h-3.5" />
+                    <Edit2 className="w-3 h-3" />
                   </button>
                   <button
                     type="button"
                     onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                     title="Remove from waitlist"
                     aria-label={`Remove ${entry.clientName}`}
-                    className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3 h-3" />
                   </button>
                 </div>
               </div>
@@ -1153,80 +1153,82 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         </div>
 
         {/* Mobile Responsive Cards View */}
-        <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
-          {waitlist.length === 0 ? (
-            <div className="py-10 text-center text-slate-400 p-4">
-              <Clock className="w-8 h-8 mx-auto mb-2 opacity-30" />
-              <p className="font-semibold text-xs">No clients on standby queue.</p>
-            </div>
-          ) : (
-            paginatedWaitlist.map(entry => (
-              <div key={entry._id} className="p-3.5 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-sm text-slate-900 dark:text-white break-words leading-snug">{entry.clientName}</div>
-                    <div className="text-xs text-slate-500 tabular-nums flex items-center gap-1 mt-0.5">
-                      <Phone className="w-3 h-3 shrink-0" />
-                      <span className="break-all">{entry.clientPhone}</span>
+        {waitlist.length === 0 ? (
+          <div className="md:hidden py-10 text-center text-slate-400 p-4">
+            <Clock className="w-8 h-8 mx-auto mb-2 opacity-30" />
+            <p className="font-semibold text-xs">No clients on standby queue.</p>
+          </div>
+        ) : (
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+            {paginatedWaitlist.map(entry => (
+              <div key={entry._id} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[13px] text-slate-900 dark:text-white break-words leading-snug">{entry.clientName}</div>
+                      <div className="text-[11px] text-slate-500 tabular-nums flex items-center gap-1 mt-0.5">
+                        <Phone className="w-3 h-3 shrink-0" />
+                        <span className="break-all">{entry.clientPhone}</span>
+                      </div>
                     </div>
-                  </div>
 
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border shrink-0 ${
-                      entry.status === 'Waiting'
-                        ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                        : entry.status === 'Notified'
-                        ? 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                        : entry.status === 'Booked'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                        : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-transparent dark:border-white/[0.08]'
-                    }`}
-                  >
                     <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
                         entry.status === 'Waiting'
-                          ? 'bg-amber-500 dark:bg-amber-400'
+                          ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                           : entry.status === 'Notified'
-                          ? 'bg-sky-500 dark:bg-sky-400'
+                          ? 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                           : entry.status === 'Booked'
-                          ? 'bg-emerald-500 dark:bg-emerald-400'
-                          : 'bg-slate-400 dark:bg-zinc-500'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
+                          : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-transparent dark:border-white/[0.08]'
                       }`}
-                    />
-                    <span>{entry.status}</span>
-                  </span>
-                </div>
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          entry.status === 'Waiting'
+                            ? 'bg-amber-500 dark:bg-amber-400'
+                            : entry.status === 'Notified'
+                            ? 'bg-sky-500 dark:bg-sky-400'
+                            : entry.status === 'Booked'
+                            ? 'bg-emerald-500 dark:bg-emerald-400'
+                            : 'bg-slate-400 dark:bg-zinc-500'
+                        }`}
+                      />
+                      <span>{entry.status}</span>
+                    </span>
+                  </div>
 
-                <div className="bg-slate-50 dark:bg-[#181920]/70 p-2.5 rounded-xl border border-slate-100 dark:border-white/[0.09] text-xs space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-slate-500 shrink-0">Service:</span>
-                    <span className="font-semibold text-slate-800 dark:text-zinc-200 text-right min-w-0 break-words leading-snug">{entry.serviceName}</span>
-                  </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-slate-500 shrink-0">Stylist:</span>
-                    <span className="font-semibold text-slate-800 dark:text-zinc-200 text-right min-w-0 break-words leading-snug">{entry.stylistName}</span>
-                  </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-slate-500 shrink-0">Slot Desired:</span>
-                    <span className="tabular-nums text-slate-800 dark:text-zinc-200 font-semibold text-right min-w-0 break-words leading-snug">{entry.requestedDate} ({entry.preferredTime})</span>
-                  </div>
-                  {entry.notes && (
-                    <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-white/[0.09] break-words leading-snug">
-                      Note: {entry.notes}
+                  <div className="bg-slate-50 dark:bg-[#181920]/70 p-2 rounded-lg border border-slate-100 dark:border-white/[0.09] text-[11px] space-y-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-slate-500 shrink-0">Service:</span>
+                      <span className="font-semibold text-slate-800 dark:text-zinc-200 text-right min-w-0 break-words leading-snug">{entry.serviceName}</span>
                     </div>
-                  )}
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-slate-500 shrink-0">Stylist:</span>
+                      <span className="font-semibold text-slate-800 dark:text-zinc-200 text-right min-w-0 break-words leading-snug">{entry.stylistName}</span>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-slate-500 shrink-0">Slot:</span>
+                      <span className="tabular-nums text-slate-800 dark:text-zinc-200 font-semibold text-right min-w-0 break-words leading-snug">{entry.requestedDate} ({entry.preferredTime})</span>
+                    </div>
+                    {entry.notes && (
+                      <div className="text-[10.5px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-white/[0.09] break-words leading-snug">
+                        Note: {entry.notes}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Mobile Action Buttons */}
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
                   {entry.status !== 'Booked' && (
                     <button
                       type="button"
                       onClick={() => handleOpenNotifyModal(entry)}
-                      className="tahoe-touch-target relative flex-1 min-w-[120px] min-h-[44px] py-2 px-3 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 min-w-[96px] min-h-[38px] py-1.5 px-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11.5px] flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5 shrink-0" />
-                      <span>Notify Slot Open</span>
+                      <Send className="w-3 h-3 shrink-0" />
+                      <span>Notify</span>
                     </button>
                   )}
 
@@ -1235,9 +1237,9 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       type="button"
                       disabled={bookingEntryId === entry._id}
                       onClick={() => handleBookFromWaitlist(entry)}
-                      className="tahoe-touch-target relative min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white/[0.1] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-xs flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-white/[0.1] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11.5px] flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
                       <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
                     </button>
                   )}
@@ -1245,27 +1247,27 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenEditEntry(entry)}
-                    className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-slate-700 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-slate-700 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
                     title="Edit waitlist entry"
                     aria-label={`Edit ${entry.clientName}`}
                   >
-                    <Edit2 className="w-4 h-4" />
+                    <Edit2 className="w-3.5 h-3.5" />
                   </button>
 
                   <button
                     type="button"
                     onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
-                    className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
+                    className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
                     title="Remove from waitlist"
                     aria-label={`Remove ${entry.clientName}`}
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
         </div>
         )}
       </div>

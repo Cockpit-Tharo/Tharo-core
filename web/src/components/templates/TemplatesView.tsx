@@ -1068,7 +1068,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </AnimatePresence>
 
         {/* ── 1. CLASSIC NON-STICKY UPPER ACTION HEADER (Zero KPI Strip) ── */}
-        <header className="px-4 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 shrink-0">
+        <header className="px-4 sm:px-6 py-2.5 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 shrink-0">
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
               WhatsApp Templates

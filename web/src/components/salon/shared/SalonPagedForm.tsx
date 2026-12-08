@@ -11,10 +11,12 @@ import React, {
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
-  BLOCK_STACK_GAP_PX,
+  SALON_FORM_STACK_GAP_PX,
   computeInspectorBodyBudget,
   packPagedFormBlocks,
   resolveInspectorBoundingElements,
+  resolveInspectorCeilingHeight,
+  resolveInspectorInnerContentWidth,
 } from '@/lib/pagedFormLayout';
 import {
   SalonValidationError,
@@ -25,29 +27,25 @@ import {
 export interface SalonPagedFormBlock {
   id: string;
   content: React.ReactNode;
-  /** Optional explicit semantic page group (0-based). Keeps related fields on dedicated pages from frame 0 without jumping. */
+  /** Optional semantic group metadata (flows continuously unless strictPageBreak is set). */
   pageGroup?: number;
+  /** Optional hard page break before this block when a step must start a fresh page. */
+  strictPageBreak?: boolean;
   /** Optional short section title shown beside "Page X of Y" in the footer. */
   pageTitle?: string;
 }
 
-function buildGroupedPages(blocks: SalonPagedFormBlock[]): number[][] {
+function buildStrictSections(blocks: SalonPagedFormBlock[]): number[][] {
   if (blocks.length === 0) return [[]];
-  const hasExplicitGroups = blocks.some((b) => b.pageGroup !== undefined);
-  if (!hasExplicitGroups) return [blocks.map((_, idx) => idx)];
-
-  const grouped: number[][] = [];
-  let lastGroup: number | undefined;
+  const sections: number[][] = [[]];
   blocks.forEach((blk, idx) => {
-    const grp = blk.pageGroup ?? (lastGroup ?? 0);
-    if (grouped.length === 0 || grp !== lastGroup) {
-      grouped.push([idx]);
-      lastGroup = grp;
+    if (blk.strictPageBreak && sections[sections.length - 1].length > 0) {
+      sections.push([idx]);
     } else {
-      grouped[grouped.length - 1].push(idx);
+      sections[sections.length - 1].push(idx);
     }
   });
-  return grouped.length > 0 ? grouped : [[]];
+  return sections;
 }
 
 interface SalonPagedFormProps {
@@ -99,9 +97,11 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const measureHostRef = useRef<HTMLDivElement>(null);
   const activePageRef = useRef<HTMLDivElement>(null);
 
-  const [measureWidth, setMeasureWidth] = useState<number>(340);
-  const measureWidthRef = useRef<number>(340);
-  const [pages, setPages] = useState<number[][]>(() => buildGroupedPages(blocks));
+  const [measureWidth, setMeasureWidth] = useState<number>(312);
+  const measureWidthRef = useRef<number>(312);
+  const lastPackedDimsRef = useRef<{ width: number; ceiling: number }>({ width: 0, ceiling: 0 });
+  const [pages, setPages] = useState<number[][]>(() => buildStrictSections(blocks));
+  const [isLayoutReady, setIsLayoutReady] = useState<boolean>(false);
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [validationError, setValidationError] = useState<SalonValidationError | null>(null);
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
@@ -110,13 +110,12 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     setPrevResetKey(resetKey);
     setPageIndex(0);
     setValidationError(null);
-    if (blocks.some((b) => b.pageGroup !== undefined)) {
-      setPages(buildGroupedPages(blocks));
-    }
+    setIsLayoutReady(false);
+    setPages(buildStrictSections(blocks));
   }
 
   const structureKey = useMemo(
-    () => blocks.map((b) => `${b.id}:${b.pageGroup ?? ''}`).join('|'),
+    () => blocks.map((b) => `${b.id}:${b.strictPageBreak ? 1 : 0}`).join('|'),
     [blocks]
   );
 
@@ -125,19 +124,34 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     blocksRef.current = blocks;
   }, [blocks]);
 
-  const recomputePages = useCallback(() => {
+  const recomputePages = useCallback((force = false) => {
     const currentBlocks = blocksRef.current;
     const form = formRef.current;
     const viewport = bodyViewportRef.current;
     const host = measureHostRef.current;
     if (!form || !viewport || !host || currentBlocks.length === 0) {
-      setPages(buildGroupedPages(currentBlocks));
+      setPages(buildStrictSections(currentBlocks));
+      setIsLayoutReady(true);
       return;
     }
 
-    const viewportRect = viewport.getBoundingClientRect();
-    // Ignore transient spring-collapsed widths while drawer animates open
-    if (viewportRect.width < 170) return;
+    const settledWidth = resolveInspectorInnerContentWidth(form, viewport, measureWidthRef.current);
+    const settledCeiling = resolveInspectorCeilingHeight(form, DEFAULT_MAX_BODY_BUDGET + 130);
+    if (
+      !force &&
+      Math.abs(settledWidth - lastPackedDimsRef.current.width) <= 6 &&
+      Math.abs(settledCeiling - lastPackedDimsRef.current.ceiling) <= 6
+    ) {
+      setIsLayoutReady(true);
+      return;
+    }
+
+    // Apply settled inner width directly before synchronous measurement to prevent frame-0 wrapping skew
+    if (Math.abs(settledWidth - measureWidthRef.current) > 2) {
+      measureWidthRef.current = settledWidth;
+      host.style.width = `${settledWidth}px`;
+      setMeasureWidth(settledWidth);
+    }
 
     const availableBudget = computeInspectorBodyBudget({
       formEl: form,
@@ -145,26 +159,28 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       hostEl: host,
       bannerSelector: '[data-salon-paged-banner="true"]',
       fallbackBudget: DEFAULT_MAX_BODY_BUDGET,
-      stackGapPx: BLOCK_STACK_GAP_PX,
+      stackGapPx: SALON_FORM_STACK_GAP_PX,
+      slackPx: 8,
     });
 
     const measuredEls = Array.from(
       host.querySelectorAll<HTMLElement>('[data-salon-paged-block]')
     );
     if (measuredEls.length !== currentBlocks.length) {
-      setPages(buildGroupedPages(currentBlocks));
+      setPages(buildStrictSections(currentBlocks));
+      setIsLayoutReady(true);
       return;
     }
 
-    const heights = measuredEls.map((el) => el.offsetHeight || 54);
-    const hasExplicitGroups = currentBlocks.some((b) => b.pageGroup !== undefined);
-    const nextPages: number[][] = hasExplicitGroups
-      ? buildGroupedPages(currentBlocks).flatMap((groupIndices) => {
-          const groupHeights = groupIndices.map((idx) => heights[idx]);
-          const packed = packPagedFormBlocks(groupHeights, availableBudget, BLOCK_STACK_GAP_PX);
-          return packed.map((localIdxs) => localIdxs.map((localIdx) => groupIndices[localIdx]));
-        })
-      : packPagedFormBlocks(heights, availableBudget, BLOCK_STACK_GAP_PX);
+    const heights = measuredEls.map((el) => el.offsetHeight || 52);
+    const sections = buildStrictSections(currentBlocks);
+    const nextPages: number[][] = sections.flatMap((sectionIndices) => {
+      const sectionHeights = sectionIndices.map((idx) => heights[idx]);
+      const packed = packPagedFormBlocks(sectionHeights, availableBudget, SALON_FORM_STACK_GAP_PX);
+      return packed.map((localIdxs) => localIdxs.map((localIdx) => sectionIndices[localIdx]));
+    });
+
+    lastPackedDimsRef.current = { width: settledWidth, ceiling: settledCeiling };
 
     setPages((prev) => {
       if (
@@ -175,69 +191,49 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       }
       return nextPages;
     });
+    setIsLayoutReady(true);
   }, []);
 
   useLayoutEffect(() => {
-    let rafId = 0;
-    let rafNested = 0;
+    let debounceTimer: number | null = null;
+    let settleTimer: number | null = null;
 
-    const scheduleRecompute = () => {
-      cancelAnimationFrame(rafId);
-      cancelAnimationFrame(rafNested);
-      rafId = requestAnimationFrame(() => {
-        rafNested = requestAnimationFrame(() => recomputePages());
-      });
+    // Synchronous pre-pack before browser paint eliminates frame-0 overflow flashes
+    recomputePages(true);
+
+    // One verification pass after sibling KPI/drawer 200ms slide animations settle
+    settleTimer = window.setTimeout(() => recomputePages(false), 260);
+
+    const scheduleResizeRecompute = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => recomputePages(false), 120);
     };
-
-    const viewport = bodyViewportRef.current;
-    if (viewport) {
-      const innerWidth = Math.floor(viewport.getBoundingClientRect().width - 32);
-      if (innerWidth >= 170 && Math.abs(innerWidth - measureWidthRef.current) > 2) {
-        measureWidthRef.current = innerWidth;
-        setMeasureWidth(innerWidth);
-      }
-    }
-
-    scheduleRecompute();
 
     const { inspectorRoot, workspaceRoot } = resolveInspectorBoundingElements(formRef.current);
     const observedSet = new Set<HTMLElement>();
     [
-      bodyViewportRef.current,
-      measureHostRef.current,
-      inspectorRoot,
       inspectorRoot?.parentElement ?? null,
       workspaceRoot,
+      inspectorRoot?.firstElementChild instanceof HTMLElement ? inspectorRoot.firstElementChild : null,
     ].forEach((el) => {
       if (el) observedSet.add(el);
     });
 
     const ro =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            const vp = bodyViewportRef.current;
-            if (vp) {
-              const rect = vp.getBoundingClientRect();
-              const nextInnerW = Math.floor(rect.width - 32);
-              if (nextInnerW >= 170 && Math.abs(nextInnerW - measureWidthRef.current) > 2) {
-                measureWidthRef.current = nextInnerW;
-                setMeasureWidth(nextInnerW);
-              }
-            }
-            scheduleRecompute();
-          })
+        ? new ResizeObserver(scheduleResizeRecompute)
         : null;
 
     if (ro) {
       observedSet.forEach((el) => ro.observe(el));
     }
-    window.addEventListener('resize', scheduleRecompute);
+    window.addEventListener('resize', scheduleResizeRecompute);
 
     return () => {
-      cancelAnimationFrame(rafId);
-      cancelAnimationFrame(rafNested);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
       ro?.disconnect();
-      window.removeEventListener('resize', scheduleRecompute);
+      window.removeEventListener('resize', scheduleResizeRecompute);
     };
   }, [recomputePages, structureKey, resetKey]);
 
@@ -248,13 +244,17 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     onPageChange?.(safePage, totalPages);
   }, [safePage, totalPages, onPageChange]);
 
+  const handleDismissValidation = useCallback(() => {
+    setValidationError(null);
+  }, []);
+
   const validateVisiblePage = useCallback((): boolean => {
     const active = activePageRef.current;
     if (!active) return true;
     const err = validateSalonFormContainer(active);
     if (err) {
       err.anchorEl?.focus({ preventScroll: true });
-      setValidationError(err);
+      setValidationError({ ...err });
       return false;
     }
     setValidationError(null);
@@ -335,7 +335,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
         aria-hidden="true"
         tabIndex={-1}
         style={{ width: measureWidth }}
-        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 select-none flex flex-col gap-2.5 [&_.grid>*]:min-w-0"
+        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 select-none flex flex-col gap-2 [&_.grid>*]:min-w-0"
       >
         {topBanner && <div data-salon-paged-banner="true">{topBanner}</div>}
         {blocks.map((block) => (
@@ -348,7 +348,9 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Active Page Viewport */}
       <div
         ref={bodyViewportRef}
-        className={`flex-initial min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none p-4 ${bodyClassName}`}
+        className={`flex-initial min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none px-3.5 py-3 ${
+          isLayoutReady ? 'opacity-100' : 'opacity-0'
+        } ${bodyClassName}`}
       >
         <MotionConfig reducedMotion="user">
           <AnimatePresence mode="wait" initial={false}>
@@ -359,7 +361,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12 }}
-              className="w-full min-w-0 space-y-2.5 [&_.grid>*]:min-w-0"
+              className="w-full min-w-0 space-y-2 [&_.grid>*]:min-w-0"
             >
               {topBanner}
               {activeIndices.map((blockIdx) => {
@@ -379,7 +381,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Pinned Footer */}
       <div
         data-paged-form-footer="true"
-        className={`px-3.5 sm:px-4 py-3 rounded-b-2xl border-t border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-transparent flex flex-wrap items-center justify-between gap-2 shrink-0 ${footerClassName}`}
+        className={`px-3.5 sm:px-4 py-2.5 rounded-b-2xl border-t border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-transparent flex flex-wrap items-center justify-between gap-2 shrink-0 ${footerClassName}`}
       >
         <div className="min-w-0">
           {totalPages > 1 && (
@@ -447,7 +449,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
 
       <SalonValidationPopover
         error={validationError}
-        onDismiss={() => setValidationError(null)}
+        onDismiss={handleDismissValidation}
       />
     </form>
   );

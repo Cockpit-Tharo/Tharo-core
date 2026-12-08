@@ -19,6 +19,9 @@ import {
 import { SalonPagedForm } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -703,15 +706,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     isRightInspectorOpen: isAnyServicePanelOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
-    gridCardHeight: 138,
-    mobileCardHeight: 132,
+    gridCardHeight: 118,
+    mobileCardHeight: 102,
     maxGridCols: 4,
     containerRef: servicesCanvasRef,
-    gridBreakpoints: [
-      { minWidth: 580, cols: 2 },
-      { minWidth: 880, cols: 3 },
-      { minWidth: 1180, cols: 4 },
-    ],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
   });
   useSalonAnchorPage({
     items: filteredServices,
@@ -1731,47 +1730,49 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </div>
 
                 {/* Mobile Table Cards (Zero Horizontal Overflow) */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
                   {paginatedServices.map(srv => (
                     <div
                       key={`mob_tbl_${srv._id}`}
                       onClick={() => handleOpenDirectBook(srv)}
-                      className="p-3.5 space-y-2.5 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition"
+                      className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
                     >
-                      <div className="flex items-start justify-between gap-2 min-w-0">
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                            {srv.category}
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-start justify-between gap-1.5 min-w-0">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                              {srv.category}
+                            </div>
+                            <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                              {srv.name}
+                            </div>
                           </div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                            {srv.name}
+                          <div className="text-right tabular-nums shrink-0">
+                            <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100">
+                              ₹{srv.price.toLocaleString('en-IN')}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                              {srv.durationMinutes}m
+                            </div>
                           </div>
                         </div>
-                        <div className="text-right tabular-nums shrink-0">
-                          <div className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                            ₹{srv.price.toLocaleString('en-IN')}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                            {srv.durationMinutes} mins
-                          </div>
-                        </div>
+
+                        {srv.description && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
+                            {srv.description}
+                          </p>
+                        )}
                       </div>
 
-                      {srv.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
-                          {srv.description}
-                        </p>
-                      )}
-
                       <div
-                        className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100/80 dark:border-white/[0.05]"
+                        className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100/80 dark:border-white/[0.05]"
                         onClick={e => e.stopPropagation()}
                       >
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5">
                           <button
                             type="button"
                             onClick={e => handleCopyShareLink(srv, e)}
-                            className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
+                            className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
                             title="Share direct booking link"
                             aria-label={`Share ${srv.name}`}
                           >
@@ -1780,7 +1781,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(srv)}
-                            className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                             title="Edit Service"
                             aria-label={`Edit ${srv.name}`}
                           >
@@ -1789,7 +1790,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={e => handleDeleteService(srv._id, e)}
-                            className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                             title="Delete Service"
                             aria-label={`Delete ${srv.name}`}
                           >
@@ -1800,9 +1801,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenDirectBook(srv)}
-                          className="tahoe-touch-target relative min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer ml-auto"
+                          className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer ml-auto"
                         >
-                          <Calendar className="w-3.5 h-3.5 shrink-0" />
+                          <Calendar className="w-3 h-3 shrink-0" />
                           <span>Book</span>
                         </button>
                       </div>
@@ -1814,22 +1815,22 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           ) : (
             <div ref={servicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
               <SalonZoomCanvas modeKey="services-grid">
-              <div className="grid gap-4 grid-cols-1 @[580px]:grid-cols-2 @[880px]:grid-cols-3 @[1180px]:grid-cols-4">
+              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                 {paginatedServices.map(srv => (
                     <div
                       key={srv._id}
                       onClick={() => handleOpenDirectBook(srv)}
-                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between group h-full min-h-[126px] min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between group h-full min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       {/* Card Header & Description */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-1.5">
                           <div className="min-w-0 flex-1">
-                            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block whitespace-normal break-words leading-snug">
+                            <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 block whitespace-normal break-words leading-snug">
                               {srv.category}
                             </span>
                     <h3
-                      className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
+                      className="text-[13px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
                       title={srv.name}
                     >
                       {srv.name}
@@ -1840,10 +1841,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleCopyShareLink(srv, e)}
-                      className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
+                      className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
                       title="Share direct booking link / WhatsApp"
                     >
-                      <Share2 className="w-3.5 h-3.5" />
+                      <Share2 className="w-3 h-3" />
                     </button>
                     <button
                       type="button"
@@ -1851,10 +1852,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         e.stopPropagation();
                         handleOpenEdit(srv);
                       }}
-                      className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                      className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                       title="Edit Service"
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
+                      <Edit2 className="w-3 h-3" />
                     </button>
                     <button
                       type="button"
@@ -1862,16 +1863,16 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         e.stopPropagation();
                         handleDeleteService(srv._id, e);
                       }}
-                      className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                      className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                       title="Delete Service"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 </div>
 
                 <p
-                  className="text-xs text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                  className="text-[11.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none"
                   title={srv.description || 'Professional customized treatment session with consultation and premium salon care.'}
                 >
                   {srv.description || 'Professional customized treatment session with consultation and premium salon care.'}
@@ -1879,14 +1880,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               </div>
 
               {/* Price, Duration & Direct Book Action Footer */}
-              <div className="pt-2 mt-2 border-t border-slate-100 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 text-[11px] font-medium whitespace-nowrap shrink-0 tabular-nums">
-                  <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 shrink-0" />
+              <div className="pt-1.5 mt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 text-[10.5px] font-medium whitespace-nowrap shrink-0 tabular-nums">
+                  <Clock className="w-3 h-3 text-slate-400 dark:text-zinc-400 shrink-0" />
                   <span>{srv.durationMinutes} mins</span>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 ml-auto">
-                  <div className="text-base font-bold text-slate-950 dark:text-zinc-100 tabular-nums whitespace-nowrap leading-none">
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <div className="text-sm font-bold text-slate-950 dark:text-zinc-100 tabular-nums whitespace-nowrap leading-none">
                     ₹{srv.price}
                   </div>
 
@@ -1897,10 +1898,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       e.stopPropagation();
                       handleOpenDirectBook(srv);
                     }}
-                    className="tahoe-touch-target relative min-h-[36px] md:min-h-0 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-xs flex items-center gap-1.5 shadow-2xs hover:shadow-xs transition cursor-pointer shrink-0"
+                    className="tahoe-touch-target relative min-h-[34px] md:min-h-0 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 shadow-2xs hover:shadow-xs transition cursor-pointer shrink-0"
                     title={`Directly book ${srv.name}`}
                   >
-                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <Calendar className="w-3 h-3 shrink-0" />
                     <span>Book</span>
                   </button>
                 </div>

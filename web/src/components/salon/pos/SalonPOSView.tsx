@@ -484,13 +484,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     isRightInspectorOpen: isPosInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 56,
-    gridCardHeight: 136,
-    mobileCardHeight: 112,
+    gridCardHeight: 112,
+    mobileCardHeight: 96,
     maxGridCols: 3,
     containerRef: posCanvasRef,
     gridBreakpoints: [
-      { minWidth: 480, cols: 2 },
-      { minWidth: 780, cols: 3 },
+      { minWidth: 420, cols: 2 },
+      { minWidth: 680, cols: 3 },
     ],
   });
   useSalonAnchorPage({
@@ -1684,7 +1684,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           ) : (
             <div ref={posCanvasRef} className="lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
             <SalonZoomCanvas modeKey="pos-catalog-grid">
-            <div className="grid grid-cols-1 @[480px]:grid-cols-2 @[780px]:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 @[420px]:grid-cols-2 @[680px]:grid-cols-3 gap-2.5">
               {paginatedCatalogItems.map(entry => {
                 if (entry.kind === 'service') {
                   const srv = entry.item;
@@ -1693,12 +1693,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <div
                       key={`srv_${srv._id}`}
                       onClick={() => handleAddToCart(srv, 'service')}
-                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-2.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-1.5 relative group ${highlightedPosId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                        <div className="flex items-start justify-between gap-1.5 mb-1">
                           <span
-                            className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug"
+                            className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug"
                             title={srv.category}
                           >
                             {srv.category}
@@ -1715,7 +1715,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         </h4>
                       </div>
 
-                      <div className="pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between">
+                      <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between">
                         <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-zinc-100">
                           ₹{srv.price.toLocaleString('en-IN')}
                         </span>
@@ -1745,12 +1745,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <div
                       key={`pkg_${pkg._id}`}
                       onClick={() => handleAddToCart(pkg, 'package')}
-                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === pkg._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-2.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-1.5 relative group ${highlightedPosId === pkg._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                        <div className="flex items-start justify-between gap-1.5 mb-1">
                           <span
-                            className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug inline-flex items-center gap-1"
+                            className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug inline-flex items-center gap-1"
                             title={`Package · ${pkg.category}`}
                           >
                             <Gift className="w-2.5 h-2.5 shrink-0" />
@@ -1767,13 +1767,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           {pkg.name}
                         </h4>
                         {(includedNames || pkg.description) && (
-                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-1">
+                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5">
                             {includedNames || pkg.description}
                           </p>
                         )}
                       </div>
 
-                      <div className="pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5">
+                      <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5">
                         <div className="min-w-0">
                           <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-zinc-100 block">
                             ₹{pkg.price.toLocaleString('en-IN')}
@@ -1806,16 +1806,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   <div
                     key={`prod_${prod._id}`}
                     onClick={() => handleAddToCart(prod, 'product')}
-                    className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-2.5 relative group ${
+                    className={`p-2.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 relative group ${
                       isOutOfStock
                         ? 'opacity-60 cursor-not-allowed'
                         : 'cursor-pointer'
                     } ${highlightedPosId === prod._id ? 'salon-atlas-target-ring' : ''}`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                      <div className="flex items-start justify-between gap-1.5 mb-1">
                         <span
-                          className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug"
+                          className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug"
                           title={`Retail · ${prod.brand}`}
                         >
                           Retail · {prod.brand}
@@ -1838,7 +1838,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       </h4>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between">
+                    <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between">
                       <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-zinc-100">
                         ₹{prod.price.toLocaleString('en-IN')}
                       </span>
@@ -2426,6 +2426,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         panelKey={posPanelKey}
         onClose={handleClosePosInspector}
         ariaLabel="POS Billing Inspector"
+        surface="glass"
         size={isReceiptModalOpen ? 'wide' : 'standard'}
       >
       {/* ─────────────────────────────────────────────────────────────────────────────

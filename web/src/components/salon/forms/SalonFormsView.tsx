@@ -5,6 +5,9 @@ import { MotionConfig } from 'framer-motion';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -606,14 +609,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     isRightInspectorOpen: isFormsInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: activeTab === 'templates' ? 72 : activeTab === 'allergies' ? 66 : 56,
-    gridCardHeight: activeTab === 'templates' ? 190 : 166,
-    mobileCardHeight: 136,
-    maxGridCols: 2,
+    gridCardHeight: activeTab === 'templates' ? 158 : 136,
+    mobileCardHeight: 108,
+    maxGridCols: 4,
     containerRef: formsCanvasRef,
-    gridBreakpoints:
-      activeTab === 'templates'
-        ? [{ minWidth: 560, cols: 2 }]
-        : [{ minWidth: 680, cols: 2 }],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
     layoutKey: `${activeTab}-${viewMode}`,
   });
   useSalonAnchorPage({
@@ -1234,73 +1234,75 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               </div>
 
               {/* Mobile Submission Cards */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
                 {paginatedSubmissions.map((sub) => (
                   <div
                     key={`mob_sub_${sub._id}`}
                     onClick={() => handleToggleViewSubmission(sub)}
-                    className="p-3.5 space-y-2.5 cursor-pointer"
+                    className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold text-sm text-slate-900 dark:text-white break-words leading-snug">
-                          {sub.clientName}
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-[13px] text-slate-900 dark:text-white break-words leading-snug">
+                            {sub.clientName}
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-all">
+                            {sub.clientPhone}
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-500 tabular-nums mt-0.5 break-all">
-                          {sub.clientPhone}
-                        </div>
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 border shrink-0 ${
+                            sub.status === 'signed'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
+                              : sub.status === 'flagged'
+                              ? 'bg-rose-50 dark:bg-rose-500/[0.1] text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-500/25'
+                              : 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
+                          }`}
+                        >
+                          {sub.status === 'signed' ? 'E-Signed' : sub.status === 'flagged' ? 'Flagged' : 'Pending'}
+                        </span>
                       </div>
-                      <span
-                        className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 border shrink-0 ${
-                          sub.status === 'signed'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                            : sub.status === 'flagged'
-                            ? 'bg-rose-50 dark:bg-rose-500/[0.1] text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-500/25'
-                            : 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                        }`}
-                      >
-                        {sub.status === 'signed' ? 'E-Signed' : sub.status === 'flagged' ? 'Allergy Flagged' : 'Pending'}
-                      </span>
-                    </div>
 
-                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181920]/70 border border-slate-100 dark:border-white/[0.09] text-xs space-y-1">
-                      <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">
-                        {sub.formTitle}
+                      <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-[#181920]/70 border border-slate-100 dark:border-white/[0.09] text-[11px] space-y-0.5">
+                        <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">
+                          {sub.formTitle}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 flex flex-wrap items-center gap-1">
+                          <span>{sub.category}</span>
+                          <span>·</span>
+                          <span>{sub.stylistName}</span>
+                          {sub.submittedAt && (
+                            <>
+                              <span>·</span>
+                              <span className="tabular-nums">
+                                {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex flex-wrap items-center gap-1.5">
-                        <span>{sub.category}</span>
-                        <span>·</span>
-                        <span>{sub.stylistName}</span>
-                        {sub.submittedAt && (
-                          <>
-                            <span>·</span>
-                            <span className="tabular-nums">
-                              {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+
+                      {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {sub.allergyDetails.map((a, i) => (
+                            <span
+                              key={i}
+                              className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/25"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                              <span>{a}</span>
                             </span>
-                          </>
-                        )}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {sub.allergyDetails.map((a, i) => (
-                          <span
-                            key={i}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/25"
-                          >
-                            <AlertTriangle className="w-3 h-3 shrink-0" />
-                            <span>{a}</span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => handleToggleViewSubmission(sub)}
-                        className="tahoe-touch-target relative flex-1 min-w-[110px] min-h-[44px] py-2 px-3 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="tahoe-touch-target relative flex-1 min-h-[38px] py-1.5 px-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                         <span>Inspect</span>
@@ -1308,11 +1310,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       <button
                         type="button"
                         onClick={(e) => handleDeleteSubmission(sub._id, e)}
-                        className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                        className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                         title="Delete record"
                         aria-label={`Delete ${sub.clientName} submission`}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1323,18 +1325,18 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             ) : (
               <div ref={formsCanvasRef} className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
               <SalonZoomCanvas modeKey="forms-submissions-grid">
-              <div className="grid grid-cols-1 @[680px]:grid-cols-2 gap-3">
+              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
               {paginatedSubmissions.map((sub) => (
                 <div
                   key={sub._id}
                   onClick={() => handleToggleViewSubmission(sub)}
-                  className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2 ${highlightedFormId === `sub-${sub._id}` ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-1.5 ${highlightedFormId === `sub-${sub._id}` ? 'salon-atlas-target-ring' : ''}`}
                 >
                   {/* Client & Form Details */}
-                  <div className="min-w-0 space-y-2">
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-[11px] shrink-0 ${
                           sub.hasAllergies
                             ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/25'
                             : 'bg-slate-100 text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]'
@@ -1342,16 +1344,16 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           {sub.clientName.charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                          <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                             {sub.clientName}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
                             {sub.clientPhone}
                           </div>
                         </div>
                       </div>
 
-                      <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 border shrink-0 ${
+                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 border shrink-0 ${
                         sub.status === 'signed'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                           : sub.status === 'flagged'
@@ -1360,28 +1362,28 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       }`}>
                         {sub.status === 'signed' ? (
                           <>
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400/85" />
+                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400/85" />
                             <span>E-Signed</span>
                           </>
                         ) : sub.status === 'flagged' ? (
                           <>
-                            <AlertTriangle className="w-3 h-3 text-rose-600 dark:text-rose-400" />
-                            <span>Allergy Flagged</span>
+                            <AlertTriangle className="w-2.5 h-2.5 text-rose-600 dark:text-rose-400" />
+                            <span>Flagged</span>
                           </>
                         ) : (
                           <>
-                            <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400/85" />
-                            <span>Pending Phone Sign</span>
+                            <Clock className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400/85" />
+                            <span>Pending Sign</span>
                           </>
                         )}
                       </span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1">
-                      <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug">
+                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well space-y-0.5">
+                      <div className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug">
                         {sub.formTitle}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1.5 flex-wrap">
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 flex items-center gap-1 flex-wrap leading-snug">
                         <span className="text-slate-700 dark:text-zinc-300 font-medium">{sub.category}</span>
                         <span>·</span>
                         <span>{sub.stylistName}</span>
@@ -1398,13 +1400,13 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
                     {/* Allergy Warning Chips */}
                     {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1">
                         {sub.allergyDetails.map((a, i) => (
                           <span
                             key={i}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/25"
+                            className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/25"
                           >
-                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
                             <span>{a}</span>
                           </span>
                         ))}
@@ -1413,28 +1415,28 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   </div>
 
                   {/* Card Footer */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.09]">
-                    <span className="text-[10.5px] text-slate-400 dark:text-zinc-500 tabular-nums">
-                      {sub.status === 'pending' ? 'Awaiting client mobile sign' : 'Verified record'}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09]">
+                    <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums whitespace-normal break-words">
+                      {sub.status === 'pending' ? 'Awaiting mobile sign' : 'Verified record'}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleToggleViewSubmission(sub);
                         }}
-                        className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/[0.11] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
+                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/[0.11] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
                       >
-                        <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                        <ListChecks className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
                         <span>Inspect</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={(e) => handleDeleteSubmission(sub._id, e)}
-                        className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center justify-center transition cursor-pointer"
+                        className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center justify-center transition cursor-pointer"
                         title="Delete record"
                         aria-label={`Delete ${sub.clientName} submission`}
                       >
@@ -1622,74 +1624,74 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
 
             {/* Mobile Template Cards */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
               {paginatedTemplates.map((tpl) => (
-                <div key={`mob_tpl_${tpl._id}`} className="p-3.5 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <span className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]">
+                <div key={`mob_tpl_${tpl._id}`} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]">
                         {tpl.category}
                       </span>
-                      <div className="font-bold text-sm text-slate-900 dark:text-white mt-1.5 break-words leading-snug">
-                        {tpl.title}
+                      <div className="text-right shrink-0 tabular-nums text-[10.5px] text-slate-500 dark:text-slate-400">
+                        <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                          {tpl.activeSubmissionsCount || 0} Signed
+                        </span>
+                        <span> · {tpl.estimatedMinutes}m · {tpl.fields?.length || 0}Q</span>
                       </div>
-                      {tpl.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words leading-snug">
-                          {tpl.description}
-                        </p>
-                      )}
                     </div>
-                    <div className="text-right shrink-0 tabular-nums text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                      <div className="font-semibold text-slate-800 dark:text-zinc-200">
-                        {tpl.activeSubmissionsCount || 0} Signed
+                    <div className="font-bold text-[13px] text-slate-900 dark:text-white break-words leading-snug">
+                      {tpl.title}
+                    </div>
+                    {tpl.description && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
+                        {tpl.description}
+                      </p>
+                    )}
+
+                    {tpl.requiresPatchTest && (
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-white/[0.05] border border-amber-200/80 dark:border-white/[0.1] text-[10px] font-semibold text-amber-800 dark:text-zinc-300">
+                        <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400/85" />
+                        <span>48h Patch Test</span>
                       </div>
-                      <div>{tpl.estimatedMinutes}m · {tpl.fields?.length || 0} Qs</div>
-                    </div>
+                    )}
                   </div>
 
-                  {tpl.requiresPatchTest && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-white/[0.05] border border-amber-200/80 dark:border-white/[0.1] text-[10.5px] font-semibold text-amber-800 dark:text-zinc-300">
-                      <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400/85" />
-                      <span>48-Hour Patch Test Required</span>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100 dark:border-white/[0.07]">
                     <button
                       type="button"
                       onClick={() => handleToggleDispatchTemplate(tpl)}
-                      className="tahoe-touch-target relative flex-1 min-w-[110px] min-h-[44px] py-2 px-3 rounded-xl bg-slate-900 dark:bg-white/[0.08] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 min-w-[96px] min-h-[38px] py-1.5 px-2.5 rounded-xl bg-slate-900 dark:bg-white/[0.08] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send Form</span>
+                      <Send className="w-3 h-3" />
+                      <span>Send</span>
                     </button>
                     {isMobileOrTablet && (
                       <button
                         type="button"
                         onClick={() => handleToggleFillTemplate(tpl)}
-                        className="tahoe-touch-target relative min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        className="tahoe-touch-target relative min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <span>Fill</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <ArrowRight className="w-3 h-3" />
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => handleToggleQrTemplate(tpl)}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
                       title="Show In-Salon Scan QR Code"
                       aria-label={`Show QR code for ${tpl.title}`}
                     >
-                      <QrCode className="w-4 h-4" />
+                      <QrCode className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleOpenEditTemplate(tpl)}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-slate-700 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-slate-700 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
                       title="Edit template"
                       aria-label={`Edit ${tpl.title}`}
                     >
-                      <Edit2 className="w-4 h-4" />
+                      <Edit2 className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -1698,11 +1700,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         setDeleteTargetSub(null);
                         setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
                       }}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
                       title="Delete template"
                       aria-label={`Delete ${tpl.title}`}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1713,18 +1715,18 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           ) : (
           <div ref={formsCanvasRef} className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
           <SalonZoomCanvas modeKey="forms-templates-grid">
-          <div className="grid grid-cols-1 @[560px]:grid-cols-2 gap-3">
+          <div className={SALON_STANDARD_GRID_COLS_CLASS}>
             {paginatedTemplates.map((tpl) => (
               <div
                 key={tpl._id}
-                className={`p-3.5 sm:p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-2.5 ${highlightedFormId === `tpl-${tpl._id}` ? 'salon-atlas-target-ring' : ''}`}
+                className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-1.5 ${highlightedFormId === `tpl-${tpl._id}` ? 'salon-atlas-target-ring' : ''}`}
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]">
                       {tpl.category}
                     </span>
-                    <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-medium">
+                    <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium">
                       <Clock className="w-3 h-3 text-slate-400" />
                       <span className="tabular-nums">{tpl.estimatedMinutes}m · {tpl.fields?.length || 0} Qs</span>
                       <button
@@ -1734,7 +1736,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         title="Edit template"
                         aria-label={`Edit ${tpl.title}`}
                       >
-                        <Edit2 className="w-3.5 h-3.5" />
+                        <Edit2 className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
@@ -1747,70 +1749,65 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         title="Delete template"
                         aria-label={`Delete ${tpl.title}`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
 
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                  <h3 className="text-[13px] font-bold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
                     {tpl.title}
                   </h3>
 
-                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 leading-relaxed max-h-14 overflow-y-auto overscroll-contain scrollbar-none">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
                     {tpl.description}
                   </p>
 
                   {tpl.requiresPatchTest && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-white/[0.05] border border-amber-200/80 dark:border-white/[0.1] text-[10.5px] font-semibold text-amber-800 dark:text-zinc-300">
-                      <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400/85" />
-                      <span>48-Hour Patch Test Required</span>
+                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-white/[0.05] border border-amber-200/80 dark:border-white/[0.1] text-[10px] font-semibold text-amber-800 dark:text-zinc-300">
+                      <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400/85" />
+                      <span>48h Patch Test Required</span>
                     </div>
                   )}
 
                   {/* Required services tags */}
                   {tpl.requiredForServices && tpl.requiredForServices.length > 0 && (
-                    <div className="pt-0.5">
-                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">
-                        Required for treatments:
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {tpl.requiredForServices.map((srv, idx) => (
-                          <span
-                            key={idx}
-                            className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-50 dark:bg-[#22242c] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300"
-                          >
-                            {srv}
-                          </span>
-                        ))}
-                      </div>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {tpl.requiredForServices.map((srv, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[9.5px] font-medium px-1.5 py-0.5 rounded-md bg-slate-50 dark:bg-[#22242c] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300"
+                        >
+                          {srv}
+                        </span>
+                      ))}
                     </div>
                   )}
                 </div>
 
                 {/* 1-Click Action Buttons */}
-                <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 text-[11px] text-slate-500 tabular-nums">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1 text-[10.5px] text-slate-500 tabular-nums">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500" />
                     <span>{tpl.activeSubmissionsCount || 0} Signed</span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleToggleQrTemplate(tpl)}
-                      className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center transition cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center transition cursor-pointer"
                       title="Show In-Salon Scan QR Code"
                       aria-label={`Show QR code for ${tpl.title}`}
                     >
-                      <QrCode className="w-4 h-4" />
+                      <QrCode className="w-3.5 h-3.5" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleToggleDispatchTemplate(tpl)}
-                      className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer shadow-2xs"
                     >
-                      <Send className="w-3.5 h-3.5" />
+                      <Send className="w-3 h-3" />
                       <span>Send Form</span>
                     </button>
 
@@ -1818,10 +1815,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleToggleFillTemplate(tpl)}
-                        className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.11] text-slate-700 dark:text-zinc-200 text-xs font-semibold transition inline-flex items-center gap-1 cursor-pointer"
+                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.11] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer"
                       >
                         <span>Fill</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <ArrowRight className="w-3 h-3" />
                       </button>
                     )}
                   </div>
@@ -1974,51 +1971,53 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   </div>
 
                   {/* Mobile Allergy Watchlist Cards */}
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
                     {paginatedAllergies.map((s) => (
                       <div
                         key={`mob_allergy_${s._id}`}
                         onClick={() => handleToggleViewSubmission(s)}
-                        className="p-3.5 space-y-2.5 hover:bg-slate-50 dark:hover:bg-white/[0.04] cursor-pointer transition text-xs"
+                        className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-xs"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-bold text-sm text-slate-900 dark:text-white break-words leading-snug">
-                              {s.clientName}
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="font-bold text-[13px] text-slate-900 dark:text-white break-words leading-snug">
+                                {s.clientName}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                {s.clientPhone}
+                                {s.stylistName ? ` · ${s.stylistName}` : ''}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                              {s.clientPhone}
-                              {s.stylistName ? ` · ${s.stylistName}` : ''}
-                            </div>
-                          </div>
-                          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                            {s.submittedAt
-                              ? new Date(s.submittedAt).toLocaleDateString('en-IN', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                })
-                              : 'Today'}
-                          </span>
-                        </div>
-                        <div className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
-                          {s.formTitle}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {s.allergyDetails?.map((a, i) => (
-                            <span
-                              key={i}
-                              className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/[0.12] text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/25"
-                            >
-                              <AlertTriangle className="w-3 h-3 shrink-0" />
-                              <span>{a}</span>
+                            <span className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                              {s.submittedAt
+                                ? new Date(s.submittedAt).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                  })
+                                : 'Today'}
                             </span>
-                          ))}
+                          </div>
+                          <div className="text-[11px] font-medium text-slate-700 dark:text-zinc-300 break-words leading-snug">
+                            {s.formTitle}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {s.allergyDetails?.map((a, i) => (
+                              <span
+                                key={i}
+                                className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/[0.12] text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/25"
+                              >
+                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                <span>{a}</span>
+                              </span>
+                            ))}
+                          </div>
                         </div>
-                        <div className="pt-0.5 flex justify-end" onClick={(e) => e.stopPropagation()}>
+                        <div className="pt-1 border-t border-slate-100 dark:border-white/[0.07] flex justify-end" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => handleToggleViewSubmission(s)}
-                            className="tahoe-touch-target relative min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                            className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                           >
                             <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                             <span>View</span>
@@ -2039,11 +2038,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         isOpen={isFormsInspectorOpen}
         panelKey={formsPanelKey}
         onClose={closeAllFormInspectors}
-        surface={
-          isCreateTemplateOpen || isNewFormOpen || Boolean(activeDispatchTemplate) || Boolean(activeFillTemplate)
-            ? 'glass'
-            : 'slate'
-        }
+        surface="glass"
         size="standard"
         ariaLabel="Consultation Form Inspector"
       >

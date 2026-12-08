@@ -5,6 +5,9 @@ import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -887,14 +890,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     isRightInspectorOpen: isInvoiceInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 168,
-    mobileCardHeight: 136,
-    maxGridCols: 3,
+    gridCardHeight: 140,
+    mobileCardHeight: 112,
+    maxGridCols: 4,
     containerRef: invoicesCanvasRef,
-    gridBreakpoints: [
-      { minWidth: 520, cols: 2 },
-      { minWidth: 860, cols: 3 },
-    ],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
   });
   useSalonAnchorPage({
     items: filteredInvoices,
@@ -1633,7 +1633,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         ) : viewMode === 'grid' ? (
           <div ref={invoicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="invoices-grid">
-            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
+            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
               const firstItem = inv.lineItems?.[0];
@@ -1645,21 +1645,21 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <div
                   key={`grid_${invKey}`}
                   onClick={() => handleToggleInvoiceDetail(inv)}
-                  className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-1.5 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0">
                         <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-xs whitespace-normal break-words leading-snug">
                           {inv.invoiceId}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                           {invDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ·{' '}
                           {invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold capitalize border shrink-0 ${
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize border shrink-0 ${
                           inv.status === 'paid'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                             : inv.status === 'pending'
@@ -1669,24 +1669,24 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.09]'
                         }`}
                       >
-                        {inv.status === 'paid' && <CheckCircle2 className="w-3 h-3 dark:text-emerald-400/85" />}
-                        {inv.status === 'pending' && <Clock className="w-3 h-3 dark:text-amber-400/85" />}
+                        {inv.status === 'paid' && <CheckCircle2 className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
+                        {inv.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
                         <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
                       </span>
                     </div>
 
-                    <div className="p-2 rounded-xl salon-tahoe-inset-well space-y-1">
+                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well space-y-0.5">
                       <div className="flex items-start justify-between gap-2">
                         <span className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {inv.clientName}
                         </span>
-                        <span className="tabular-nums text-[11px] text-slate-500 shrink-0">
+                        <span className="tabular-nums text-[10.5px] text-slate-500 shrink-0">
                           {inv.clientPhone}
                         </span>
                       </div>
                       {firstItem && (
                         <div
-                          className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug"
+                          className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug"
                           title={`${firstItem.name}${additionalCount > 0 ? ` (+${additionalCount} more)` : ''}`}
                         >
                           {firstItem.name}
@@ -1696,17 +1696,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-baseline justify-between gap-2 pt-1">
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2 pt-0.5">
+                      <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
                         {formatPaymentMethodLabel(inv.paymentMethod)}
                       </span>
                       <div className="text-right tabular-nums">
-                        <span className="text-sm font-bold text-slate-950 dark:text-white">
+                        <span className="text-[13px] font-bold text-slate-950 dark:text-white">
                           ₹{inv.totalAmount.toLocaleString('en-IN')}
                         </span>
                         {taxTotal > 0 && (
-                          <span className="text-[10px] text-slate-400 block">
+                          <span className="text-[9.5px] text-slate-400 block">
                             Incl. ₹{taxTotal.toLocaleString('en-IN')} GST
                           </span>
                         )}
@@ -1714,19 +1714,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     </div>
 
                     <div
-                      className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-2"
+                      className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-1.5"
                       onClick={e => e.stopPropagation()}
                     >
                       {inv.whatsappReceiptSent ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400/80" />
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-600 dark:text-zinc-400">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400/80" />
                           <span>Delivered</span>
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleSendWhatsApp(inv)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                          className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                         >
                           <Send className="w-3 h-3" />
                           <span>WhatsApp</span>
@@ -1735,9 +1735,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleToggleInvoiceDetail(inv)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                        className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                       >
-                        <ListChecks className="w-3.5 h-3.5" />
+                        <ListChecks className="w-3 h-3" />
                         <span>View</span>
                       </button>
                     </div>
@@ -1913,7 +1913,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
 
           {/* Mobile Touch-Friendly Card View */}
-          <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
               const firstItem = inv.lineItems?.[0];
@@ -1922,97 +1922,97 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               return (
                 <div
                   key={`mob_${inv._id || inv.invoiceId}`}
-                  className="p-4 space-y-3 hover:bg-slate-50/60 dark:hover:bg-white/[0.04] transition"
+                  className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition"
                 >
-                  {/* Top Row: Invoice ID, Date & Status */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="tabular-nums font-bold text-slate-900 dark:text-zinc-200 text-xs">
-                        {inv.invoiceId}
+                  <div className="space-y-1.5">
+                    {/* Top Row: Invoice ID, Date & Status */}
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="min-w-0">
+                        <div className="tabular-nums font-bold text-slate-900 dark:text-zinc-200 text-xs whitespace-normal break-words">
+                          {inv.invoiceId}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                          {invDate.toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short'
+                          })}{' '}
+                          • {invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        {invDate.toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short'
-                        })}{' '}
-                        • {invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
-                    </div>
 
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold capitalize border ${
-                        inv.status === 'paid'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                          : inv.status === 'pending'
-                          ? 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                          : inv.status === 'refunded'
-                          ? 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-white/[0.05] dark:text-rose-300/85 dark:border-white/[0.1]'
-                          : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-transparent dark:border-white/[0.08]'
-                      }`}
-                    >
-                      {inv.status === 'paid' && <CheckCircle2 className="w-3 h-3 dark:text-emerald-400/85" />}
-                      {inv.status === 'pending' && <Clock className="w-3 h-3 dark:text-amber-400/85" />}
-                      {inv.status === 'pending' ? 'Pending Online' : inv.status}
-                    </span>
-                  </div>
-
-                  {/* Middle Row: Client & Items Summary */}
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {inv.clientName}
-                      </span>
-                      <span className="tabular-nums text-[11px] text-slate-400">
-                        {inv.clientPhone}
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize border shrink-0 ${
+                          inv.status === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
+                            : inv.status === 'pending'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
+                            : inv.status === 'refunded'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-white/[0.05] dark:text-rose-300/85 dark:border-white/[0.1]'
+                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-transparent dark:border-white/[0.08]'
+                        }`}
+                      >
+                        {inv.status === 'paid' && <CheckCircle2 className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
+                        {inv.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
+                        <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                    {/* Middle Row: Client & Items Summary */}
+                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] space-y-1 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                          {inv.clientName}
+                        </span>
+                        <span className="tabular-nums text-[10.5px] text-slate-400 shrink-0">
+                          {inv.clientPhone}
+                        </span>
+                      </div>
+
                       {firstItem && (
-                        <span>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
                           {firstItem.name}
                           {additionalCount > 0 && (
                             <span className="ml-1 text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
                               +{additionalCount} more
                             </span>
                           )}
-                        </span>
+                        </div>
                       )}
-                    </div>
 
-                    <div className="pt-1 flex items-center justify-between border-t border-slate-200/50 dark:border-white/[0.07] text-[10.5px]">
-                      <span
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold capitalize bg-slate-100 text-slate-700 dark:bg-white/[0.06] dark:text-zinc-300 border border-slate-200/70 dark:border-white/[0.1]"
-                      >
-                        {inv.paymentMethod === 'upi' && <QrCode className="w-3 h-3" />}
-                        {inv.paymentMethod === 'online_link' && <Globe className="w-3 h-3" />}
-                        {inv.paymentMethod === 'card' && <CreditCard className="w-3 h-3" />}
-                        {inv.paymentMethod === 'cash' && <DollarSign className="w-3 h-3" />}
-                        {formatPaymentMethodLabel(inv.paymentMethod)}
-                      </span>
+                      <div className="pt-1 flex items-center justify-between border-t border-slate-200/50 dark:border-white/[0.07] text-[10.5px]">
+                        <span
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize bg-slate-100 text-slate-700 dark:bg-white/[0.06] dark:text-zinc-300 border border-slate-200/70 dark:border-white/[0.1]"
+                        >
+                          {inv.paymentMethod === 'upi' && <QrCode className="w-2.5 h-2.5" />}
+                          {inv.paymentMethod === 'online_link' && <Globe className="w-2.5 h-2.5" />}
+                          {inv.paymentMethod === 'card' && <CreditCard className="w-2.5 h-2.5" />}
+                          {inv.paymentMethod === 'cash' && <DollarSign className="w-2.5 h-2.5" />}
+                          {formatPaymentMethodLabel(inv.paymentMethod)}
+                        </span>
 
-                      <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white">
-                        ₹{inv.totalAmount.toLocaleString('en-IN')}
-                      </span>
+                        <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white">
+                          ₹{inv.totalAmount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
                   {/* Bottom Row: Actions */}
-                  <div className="flex items-center flex-wrap justify-between gap-2 pt-0.5">
+                  <div className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
                     <div>
                       {inv.whatsappReceiptSent ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-zinc-400">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400/80" />
-                          <span>WhatsApp Delivered</span>
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400/80" />
+                          <span>Delivered</span>
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleSendWhatsApp(inv)}
-                          className="tahoe-touch-target px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                          className="tahoe-touch-target px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
                         >
                           <Send className="w-3 h-3" />
-                          <span>Send WhatsApp</span>
+                          <span>WhatsApp</span>
                         </button>
                       )}
                     </div>
@@ -2020,10 +2020,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleInvoiceDetail(inv)}
-                      className="tahoe-touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                      className="tahoe-touch-target px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
                     >
-                      <ListChecks className="w-3.5 h-3.5" />
-                      <span>View Bill</span>
+                      <ListChecks className="w-3 h-3" />
+                      <span>View</span>
                     </button>
                   </div>
                 </div>
@@ -2046,7 +2046,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           setIsNewBillOpen(false);
         }}
         ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
-        surface={isNewBillOpen ? 'glass' : 'slate'}
+        surface="glass"
         size="wide"
       >
         {isNewBillOpen ? (

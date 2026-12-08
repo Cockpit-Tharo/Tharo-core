@@ -7,6 +7,9 @@ import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -825,15 +828,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     isRightInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 255,
-    mobileCardHeight: 140,
+    gridCardHeight: 205,
+    mobileCardHeight: 116,
     maxGridCols: 4,
     containerRef: staffCanvasRef,
-    gridBreakpoints: [
-      { minWidth: 520, cols: 2 },
-      { minWidth: 860, cols: 3 },
-      { minWidth: 1180, cols: 4 },
-    ],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
     layoutKey: activeTab,
   });
 
@@ -1745,7 +1744,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </div>
                 ) : rosterViewMode === 'table' ? (
                   <div ref={staffCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                    <div className="md:hidden space-y-2 pb-2">
+                    <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);
@@ -1758,88 +1757,90 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <div
                             key={`mob-staff-${st._id}`}
                             onClick={() => handleOpenDossier(st)}
-                            className={`p-3 rounded-2xl salon-tahoe-grid-card space-y-2.5 cursor-pointer ${
+                            className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
                               isSelected
                                 ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
                                 : ''
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
-                                  <Image
-                                    src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
-                                    alt={st.name}
-                                    width={36}
-                                    height={36}
-                                    unoptimized
-                                    className="w-9 h-9 rounded-xl object-cover shrink-0 border border-slate-200/80 dark:border-white/10"
-                                  />
-                                ) : (
-                                  <div
-                                    className={`w-9 h-9 rounded-xl ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-xs flex items-center justify-center shrink-0`}
-                                  >
-                                    {st.name
-                                      .split(' ')
-                                      .map((p) => p[0])
-                                      .join('')
-                                      .slice(0, 2)}
-                                  </div>
-                                )}
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                    {st.name}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words">
-                                    {st.role} · {st.phone}
+                            <div className="space-y-1.5">
+                              <div className="flex items-start justify-between gap-1.5">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
+                                    <Image
+                                      src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
+                                      alt={st.name}
+                                      width={32}
+                                      height={32}
+                                      unoptimized
+                                      className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200/80 dark:border-white/10"
+                                    />
+                                  ) : (
+                                    <div
+                                      className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center shrink-0`}
+                                    >
+                                      {st.name
+                                        .split(' ')
+                                        .map((p) => p[0])
+                                        .join('')
+                                        .slice(0, 2)}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                      {st.name}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
+                                      {st.role} · {st.phone}
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                              <span
-                                className={`inline-flex items-center justify-center text-[10px] font-semibold px-2 py-0.5 rounded-lg border shrink-0 ${floorMeta.badgeClass}`}
-                              >
-                                {floorMeta.shimmer ? (
-                                  <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
-                                ) : (
-                                  floorMeta.label
-                                )}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5 text-[11px] tabular-nums salon-tahoe-inset-well p-2.5 rounded-xl">
-                              <div>
-                                <span className="text-slate-500">Station:</span>{' '}
-                                <span className="font-semibold text-slate-800 dark:text-zinc-200">
-                                  {st.chairNumber} ({st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'})
+                                <span
+                                  className={`inline-flex items-center justify-center text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${floorMeta.badgeClass}`}
+                                >
+                                  {floorMeta.shimmer ? (
+                                    <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
+                                  ) : (
+                                    floorMeta.label
+                                  )}
                                 </span>
                               </div>
-                              <div>
-                                <span className="text-slate-500">Salary:</span>{' '}
-                                <span className="font-semibold text-slate-800 dark:text-zinc-200">
-                                  ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-slate-500">KYC:</span>{' '}
-                                <span className={`font-semibold ${kycOk ? 'text-emerald-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-300'}`}>
-                                  {kycOk ? 'Verified' : 'Pending'}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-slate-500">Leaves:</span>{' '}
-                                <span className="font-medium text-slate-700 dark:text-zinc-300">
-                                  EL {earnedLeft} · CL {casualLeft}
-                                </span>
+                              <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums salon-tahoe-inset-well p-1.5 rounded-lg">
+                                <div>
+                                  <span className="text-slate-500">Station:</span>{' '}
+                                  <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                                    {st.chairNumber} ({st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'})
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Salary:</span>{' '}
+                                  <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                                    ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">KYC:</span>{' '}
+                                  <span className={`font-semibold ${kycOk ? 'text-emerald-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                                    {kycOk ? 'Verified' : 'Pending'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Leaves:</span>{' '}
+                                  <span className="font-medium text-slate-700 dark:text-zinc-300">
+                                    EL {earnedLeft} · CL {casualLeft}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                             <div
-                              className="flex flex-wrap items-center justify-between gap-2 pt-1"
+                              className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]"
                               onClick={(e) => e.stopPropagation()}
                             >
                               {isPresent ? (
                                 <button
                                   type="button"
                                   onClick={() => handleClockOut(st._id, st.name)}
-                                  className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] cursor-pointer"
+                                  className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] cursor-pointer"
                                 >
                                   Clock Out
                                 </button>
@@ -1847,35 +1848,35 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleClockIn(st._id, st.name)}
-                                  className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-teal-700 text-white cursor-pointer"
+                                  className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-teal-700 text-white cursor-pointer"
                                 >
                                   Clock In
                                 </button>
                               )}
-                              <div className="flex items-center gap-1">
+                              <div className="flex items-center gap-0.5">
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDossier(st)}
                                   aria-label={`View dossier for ${st.name}`}
-                                  className="tahoe-touch-target relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                                  className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                                 >
-                                  <ListChecks className="w-4 h-4" />
+                                  <ListChecks className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(st)}
                                   aria-label={`Edit ${st.name}`}
-                                  className="tahoe-touch-target relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                                  className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                                 >
-                                  <Edit2 className="w-4 h-4" />
+                                  <Edit2 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
                                   aria-label={`Remove ${st.name}`}
-                                  className="tahoe-touch-target relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                                  className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                                 >
-                                  <TrashIcon className="w-4 h-4" />
+                                  <TrashIcon className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </div>
@@ -2072,7 +2073,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 ) : (
                   <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonZoomCanvas modeKey="staff-roster-grid">
-                    <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3">
+                    <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);
@@ -2086,27 +2087,27 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <div
                             key={st._id}
                             onClick={() => handleOpenDossier(st)}
-                            className={`p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
+                            className={`p-2.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
                               isSelected
                                 ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
                                 : ''
                             } ${highlightedStaffId === st._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="flex items-start justify-between gap-1.5">
+                                <div className="flex items-center gap-2 min-w-0">
                                   {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
                                     <Image
                                       src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
                                       alt={st.name}
-                                      width={40}
-                                      height={40}
+                                      width={34}
+                                      height={34}
                                       unoptimized
-                                      className="w-10 h-10 rounded-xl object-cover shrink-0 border border-slate-200/80 dark:border-white/10 shadow-2xs"
+                                      className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200/80 dark:border-white/10 shadow-2xs"
                                     />
                                   ) : (
                                     <div
-                                      className={`w-10 h-10 rounded-xl ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs`}
+                                      className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center shrink-0 shadow-2xs`}
                                     >
                                       {st.name
                                         .split(' ')
@@ -2119,13 +2120,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                     <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                                       {st.name}
                                     </h3>
-                                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                                       {st.role}
                                     </div>
                                   </div>
                                 </div>
                                 <span
-                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${floorMeta.badgeClass}`}
+                                  className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${floorMeta.badgeClass}`}
                                 >
                                   {floorMeta.shimmer ? (
                                     <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
@@ -2135,27 +2136,27 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 </span>
                               </div>
 
-                              <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] salon-tahoe-inset-well p-2 rounded-xl tabular-nums">
+                              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10.5px] salon-tahoe-inset-well p-1.5 rounded-xl tabular-nums">
                                 <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Station &amp; Off</span>
+                                  <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-semibold">Station &amp; Off</span>
                                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words block">
                                     {st.chairNumber} · {st.weeklyOffDay?.slice(0, 3) || 'Wed'} Off
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Shift Window</span>
+                                  <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-semibold">Shift Window</span>
                                   <span className="text-slate-700 dark:text-slate-300 font-medium">
                                     {st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'}
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Fixed &amp; Comm</span>
+                                  <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-semibold">Fixed &amp; Comm</span>
                                   <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words block">
                                     ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')} · {formatStaffCommissionSummary(st)}
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="text-slate-500 dark:text-zinc-400 block text-[10.5px] font-semibold">KYC &amp; Leaves</span>
+                                  <span className="text-slate-500 dark:text-zinc-400 block text-[10px] font-semibold">KYC &amp; Leaves</span>
                                   <span
                                     className={`font-semibold ${
                                       kycOk ? 'text-emerald-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-300/85'
@@ -2164,9 +2165,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                     {kycOk ? 'KYC OK' : 'Pending'} · EL {earnedLeft}/CL {casualLeft}
                                   </span>
                                 </div>
-                                <div className="col-span-2 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-white/[0.09] text-[10.5px]">
+                                <div className="col-span-2 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-white/[0.09] text-[10px]">
                                   <span className="text-slate-500 flex items-center gap-1">
-                                    <Phone className="w-3 h-3 text-slate-400" />
+                                    <Phone className="w-2.5 h-2.5 text-slate-400" />
                                     <span>{st.phone}</span>
                                   </span>
                                   <span className="text-slate-500 dark:text-slate-400 font-medium">
@@ -2176,11 +2177,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               </div>
 
                               {st.specialties && st.specialties.length > 0 && (
-                                <div className="mt-1.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none flex items-center gap-1 flex-wrap">
+                                <div className="mt-1 max-h-12 overflow-y-auto overscroll-contain scrollbar-none flex items-center gap-1 flex-wrap">
                                   {st.specialties.slice(0, 4).map((spec, i) => (
                                     <span
                                       key={i}
-                                      className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#22242c] text-slate-600 dark:text-slate-400"
+                                      className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#22242c] text-slate-600 dark:text-slate-400"
                                     >
                                       {spec}
                                     </span>
@@ -2256,13 +2257,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             {/* TAB 2: ATTENDANCE, SHIFTS & LEAVE LEDGER */}
             {activeTab === 'attendance' && (
               <div ref={staffCanvasRef} className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-                <div className="md:hidden space-y-2 pb-2">
-                  {filteredAttendance.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
-                      No attendance records match the selected date or filters
-                    </div>
-                  ) : (
-                    paginatedAttendance.map((rec) => {
+                {filteredAttendance.length === 0 ? (
+                  <div className="md:hidden px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
+                    No attendance records match the selected date or filters
+                  </div>
+                ) : (
+                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+                    {paginatedAttendance.map((rec) => {
                       const isOff =
                         rec.status === 'Absent' ||
                         rec.status === 'On_Leave' ||
@@ -2294,72 +2295,74 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         <div
                           key={`mob-att-${rec._id}`}
                           onClick={() => handleOpenAttendanceInspector(rec)}
-                          className="p-3 rounded-2xl salon-tahoe-grid-card space-y-2.5 cursor-pointer"
+                          className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words">
-                                {rec.staffName}
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-1.5">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                  {rec.staffName}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                                  {rec.staffRole || 'Stylist'} · {formatIsoToDisplay(rec.date)}
+                                </div>
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {rec.staffRole || 'Stylist'} · {formatIsoToDisplay(rec.date)}
+                              <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                                <SalonSelect
+                                  value={rec.status}
+                                  onChange={(e) =>
+                                    handleUpdateAttendanceStatus(
+                                      rec,
+                                      e.target.value as SalonAttendanceStatus
+                                    )
+                                  }
+                                  className={`text-[10px] font-bold px-2 py-1 min-h-[34px] rounded-lg border cursor-pointer ${statusMeta.badgeClass}`}
+                                >
+                                  <option value="Present">Present</option>
+                                  <option value="Late">Late</option>
+                                  <option value="Half_Day">Half Day</option>
+                                  <option value="On_Leave">
+                                    {rec.leaveType ? `On Leave (${rec.leaveType})` : 'On Leave'}
+                                  </option>
+                                  <option value="Weekly_Off">Weekly Off</option>
+                                  <option value="Absent">Absent</option>
+                                </SalonSelect>
                               </div>
                             </div>
-                            <div onClick={(e) => e.stopPropagation()} className="shrink-0">
-                              <SalonSelect
-                                value={rec.status}
-                                onChange={(e) =>
-                                  handleUpdateAttendanceStatus(
-                                    rec,
-                                    e.target.value as SalonAttendanceStatus
-                                  )
-                                }
-                                className={`text-[10.5px] font-bold px-2.5 py-1.5 min-h-[38px] rounded-xl border cursor-pointer ${statusMeta.badgeClass}`}
-                              >
-                                <option value="Present">Present</option>
-                                <option value="Late">Late</option>
-                                <option value="Half_Day">Half Day</option>
-                                <option value="On_Leave">
-                                  {rec.leaveType ? `On Leave (${rec.leaveType})` : 'On Leave'}
-                                </option>
-                                <option value="Weekly_Off">Weekly Off</option>
-                                <option value="Absent">Absent</option>
-                              </SalonSelect>
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5 text-[11px] tabular-nums salon-tahoe-inset-well p-2.5 rounded-xl">
-                            <div>
-                              <span className="text-slate-500">Check-In:</span>{' '}
-                              <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkInFormatted}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">Check-Out:</span>{' '}
-                              <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkOutFormatted}</span>
-                            </div>
-                            <div className="min-[340px]:col-span-2">
-                              <span className="text-slate-500">Hours:</span>{' '}
-                              <span className="font-semibold text-slate-800 dark:text-zinc-200">
-                                {effectiveHours.toFixed(1)} hrs{overtimeHrs > 0 ? ` (+${overtimeHrs}h OT)` : ''}
-                              </span>
+                            <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums salon-tahoe-inset-well p-1.5 rounded-lg">
+                              <div>
+                                <span className="text-slate-500">In:</span>{' '}
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkInFormatted}</span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Out:</span>{' '}
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkOutFormatted}</span>
+                              </div>
+                              <div className="col-span-2">
+                                <span className="text-slate-500">Hours:</span>{' '}
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                                  {effectiveHours.toFixed(1)} hrs{overtimeHrs > 0 ? ` (+${overtimeHrs}h OT)` : ''}
+                                </span>
+                              </div>
                             </div>
                           </div>
                           <div
-                            className="flex items-center justify-end gap-2 pt-1"
+                            className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
                               onClick={() => handleOpenAttendanceInspector(rec)}
-                              className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-white/85 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 cursor-pointer"
+                              className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
                             >
-                              <ListChecks className="w-3.5 h-3.5" />
+                              <ListChecks className="w-3 h-3" />
                               <span>Timecard</span>
                             </button>
                             {isOff || !rec.checkInTime || Boolean(rec.checkOutTime) ? (
                               <button
                                 type="button"
                                 onClick={() => handleClockIn(rec.staffId, rec.staffName, rec.date)}
-                                className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-emerald-600 text-white cursor-pointer"
+                                className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white cursor-pointer"
                               >
                                 {rec.checkOutTime ? 'Re-Clock In' : 'Clock In'}
                               </button>
@@ -2367,7 +2370,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleClockOut(rec.staffId, rec.staffName, rec.date)}
-                                className="tahoe-touch-target relative min-h-[38px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-slate-800 text-white cursor-pointer"
+                                className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-white cursor-pointer"
                               >
                                 Clock Out
                               </button>
@@ -2375,9 +2378,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           </div>
                         </div>
                       );
-                    })
-                  )}
-                </div>
+                    })}
+                  </div>
+                )}
                 <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                   <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
@@ -2566,7 +2569,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 : null
             }
             onClose={closeInspector}
-            surface={panelMode === 'form' ? 'glass' : 'slate'}
+            surface="glass"
             size="wide"
             ariaLabel={
               panelMode === 'dossier'

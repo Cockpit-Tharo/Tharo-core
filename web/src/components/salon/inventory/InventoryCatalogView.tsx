@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SalonProduct } from '@/types/salon';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
+import { SALON_STANDARD_GRID_COLS_CLASS } from '../shared/SalonToolbarPrimitives';
 import { formatInr, getExpiryMeta, getStockVisualMeta } from './inventoryHelpers';
 
 interface InventoryCatalogViewProps {
@@ -177,6 +178,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           </label>
         </div>
 
+        <div className="grid grid-cols-1 min-[500px]:grid-cols-2 gap-2">
         {paginatedProducts.map((p) => {
           const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
           const expiry = getExpiryMeta(p.expiryDate);
@@ -195,81 +197,83 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                   onInspectProduct(p);
                 }
               }}
-              className={`p-3.5 rounded-2xl salon-tahoe-grid-card space-y-2.5 cursor-pointer text-left ${
+              className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left ${
                 isSelected ? 'ring-1 ring-slate-900/20 dark:ring-white/28' : ''
               }`}
             >
-              <div className="flex items-start gap-2.5">
-                <div onClick={(e) => e.stopPropagation()} className="pt-0.5 shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => onToggleSelect(p._id)}
-                    aria-label={`Select ${p.name}`}
-                    className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                      {p.name}
-                    </h4>
-                    <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold border shrink-0 ${st.badgeCls}`}>
-                      {st.label}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug tabular-nums">
-                    {p.sku}
-                    {p.brand ? ` · ${p.brand}` : ''}
-                    {p.volume ? ` · ${p.volume}` : ''}
-                    {` · ${p.category === 'Retail' ? 'Retail' : 'Backbar'}`}
-                  </div>
-                </div>
-              </div>
-
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] tabular-nums">
-                  <span className={`font-semibold ${st.textCls}`}>
-                    {p.stockLevel} {p.unitOfMeasure || 'pcs'}
-                    <span className="text-slate-400 dark:text-zinc-500 font-normal">
-                      {' '}
-                      / Par {st.par} (Min {p.lowStockThreshold})
-                    </span>
-                  </span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {p.category === 'Retail' ? formatInr(p.price) : `Cost ${formatInr(p.costPrice)}`}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${st.barCls}`}
-                    style={{ width: `${st.fillPct}%` }}
-                  />
-                </div>
-                {(onOrder > 0 || (expiry && expiry.status !== 'ok')) && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    {onOrder > 0 && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10 tabular-nums">
-                        +{onOrder} on order
-                      </span>
-                    )}
-                    {expiry && expiry.status !== 'ok' && (
-                      <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}>
-                        <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                        <span>{expiry.label}</span>
-                      </span>
-                    )}
+                <div className="flex items-start gap-2">
+                  <div onClick={(e) => e.stopPropagation()} className="pt-0.5 shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => onToggleSelect(p._id)}
+                      aria-label={`Select ${p.name}`}
+                      className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
+                    />
                   </div>
-                )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <h4 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                        {p.name}
+                      </h4>
+                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${st.badgeCls}`}>
+                        {st.label}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug tabular-nums">
+                      {p.sku}
+                      {p.brand ? ` · ${p.brand}` : ''}
+                      {p.volume ? ` · ${p.volume}` : ''}
+                      {` · ${p.category === 'Retail' ? 'Retail' : 'Backbar'}`}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] tabular-nums">
+                    <span className={`font-semibold ${st.textCls}`}>
+                      {p.stockLevel} {p.unitOfMeasure || 'pcs'}
+                      <span className="text-slate-400 dark:text-zinc-500 font-normal">
+                        {' '}
+                        / Par {st.par} (Min {p.lowStockThreshold})
+                      </span>
+                    </span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {p.category === 'Retail' ? formatInr(p.price) : `Cost ${formatInr(p.costPrice)}`}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${st.barCls}`}
+                      style={{ width: `${st.fillPct}%` }}
+                    />
+                  </div>
+                  {(onOrder > 0 || (expiry && expiry.status !== 'ok')) && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      {onOrder > 0 && (
+                        <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10 tabular-nums">
+                          +{onOrder} on order
+                        </span>
+                      )}
+                      {expiry && expiry.status !== 'ok' && (
+                        <span className={`inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}>
+                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                          <span>{expiry.label}</span>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
               >
-                <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words min-w-0">
                   {p.category === 'Retail' && p.costPrice > 0
-                    ? `Cost ${formatInr(p.costPrice)} · ${Math.max(0, Math.round(((p.price - p.costPrice) / Math.max(1, p.price)) * 100))}% margin`
+                    ? `Cost ${formatInr(p.costPrice)} · ${Math.max(0, Math.round(((p.price - p.costPrice) / Math.max(1, p.price)) * 100))}%`
                     : p.supplierName || p.subCategory || 'General'}
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
@@ -277,7 +281,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                     type="button"
                     onClick={() => onAdjustStock(p)}
                     aria-label={`Adjust stock for ${p.name}`}
-                    className="tahoe-touch-target h-7 px-2.5 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                    className="tahoe-touch-target h-7 px-2 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>Adjust</span>
@@ -295,6 +299,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* ── DESKTOP TABLE VIEW (md+) ── */}
@@ -541,7 +546,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
         /* ── DESKTOP GRID VIEW (md+) ── */
         <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
           <SalonZoomCanvas modeKey="inventory-catalog-grid">
-            <div className="grid gap-3 pb-1 grid-cols-1 @[540px]:grid-cols-2 @[840px]:grid-cols-3 @[1140px]:grid-cols-4">
+            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-1`}>
               {paginatedProducts.map((p) => {
                 const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
                 const expiry = getExpiryMeta(p.expiryDate);
@@ -565,16 +570,16 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                         onInspectProduct(p);
                       }
                     }}
-                    className={`h-full p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 dark:focus-visible:ring-white/25 ${
+                    className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 dark:focus-visible:ring-white/25 ${
                       isActive || isChecked
                         ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
                         : ''
                     } ${highlightedProductId === p._id ? 'salon-atlas-target-ring' : ''}`}
                   >
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1.5">
                         <div
-                          className="flex items-center gap-2 min-w-0"
+                          className="flex items-center gap-1.5 min-w-0"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <input
@@ -589,16 +594,16 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                           </span>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${st.badgeCls}`}
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${st.badgeCls}`}
                         >
                           {st.label}
                         </span>
                       </div>
 
-                      <h4 className="text-[13px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                      <h4 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                         {p.name}
                       </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                      <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                         {[
                           p.category === 'Retail' ? 'Retail' : 'Backbar',
                           p.brand,
@@ -608,12 +613,12 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                           .join(' · ')}
                       </p>
 
-                      <div className="flex items-baseline justify-between gap-2 pt-1 tabular-nums">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                      <div className="flex items-baseline justify-between gap-1.5 pt-0.5 tabular-nums">
+                        <span className="text-[13px] font-bold text-slate-900 dark:text-white">
                           {p.category === 'Retail' ? formatInr(p.price) : `Cost ${formatInr(p.costPrice)}`}
                         </span>
                         {p.category === 'Retail' && (
-                          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                          <span className="text-[10px] text-slate-500 dark:text-zinc-400">
                             Cost {formatInr(p.costPrice)}
                             {marginPct !== null ? ` · ${marginPct}%` : ''}
                           </span>
@@ -623,13 +628,13 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       {(onOrder > 0 || (expiry && expiry.status !== 'ok')) && (
                         <div className="flex flex-wrap items-center gap-1 pt-0.5">
                           {onOrder > 0 && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10 tabular-nums">
+                            <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10 tabular-nums">
                               +{onOrder} on order
                             </span>
                           )}
                           {expiry && expiry.status !== 'ok' && (
                             <span
-                              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}
+                              className={`inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}
                             >
                               <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
                               <span>{expiry.label}</span>
@@ -639,7 +644,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       )}
                     </div>
 
-                    <div className="mt-auto pt-2 border-t border-slate-100 dark:border-white/[0.08] space-y-2">
+                    <div className="mt-auto pt-1.5 border-t border-slate-100 dark:border-white/[0.08] space-y-1.5">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px] tabular-nums">
                           <span className={`font-semibold ${st.textCls}`}>

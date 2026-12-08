@@ -14,6 +14,9 @@ import {
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -231,14 +234,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     hasKpiRow: showKpiWidgets,
     extraTopOffset: 54,
     tableRowHeight: 60,
-    gridCardHeight: 164,
-    mobileCardHeight: 134,
-    maxGridCols: 3,
+    gridCardHeight: 136,
+    mobileCardHeight: 110,
+    maxGridCols: 4,
     containerRef: expensesCanvasRef,
-    gridBreakpoints: [
-      { minWidth: 520, cols: 2 },
-      { minWidth: 860, cols: 3 },
-    ],
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
   });
 
   const handleCloseExpenseDrawer = () => {
@@ -1508,7 +1508,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         ) : viewMode === 'grid' ? (
           <div ref={expensesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="expenses-grid">
-            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
+            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
             {paginatedExpenses.map(expense => {
               const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
@@ -1519,19 +1519,19 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               return (
                 <div
                   key={`grid_exp_${expense._id}`}
-                  className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                        <div className="text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                           {expense.category}
                         </div>
                         <div className="font-bold text-xs text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug mt-0.5">
                           {expense.title}
                         </div>
                         {expense.invoiceRefNumber && (
-                          <div className="text-[10.5px] tabular-nums text-slate-400 mt-0.5">
+                          <div className="text-[10px] tabular-nums text-slate-400 mt-0.5">
                             Ref #{expense.invoiceRefNumber}
                           </div>
                         )}
@@ -1541,7 +1541,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         type="button"
                         onClick={() => handleToggleStatus(expense)}
                         title="Click to toggle Paid/Pending"
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer shrink-0 ${
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer shrink-0 ${
                           expense.status === 'paid'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                             : expense.status === 'pending'
@@ -1555,29 +1555,29 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </button>
                     </div>
 
-                    <div className="p-2 rounded-xl salon-tahoe-inset-well flex items-center justify-between gap-2 text-[11px]">
+                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well flex items-center justify-between gap-2 text-[10.5px]">
                       <div className="min-w-0">
-                        <span className="text-slate-400 text-[10px] block">Paid To</span>
+                        <span className="text-slate-400 text-[9.5px] block">Paid To</span>
                         <span className="font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug block">
                           {expense.paidTo || 'Internal Store'}
                         </span>
                       </div>
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${methodStyle.badge}`}>
+                      <span className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${methodStyle.badge}`}>
                         {methodStyle.label}
                       </span>
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-2">
+                  <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-1.5">
                     <div className="tabular-nums">
-                      <div className="text-[10.5px] text-slate-400">
+                      <div className="text-[10px] text-slate-400">
                         {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
                           day: '2-digit',
                           month: 'short',
                           year: 'numeric'
                         })}
                       </div>
-                      <div className="text-sm font-bold text-slate-950 dark:text-white">
+                      <div className="text-[13px] font-bold text-slate-950 dark:text-white">
                         ₹{expense.amount.toLocaleString('en-IN')}
                       </div>
                     </div>
@@ -1586,7 +1586,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(expense)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                        className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[10.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                       >
                         <Edit2 className="w-3 h-3 text-teal-600" />
                         <span>Edit</span>
@@ -1778,7 +1778,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </div>
 
           {/* Mobile Touch-Friendly Card View */}
-          <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
             {paginatedExpenses.map(expense => {
               const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
@@ -1789,67 +1789,69 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               return (
                 <div
                   key={`mob_exp_${expense._id}`}
-                  className="p-4 space-y-3 hover:bg-slate-50/50 dark:hover:bg-white/[0.04] transition"
+                  className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition"
                 >
-                  {/* Header: Title, Category Badge & Status */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="font-bold text-slate-900 dark:text-white text-xs whitespace-normal break-words leading-snug">
-                        {expense.title}
-                      </div>
-                      <div className="flex items-center flex-wrap gap-2 mt-1">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
-                        >
-                          <span>{expense.category}</span>
-                        </span>
-
-                        {expense.invoiceRefNumber && (
-                          <span className="text-[10px] tabular-nums text-slate-400">
-                            #{expense.invoiceRefNumber}
+                  <div className="space-y-1.5">
+                    {/* Header: Title, Category Badge & Status */}
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-900 dark:text-white text-xs whitespace-normal break-words leading-snug">
+                          {expense.title}
+                        </div>
+                        <div className="flex items-center flex-wrap gap-1.5 mt-0.5">
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
+                          >
+                            <span>{expense.category}</span>
                           </span>
-                        )}
+
+                          {expense.invoiceRefNumber && (
+                            <span className="text-[10px] tabular-nums text-slate-400">
+                              #{expense.invoiceRefNumber}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(expense)}
-                      className={`tahoe-touch-target inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold border transition cursor-pointer shrink-0 ${
-                        expense.status === 'paid'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                          : expense.status === 'pending'
-                          ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                          : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
-                      }`}
-                    >
-                      {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
-                      {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
-                      <span className="capitalize">{expense.status}</span>
-                    </button>
-                  </div>
-
-                  {/* Middle Info Row */}
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex items-center flex-wrap justify-between gap-2 text-[11px]">
-                    <div className="min-w-0">
-                      <span className="text-slate-400 text-[10px] block">Vendor / Recipient</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 break-words">
-                        {expense.paidTo || 'Internal Store'}
-                      </span>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <span className="text-slate-400 text-[10px] block">Payment Mode</span>
-                      <span
-                        className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-semibold ${methodStyle.badge}`}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(expense)}
+                        className={`tahoe-touch-target inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer shrink-0 ${
+                          expense.status === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
+                            : expense.status === 'pending'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
+                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
+                        }`}
                       >
-                        {methodStyle.label}
-                      </span>
+                        {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
+                        {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
+                        <span className="capitalize">{expense.status}</span>
+                      </button>
+                    </div>
+
+                    {/* Middle Info Row */}
+                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex items-center flex-wrap justify-between gap-2 text-[10.5px]">
+                      <div className="min-w-0">
+                        <span className="text-slate-400 text-[9.5px] block">Vendor / Recipient</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 break-words">
+                          {expense.paidTo || 'Internal Store'}
+                        </span>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="text-slate-400 text-[9.5px] block">Mode</span>
+                        <span
+                          className={`inline-block px-1.5 py-0.2 rounded text-[9.5px] font-semibold ${methodStyle.badge}`}
+                        >
+                          {methodStyle.label}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
                   {/* Footer Row: Date, Amount & Actions */}
-                  <div className="flex items-center flex-wrap justify-between gap-2 pt-0.5 text-xs">
+                  <div className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07] text-xs">
                     <div>
                       <div className="text-[10px] text-slate-400 tabular-nums">
                         {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
@@ -1858,16 +1860,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           year: 'numeric'
                         })}
                       </div>
-                      <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                      <div className="text-[13px] font-bold tabular-nums text-slate-900 dark:text-white">
                         ₹{expense.amount.toLocaleString('en-IN')}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(expense)}
-                        className="tahoe-touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                        className="tahoe-touch-target px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
                       >
                         <Edit2 className="w-3 h-3 text-teal-600" />
                         <span>Edit</span>
@@ -1876,7 +1878,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       <button
                         type="button"
                         onClick={(e) => handleDeleteExpense(expense, e)}
-                        className="tahoe-touch-target w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                        className="tahoe-touch-target w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                         title="Delete"
                         aria-label={`Delete expense ${expense.title}`}
                       >

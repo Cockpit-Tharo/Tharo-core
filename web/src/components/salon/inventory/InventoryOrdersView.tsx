@@ -105,7 +105,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
         ) : (
           <>
             {/* Mobile PO Cards */}
-            <div className="md:hidden space-y-2 pb-2">
+            <div className="md:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-2 pb-2">
               {paginatedOrders.map((po) => {
                 const statusMeta = getPoStatusMeta(po.status);
                 const orderedUnits = po.items.reduce((s, i) => s + Number(i.orderedQty || 0), 0);
@@ -115,52 +115,54 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                   <div
                     key={`mob_po_${po._id}`}
                     onClick={() => onInspectOrder(po)}
-                    className="p-3.5 rounded-2xl salon-tahoe-grid-card space-y-2 cursor-pointer"
+                    className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
-                          {po.poNumber}
+                    <div className="space-y-1">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                            {po.poNumber}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                            {po.supplierName}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
-                          {po.supplierName}
-                        </div>
+                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${statusMeta.cls}`}>
+                          {statusMeta.label}
+                        </span>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold border shrink-0 ${statusMeta.cls}`}>
-                        {statusMeta.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                      <span>
-                        {po.items.length} SKU{po.items.length === 1 ? '' : 's'} · {receivedUnits}/{orderedUnits} received
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {formatInr(po.totalAmount)}
-                      </span>
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                        <span>
+                          {po.items.length} SKU{po.items.length === 1 ? '' : 's'} · {receivedUnits}/{orderedUnits} rcvd
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {formatInr(po.totalAmount)}
+                        </span>
+                      </div>
                     </div>
                     <div
-                      className="pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                      className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                        ETA: {formatShortDate(po.expectedDeliveryDate)}
+                        ETA {formatShortDate(po.expectedDeliveryDate)}
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         {canReceive && (
                           <button
                             type="button"
                             onClick={() => onReceiveOrder(po)}
-                            className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            className="tahoe-touch-target h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <PackageCheck className="w-3 h-3" />
-                            <span>Receive GRN</span>
+                            <span>GRN</span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => onInspectOrder(po)}
                           aria-label={`Inspect ${po.poNumber}`}
-                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-white/12 text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target w-7 h-7 rounded-lg border border-slate-200 dark:border-white/12 text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
                         >
                           <ListChecks className="w-3.5 h-3.5" />
                         </button>

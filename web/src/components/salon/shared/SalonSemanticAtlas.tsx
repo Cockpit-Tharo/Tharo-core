@@ -19,6 +19,8 @@ export interface SalonAtlasItem {
   id: string;
   index: number;
   title: string;
+  titleClassName?: string;
+  titleTooltip?: string;
   subtitle?: string;
   metric?: string;
   statusLabel?: string;
@@ -644,9 +646,18 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                         }`}
                       >
                         <div className="space-y-0.5 min-w-0">
-                          <div className="text-[12px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-slate-950 dark:group-hover:text-white transition-colors truncate leading-snug">
-                            {item.title}
-                          </div>
+                          {item.titleClassName ? (
+                            <span
+                              title={item.titleTooltip}
+                              className={`text-[12px] font-semibold tracking-[-0.01em] leading-snug max-w-full truncate align-bottom ${item.titleClassName}`}
+                            >
+                              {item.title}
+                            </span>
+                          ) : (
+                            <div className="text-[12px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-slate-950 dark:group-hover:text-white transition-colors truncate leading-snug">
+                              {item.title}
+                            </div>
+                          )}
                           {item.subtitle && (
                             <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate leading-tight">
                               {item.subtitle}

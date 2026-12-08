@@ -734,7 +734,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     hasKpiRow: showKpiWidgets,
     extraTopOffset: 0,
     tableRowHeight: 56,
-    mobileCardHeight: 132,
+    mobileCardHeight: 96,
     containerRef: scheduleCanvasRef,
   });
   const handleCloseScheduleDrawer = () => {
@@ -2330,12 +2330,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         className={`px-3 py-2 rounded-xl border text-left shadow-2xs cursor-pointer transition ${getEventCardStyles(a.status)}`}
       >
         {/* Collapsed Compact Header (Minimum Important Info) */}
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <span className="font-bold text-[13px] text-slate-900 dark:text-white truncate min-w-0">
+        <div className="flex items-start justify-between gap-1.5 min-w-0">
+          <span className="font-bold text-[12.5px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug min-w-0">
             {a.clientName}
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-300">
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="text-[10.5px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-300">
               {formatTimeDisplay(a.scheduledTime)}
             </span>
             {isExpanded ? (
@@ -2346,12 +2346,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 mt-1 text-[11px] min-w-0">
-          <span className="text-slate-600 dark:text-slate-400 truncate min-w-0">
+        <div className="flex items-start justify-between gap-1.5 mt-1 text-[10.5px] min-w-0">
+          <span className="text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-snug min-w-0">
             {a.serviceName} · <span className="font-medium text-slate-700 dark:text-slate-300">{a.stylistName}</span>
           </span>
           <span
-            className={`px-1.5 py-0.2 rounded-md border text-[10.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(a.status)}`}
+            className={`px-1.5 py-0.2 rounded-md border text-[10px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(a.status)}`}
           >
             {a.status.replace('_', ' ')}
           </span>
@@ -5665,9 +5665,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
 
                 {/* Mobile Table Cards (Zero Horizontal Sliding) */}
-                <div className="md:hidden space-y-1.5">
+                <div className="md:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-1.5 items-start">
                   {filteredAppointments.length === 0 ? (
-                    <div className="p-8 text-center text-slate-400 text-xs">
+                    <div className="col-span-full p-8 text-center text-slate-400 text-xs">
                       No appointments match your criteria.
                     </div>
                   ) : (
@@ -5686,7 +5686,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             panelKey={activeSidePanel}
             onClose={closeAllPanels}
             ariaLabel="Schedule Inspector Panel"
-            surface={activeSidePanel === 'details' ? 'slate' : 'glass'}
+            surface="glass"
             size={
               activeSidePanel === 'booking' || activeSidePanel === 'complete'
                 ? 'wide'

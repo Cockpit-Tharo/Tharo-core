@@ -20,7 +20,11 @@ import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
-import { SalonViewMode } from '../shared/SalonToolbarPrimitives';
+import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
+  SalonViewMode,
+} from '../shared/SalonToolbarPrimitives';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
 
 export interface CouponFormState {
@@ -222,53 +226,53 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
             className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container"
           >
             <SalonZoomCanvas modeKey="loyalty-coupons-grid">
-              <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 p-3.5 sm:p-4">
+              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
                 {paginatedCoupons.map((c) => {
                   const badge = getCouponStatusBadge(c.lifecycleStatus);
                   const disc = renderDiscountSummary(c);
                   return (
                     <div
                       key={`coupon-grid-${c._id}`}
-                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                      className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${
                         highlightedId === `coupon-${c._id}` ? 'salon-atlas-target-ring' : ''
                       }`}
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-1.5">
                           <div className="min-w-0">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs tabular-nums tracking-wide">
-                              <Tag className="w-3 h-3 shrink-0" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-[11px] tabular-nums tracking-wide">
+                              <Tag className="w-2.5 h-2.5 shrink-0" />
                               <span>{c.code}</span>
                             </span>
                             {c.title && (
-                              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-1.5 break-words leading-snug">
+                              <p className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-200 mt-1 break-words leading-snug">
                                 {c.title}
                               </p>
                             )}
                           </div>
-                          <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0 ${badge.cls}`}>
+                          <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${badge.cls}`}>
                             {badge.label}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
+                        <div className="flex flex-wrap items-baseline justify-between gap-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
                           <div className="min-w-0">
-                            <div className="text-base font-extrabold text-slate-900 dark:text-zinc-200 tabular-nums">
+                            <div className="text-[14px] font-extrabold text-slate-900 dark:text-zinc-200 tabular-nums">
                               {disc.main}
                             </div>
                             {disc.sub && (
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums">
                                 {disc.sub}
                               </div>
                             )}
                           </div>
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-md bg-white dark:bg-[#22242c] border border-slate-200/70 dark:border-white/[0.12] shrink-0">
+                          <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded-md bg-white dark:bg-[#22242c] border border-slate-200/70 dark:border-white/[0.12] shrink-0">
                             {formatCouponScope(c.applicableTo)}
                           </span>
                         </div>
 
-                        <div className="space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span className="inline-flex items-center gap-1 shrink-0">
                               <Calendar className="w-3 h-3 shrink-0" />
                               Validity
@@ -277,10 +281,10 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                               {formatCouponValidityRange(c.validFrom, c.validUntil)}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span className="inline-flex items-center gap-1 shrink-0">
                               <Users className="w-3 h-3 shrink-0" />
-                              Frequency & Cap
+                              Freq & Cap
                             </span>
                             <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums text-right">
                               {formatCouponFrequency(c.perUserLimit)} · {c.usedCount || 0}
@@ -290,11 +294,11 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.09]">
+                      <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09]">
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}
-                          className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 flex-1 min-w-[96px] py-1.5 px-2.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:border-teal-500/50 transition cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 flex-1 min-w-[82px] py-1 px-2 rounded-lg bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 hover:border-teal-500/50 transition cursor-pointer"
                         >
                           {c.active ? <PauseCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                           <span>{c.active ? 'Pause' : 'Activate'}</span>
@@ -302,7 +306,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         <button
                           type="button"
                           onClick={() => onEditCoupon(c)}
-                          className="tahoe-touch-target relative min-h-[38px] sm:min-h-0 py-1.5 px-2.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 hover:border-slate-400 transition cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 py-1 px-2 rounded-lg bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold inline-flex items-center gap-1 hover:border-slate-400 transition cursor-pointer"
                         >
                           <Edit2 className="w-3 h-3" />
                           <span>Edit</span>
@@ -311,9 +315,9 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           type="button"
                           onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
                           aria-label={`Delete coupon ${c.code}`}
-                          className="tahoe-touch-target relative min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-xl bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg bg-white dark:bg-[#22242c] border border-slate-200/80 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       </div>
                     </div>
@@ -437,50 +441,52 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
             </div>
 
             {/* Mobile Card List */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
-              {paginatedCoupons.length === 0 ? (
-                <div className="py-10 text-center text-slate-400">
-                  <Tag className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
-                  <p className="font-semibold text-xs">No coupons match the selected filters</p>
-                </div>
-              ) : (
-                paginatedCoupons.map((c) => {
+            {paginatedCoupons.length === 0 ? (
+              <div className="md:hidden py-10 text-center text-slate-400">
+                <Tag className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
+                <p className="font-semibold text-xs">No coupons match the selected filters</p>
+              </div>
+            ) : (
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
+                {paginatedCoupons.map((c) => {
                   const badge = getCouponStatusBadge(c.lifecycleStatus);
                   const disc = renderDiscountSummary(c);
                   return (
-                    <div key={c._id} className="p-3.5 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs tabular-nums">
-                          <Tag className="w-3 h-3" />
-                          {c.code}
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-zinc-200 tabular-nums">{disc.main}</span>
-                        <span className="text-[11px] text-slate-500">{formatCouponScope(c.applicableTo)}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 tabular-nums space-y-0.5">
-                        <div>{formatCouponValidityRange(c.validFrom, c.validUntil)}</div>
-                        <div>
-                          {formatCouponFrequency(c.perUserLimit)} · {c.usedCount || 0}
-                          {c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used
+                    <div key={c._id} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-[11px] tabular-nums">
+                            <Tag className="w-2.5 h-2.5" />
+                            {c.code}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+                          <span className="text-[13px] font-bold text-slate-900 dark:text-zinc-200 tabular-nums">{disc.main}</span>
+                          <span className="text-[10.5px] text-slate-500">{formatCouponScope(c.applicableTo)}</span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 tabular-nums space-y-0.5">
+                          <div>{formatCouponValidityRange(c.validFrom, c.validUntil)}</div>
+                          <div>
+                            {formatCouponFrequency(c.perUserLimit)} · {c.usedCount || 0}
+                            {c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used
+                          </div>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}
-                          className="tahoe-touch-target relative flex-1 min-w-[100px] min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-[#22242c] text-xs font-semibold cursor-pointer"
+                          className="tahoe-touch-target relative flex-1 min-w-[82px] min-h-[36px] py-1.5 px-2.5 rounded-xl bg-slate-100 dark:bg-[#22242c] text-[11px] font-semibold cursor-pointer"
                         >
                           {c.active ? 'Pause' : 'Activate'}
                         </button>
                         <button
                           type="button"
                           onClick={() => onEditCoupon(c)}
-                          className="tahoe-touch-target relative min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#22242c] text-xs font-semibold cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#22242c] text-[11px] font-semibold cursor-pointer"
                         >
                           Edit
                         </button>
@@ -488,16 +494,16 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           type="button"
                           onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
                           aria-label={`Delete coupon ${c.code}`}
-                          className="tahoe-touch-target relative min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 dark:bg-[#22242c] text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[36px] min-w-[36px] p-1.5 rounded-xl bg-slate-100 dark:bg-[#22242c] text-rose-600 inline-flex items-center justify-center cursor-pointer"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -9,6 +9,7 @@
  */
 
 export const BLOCK_STACK_GAP_PX = 10;
+export const SALON_FORM_STACK_GAP_PX = 8;
 
 export interface InspectorBoundingElements {
   inspectorRoot: HTMLElement | null;
@@ -22,6 +23,7 @@ export interface ComputeInspectorBodyBudgetParams {
   bannerSelector: string;
   fallbackBudget?: number;
   stackGapPx?: number;
+  slackPx?: number;
 }
 
 /**
@@ -52,22 +54,59 @@ export function resolveInspectorBoundingElements(
 }
 
 /**
- * Computes the maximum scrollable-free vertical pixel budget available for form
- * blocks on a single page, measured from the inspector root's upper ceiling minus
- * actual header/footer/padding/banner chrome.
+ * Resolves the true settled inner form width even on Frame 0 while a docked
+ * `<motion.aside>` slides from `width: 0 -> 'auto'` by reading the fixed-width
+ * inner drawer card (`inspectorRoot.firstElementChild`) minus horizontal padding.
  */
-export function computeInspectorBodyBudget({
-  formEl,
-  viewportEl,
-  hostEl,
-  bannerSelector,
-  fallbackBudget = 440,
-  stackGapPx = BLOCK_STACK_GAP_PX,
-}: ComputeInspectorBodyBudgetParams): number {
-  if (typeof window === 'undefined' || !formEl || !viewportEl || !hostEl) {
-    return fallbackBudget;
+export function resolveInspectorInnerContentWidth(
+  formEl: HTMLElement | null,
+  viewportEl: HTMLElement | null,
+  fallbackWidth: number = 312
+): number {
+  if (typeof window === 'undefined' || !formEl) {
+    return fallbackWidth;
   }
 
+  let paddingX = 28;
+  if (viewportEl) {
+    const vpStyle = window.getComputedStyle(viewportEl);
+    const padL = parseFloat(vpStyle.paddingLeft);
+    const padR = parseFloat(vpStyle.paddingRight);
+    if (Number.isFinite(padL) && Number.isFinite(padR)) {
+      paddingX = padL + padR;
+    }
+  }
+
+  const { inspectorRoot } = resolveInspectorBoundingElements(formEl);
+  const innerCard =
+    inspectorRoot?.firstElementChild instanceof HTMLElement
+      ? inspectorRoot.firstElementChild
+      : null;
+
+  const cardW = innerCard ? Math.round(innerCard.offsetWidth || innerCard.getBoundingClientRect().width) : 0;
+  if (cardW >= 220) {
+    return Math.max(200, Math.floor(cardW - paddingX));
+  }
+
+  const vpW = viewportEl ? Math.round(viewportEl.getBoundingClientRect().width) : 0;
+  if (vpW >= 200) {
+    return Math.max(200, Math.floor(vpW - paddingX));
+  }
+
+  return fallbackWidth;
+}
+
+/**
+ * Resolves the enclosing inspector vertical ceiling in pixels independently of
+ * active-page content shrinkage.
+ */
+export function resolveInspectorCeilingHeight(
+  formEl: HTMLElement | null,
+  fallbackCeiling: number = 570
+): number {
+  if (typeof window === 'undefined' || !formEl) {
+    return fallbackCeiling;
+  }
   const { inspectorRoot, workspaceRoot } = resolveInspectorBoundingElements(formEl);
 
   let cssMax: number | null = null;
@@ -95,12 +134,33 @@ export function computeInspectorBodyBudget({
     parentCeiling = window.innerHeight - 152;
   }
 
-  const maxRootHeight =
-    cssMax !== null && parentCeiling !== null
-      ? Math.min(cssMax, parentCeiling)
-      : cssMax ?? parentCeiling ?? fallbackBudget + 130;
+  return cssMax !== null && parentCeiling !== null
+    ? Math.min(cssMax, parentCeiling)
+    : cssMax ?? parentCeiling ?? fallbackCeiling;
+}
 
-  let headerChrome = 60;
+/**
+ * Computes the maximum scrollable-free vertical pixel budget available for form
+ * blocks on a single page, measured from the inspector root's upper ceiling minus
+ * actual header/footer/padding/banner chrome.
+ */
+export function computeInspectorBodyBudget({
+  formEl,
+  viewportEl,
+  hostEl,
+  bannerSelector,
+  fallbackBudget = 440,
+  stackGapPx = BLOCK_STACK_GAP_PX,
+  slackPx = 8,
+}: ComputeInspectorBodyBudgetParams): number {
+  if (typeof window === 'undefined' || !formEl || !viewportEl || !hostEl) {
+    return fallbackBudget;
+  }
+
+  const { inspectorRoot } = resolveInspectorBoundingElements(formEl);
+  const maxRootHeight = resolveInspectorCeilingHeight(formEl, fallbackBudget + 130);
+
+  let headerChrome = 56;
   if (inspectorRoot) {
     const rootRect = inspectorRoot.getBoundingClientRect();
     const formRect = formEl.getBoundingClientRect();
@@ -111,20 +171,20 @@ export function computeInspectorBodyBudget({
   }
 
   const footerEl = formEl.querySelector<HTMLElement>('[data-paged-form-footer="true"]');
-  const footerChrome = footerEl && footerEl.offsetHeight > 0 ? footerEl.offsetHeight : 60;
+  const footerChrome = footerEl && footerEl.offsetHeight > 0 ? footerEl.offsetHeight : 56;
 
   const vpStyle = window.getComputedStyle(viewportEl);
   const padTop = parseFloat(vpStyle.paddingTop);
   const padBottom = parseFloat(vpStyle.paddingBottom);
   const paddingY =
-    (Number.isFinite(padTop) ? padTop : 16) + (Number.isFinite(padBottom) ? padBottom : 16);
+    (Number.isFinite(padTop) ? padTop : 12) + (Number.isFinite(padBottom) ? padBottom : 12);
 
   const bannerEl = hostEl.querySelector<HTMLElement>(bannerSelector);
   const bannerHeight = bannerEl ? bannerEl.offsetHeight + stackGapPx : 0;
 
-  // +6px subpixel slack prevents false page breaks when blocks fit tightly at integer rounding
+  // Subpixel slack prevents false page breaks when blocks fit tightly at integer rounding
   const rawBodyMax =
-    maxRootHeight - headerChrome - footerChrome - paddingY - bannerHeight + 6;
+    maxRootHeight - headerChrome - footerChrome - paddingY - bannerHeight + slackPx;
 
   return Math.max(180, Math.floor(rawBodyMax));
 }

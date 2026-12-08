@@ -141,7 +141,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
-  const [viewMode, setViewMode] = useState<'days' | 'months'>('days');
+  const [viewMode, setViewMode] = useState<'days' | 'months' | 'years'>('days');
   const [viewYear, setViewYear] = useState<number>(
     () => parsedValue?.year ?? todayParsed.year
   );
@@ -199,11 +199,19 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   const openPopover = useCallback(() => {
     if (disabled) return;
     const preferredTarget =
-      parsedValue && (!min || activeValue >= min) && (!max || activeValue <= max)
+      parsedValue &&
+      (!min || activeValue >= min) &&
+      (!max || activeValue <= max)
         ? parsedValue
-        : max && parsedValue && activeValue > max && maxParsed
+        : parsedValue && min && activeValue < min && minParsed
+        ? minParsed
+        : parsedValue && max && activeValue > max && maxParsed
         ? maxParsed
-        : minParsed ?? todayParsed;
+        : min && todayIso < min && minParsed
+        ? minParsed
+        : max && todayIso > max && maxParsed
+        ? maxParsed
+        : todayParsed;
     setIsDark(
       Boolean(
         triggerRef.current?.closest('.dark') ||
@@ -215,7 +223,18 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     setViewMode('days');
     updatePopoverPosition();
     setIsOpen(true);
-  }, [disabled, parsedValue, min, max, activeValue, minParsed, maxParsed, todayParsed, updatePopoverPosition]);
+  }, [
+    disabled,
+    parsedValue,
+    min,
+    max,
+    activeValue,
+    todayIso,
+    minParsed,
+    maxParsed,
+    todayParsed,
+    updatePopoverPosition,
+  ]);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -290,17 +309,21 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     [value, min, max, disableClosedDates, getDateStatus, onChange, onValueChange]
   );
 
+  const yearGridStart = Math.floor(viewYear / 12) * 12;
+
   const canGoPrev = useMemo(() => {
     if (!minParsed) return true;
+    if (viewMode === 'years') return yearGridStart > minParsed.year;
     if (viewMode === 'months') return viewYear > minParsed.year;
     return viewYear > minParsed.year || (viewYear === minParsed.year && viewMonth > minParsed.month);
-  }, [minParsed, viewMode, viewYear, viewMonth]);
+  }, [minParsed, viewMode, viewYear, viewMonth, yearGridStart]);
 
   const canGoNext = useMemo(() => {
     if (!maxParsed) return true;
+    if (viewMode === 'years') return yearGridStart + 11 < maxParsed.year;
     if (viewMode === 'months') return viewYear < maxParsed.year;
     return viewYear < maxParsed.year || (viewYear === maxParsed.year && viewMonth < maxParsed.month);
-  }, [maxParsed, viewMode, viewYear, viewMonth]);
+  }, [maxParsed, viewMode, viewYear, viewMonth, yearGridStart]);
 
   const isTodayDisabled =
     Boolean(min && todayIso < min) ||
@@ -308,6 +331,10 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     Boolean(disableClosedDates && getDateStatus?.(todayIso)?.isClosed);
 
   const shiftMonth = (delta: number) => {
+    if (viewMode === 'years') {
+      setViewYear((y) => y + delta * 12);
+      return;
+    }
     if (viewMode === 'months') {
       setViewYear((y) => y + delta);
       return;
@@ -345,6 +372,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
       name={name}
       type="button"
       data-salon-select="true"
+      data-date-picker-trigger="true"
       disabled={disabled}
       title={title || (isEmpty ? undefined : displayText)}
       aria-label={ariaLabel || 'Choose date'}
@@ -395,18 +423,25 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
           <div className="flex items-center justify-between gap-2 pb-2.5">
             <button
               type="button"
-              onClick={() => setViewMode((m) => (m === 'days' ? 'months' : 'days'))}
+              data-calendar-mode-toggle="true"
+              onClick={() =>
+                setViewMode((m) =>
+                  m === 'days' ? 'months' : m === 'months' ? 'years' : 'days'
+                )
+              }
               className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-xl text-[13.5px] font-semibold text-slate-900 dark:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
             >
               <span>
                 {viewMode === 'days'
                   ? `${MONTH_NAMES[viewMonth]} ${viewYear}`
-                  : `${viewYear}`}
+                  : viewMode === 'months'
+                  ? `${viewYear}`
+                  : `${yearGridStart}–${yearGridStart + 11}`}
               </span>
-              {viewMode === 'days' ? (
-                <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 stroke-[2.2]" />
-              ) : (
+              {viewMode === 'years' ? (
                 <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 stroke-[2.2]" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 stroke-[2.2]" />
               )}
             </button>
 
@@ -415,7 +450,13 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                 type="button"
                 disabled={!canGoPrev}
                 onClick={() => shiftMonth(-1)}
-                aria-label={viewMode === 'days' ? 'Previous month' : 'Previous year'}
+                aria-label={
+                  viewMode === 'days'
+                    ? 'Previous month'
+                    : viewMode === 'months'
+                    ? 'Previous year'
+                    : 'Previous 12 years'
+                }
                 className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
@@ -424,7 +465,13 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                 type="button"
                 disabled={!canGoNext}
                 onClick={() => shiftMonth(1)}
-                aria-label={viewMode === 'days' ? 'Next month' : 'Next year'}
+                aria-label={
+                  viewMode === 'days'
+                    ? 'Next month'
+                    : viewMode === 'months'
+                    ? 'Next year'
+                    : 'Next 12 years'
+                }
                 className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4 stroke-[2.2]" />
@@ -432,7 +479,36 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
             </div>
           </div>
 
-          {viewMode === 'months' ? (
+          {viewMode === 'years' ? (
+            <div className="grid grid-cols-3 gap-1.5 py-1">
+              {Array.from({ length: 12 }, (_, idx) => yearGridStart + idx).map((yr) => {
+                const isSelectedYear = yr === viewYear;
+                const isYearDisabled =
+                  Boolean(minParsed && yr < minParsed.year) ||
+                  Boolean(maxParsed && yr > maxParsed.year);
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    disabled={isYearDisabled}
+                    onClick={() => {
+                      setViewYear(yr);
+                      setViewMode('months');
+                    }}
+                    className={`h-9 rounded-xl text-[13px] font-medium tabular-nums transition ${
+                      isYearDisabled
+                        ? 'text-slate-300 dark:text-white/25 cursor-not-allowed'
+                        : isSelectedYear
+                        ? 'bg-[#0f766e] dark:bg-teal-500 text-white font-semibold shadow-2xs cursor-pointer'
+                        : 'text-slate-800 dark:text-white/90 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
+                    }`}
+                  >
+                    {yr}
+                  </button>
+                );
+              })}
+            </div>
+          ) : viewMode === 'months' ? (
             <div className="grid grid-cols-3 gap-1.5 py-1">
               {SHORT_MONTHS.map((mLabel, mIdx) => {
                 const isCurrentMonth =
@@ -577,7 +653,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
       <div className="relative w-full">
         <input
           tabIndex={-1}
-          aria-hidden="true"
+          data-salon-proxy-input="true"
+          data-field-label={ariaLabel}
           required
           value={activeValue}
           onChange={() => {}}

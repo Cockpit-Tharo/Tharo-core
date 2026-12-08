@@ -443,8 +443,8 @@ select:focus-visible,
 /* Adaptive Liquid Glass functional layer (macOS 26 Tahoe Clear/Regular Popovers) */
 .salon-liquid-glass {
   background-color: rgba(255, 255, 255, 0.91);
-  backdrop-filter: blur(40px) saturate(180%);
   -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
   transform: translateZ(0);
   border: 1px solid rgba(255, 255, 255, 0.82);
   box-shadow:
@@ -457,8 +457,8 @@ select:focus-visible,
 
 .dark .salon-liquid-glass {
   background-color: rgba(28, 28, 34, 0.89);
-  backdrop-filter: blur(40px) saturate(180%);
   -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
   transform: translateZ(0);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
@@ -472,8 +472,8 @@ select:focus-visible,
 /* macOS 26 Tahoe / Golden Gate Optical Liquid Glass Mobile Floating Dock */
 .tahoe-golden-gate-dock {
   background-color: rgba(248, 250, 252, 0.93);
-  backdrop-filter: blur(40px) saturate(165%);
   -webkit-backdrop-filter: blur(40px) saturate(165%);
+  backdrop-filter: blur(40px) saturate(165%);
   transform: translateZ(0);
   border: 1px solid rgba(226, 232, 240, 0.9);
   box-shadow:
@@ -486,8 +486,8 @@ select:focus-visible,
 
 .dark .tahoe-golden-gate-dock {
   background-color: rgba(14, 15, 20, 0.93);
-  backdrop-filter: blur(40px) saturate(165%);
   -webkit-backdrop-filter: blur(40px) saturate(165%);
+  backdrop-filter: blur(40px) saturate(165%);
   transform: translateZ(0);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
@@ -501,8 +501,8 @@ select:focus-visible,
 /* macOS 26 Tahoe Layer-4 Optical Liquid Glass Segmented Control */
 .salon-tahoe-track {
   background-color: rgba(15, 23, 42, 0.06);
-  backdrop-filter: blur(16px) saturate(150%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
   border: none;
   box-shadow:
     inset 0 0 0 1px rgba(15, 23, 42, 0.055),
@@ -511,8 +511,8 @@ select:focus-visible,
 
 .dark .salon-tahoe-track {
   background-color: rgba(255, 255, 255, 0.075);
-  backdrop-filter: blur(16px) saturate(150%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
   border: none;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.11),
@@ -712,40 +712,65 @@ select:focus-visible,
 }
 
 /* Prevent Chromium nested backdrop-filter cancellation inside frosted glass containers */
-:is(.salon-tahoe-header, .salon-tahoe-drawer-glass, .salon-tahoe-toolbar)
+:is(.salon-tahoe-header, .salon-tahoe-drawer-glass, .salon-tahoe-drawer-glass-floating, .salon-tahoe-toolbar)
   :is(.salon-tahoe-track, .salon-tahoe-search-well, .salon-tahoe-search-trigger) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-/* Layer 1: macOS 26 Tahoe Liquid Glass Drawers (Filter Drawers & Add/Edit Form Drawers ONLY) */
+/* Layer 1: macOS 26 Tahoe Regular Liquid Glass Drawers — Docked beside workspace canvas */
 .salon-tahoe-drawer-glass {
-  background-color: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(28px) saturate(170%);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  background-color: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(32px) saturate(180%);
   border: 1px solid rgba(15, 23, 42, 0.085);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.78),
     0 2px 6px rgba(15, 23, 42, 0.045),
     0 18px 42px -14px rgba(15, 23, 42, 0.14);
 }
 
 .dark .salon-tahoe-drawer-glass {
-  background-color: rgba(21, 22, 29, 0.78);
-  backdrop-filter: blur(28px) saturate(170%);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.115);
+  background-color: rgba(20, 21, 27, 0.88);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.07),
-    0 4px 12px rgba(0, 0, 0, 0.36),
-    0 20px 48px -12px rgba(0, 0, 0, 0.64);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.08),
+    0 4px 12px rgba(0, 0, 0, 0.38),
+    0 20px 48px -12px rgba(0, 0, 0, 0.66);
+}
+
+/* Layer 1: macOS 26 Tahoe Regular Liquid Glass — Floating Overlays & Mobile Sheets over dense tables/cards */
+.salon-tahoe-drawer-glass-floating {
+  background-color: rgba(252, 253, 255, 0.93);
+  -webkit-backdrop-filter: blur(40px) saturate(185%) brightness(1.02);
+  backdrop-filter: blur(40px) saturate(185%) brightness(1.02);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.82),
+    0 2px 10px rgba(15, 23, 42, 0.06),
+    0 18px 46px -8px rgba(15, 23, 42, 0.18);
+}
+
+.dark .salon-tahoe-drawer-glass-floating {
+  background-color: rgba(22, 23, 30, 0.92);
+  -webkit-backdrop-filter: blur(40px) saturate(185%);
+  backdrop-filter: blur(40px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.09),
+    0 4px 14px rgba(0, 0, 0, 0.44),
+    0 22px 54px -10px rgba(0, 0, 0, 0.72);
 }
 
 /* Layer 1: Header Frosted Control Pill (Date Stepper, Widgets Toggle) */
 .salon-tahoe-control-pill {
-  background-color: rgba(255, 255, 255, 0.76);
+  background-color: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(15, 23, 42, 0.085);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
@@ -754,53 +779,53 @@ select:focus-visible,
 }
 
 .salon-tahoe-control-pill:hover {
-  background-color: rgba(255, 255, 255, 0.94);
+  background-color: rgba(255, 255, 255, 0.96);
   border-color: rgba(15, 23, 42, 0.14);
 }
 
 .dark .salon-tahoe-control-pill {
-  background-color: rgba(255, 255, 255, 0.065);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  background-color: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
     0 2px 8px -2px rgba(0, 0, 0, 0.42);
 }
 
 .dark .salon-tahoe-control-pill:hover {
-  background-color: rgba(255, 255, 255, 0.11);
+  background-color: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.18);
 }
 
-/* Layer 1: Primary Feature Toolbar Deck (Real Frosted Liquid Glass) */
+/* Layer 1: Primary Feature Toolbar Deck (Regular Frosted Liquid Glass) */
 .salon-tahoe-toolbar {
-  background-color: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(15, 23, 42, 0.075);
+  background-color: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
     0 1px 2px rgba(15, 23, 42, 0.04),
     0 8px 22px -12px rgba(15, 23, 42, 0.09);
 }
 
 .dark .salon-tahoe-toolbar {
-  background-color: rgba(22, 23, 29, 0.78);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.095);
+  background-color: rgba(22, 23, 29, 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.3),
-    0 12px 28px -12px rgba(0, 0, 0, 0.56);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.07),
+    0 2px 6px rgba(0, 0, 0, 0.32),
+    0 12px 28px -12px rgba(0, 0, 0, 0.58);
 }
 
 /* Layer 2: Table / Schedule Matrix / POS Main Panel Shell (Colourless Tahoe Glass) */
 .salon-tahoe-table-shell {
-  background-color: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(18px) saturate(150%);
+  background-color: rgba(255, 255, 255, 0.88);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
   border: 1px solid rgba(15, 23, 42, 0.08);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
@@ -810,9 +835,9 @@ select:focus-visible,
 }
 
 .dark .salon-tahoe-table-shell {
-  background-color: rgba(21, 22, 28, 0.82);
-  backdrop-filter: blur(18px) saturate(150%);
+  background-color: rgba(21, 22, 28, 0.86);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
@@ -960,6 +985,7 @@ select:focus-visible,
 
   .salon-tahoe-header,
   .salon-tahoe-drawer-glass,
+  .salon-tahoe-drawer-glass-floating,
   .salon-tahoe-toolbar,
   .salon-tahoe-table-shell,
   .salon-tahoe-atlas-stack {
@@ -973,6 +999,7 @@ select:focus-visible,
 
   .dark .salon-tahoe-header,
   .dark .salon-tahoe-drawer-glass,
+  .dark .salon-tahoe-drawer-glass-floating,
   .dark .salon-tahoe-toolbar,
   .dark .salon-tahoe-table-shell,
   .dark .salon-tahoe-atlas-stack {
@@ -1031,6 +1058,7 @@ select:focus-visible,
 
   .salon-tahoe-header,
   .salon-tahoe-drawer-glass,
+  .salon-tahoe-drawer-glass-floating,
   .salon-tahoe-toolbar,
   .salon-tahoe-table-shell,
   .salon-tahoe-atlas-stack,
@@ -1052,6 +1080,7 @@ select:focus-visible,
 
   .dark .salon-tahoe-header,
   .dark .salon-tahoe-drawer-glass,
+  .dark .salon-tahoe-drawer-glass-floating,
   .dark .salon-tahoe-toolbar,
   .dark .salon-tahoe-table-shell,
   .dark .salon-tahoe-atlas-stack,
@@ -1118,6 +1147,7 @@ select:focus-visible,
   .salon-liquid-glass,
   .salon-tahoe-header,
   .salon-tahoe-drawer-glass,
+  .salon-tahoe-drawer-glass-floating,
   .salon-tahoe-toolbar,
   .salon-tahoe-table-shell,
   .salon-tahoe-atlas-stack,
@@ -1481,6 +1511,17 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
   [data-salon-grid-fold="true"] {
     gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 12px);
   }
+}
+
+/* Crisp Apple HIG invalid field highlight while SalonValidationPopover is anchored */
+[data-salon-invalid="true"] {
+  border-color: rgba(225, 29, 72, 0.75) !important;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.16) !important;
+}
+
+.dark [data-salon-invalid="true"] {
+  border-color: rgba(251, 113, 133, 0.8) !important;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.24) !important;
 }
 
 @media print {
