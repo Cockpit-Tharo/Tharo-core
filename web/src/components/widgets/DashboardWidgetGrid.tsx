@@ -16,6 +16,7 @@ interface MemoizedWidgetTileProps {
   widgetId: string;
   definition: WidgetDefinition;
   size: WidgetSize;
+  renderSize: WidgetSize;
   spanCls: string;
   data: Record<string, unknown>;
   handlers?: WidgetInteractionHandlers;
@@ -30,6 +31,7 @@ const MemoizedWidgetTile = memo<MemoizedWidgetTileProps>(({
   widgetId,
   definition,
   size,
+  renderSize,
   spanCls,
   data,
   handlers,
@@ -61,7 +63,7 @@ const MemoizedWidgetTile = memo<MemoizedWidgetTileProps>(({
       >
         <WidgetCardContent
           definition={definition}
-          size={size}
+          size={renderSize}
           data={data}
           handlers={handlers}
           isDarkMode={isDarkMode}
@@ -98,7 +100,23 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
 }) => {
   const [observedDark, setObservedDark] = useState(false);
   const gridContainerRef = useRef<HTMLDivElement>(null);
+  const [gridWidth, setGridWidth] = useState<number>(1024);
   const [stackPickerAnchor, setStackPickerAnchor] = useState<{ left: number; top: number } | null>(null);
+
+  useEffect(() => {
+    const el = gridContainerRef.current;
+    if (!el) return;
+    const syncW = () => {
+      if (el.clientWidth > 0) setGridWidth(el.clientWidth);
+    };
+    syncW();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncW);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const isPhoneTwoCol = gridWidth >= 340 && gridWidth < 540;
 
   useEffect(() => {
     const sync = () => setObservedDark(document.documentElement.classList.contains('dark'));
@@ -217,7 +235,10 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
           {renderUnits.map((unit) => {
             if (unit.type === 'stack') {
               const stackSize = unit.size || WIDGET_REGISTRY[unit.items[0]?.id]?.defaultSize || 'sm';
-              const spanCls = getWidgetSpanClass(stackSize);
+              const allSupportSm = unit.items.every((it) => WIDGET_REGISTRY[it.id]?.supportedSizes.includes('sm'));
+              const allSupportLg = unit.items.every((it) => WIDGET_REGISTRY[it.id]?.supportedSizes.includes('lg'));
+              const phoneMode: 'compact' | 'full' = allSupportSm && (stackSize === 'sm' || (stackSize === 'md' && allSupportLg)) ? 'compact' : 'full';
+              const spanCls = getWidgetSpanClass(stackSize, phoneMode);
               return (
                 <div key={unit.id} className={`${spanCls} relative`}>
                   <WidgetStackDeck
@@ -235,6 +256,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                     }
                     onRemoveFromStack={removeFromStack}
                     onOpenLibrary={handleOpenGallery}
+                    compactPhoneMode={isPhoneTwoCol && phoneMode === 'compact'}
                     isDarkMode={effectiveIsDark}
                   />
                 </div>
@@ -246,7 +268,18 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
             if (!definition) return null;
 
             const currentSize = item.size || definition.defaultSize;
-            const spanCls = getWidgetSpanClass(currentSize);
+            const supportsSm = definition.supportedSizes.includes('sm');
+            const supportsLg = definition.supportedSizes.includes('lg');
+            // On 2-column phones:
+            // - Widgets supporting 'lg' treat default/md as Phone Small (half-width, 2/row) and 'lg'/'xl' as Phone Large (full-width).
+            // - Widgets capping at 'md' (['sm','md']) treat 'sm' as Phone Small (half-width) and 'md' as Phone Large (full-width).
+            const phoneMode: 'compact' | 'full' =
+              supportsSm && (currentSize === 'sm' || (currentSize === 'md' && supportsLg))
+                ? 'compact'
+                : 'full';
+            const spanCls = getWidgetSpanClass(currentSize, phoneMode);
+            const renderSize: WidgetSize =
+              isPhoneTwoCol && phoneMode === 'compact' && currentSize === 'md' ? 'sm' : currentSize;
             const mergedData = mergedDataById[item.id] || EMPTY_WIDGET_DATA;
 
             return (
@@ -255,6 +288,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                 widgetId={item.id}
                 definition={definition}
                 size={currentSize}
+                renderSize={renderSize}
                 spanCls={spanCls}
                 data={mergedData}
                 handlers={handlers}

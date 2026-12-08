@@ -20,6 +20,7 @@ interface WidgetStackDeckProps {
   onAddToStack?: (widgetId: string) => void;
   onRemoveFromStack: (widgetId: string) => void;
   onOpenLibrary?: () => void;
+  compactPhoneMode?: boolean;
   isDarkMode?: boolean;
 }
 
@@ -61,6 +62,7 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
   onAddToStack,
   onRemoveFromStack,
   onOpenLibrary,
+  compactPhoneMode = false,
   isDarkMode = false
 }) => {
   void stackId;
@@ -118,6 +120,10 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
   if (!visibleItems.length || !currentItem || !definition) return null;
 
   const currentSize = currentItem.size || definition.defaultSize;
+  const renderSize: WidgetSize =
+    compactPhoneMode && currentSize === 'md' && definition.supportedSizes.includes('sm')
+      ? 'sm'
+      : currentSize;
 
   const handleNext = (e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -224,7 +230,7 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
               >
                 <WidgetCardContent
                   definition={definition}
-                  size={currentSize}
+                  size={renderSize}
                   data={mergedData}
                   handlers={handlers}
                   isDarkMode={isDarkMode}

@@ -108,12 +108,38 @@
 }
 
 :global(.dark) .bentoCharcoalSurface {
-  background-color: #16181c;
-  border-color: #2d3038;
+  background-color: #f5f6f3;
+  border-color: #e2e4df;
+  color: #141514;
 }
 
 :global(.dark) .bentoCharcoalSurface:hover {
-  border-color: #3f4450;
+  background-color: #ffffff;
+  border-color: #cfd3cc;
+}
+
+/* Full Mint Green Surface — Vibrant Tactile Card for Payroll & Staff Gaps */
+.bentoMintSurface {
+  background-color: #95f29b;
+  border: 1px solid rgba(20, 21, 20, 0.1);
+  box-shadow: 0 2px 10px -4px rgba(16, 185, 129, 0.22);
+  color: #141514;
+}
+
+.bentoMintSurface:hover {
+  background-color: #8ae990;
+  border-color: rgba(20, 21, 20, 0.18);
+  box-shadow: 0 6px 18px -6px rgba(16, 185, 129, 0.28);
+}
+
+:global(.dark) .bentoMintSurface {
+  background-color: #82e489;
+  border-color: rgba(20, 21, 20, 0.18);
+  color: #141514;
+}
+
+:global(.dark) .bentoMintSurface:hover {
+  background-color: #77dc7e;
 }
 
 /* Zero Corner Radial Gradients — Kept as No-Op Exports for Caller Compatibility */
@@ -159,13 +185,14 @@
 :global(.dark) .spotlightPurple,
 :global(.dark) .spotlightTeal,
 :global(.dark) .spotlightEmerald {
-  background-color: #1b1c1e;
-  border-color: #2f3135;
+  background-color: #f5f6f3;
+  border-color: #e2e4df;
+  color: #141514;
 }
 
-.spotlightSubTile {
-  background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+:global(.dark) .spotlightSubTile {
+  background-color: rgba(20, 21, 20, 0.05);
+  border: 1px solid rgba(20, 21, 20, 0.1);
 }
 
 /* ── Signature 4-Card Tactile Fintech Bento Hero Surfaces ── */
@@ -182,12 +209,14 @@
 }
 
 :global(.dark) .heroCharcoal {
-  background-color: #1b1c1e;
-  border-color: #2f3135;
+  background-color: #f5f6f3;
+  border-color: #e2e4df;
+  color: #141514;
 }
 
 :global(.dark) .heroCharcoal:hover {
-  border-color: #41444b;
+  background-color: #ffffff;
+  border-color: #cfd3cc;
 }
 
 .heroAlabaster {
@@ -245,6 +274,20 @@
 :global(.dark) .heroMintPanel {
   background-color: #82e489;
   border-color: rgba(20, 21, 20, 0.16);
+  color: #141514;
+}
+
+.heroCoralPanel {
+  background-color: #fee2e2;
+  border: 1px solid rgba(220, 38, 38, 0.2);
+  border-radius: 20px;
+  color: #141514;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+
+:global(.dark) .heroCoralPanel {
+  background-color: #fca5a5;
+  border-color: rgba(185, 28, 28, 0.28);
   color: #141514;
 }
 
@@ -548,6 +591,16 @@
 
   .bentoGaugeBox {
     width: min(var(--bento-gauge-size, 148px), 128px);
+  }
+}
+
+@container (max-width: 219px) {
+  .bentoRingBox {
+    width: min(var(--bento-ring-size, 88px), 66px);
+  }
+
+  .bentoGaugeBox {
+    width: min(var(--bento-gauge-size, 96px), 78px);
   }
 }
 

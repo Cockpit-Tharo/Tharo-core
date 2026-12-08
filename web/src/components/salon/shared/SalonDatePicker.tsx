@@ -24,6 +24,7 @@ export interface SalonDatePickerProps {
   max?: string;
   disabled?: boolean;
   required?: boolean;
+  allowClear?: boolean;
   showIcon?: boolean;
   leadingIcon?: React.ReactNode;
   align?: 'left' | 'center' | 'right';
@@ -118,6 +119,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   max,
   disabled = false,
   required = false,
+  allowClear = true,
   showIcon = true,
   leadingIcon,
   align = 'left',
@@ -197,8 +199,10 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   const openPopover = useCallback(() => {
     if (disabled) return;
     const preferredTarget =
-      parsedValue && (!min || activeValue >= min)
+      parsedValue && (!min || activeValue >= min) && (!max || activeValue <= max)
         ? parsedValue
+        : max && parsedValue && activeValue > max && maxParsed
+        ? maxParsed
         : minParsed ?? todayParsed;
     setIsDark(
       Boolean(
@@ -211,7 +215,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     setViewMode('days');
     updatePopoverPosition();
     setIsOpen(true);
-  }, [disabled, parsedValue, min, activeValue, minParsed, todayParsed, updatePopoverPosition]);
+  }, [disabled, parsedValue, min, max, activeValue, minParsed, maxParsed, todayParsed, updatePopoverPosition]);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -549,7 +553,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
             >
               Today
             </button>
-            {!required && activeValue ? (
+            {!required && allowClear && activeValue ? (
               <button
                 type="button"
                 onClick={() => selectDate('')}

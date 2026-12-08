@@ -1060,19 +1060,23 @@ const FocusedCapsuleBarChartInner: React.FC<{
           {/* Horizontal Reference Gridlines (50% & 100%) */}
           {!compact && (
             <div className="pointer-events-none absolute inset-x-0 top-0 bottom-5 z-0">
-              <div className="absolute inset-x-0 top-0 border-t border-dashed border-[#E6E8E4]/80 dark:border-white/[0.06]" />
-              <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#E6E8E4]/80 dark:border-white/[0.06]" />
-              <div className="absolute inset-x-0 bottom-0 border-t border-[#E6E8E4] dark:border-white/[0.09]" />
+              <div className={`absolute inset-x-0 top-0 border-t border-dashed ${isDarkMode ? 'border-white/[0.08]' : 'border-[#141514]/15'}`} />
+              <div className={`absolute inset-x-0 top-1/2 border-t border-dashed ${isDarkMode ? 'border-white/[0.08]' : 'border-[#141514]/15'}`} />
+              <div className={`absolute inset-x-0 bottom-0 border-t ${isDarkMode ? 'border-white/[0.12]' : 'border-[#141514]/65'}`} />
 
               {/* Exact Mathematical Benchmark Line (same unit as Y-axis, zero clamping!) */}
               {benchmarkBottomPct !== null && (
                 <div
                   style={{ bottom: `${benchmarkBottomPct}%` }}
-                  className="absolute inset-x-0 border-t border-dashed border-[#9CA3AF] dark:border-white/30 z-20"
+                  className={`absolute inset-x-0 border-t border-dashed z-20 ${isDarkMode ? 'border-white/30' : 'border-[#141514]/45'}`}
                 >
                   {benchmarkLabel && !benchmarkLabel.includes('undefined') && !benchmarkLabel.includes('NaN') && (
                     <span
-                      className="absolute -top-3 right-0 px-2 py-[1px] rounded-full text-[9px] font-semibold tabular-nums bg-[#FFFFFF] dark:bg-[#17181B] text-[#141514] dark:text-zinc-200 border border-[#D4D8D0] dark:border-[#3A3E47] shadow-2xs"
+                      className={`absolute -top-3 right-0 px-2 py-[1px] rounded-full text-[9px] font-semibold tabular-nums border shadow-2xs ${
+                        isDarkMode
+                          ? 'bg-[#25272B] text-zinc-100 border-white/15'
+                          : 'bg-[#FFFFFF] text-[#141514] border-[#141514]/70'
+                      }`}
                     >
                       {benchmarkLabel}
                     </span>
@@ -1109,8 +1113,10 @@ const FocusedCapsuleBarChartInner: React.FC<{
                     : isFocus
                     ? isDarkMode
                       ? 'bg-white/[0.05] ring-1 ring-white/15 cursor-pointer'
-                      : 'bg-[#F5F6F3] ring-1 ring-[#E2E4DF] cursor-pointer'
-                    : 'hover:bg-[#F5F6F3]/60 dark:hover:bg-white/[0.03] cursor-pointer'
+                      : 'bg-[#141514]/[0.04] ring-1 ring-[#141514]/55 cursor-pointer'
+                    : isDarkMode
+                    ? 'hover:bg-white/[0.03] cursor-pointer'
+                    : 'hover:bg-[#141514]/[0.03] cursor-pointer'
                 }`}
               >
                 {isFocus && !isAllZero && !isZeroBar && (
@@ -1127,7 +1133,7 @@ const FocusedCapsuleBarChartInner: React.FC<{
                   {isZeroBar ? (
                     <div
                       className={`w-[56%] max-w-[24px] h-[2px] rounded-full ${
-                        isDarkMode ? 'bg-white/15' : 'bg-[#D5D8D3]'
+                        isDarkMode ? 'bg-white/15' : 'bg-[#141514]/35'
                       }`}
                     />
                   ) : stacked && hasSec ? (
@@ -1139,7 +1145,7 @@ const FocusedCapsuleBarChartInner: React.FC<{
                             backgroundColor: pSolid,
                             transition: 'height 240ms ease-out, opacity 150ms ease-out'
                           }}
-                          className={`w-full rounded-[6px] ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
+                          className={`w-full rounded-[6px] ${!isDarkMode ? 'border border-[#141514]/45' : ''} ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
                         />
                       )}
                       {sH > 0 && (
@@ -1149,7 +1155,7 @@ const FocusedCapsuleBarChartInner: React.FC<{
                             backgroundColor: sSolid,
                             transition: 'height 240ms ease-out, opacity 150ms ease-out'
                           }}
-                          className={`w-full rounded-[6px] ${hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'}`}
+                          className={`w-full rounded-[6px] ${!isDarkMode ? 'border border-[#141514]/55' : ''} ${hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'}`}
                         />
                       )}
                     </div>
@@ -1163,7 +1169,7 @@ const FocusedCapsuleBarChartInner: React.FC<{
                         }}
                         className={`${
                           hasSec ? 'w-[42%] max-w-[16px]' : 'w-[56%] max-w-[24px]'
-                        } rounded-t-[7px] rounded-b-[3px] ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
+                        } rounded-t-[7px] rounded-b-[3px] ${!isDarkMode && pVal > 0 ? 'border border-[#141514]/50' : ''} ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
                       />
                       {hasSec && sH > 0 && (
                         <div
@@ -1172,7 +1178,7 @@ const FocusedCapsuleBarChartInner: React.FC<{
                             backgroundColor: sSolid,
                             transition: 'height 240ms ease-out, opacity 150ms ease-out'
                           }}
-                          className={`w-[42%] max-w-[16px] rounded-t-[7px] rounded-b-[3px] ${
+                          className={`w-[42%] max-w-[16px] rounded-t-[7px] rounded-b-[3px] ${!isDarkMode ? 'border border-[#141514]/55' : ''} ${
                             hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'
                           }`}
                         />
@@ -1183,7 +1189,9 @@ const FocusedCapsuleBarChartInner: React.FC<{
 
                 <span
                   className={`text-[9.5px] tabular-nums truncate max-w-full leading-none ${
-                    isFocus ? 'font-semibold text-[#141514] dark:text-white' : 'text-[#6B7280] dark:text-zinc-500'
+                    isFocus
+                      ? isDarkMode ? 'font-semibold text-white' : 'font-semibold text-[#141514]'
+                      : isDarkMode ? 'text-zinc-400' : 'text-[#6B7280]'
                   }`}
                 >
                   {d.label.slice(0, 5)}
@@ -1201,8 +1209,8 @@ const FocusedCapsuleBarChartInner: React.FC<{
           }`}
         >
           {hoveredIdx !== null && activeItem ? (
-            <span className="truncate tabular-nums text-slate-700 dark:text-zinc-200">
-              <strong className="text-slate-950 dark:text-white">{activeItem.label}</strong>
+            <span className={`truncate tabular-nums ${isDarkMode ? 'text-zinc-200' : 'text-slate-700'}`}>
+              <strong className={isDarkMode ? 'text-white' : 'text-slate-950'}>{activeItem.label}</strong>
               {' · '}
               {primaryLabel}: <strong>{activeItem.primaryText || activeItem.primary.toLocaleString('en-IN')}</strong>
               {hasSec && activeItem.secondary !== undefined && (
@@ -1214,7 +1222,7 @@ const FocusedCapsuleBarChartInner: React.FC<{
               )}
             </span>
           ) : (
-            <span className="truncate text-slate-600 dark:text-zinc-300">{insightText}</span>
+            <span className={`truncate ${isDarkMode ? 'text-zinc-200' : 'text-slate-600'}`}>{insightText}</span>
           )}
         </div>
       )}
@@ -1510,8 +1518,9 @@ const ProportionalPillTrackInner: React.FC<{
   segments: ProportionalSegment[];
   showLegendRows?: boolean;
   compact?: boolean;
+  legendColumns?: 1 | 2;
   isDarkMode?: boolean;
-}> = ({ segments, showLegendRows = true, compact = false, isDarkMode = false }) => {
+}> = ({ segments, showLegendRows = true, compact = false, legendColumns = 1, isDarkMode = false }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const rawTotal = useMemo(
     () => segments.reduce((s, seg) => s + Math.max(0, Number(seg.pct || 0)), 0),
@@ -1521,9 +1530,13 @@ const ProportionalPillTrackInner: React.FC<{
 
   return (
     <div className="space-y-2 w-full min-w-0 select-none" onMouseLeave={() => setHoveredIdx(null)}>
-      <div className={`w-full ${compact ? 'h-[9px]' : 'h-[11px]'} rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] p-[1.5px] flex gap-[3px]`}>
+      <div
+        className={`w-full ${compact ? 'h-[10px]' : 'h-[12px]'} rounded-full p-[1.5px] flex gap-[3px] ${
+          isDarkMode ? 'bg-white/[0.08]' : 'bg-[#141514]/[0.05] border border-[#141514]/45'
+        }`}
+      >
         {rawTotal <= 0 ? (
-          <div className="w-full h-full rounded-full bg-[#E2E5DE] dark:bg-white/[0.07]" />
+          <div className={`w-full h-full rounded-full ${isDarkMode ? 'bg-white/[0.07]' : 'bg-[#141514]/[0.12]'}`} />
         ) : (
           segments.map((seg, idx) => {
             const pctVal = Math.max(0, Number(seg.pct || 0));
@@ -1549,7 +1562,7 @@ const ProportionalPillTrackInner: React.FC<{
       </div>
 
       {showLegendRows && (
-        <div className="space-y-1.5">
+        <div className={legendColumns === 2 ? 'grid grid-cols-1 @[280px]:grid-cols-2 gap-x-3 gap-y-1' : 'space-y-1.5'}>
           {segments.map((seg, idx) => {
             const dotColor = resolveAdaptiveToneColor(seg.tone, isDarkMode);
             const isAct = hoveredIdx === idx;
@@ -1557,17 +1570,17 @@ const ProportionalPillTrackInner: React.FC<{
               <div
                 key={seg.label}
                 onMouseEnter={() => setHoveredIdx(idx)}
-                className={`flex items-center justify-between gap-2 text-[11px] rounded-lg px-1.5 -mx-1.5 py-0.5 transition-colors cursor-pointer ${
+                className={`flex items-center justify-between gap-2 text-[11px] rounded-lg px-1.5 -mx-1.5 py-0.5 transition-colors cursor-pointer min-w-0 ${
                   isAct ? (isDarkMode ? 'bg-white/[0.06]' : 'bg-[#F5F6F3]') : ''
                 }`}
               >
-                <span className="flex items-center gap-2 min-w-0">
+                <span className="flex items-center gap-1.5 min-w-0">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
-                  <span className="text-[#4B5563] dark:text-zinc-300 font-medium truncate">{seg.label}</span>
+                  <span className={`font-medium truncate ${isDarkMode ? 'text-zinc-300' : 'text-[#4B5563]'}`}>{seg.label}</span>
                 </span>
-                <span className="font-semibold tabular-nums text-[#141514] dark:text-white shrink-0">
+                <span className={`font-semibold tabular-nums shrink-0 ${isDarkMode ? 'text-white' : 'text-[#141514]'}`}>
                   {seg.valueLabel}
-                  <span className="text-[9.5px] font-normal text-[#6B7280] dark:text-zinc-500 ml-1">
+                  <span className={`text-[9.5px] font-normal ml-1 ${isDarkMode ? 'text-zinc-500' : 'text-[#6B7280]'}`}>
                     {Math.round(Number(seg.pct || 0))}%
                   </span>
                 </span>
@@ -1668,7 +1681,8 @@ export interface SpotlightChartPoint {
 const SpotlightInteractiveBarsInner: React.FC<{
   title: string;
   series: SpotlightChartPoint[];
-}> = ({ title, series }) => {
+  onLightSurface?: boolean;
+}> = ({ title, series, onLightSurface = false }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const { safe, maxVal } = useMemo(() => {
     const s = series.slice(0, 6);
@@ -1678,13 +1692,17 @@ const SpotlightInteractiveBarsInner: React.FC<{
 
   return (
     <div
-      className="w-full rounded-[14px] px-2.5 py-2 bg-white/[0.11] border border-white/20 space-y-1.5 select-none"
+      className={`w-full rounded-[14px] px-2.5 py-2 border space-y-1.5 select-none ${
+        onLightSurface
+          ? 'bg-[#141514]/[0.04] border-[#141514]/40'
+          : 'bg-white/[0.11] border-white/20'
+      }`}
       onMouseLeave={() => setHoveredIdx(null)}
     >
       <div className="flex items-center justify-between gap-2 text-[9.5px] min-h-[14px]">
-        <span className="text-white/75 truncate">{title}</span>
+        <span className={`truncate ${onLightSurface ? 'text-[#5A5E5A]' : 'text-white/75'}`}>{title}</span>
         {active && (
-          <span className="font-semibold tabular-nums text-white shrink-0 truncate max-w-[55%]">
+          <span className={`font-semibold tabular-nums shrink-0 truncate max-w-[55%] ${onLightSurface ? 'text-[#141514]' : 'text-white'}`}>
             {hoveredIdx !== null ? active.valueLabel : `${active.label}: ${active.valueLabel}`}
           </span>
         )}
@@ -1692,7 +1710,8 @@ const SpotlightInteractiveBarsInner: React.FC<{
 
       <div className="flex items-end justify-between gap-2 h-[48px] pt-1">
         {safe.map((pt, idx) => {
-          const hPct = Math.max(16, Math.round((pt.value / maxVal) * 100));
+          const isZero = pt.value <= 0;
+          const hPct = isZero ? 8 : Math.max(18, Math.round((pt.value / maxVal) * 100));
           const isHov = hoveredIdx === idx;
           return (
             <div
@@ -1707,11 +1726,31 @@ const SpotlightInteractiveBarsInner: React.FC<{
                     transition: 'height 240ms ease, opacity 140ms ease'
                   }}
                   className={`w-full max-w-[20px] rounded-full ${
-                    isHov ? 'bg-white shadow-xs' : 'bg-white/70 hover:bg-white/90'
+                    onLightSurface
+                      ? isZero
+                        ? 'bg-[#141514]/15'
+                        : isHov
+                        ? 'bg-[#141514] shadow-xs'
+                        : 'bg-[#141514]/75 hover:bg-[#141514]'
+                      : isZero
+                      ? 'bg-white/25'
+                      : isHov
+                      ? 'bg-white shadow-xs'
+                      : 'bg-white/70 hover:bg-white/90'
                   }`}
                 />
               </div>
-              <span className={`text-[8.5px] leading-none truncate max-w-full ${isHov ? 'text-white font-semibold' : 'text-white/70'}`}>
+              <span
+                className={`text-[8.5px] leading-none truncate max-w-full ${
+                  onLightSurface
+                    ? isHov
+                      ? 'text-[#141514] font-semibold'
+                      : 'text-[#5A5E5A]'
+                    : isHov
+                    ? 'text-white font-semibold'
+                    : 'text-white/70'
+                }`}
+              >
                 {pt.label}
               </span>
             </div>
@@ -1983,7 +2022,8 @@ export const MicroComplianceRing = memo(MicroComplianceRingInner);
  */
 const TactileHatchedFunnelInner: React.FC<{
   stages: FunnelStageDatum[];
-}> = ({ stages }) => {
+  invertedLight?: boolean;
+}> = ({ stages, invertedLight = false }) => {
   const uid = useId().replace(/:/g, '');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -2008,21 +2048,29 @@ const TactileHatchedFunnelInner: React.FC<{
       className="relative w-full h-full flex flex-col justify-end min-w-0 select-none"
       onMouseLeave={() => setHoveredIdx(null)}
     >
-      {activeStage && (
-        <div className="pointer-events-none absolute -top-2 right-0 z-20 px-2.5 py-[3px] rounded-full text-[10px] font-semibold tabular-nums bg-[#2C2E2C] text-white border border-white/15 whitespace-nowrap flex items-center gap-1.5">
-          <span>{activeStage.label}: {activeStage.count}</span>
-          <span className="opacity-35">·</span>
-          <span className="text-[#95F29B]">{activeStage.conversionPct}% conv</span>
-          {activeStage.dropOffPct > 0 && (
-            <>
-              <span className="opacity-35">·</span>
-              <span className="text-[#A799FF]">-{activeStage.dropOffPct}%</span>
-            </>
-          )}
-        </div>
-      )}
+      <div className="min-h-[22px] mb-1 flex items-center justify-end">
+        {activeStage && (
+          <div
+            className={`pointer-events-none px-2.5 py-[2px] rounded-full text-[10px] font-semibold tabular-nums whitespace-nowrap flex items-center gap-1.5 border ${
+              invertedLight
+                ? 'bg-[#141514] text-white border-[#141514]'
+                : 'bg-[#2C2E2C] text-white border-white/15'
+            }`}
+          >
+            <span>{activeStage.label}: {activeStage.count}</span>
+            <span className="opacity-35">·</span>
+            <span className="text-[#95F29B]">{activeStage.conversionPct}% conv</span>
+            {activeStage.dropOffPct > 0 && (
+              <>
+                <span className="opacity-35">·</span>
+                <span className="text-[#A799FF]">-{activeStage.dropOffPct}%</span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
 
-      <div className="grid grid-cols-5 gap-2 sm:gap-2.5 items-end flex-1 min-h-[146px] pt-2">
+      <div className="grid grid-cols-5 gap-2 sm:gap-2.5 items-end flex-1 min-h-[136px]">
         {safe.map((st, idx) => {
           const cnt = Number(st.count || 0);
           const ratio = allZero ? 0 : Math.max(0, Math.min(1, cnt / maxCount));
@@ -2045,16 +2093,22 @@ const TactileHatchedFunnelInner: React.FC<{
             >
               {/* Count + Rupee Value Above Column */}
               <div className="text-center min-w-0 leading-tight">
-                <div className="text-[11.5px] font-bold tabular-nums text-white truncate">
+                <div className={`text-[11.5px] font-bold tabular-nums truncate ${invertedLight ? 'text-[#141514]' : 'text-white'}`}>
                   {cnt}
                 </div>
-                <div className="text-[9px] tabular-nums text-white/55 truncate">
+                <div className={`text-[9px] tabular-nums truncate ${invertedLight ? 'text-[#141514]/60' : 'text-white/55'}`}>
                   {fmtCompactInr(Number(st.value || 0))}
                 </div>
               </div>
 
               {/* Full-Height 14px-Radius 45° Diagonal Hatched SVG Track */}
-              <div className="relative w-full flex-1 min-h-[96px] rounded-[14px] overflow-hidden border border-white/[0.1] bg-white/[0.02]">
+              <div
+                className={`relative w-full flex-1 min-h-[96px] rounded-[14px] overflow-hidden border ${
+                  invertedLight
+                    ? 'border-[1.4px] border-[#141514]/75 bg-transparent'
+                    : 'border-white/[0.1] bg-white/[0.02]'
+                }`}
+              >
                 <svg
                   aria-hidden="true"
                   className="absolute inset-0 w-full h-full pointer-events-none"
@@ -2073,7 +2127,7 @@ const TactileHatchedFunnelInner: React.FC<{
                         y1="0"
                         x2="0"
                         y2="6"
-                        stroke="rgba(255,255,255,0.14)"
+                        stroke={invertedLight ? 'rgba(20,21,20,0.28)' : 'rgba(255,255,255,0.14)'}
                         strokeWidth="1.2"
                       />
                     </pattern>
@@ -2085,11 +2139,13 @@ const TactileHatchedFunnelInner: React.FC<{
                 <div className="absolute inset-x-0 bottom-0 top-0 flex flex-col justify-end p-[2px]">
                   {cnt <= 0 ? (
                     <div
-                      className="w-full h-[10px] rounded-[10px] transition-all duration-200"
+                      className={`w-full h-[10px] rounded-[10px] transition-all duration-200 ${
+                        invertedLight ? 'border border-[#141514]/55' : ''
+                      }`}
                       style={{
                         backgroundColor: isEarlyStage
-                          ? 'rgba(167, 153, 255, 0.42)'
-                          : 'rgba(149, 242, 155, 0.36)'
+                          ? invertedLight ? 'rgba(167, 153, 255, 0.5)' : 'rgba(167, 153, 255, 0.42)'
+                          : invertedLight ? 'rgba(149, 242, 155, 0.55)' : 'rgba(149, 242, 155, 0.36)'
                       }}
                     />
                   ) : (
@@ -2098,7 +2154,9 @@ const TactileHatchedFunnelInner: React.FC<{
                         height: `${totalHeightPct}%`,
                         transition: 'height 260ms ease-out'
                       }}
-                      className="w-full flex flex-col justify-end rounded-[11px] overflow-hidden bg-[#95F29B]"
+                      className={`w-full flex flex-col justify-end rounded-[11px] overflow-hidden bg-[#95F29B] ${
+                        invertedLight ? 'border border-[#141514]/65' : ''
+                      }`}
                     >
                       {mintPct > 0 && (
                         <div
@@ -2120,7 +2178,9 @@ const TactileHatchedFunnelInner: React.FC<{
               {/* Stage Label */}
               <div
                 className={`text-center text-[9.5px] font-medium truncate transition-colors ${
-                  isHov ? 'text-[#95F29B]' : 'text-white/65'
+                  isHov
+                    ? invertedLight ? 'text-[#059669]' : 'text-[#95F29B]'
+                    : invertedLight ? 'text-[#141514]/65' : 'text-white/65'
                 }`}
               >
                 {st.label}
@@ -2546,6 +2606,208 @@ const TactileMiniSparklineInner: React.FC<{
 export const TactileMiniSparkline = memo(TactileMiniSparklineInner);
 
 /**
+ * 12D-bis. Tactile Interactive Period Line Chart (Hero Card #2 — Financial Slides)
+ * Smooth Bézier trend line with subtle area fill, interactive bucket hover,
+ * and clean 1:1 circular focus node (positive Emerald vs negative Crimson).
+ */
+export interface FinanceLinePoint {
+  label: string;
+  value: number;
+  secondaryValue?: number;
+}
+
+const TactileMiniLineChartInner: React.FC<{
+  points: FinanceLinePoint[];
+  isNegative?: boolean;
+}> = ({ points, isNegative = false }) => {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const { ref, w, h } = useContainerSize(420, 146);
+
+  const padL = 38;
+  const padR = 12;
+  const padT = 12;
+  const padB = 22;
+
+  const { pts, pathD, areaD, isEmpty, zeroY, defaultFocusIdx, yTicks } = useMemo(() => {
+    const safe = (points.length >= 2
+      ? points
+      : [
+          { label: '9 AM', value: 0 },
+          { label: '12 PM', value: 0 },
+          { label: '3 PM', value: 0 },
+          { label: '6 PM', value: 0 }
+        ]
+    ).slice(0, 8);
+
+    const vals = safe.map((p) => Number(p.value || 0));
+    const allZero = vals.every((v) => v === 0);
+    const rawMax = Math.max(...vals, 0);
+    const rawMin = Math.min(...vals, 0);
+    const niceTop = allZero ? 1000 : computeNiceAxisDomain(Math.max(rawMax, Math.abs(rawMin)), true).maxVal;
+    const mn = rawMin < 0 ? -niceTop : 0;
+    const mx = rawMax <= 0 && rawMin < 0 ? 0 : niceTop;
+    const sp = Math.max(mx - mn, 1);
+
+    const pW = Math.max(40, w - padL - padR);
+    const pH = Math.max(24, h - padT - padB);
+    const valToY = (v: number) =>
+      allZero ? padT + pH - 2 : padT + pH - ((v - mn) / sp) * pH;
+
+    const mapped = safe.map((p, idx) => ({
+      ...p,
+      x: padL + (idx / Math.max(safe.length - 1, 1)) * pW,
+      y: valToY(Number(p.value || 0))
+    }));
+
+    const d = allZero
+      ? `M ${padL} ${valToY(0)} L ${w - padR} ${valToY(0)}`
+      : buildSmoothBezier(mapped, { minY: padT, maxY: padT + pH });
+    const a =
+      !allZero && mapped.length >= 2
+        ? `${d} L ${mapped[mapped.length - 1].x} ${valToY(0)} L ${mapped[0].x} ${valToY(0)} Z`
+        : '';
+
+    let bestIdx = mapped.length - 1;
+    let bestMag = -1;
+    mapped.forEach((p, idx) => {
+      if (Math.abs(p.value) > bestMag) {
+        bestMag = Math.abs(p.value);
+        bestIdx = idx;
+      }
+    });
+
+    const tickVals = mn < 0 ? [mn, 0, mx] : [0, mx / 2, mx];
+    return {
+      pts: mapped,
+      pathD: d,
+      areaD: a,
+      isEmpty: allZero,
+      zeroY: valToY(0),
+      defaultFocusIdx: bestIdx,
+      yTicks: tickVals.map((v) => ({ val: v, y: valToY(v) }))
+    };
+  }, [points, w, h]);
+
+  const activeIdx =
+    hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < pts.length
+      ? hoveredIdx
+      : defaultFocusIdx;
+  const activePt = !isEmpty && activeIdx >= 0 ? pts[activeIdx] : null;
+  const lineStroke = isNegative ? '#991B1B' : '#141514';
+  const dotFill = isNegative ? '#DC2626' : '#059669';
+  const areaFill = isNegative ? 'rgba(220, 38, 38, 0.16)' : 'rgba(5, 150, 105, 0.18)';
+  const slotW = Math.max(18, (w - padL - padR) / Math.max(pts.length, 1));
+
+  return (
+    <div
+      className="relative w-full flex-1 min-h-[136px] flex flex-col justify-end select-none"
+      onMouseLeave={() => setHoveredIdx(null)}
+    >
+      {activePt && (
+        <div className="pointer-events-none absolute top-0 right-0 z-10 px-2.5 py-0.5 rounded-full bg-[#141514] text-white text-[10px] font-semibold tabular-nums whitespace-nowrap">
+          {activePt.label} · {fmtCompactInr(activePt.value)}
+        </div>
+      )}
+
+      <div ref={ref} className="w-full flex-1 min-h-[132px]">
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="w-full h-full block overflow-visible">
+          {yTicks.map((tk, i) => (
+            <g key={i}>
+              <line
+                x1={padL}
+                y1={tk.y}
+                x2={w - padR}
+                y2={tk.y}
+                stroke={tk.val === 0 ? 'rgba(20, 21, 20, 0.22)' : 'rgba(20, 21, 20, 0.09)'}
+                strokeDasharray={tk.val === 0 && isEmpty ? '4 4' : tk.val === 0 ? undefined : '3 3'}
+              />
+              <text
+                x={padL - 6}
+                y={tk.y + 3}
+                textAnchor="end"
+                fill="rgba(20, 21, 20, 0.58)"
+                fontSize="9"
+                fontWeight="500"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {fmtCompactInr(tk.val)}
+              </text>
+            </g>
+          ))}
+
+          {!isEmpty && areaD && <path d={areaD} fill={areaFill} className="pointer-events-none" />}
+
+          <path
+            d={pathD}
+            fill="none"
+            stroke={lineStroke}
+            strokeWidth={isEmpty ? 1.25 : 2.1}
+            strokeDasharray={isEmpty ? '4 4' : undefined}
+            strokeOpacity={isEmpty ? 0.35 : 0.94}
+            strokeLinecap="round"
+            className="pointer-events-none"
+          />
+
+          {!isEmpty && activePt && (
+            <g className="pointer-events-none">
+              <line
+                x1={activePt.x}
+                y1={activePt.y}
+                x2={activePt.x}
+                y2={zeroY}
+                stroke={lineStroke}
+                strokeWidth="1"
+                strokeOpacity="0.28"
+                strokeDasharray="2 2"
+              />
+              <circle
+                cx={activePt.x}
+                cy={activePt.y}
+                r="4.75"
+                fill={dotFill}
+                stroke="#FFFFFF"
+                strokeWidth="1.75"
+              />
+            </g>
+          )}
+
+          {pts.map((p, idx) => {
+            const isHov = idx === activeIdx;
+            return (
+              <g
+                key={`${p.label}-${idx}`}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                className="cursor-pointer"
+              >
+                <rect
+                  x={p.x - slotW / 2}
+                  y={0}
+                  width={slotW}
+                  height={h}
+                  fill="transparent"
+                />
+                <text
+                  x={p.x}
+                  y={h - 4}
+                  textAnchor="middle"
+                  fill={isHov ? '#141514' : 'rgba(20, 21, 20, 0.65)'}
+                  fontSize="9.5"
+                  fontWeight={isHov ? '700' : '500'}
+                >
+                  {p.label.slice(0, 6)}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+export const TactileMiniLineChart = memo(TactileMiniLineChartInner);
+
+/**
  * 12E. Zero-Baseline Horizontal Ranked Bar Chart (Stylist Chair Yield / Treatment Mix / Multi-Branch)
  */
 export interface HorizontalRankedItem {
@@ -2734,7 +2996,8 @@ const SegmentedCashSplitBarInner: React.FC<{
   emptyLabel?: string;
   showScaleTicks?: boolean;
   isDarkMode?: boolean;
-}> = ({ segments, emptyLabel = '₹0 pending — all clear', showScaleTicks = false, isDarkMode = false }) => {
+  onPastel?: boolean;
+}> = ({ segments, emptyLabel = '₹0 pending — all clear', showScaleTicks = false, isDarkMode = false, onPastel = false }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const total = useMemo(
     () => segments.reduce((sum, s) => sum + Math.max(0, Number(s.amount || 0)), 0),
@@ -2746,13 +3009,29 @@ const SegmentedCashSplitBarInner: React.FC<{
     return (
       <div className="space-y-1.5 select-none">
         <div
-          className={`w-full h-[10px] rounded-full border border-dashed flex items-center justify-center ${
-            isDarkMode ? 'border-white/15 bg-white/[0.03]' : 'border-[#D4D8D0] bg-[#F3F4F1]/70'
+          className={`relative overflow-hidden w-full h-[14px] rounded-full border flex items-center justify-center ${
+            onPastel
+              ? 'border-[1.4px] border-[#141514]/75 bg-transparent'
+              : isDarkMode
+              ? 'border-white/15 bg-white/[0.04]'
+              : 'border-[1.4px] border-[#141514]/60 bg-transparent'
           }`}
-        />
-        <div className="flex items-center justify-between text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+        >
+          {(onPastel || !isDarkMode) && (
+            <div className={`absolute inset-0 opacity-65 ${bentoStyles.hatchedBarOverlay}`} />
+          )}
+        </div>
+        <div
+          className={`flex items-center justify-between text-[10.5px] tabular-nums font-medium ${
+            onPastel
+              ? 'text-[#141514]/80'
+              : isDarkMode
+              ? 'text-zinc-400'
+              : 'text-[#6B7280]'
+          }`}
+        >
           <span>{emptyLabel}</span>
-          <span>0%</span>
+          <span className="font-semibold">0%</span>
         </div>
       </div>
     );
@@ -2760,7 +3039,15 @@ const SegmentedCashSplitBarInner: React.FC<{
 
   return (
     <div className="space-y-2 select-none" onMouseLeave={() => setHoveredId(null)}>
-      <div className="w-full h-[11px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] p-[1.5px] flex items-center gap-[2px] overflow-hidden">
+      <div
+        className={`w-full h-[12px] rounded-full p-[1.5px] flex items-center gap-[2px] overflow-hidden ${
+          onPastel
+            ? 'bg-[#141514]/[0.09] border border-[#141514]/45'
+            : isDarkMode
+            ? 'bg-white/[0.08]'
+            : 'bg-[#141514]/[0.05] border border-[#141514]/45'
+        }`}
+      >
         {segments
           .filter((s) => Number(s.amount || 0) > 0)
           .map((seg) => {
@@ -2789,7 +3076,7 @@ const SegmentedCashSplitBarInner: React.FC<{
       </div>
 
       {showScaleTicks && (
-        <div className="flex items-center justify-between text-[9px] tabular-nums text-[#9CA3AF] dark:text-zinc-500">
+        <div className={`flex items-center justify-between text-[9px] tabular-nums ${onPastel ? 'text-[#141514]/65' : isDarkMode ? 'text-zinc-500' : 'text-[#9CA3AF]'}`}>
           <span>₹0</span>
           <span>{formatAxisTick(total / 2, 'currency')}</span>
           <span>{formatAxisTick(total, 'currency')}</span>
@@ -2798,12 +3085,12 @@ const SegmentedCashSplitBarInner: React.FC<{
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px] tabular-nums">
         {activeSeg ? (
-          <div className="flex items-center gap-1.5 text-[#141514] dark:text-white font-medium">
+          <div className={`flex items-center gap-1.5 font-medium ${onPastel ? 'text-[#141514]' : isDarkMode ? 'text-white' : 'text-[#141514]'}`}>
             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: activeSeg.color }} />
             <span>{activeSeg.label}:</span>
             <strong>{activeSeg.amountLabel}</strong>
             {activeSeg.countLabel && (
-              <span className="text-[#6B7280] dark:text-zinc-400">({activeSeg.countLabel})</span>
+              <span className={onPastel ? 'text-[#141514]/70' : isDarkMode ? 'text-zinc-400' : 'text-[#6B7280]'}>({activeSeg.countLabel})</span>
             )}
           </div>
         ) : (
@@ -2811,11 +3098,11 @@ const SegmentedCashSplitBarInner: React.FC<{
             <div
               key={seg.id}
               onMouseEnter={() => setHoveredId(seg.id)}
-              className="inline-flex items-center gap-1.5 cursor-pointer text-[#4B5563] dark:text-zinc-300"
+              className={`inline-flex items-center gap-1.5 cursor-pointer ${onPastel ? 'text-[#141514]/80' : isDarkMode ? 'text-zinc-300' : 'text-[#4B5563]'}`}
             >
               <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
               <span>{seg.label}</span>
-              <strong className="text-[#141514] dark:text-white">{seg.amountLabel}</strong>
+              <strong className={onPastel ? 'text-[#141514]' : isDarkMode ? 'text-white' : 'text-[#141514]'}>{seg.amountLabel}</strong>
             </div>
           ))
         )}
@@ -3020,22 +3307,22 @@ const UrgencyRunwayChartInner: React.FC<{
   ];
 
   return (
-    <div className="grid grid-cols-3 gap-2 select-none">
+    <div className="grid grid-cols-3 gap-1 @[220px]:gap-2 select-none">
       {tiers.map((t) => {
         const pct = total > 0 ? Math.round((t.count / total) * 100) : 0;
         return (
           <div
             key={t.id}
-            className={`px-2.5 py-2 rounded-[12px] border flex flex-col gap-1.5 ${
+            className={`px-1.5 @[220px]:px-2.5 py-1.5 @[220px]:py-2 rounded-[10px] @[220px]:rounded-[12px] border flex flex-col gap-1 @[220px]:gap-1.5 min-w-0 ${
               isDarkMode
                 ? 'bg-white/[0.03] border-white/[0.08]'
                 : 'bg-[#F8F9F7] border-[#E6E8E4]'
             }`}
           >
-            <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-              <span className="text-[#6B7280] dark:text-zinc-400 font-medium">{t.label}</span>
+            <div className="flex items-center justify-between gap-0.5 text-[9px] @[220px]:text-[10px] tabular-nums min-w-0">
+              <span className="text-[#6B7280] dark:text-zinc-400 font-medium truncate">{t.label.replace(' days', 'd')}</span>
               <span
-                className="font-bold text-[12px]"
+                className="font-bold text-[11px] @[220px]:text-[12px] shrink-0"
                 style={{ color: t.count > 0 ? t.color : isDarkMode ? '#71717A' : '#9CA3AF' }}
               >
                 {t.count}

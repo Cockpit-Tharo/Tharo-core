@@ -193,6 +193,21 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   });
+  const isHeaderFutureAllowed = currentSubTab === 'schedule';
+  const effectiveHeaderDate =
+    !isHeaderFutureAllowed && selectedDate > localTodayIso ? localTodayIso : selectedDate;
+  const isNextHeaderDateDisabled =
+    !isHeaderFutureAllowed && effectiveHeaderDate >= localTodayIso;
+
+  const updateHeaderDate = (nextIso: string) => {
+    if (!nextIso) return;
+    if (!isHeaderFutureAllowed && nextIso > localTodayIso) {
+      setSelectedDate(localTodayIso);
+      return;
+    }
+    setSelectedDate(nextIso);
+  };
+
   const [scheduleScale, setScheduleScale] = useState<'day' | 'week' | 'month'>('day');
   const [schedulePrefillClient, setSchedulePrefillClient] = useState<{
     id?: string;
@@ -201,8 +216,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   } | null>(null);
 
   const handleShiftHeaderDate = (direction: 'prev' | 'next') => {
+    if (direction === 'next' && isNextHeaderDateDisabled) return;
     const factor = direction === 'prev' ? -1 : 1;
-    const [y, m, day] = selectedDate.split('-').map(Number);
+    const [y, m, day] = effectiveHeaderDate.split('-').map(Number);
     const d = !Number.isNaN(y) && !Number.isNaN(m) && !Number.isNaN(day) ? new Date(y, m - 1, day) : new Date();
     if (currentSubTab === 'schedule' && scheduleScale === 'week') {
       d.setDate(d.getDate() + factor * 7);
@@ -214,7 +230,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     const ny = d.getFullYear();
     const nm = String(d.getMonth() + 1).padStart(2, '0');
     const nd = String(d.getDate()).padStart(2, '0');
-    setSelectedDate(`${ny}-${nm}-${nd}`);
+    const nextIso = `${ny}-${nm}-${nd}`;
+    updateHeaderDate(nextIso);
   };
   const [copiedReviewLink, setCopiedReviewLink] = useState(false);
 
@@ -910,7 +927,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       params.set('timeScope', timeScope);
       if (currentBranch?.id) params.set('branchId', currentBranch.id);
       if (currentBranch?.name) params.set('branchName', currentBranch.name);
-      if (selectedDate) params.set('selectedDate', selectedDate);
+      if (effectiveHeaderDate) params.set('selectedDate', effectiveHeaderDate);
       if (resolvedIdentity.roleId) params.set('roleId', resolvedIdentity.roleId);
       if (resolvedIdentity.personaRole) params.set('personaRole', resolvedIdentity.personaRole);
       if (resolvedIdentity.staffId) params.set('staffId', resolvedIdentity.staffId);
@@ -945,7 +962,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     tenant?.id,
     currentBranch?.id,
     currentBranch?.name,
-    selectedDate,
+    effectiveHeaderDate,
     resolvedIdentity.roleId,
     resolvedIdentity.personaRole,
     resolvedIdentity.staffId,
@@ -1229,7 +1246,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         identity: resolvedIdentity,
         benchmarks: resolvedGreetingBenchmarks,
         timeScope,
-        selectedDate,
+        selectedDate: effectiveHeaderDate,
         localTodayIso,
         localUsageMinutes: isolatedUsageMinutes,
         phaseElapsedMs,
@@ -1239,14 +1256,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       resolvedIdentity,
       resolvedGreetingBenchmarks,
       timeScope,
-      selectedDate,
+      effectiveHeaderDate,
       localTodayIso,
       isolatedUsageMinutes,
       phaseElapsedMs,
     ]
   );
 
-  const greetingCycleKey = `${resolvedIdentity.isolationKey}::${timeScope}::${selectedDate}::${greetingSequence.phase}::${greetingSequence.isGreetingWindowActive}`;
+  const greetingCycleKey = `${resolvedIdentity.isolationKey}::${timeScope}::${effectiveHeaderDate}::${greetingSequence.phase}::${greetingSequence.isGreetingWindowActive}`;
   const activeScenarioStep =
     scenarioCycle.key === greetingCycleKey && greetingSequence.slides.length > 0
       ? scenarioCycle.step % greetingSequence.slides.length
@@ -1431,8 +1448,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </button>
 
               <SalonDatePicker
-                value={selectedDate}
-                onChange={e => setSelectedDate(e.target.value)}
+                value={effectiveHeaderDate}
+                max={isHeaderFutureAllowed ? undefined : localTodayIso}
+                allowClear={false}
+                onChange={e => updateHeaderDate(e.target.value)}
                 showIcon={false}
                 align="center"
                 aria-label="Selected date"
@@ -1444,16 +1463,19 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
               <button
                 type="button"
+                disabled={isNextHeaderDateDisabled}
                 onClick={() => handleShiftHeaderDate('next')}
                 title={
-                  currentSubTab === 'schedule' && scheduleScale === 'month'
-                    ? 'Next Month'
-                    : currentSubTab === 'schedule' && scheduleScale === 'week'
-                      ? 'Next Week'
-                      : 'Next Day'
+                  isNextHeaderDateDisabled
+                    ? 'Future dates are only available on Schedule'
+                    : currentSubTab === 'schedule' && scheduleScale === 'month'
+                      ? 'Next Month'
+                      : currentSubTab === 'schedule' && scheduleScale === 'week'
+                        ? 'Next Week'
+                        : 'Next Day'
                 }
                 aria-label="Next date"
-                className="tahoe-touch-target relative w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                className="tahoe-touch-target relative w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition cursor-pointer shrink-0"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>

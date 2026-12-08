@@ -39,10 +39,12 @@ const SIZE_LABELS: Record<WidgetSize, string> = {
   xl: 'XL'
 };
 
-export function getWidgetSpanClass(size: WidgetSize): string {
+export function getWidgetSpanClass(size: WidgetSize, phoneMode: 'compact' | 'full' = 'compact'): string {
   if (size === 'xl') return styles.spanXl;
   if (size === 'lg') return styles.spanLg;
-  if (size === 'md') return styles.spanMd;
+  if (size === 'md') {
+    return phoneMode === 'compact' ? `${styles.spanMd} ${styles.spanMdCompactPhone}` : `${styles.spanMd} ${styles.spanMdFullPhone}`;
+  }
   return styles.spanSm;
 }
 
@@ -63,6 +65,15 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   maxStackSize = 4
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isPhoneViewport, setIsPhoneViewport] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sync = () => setIsPhoneViewport(window.innerWidth < 540);
+    sync();
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, []);
   const [menuCoords, setMenuCoords] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -187,6 +198,15 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     'lg',
     ...(definition.supportedSizes.includes('xl') ? ['xl'] : [])
   ] as WidgetSize[];
+  const supportsSm = definition.supportedSizes.includes('sm');
+  const phoneLargeTarget: WidgetSize = definition.supportedSizes.includes('lg')
+    ? 'lg'
+    : definition.supportedSizes.includes('xl')
+    ? 'xl'
+    : 'md';
+  const phoneSmallTarget: WidgetSize = supportsSm ? 'sm' : definition.defaultSize;
+  const isPhoneSmallActive =
+    size === 'sm' || (size === 'md' && supportsSm && definition.supportedSizes.includes('lg'));
   const isStackFull = stackCount >= maxStackSize;
   const canNavigate = Boolean(definition.targetSubTab && onNavigateSubTab);
 
@@ -227,7 +247,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       onTouchMove={handleTouchEnd}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
-      className={`@container ${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[22px] p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
+      className={`@container ${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
         canNavigate ? 'cursor-pointer hover:-translate-y-[1px]' : ''
       } ${cardSurfaceClass}`}
     >
@@ -292,37 +312,70 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
               <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 px-1 mb-1">
                 Size
               </div>
-              <div
-                className={`grid gap-0.5 p-0.5 rounded-[10px] ${
-                  availableSizeChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
-                } ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}
-              >
-                {availableSizeChoices.map((s) => {
-                  const isSupported = definition.supportedSizes.includes(s);
-                  const isCurrent = size === s;
-                  return (
+              {isPhoneViewport ? (
+                <div
+                  className={`grid grid-cols-2 gap-0.5 p-0.5 rounded-[10px] ${
+                    isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
+                  }`}
+                >
+                  {[
+                    { key: 's', label: 'Small', target: phoneSmallTarget, active: isPhoneSmallActive, enabled: supportsSm },
+                    { key: 'l', label: 'Large', target: phoneLargeTarget, active: !isPhoneSmallActive, enabled: true }
+                  ].map((opt) => (
                     <button
-                      key={s}
+                      key={opt.key}
                       type="button"
-                      disabled={!isSupported}
+                      disabled={!opt.enabled}
                       onClick={() => {
-                        onSetSize(s);
+                        onSetSize(opt.target);
                         setIsMenuOpen(false);
                       }}
-                      className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${
-                        !isSupported
+                      className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] py-1.5 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 ${
+                        !opt.enabled
                           ? 'opacity-30 cursor-not-allowed text-slate-400'
-                          : isCurrent
+                          : opt.active
                           ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs cursor-pointer'
                           : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer'
                       }`}
                     >
-                      <span>{SIZE_LABELS[s]}</span>
-                      {isCurrent && <Check className="w-2.5 h-2.5" />}
+                      <span>{opt.label}</span>
+                      {opt.active && <Check className="w-2.5 h-2.5" />}
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div
+                  className={`grid gap-0.5 p-0.5 rounded-[10px] ${
+                    availableSizeChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+                  } ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}
+                >
+                  {availableSizeChoices.map((s) => {
+                    const isSupported = definition.supportedSizes.includes(s);
+                    const isCurrent = size === s;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        disabled={!isSupported}
+                        onClick={() => {
+                          onSetSize(s);
+                          setIsMenuOpen(false);
+                        }}
+                        className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${
+                          !isSupported
+                            ? 'opacity-30 cursor-not-allowed text-slate-400'
+                            : isCurrent
+                            ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs cursor-pointer'
+                            : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer'
+                        }`}
+                      >
+                        <span>{SIZE_LABELS[s]}</span>
+                        {isCurrent && <Check className="w-2.5 h-2.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="space-y-0.5 text-[11.5px]">

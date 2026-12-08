@@ -4565,6 +4565,29 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### Salon Bento Green/Light Surface Polarity, Dark-Mode Inversion, Mobile 2-Column Small/Large Grid & Header Future-Date Cap
+* **Author / Contributor**: Himank Lalani
+* **Date**: 08 December 2026
+* **What was added / modified**:
+  * **Mint-Green Theme Consistency, Crisp Black Chart Outlines & Light/Dark Polarity (`web/src/components/widgets/SalonBento.module.css`, `SalonBentoCharts.tsx`, `SalonBentoWidgets.tsx`, `SalonDashboardHero.tsx`)**:
+    * Added `.bentoMintSurface` (`#95f29b` / `#82e489`) and `.heroCoralPanel` alongside dark-mode alabaster inversions (`.bentoCharcoalSurface`, `.heroCharcoal`, `.spotlightPurple/Teal/Emerald`, `.spotlightSubTile`) so light-themed cards stay sharp and balanced in Dark Mode while green-themed cards keep dark-ink (`#141514`) + crisp green tokens throughout.
+    * Updated chart strokes, empty bar/capsule borders, hatches, and sub-card/pill borders across `SalonBentoCharts.tsx`, `SalonBentoWidgets.tsx`, and `SalonDashboardHero.tsx` to use high-contrast black/obsidian outlines on light and mint surfaces instead of muddy grey hairlines, plus zero-height proportional track alignment and refined `SalonBentoWidgets` multi-slide views.
+  * **Phone 2-Column `Small | Large` Bento Grid & Gallery Controls (`web/src/components/widgets/WidgetGlass.module.css`, `DashboardWidgetGrid.tsx`, `WidgetWrapper.tsx`, `WidgetStackDeck.tsx`, `EditWidgetsModal.tsx`)**:
+    * Switched phone containers (`340px–539px`) to a 2-column dense Bento layout (`.widgetBentoGrid`), distinguishing `.spanMdCompactPhone` (half-width, 2 per row) from `.spanMdFullPhone` (full-width) while preserving tablet (`>= 540px`) and desktop (`>= 920px`) `S | M | L | XL` spans unchanged.
+    * Added `ResizeObserver`-driven `isPhoneTwoCol` compact rendering in `DashboardWidgetGrid.tsx` and `WidgetStackDeck.tsx`, simplified the phone (`< 540px`) corner (`•••`) size selector in `WidgetWrapper.tsx` to **`Small | Large`**, and added `getPhoneSizeOptions` in `EditWidgetsModal.tsx` so phone Active Layout pills, Spotlight segmented buttons, stage previews, and `Apply / Add / Active` labels expose only meaningful `Small | Large` tiers.
+  * **Unified Header Future-Date Guard Outside Schedule (`web/src/components/salon/SalonHubView.tsx`, `web/src/components/salon/shared/SalonDatePicker.tsx`)**:
+    * Restricted Dashboard and all non-Schedule sub-tabs to `max={localTodayIso}` on the header `SalonDatePicker`, disabled the header `>` (`Next date`) stepper once on `localTodayIso`, and derived `effectiveHeaderDate` (`<= localTodayIso`) so future dates remain selectable on Schedule for bookings without leaking into Dashboard metrics or KPI telemetry.
+    * Added `allowClear?: boolean` (set to `false` on the header date picker to prevent clearing `selectedDate` to empty) and clamped `openPopover`'s target month/year to `maxParsed` in `SalonDatePicker.tsx`.
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npx eslint src/components/salon/shared/SalonDatePicker.tsx && npm run build` -> **0 TypeScript errors, 0 ESLint issues on `SalonDatePicker.tsx`, Next.js `16.4.6` Turbopack production build passed (`10/10` static pages, `exit code 0`)**.
+  * Prior widget verification `cd web && npx tsc --noEmit && npx eslint src/components/widgets/WidgetWrapper.tsx src/components/widgets/DashboardWidgetGrid.tsx src/components/widgets/WidgetStackDeck.tsx src/components/widgets/EditWidgetsModal.tsx && npm run build` -> **0 errors, 0 warnings, `exit code 0`**.
+* **Why it was added**:
+  * Unifies Mint/Light/Dark surface contrast across Bento hero and lower cards, eliminates redundant 1-card-per-row and indistinguishable Small/Medium widget sizing on phones, and prevents impossible future dates (`> today`) from appearing or being stepped into on the Salon Dashboard.
+* **Decision Rationale**:
+  * Mapping phone sizes to a strict 2-tier `Small | Large` contract only below `540px` gives mobile users clean 2-up dense tiles without breaking tablet/desktop presets; enforcing `effectiveHeaderDate` and `max={localTodayIso}` outside `currentSubTab === 'schedule'` lets staff freely browse future bookings on Schedule while keeping Dashboard telemetry strictly anchored to `<= today`.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
