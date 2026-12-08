@@ -2074,11 +2074,10 @@ const TactileHatchedFunnelInner: React.FC<{
 
               {/* Full-Height 14px-Radius 45° Diagonal Hatched SVG Track */}
               <div
-                className={`relative w-full max-w-[64px] mx-auto flex-1 min-h-[96px] rounded-[14px] overflow-hidden border ${
-                  invertedLight
-                    ? 'border-[1.4px] border-[#141514]/75 bg-transparent'
-                    : 'border-white/[0.1] bg-white/[0.02]'
-                }`}
+                className={`relative w-full max-w-[64px] mx-auto flex-1 min-h-[96px] rounded-[14px] overflow-hidden border ${invertedLight
+                  ? 'border-[1.4px] border-[#141514]/75 bg-transparent'
+                  : 'border-white/[0.1] bg-white/[0.02]'
+                  }`}
               >
                 <svg
                   aria-hidden="true"
@@ -2300,6 +2299,8 @@ const TactileHatchedProgressPillInner: React.FC<{
 }> = ({ pct, ariaLabel = 'Pipeline progress' }) => {
   const uid = useId().replace(/:/g, '');
   const clamped = Math.max(6, Math.min(96, Number.isFinite(pct) ? pct : 0));
+  const lineX = 1 + (clamped / 100) * 218;
+  const linePct = (lineX / 220) * 100;
 
   return (
     <div
@@ -2346,9 +2347,9 @@ const TactileHatchedProgressPillInner: React.FC<{
             fill={`url(#pill-hatch-${uid})`}
           />
           <line
-            x1={1 + (clamped / 100) * 218}
+            x1={lineX}
             y1="1"
-            x2={1 + (clamped / 100) * 218}
+            x2={lineX}
             y2="21"
             stroke="#141514"
             strokeWidth="1.15"
@@ -2358,7 +2359,7 @@ const TactileHatchedProgressPillInner: React.FC<{
 
       {/* 12px Lavender Marker Dot Centered on Top Track Edge */}
       <span
-        style={{ left: `${clamped}%` }}
+        style={{ left: `${linePct}%` }}
         className="pointer-events-none absolute -top-[5px] -translate-x-1/2 w-[12px] h-[12px] rounded-full bg-[#A799FF] border-[1.5px] border-[#141514]"
       />
     </div>

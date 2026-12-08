@@ -4653,6 +4653,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### Chats Snooze Icon Update & Bento Progress Marker Alignment
+* **Author / Contributor**: Himank Lalani
+* **Date**: 08 December 2026
+* **What was added / modified**:
+  * **Chats Snooze Icon (`web/src/components/chats/ChatsView.tsx`)**:
+    * Replaced `Moon` with `AlarmClock` on both the conversation header snooze button and the bulk-action snooze control so snooze is visually distinct from theme/dark-mode toggles.
+  * **Bento Progress Marker Alignment (`web/src/components/widgets/SalonBentoCharts.tsx`)**:
+    * Derived both the vertical SVG stroke `x` (`lineX = 1 + (clamped / 100) * 218`) and the lavender marker dot's `left` percentage (`linePct = (lineX / 220) * 100`) from the same coordinate in `TactileHatchedProgressPillInner` so the dot stays dead-center on the progress line at any width.
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npx eslint src/components/widgets/SalonBentoCharts.tsx && npm run build` -> **0 TypeScript errors, 0 ESLint issues on `SalonBentoCharts.tsx`, Next.js `16.4.6` Turbopack production build passed (`10/10` static pages, `exit code 0`)**.
+* **Why it was added**:
+  * Eliminates confusion between the crescent moon snooze icon and dark-mode controls, and fixes the slight horizontal offset between the lavender dot and vertical track line on wide Revenue Rescue pills.
+* **Decision Rationale**:
+  * Computing the HTML overlay dot's percentage position directly in the SVG `viewBox` coordinate space (`220px` width with `1px` inset stroke) keeps the dot aligned across responsive container widths without extra DOM measurements.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

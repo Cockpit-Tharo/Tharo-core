@@ -76,7 +76,7 @@ import {
   Eye,
   LocateFixed,
   Wand2,
-  Moon,
+  AlarmClock,
   ShoppingBag,
   Layers
 } from 'lucide-react';
@@ -4465,7 +4465,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   data-tahoe-tooltip="Snooze selected for 2h"
                   className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-45"
                 >
-                  <Moon className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                  <AlarmClock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                   <span className="hidden sm:inline">2h</span>
                 </button>
                 <button
@@ -5160,7 +5160,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 }`}
                 aria-label="Snooze conversation"
               >
-                <Moon className="w-3.5 h-3.5" />
+                <AlarmClock className="w-3.5 h-3.5" />
               </button>
               <TahoeAnchoredPopover
                 open={isSnoozePopoverOpen}
