@@ -11,6 +11,7 @@ import {
   BedDouble,
   Car,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 
@@ -72,7 +73,7 @@ export const weddingConfig: VerticalConfig = {
     {
       id: 'triage',
       label: 'Reply Triage',
-      sublabel: 'Zero-Audio WhatsApp Inbox',
+      sublabel: 'WhatsApp Voice & Text Replies',
       icon: <MessageSquareWarning className="w-4 h-4" />,
     },
     {
@@ -88,6 +89,12 @@ export const weddingConfig: VerticalConfig = {
       icon: <Palette className="w-4 h-4" />,
     },
     {
+      id: 'wedding_setup',
+      label: 'Wedding Setup',
+      sublabel: 'Helpdesk, Check-In, Guide & Tiers',
+      icon: <SlidersHorizontal className="w-4 h-4" />,
+    },
+    {
       id: 'rooms',
       label: 'Rooms & Reveal Lock',
       sublabel: 'Allotment, Swap & Publish',
@@ -96,13 +103,13 @@ export const weddingConfig: VerticalConfig = {
     {
       id: 'pickups',
       label: 'Pickups & Crew PWA',
-      sublabel: 'Batches & 72h Offline Passes',
+      sublabel: 'Shuttles & 72h Offline Passes',
       icon: <Car className="w-4 h-4" />,
     },
     {
       id: 'retention',
       label: 'Retention & Memories',
-      sublabel: 'Split Vault & Post-Wedding',
+      sublabel: 'ID Auto-Delete & Photo Albums',
       icon: <ShieldCheck className="w-4 h-4" />,
     },
   ],
@@ -119,8 +126,8 @@ export const weddingConfig: VerticalConfig = {
     },
     {
       id: 'experience_design',
-      label: 'Experience & Design',
-      pageIds: ['theme_design'],
+      label: 'Experience & Setup',
+      pageIds: ['theme_design', 'wedding_setup'],
     },
     {
       id: 'hospitality_logistics',

@@ -451,7 +451,15 @@ async function fetchTenantTelemetry(
   force = false,
   activeVertical?: IndustryVerticalId | string
 ): Promise<TelemetrySnapshot> {
-  const cacheKey = activeVertical === 'wedding_os' ? `${tenant.id}:wedding_os` : tenant.id;
+  let weddingSuffix = '';
+  if (activeVertical === 'wedding_os' && typeof window !== 'undefined') {
+    try {
+      weddingSuffix = `:${window.localStorage.getItem('tharo_wedding_active_id') || 'default'}`;
+    } catch {
+      weddingSuffix = ':default';
+    }
+  }
+  const cacheKey = activeVertical === 'wedding_os' ? `${tenant.id}:wedding_os${weddingSuffix}` : tenant.id;
   const cached = telemetryCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.fetchedAt < TELEMETRY_TTL_MS) {
     return cached;

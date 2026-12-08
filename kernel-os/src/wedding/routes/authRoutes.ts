@@ -60,8 +60,9 @@ router.post('/otp/verify', async (req: Request, res: Response) => {
 });
 
 router.post('/logout', (_req: Request, res: Response) => {
-  res.clearCookie(PLANNER_COOKIE_NAME, { path: '/' });
-  res.clearCookie(HOST_COOKIE_NAME, { path: '/' });
+  const clearOpts = buildFirstPartyCookieOptions(new Date(0));
+  res.clearCookie(PLANNER_COOKIE_NAME, clearOpts);
+  res.clearCookie(HOST_COOKIE_NAME, clearOpts);
   return res.json({ success: true });
 });
 

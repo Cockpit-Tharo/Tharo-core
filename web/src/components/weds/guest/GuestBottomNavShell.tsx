@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Camera, Download, Home, MapPin, Sparkles, WifiOff } from 'lucide-react';
+import { CalendarDays, Camera, Download, Home, LogOut, MapPin, Sparkles, WifiOff } from 'lucide-react';
 import { buildWeddingHref } from '@/weds/lib/routing';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { clearOfflineGuestPass } from '@/weds/lib/offlineVault';
 import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 
@@ -17,12 +19,14 @@ interface GuestBottomNavShellProps {
   isOffline: boolean;
   isPlannerDemoPreview?: boolean;
   role?: string | null;
+  weddingId?: string;
+  stayAttentionCount?: number;
   children: React.ReactNode;
 }
 
 /**
  * Locked 4-Tab Mobile App Shell (Invite | Timetable | My Stay | Moments).
- * Identical navigation order & thumb-reachable bottom bar across all 6 Shaadi themes
+ * Identical navigation order & thumb-reachable bottom bar across all Shaadi themes
  * so older relatives never lose navigation muscle memory.
  */
 export function GuestBottomNavShell({
@@ -33,12 +37,29 @@ export function GuestBottomNavShell({
   isOffline,
   isPlannerDemoPreview,
   role,
+  weddingId,
+  stayAttentionCount = 0,
   children,
 }: GuestBottomNavShellProps) {
   const { t } = useWeddingLocale();
   const [installEvent, setInstallEvent] = useState<any>(null);
   const [dismissInstall, setDismissInstall] = useState(false);
   const [previewSuffix, setPreviewSuffix] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await weddingApiFetch(`/${encodeURIComponent(slug)}/session/logout`, {
+        method: 'POST',
+        body: JSON.stringify({ clearPlanner: false }),
+      }).catch(() => {});
+      await clearOfflineGuestPass(weddingId).catch(() => {});
+      window.location.href = buildWeddingHref(host, slug, '');
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -108,9 +129,9 @@ export function GuestBottomNavShell({
               {coupleLabel}
             </span>
             {isOffline && (
-              <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-500/15 text-amber-800 border border-amber-500/35 shrink-0">
+              <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] border border-[color:var(--wed-accent)]/35 shrink-0">
                 <WifiOff className="w-3 h-3" />
-                <span className="hidden xs:inline">{t('label_offline_pill')}</span>
+                <span className="hidden sm:inline">{t('label_offline_pill')}</span>
               </span>
             )}
             {isPlannerDemoPreview && (
@@ -120,15 +141,29 @@ export function GuestBottomNavShell({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {(role === 'HOST' || role === 'PLANNER') && (
               <Link
                 href={buildWeddingHref(host, slug, role === 'PLANNER' ? 'planner-live' : 'host')}
-                className="hidden sm:inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold border border-[color:var(--wed-primary)]/40 text-[color:var(--wed-primary)] hover:bg-[color:var(--wed-primary)]/10"
+                className="inline-flex items-center gap-1 rounded-full px-2.5 sm:px-3 min-h-[36px] text-[11px] sm:text-xs font-semibold border border-[color:var(--wed-primary)]/45 text-[color:var(--wed-primary)] hover:bg-[color:var(--wed-primary)]/10 shrink-0"
               >
-                <Home className="w-3.5 h-3.5" />
-                <span>{role === 'PLANNER' ? 'Planner View' : 'Host View'}</span>
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{role === 'PLANNER' ? 'Planner View' : 'Host View'}</span>
+                <span className="sm:hidden">{role === 'PLANNER' ? 'Planner' : 'Host'}</span>
               </Link>
+            )}
+            {!isPlannerDemoPreview && role !== 'PLANNER' && (
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={handleSignOut}
+                aria-label="Sign out or switch phone"
+                title="Sign out"
+                className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 min-h-[36px] text-[11px] sm:text-xs font-semibold border border-[color:var(--wed-accent)]/35 text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-surface)] cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             )}
             <LocalePillSwitcher />
           </div>
@@ -195,33 +230,44 @@ export function GuestBottomNavShell({
       {/* Locked 4-Tab Mobile Bottom App Navigation (< md) */}
       <nav
         aria-label="Mobile wedding navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-bg)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)]"
       >
         <div
-          className={`grid h-16 ${
+          className={`grid min-h-[64px] py-1 ${
             tabs.length === 2 ? 'grid-cols-2' : 'grid-cols-4'
           }`}
         >
           {tabs.map((tab) => {
             const active = tab.key === activeTab;
+            const showStayBadge = tab.key === 'my-stay' && stayAttentionCount > 0;
             return (
               <Link
                 key={tab.key}
                 href={tab.href}
-                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+                className={`relative min-h-[48px] px-1 flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors ${
                   active
                     ? 'text-[color:var(--wed-primary)]'
                     : 'text-[color:var(--wed-muted-ink)]'
                 }`}
               >
                 <span
-                  className={`px-3 py-1 rounded-full ${
+                  className={`relative px-3 py-1 rounded-full ${
                     active ? 'bg-[color:var(--wed-primary)]/12' : ''
                   }`}
                 >
                   {tab.icon}
+                  {showStayBadge && (
+                    <span
+                      aria-label={`${stayAttentionCount} stay step remaining`}
+                      className="absolute -top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-4 text-center tabular-nums"
+                    >
+                      {stayAttentionCount}
+                    </span>
+                  )}
                 </span>
-                <span className="leading-none truncate max-w-[82px]">{tab.label}</span>
+                <span className="leading-tight text-center whitespace-normal break-words">
+                  {tab.label}
+                </span>
               </Link>
             );
           })}

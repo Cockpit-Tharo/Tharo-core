@@ -25,7 +25,7 @@ export default async function WeddingPublicCoverPage({
 
   const authenticatedDefaultSubpath = session?.authenticated
     ? session.role === 'PLANNER'
-      ? 'planner-live'
+      ? 'timetable'
       : session.role === 'HOST'
       ? 'host'
       : session.role === 'CREW'
@@ -40,6 +40,7 @@ export default async function WeddingPublicCoverPage({
       cover={cover}
       host={host}
       authenticatedDefaultSubpath={authenticatedDefaultSubpath}
+      isPlannerPreview={Boolean(session?.authenticated && session?.role === 'PLANNER')}
     />
   );
 }

@@ -17,6 +17,7 @@ import {
   useSalonDynamicPageSize,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { WeddingBroadcastView } from './WeddingBroadcastView';
 
 interface PlannerCommsAndTriageTabProps {
@@ -43,6 +44,7 @@ export function PlannerCommsAndTriageTab({
   >('audioReplies');
   const [triageSearch, setTriageSearch] = useState('');
   const [triagePage, setTriagePage] = useState(1);
+  const [linkedHouseholdByReply, setLinkedHouseholdByReply] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -60,9 +62,11 @@ export function PlannerCommsAndTriageTab({
   });
 
   const handleApplyReply = async (reply: any, rsvpMode: 'attending' | 'declined') => {
-    const targetHhId = reply.householdId || (!reply.isUnlinkedNumber ? reply._id : households[0]?._id);
+    const replyKey = String(reply._id || reply.replyId || '');
+    const explicitLinkedId = linkedHouseholdByReply[replyKey];
+    const targetHhId = reply.householdId || explicitLinkedId || null;
     if (!targetHhId) {
-      setNotice('Link a household before applying this reply');
+      setNotice('Please select which household this unlinked phone number belongs to before applying RSVP.');
       return;
     }
     const targetReplyId = reply.replyId || reply._id;
@@ -128,9 +132,9 @@ export function PlannerCommsAndTriageTab({
       <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
         <SalonKpiStrip visible={showKpiWidgets} columns={4}>
           <SalonKpiCard
-            label="Audio Replies"
+            label="Voice Replies"
             value={audioCount}
-            subtext="Zero-download metadata only"
+            subtext="Open guest voice notes in WhatsApp"
             tone={audioCount > 0 ? 'amber' : 'teal'}
           />
           <SalonKpiCard
@@ -184,7 +188,7 @@ export function PlannerCommsAndTriageTab({
             />
             <div className="hidden @[960px]:flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-zinc-300 shrink-0 pl-1">
               <MicOff className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Zero-Audio Storage Policy</span>
+              <span>Voice notes stay in WhatsApp</span>
             </div>
           </div>
         </SalonToolbarBar>
@@ -192,7 +196,12 @@ export function PlannerCommsAndTriageTab({
         {notice && (
           <div className="shrink-0 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
             <span>{notice}</span>
-            <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              onClick={() => setNotice(null)}
+              className="cursor-pointer"
+            >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -259,7 +268,30 @@ export function PlannerCommsAndTriageTab({
                     )}
                   </div>
 
-                  <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-2">
+                  <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                    {!item.householdId && (
+                      <div className="flex items-center gap-2">
+                        <SalonSelect
+                          aria-label={`Assign ${item.fromPhoneE164 || 'reply'} to household`}
+                          value={linkedHouseholdByReply[String(item._id)] || ''}
+                          onChange={(e) =>
+                            setLinkedHouseholdByReply((prev) => ({
+                              ...prev,
+                              [String(item._id)]: e.target.value,
+                            }))
+                          }
+                          className="h-8 flex-1 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                        >
+                          <option value="">Select household to link...</option>
+                          {households.map((hh: any) => (
+                            <option key={String(hh._id)} value={String(hh._id)}>
+                              {hh.householdName} ({hh.primaryPhoneE164})
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
                     {item.whatsappOpenLink && (
                       <a
                         href={item.whatsappOpenLink}
@@ -273,21 +305,22 @@ export function PlannerCommsAndTriageTab({
                     )}
                     <button
                       type="button"
-                      disabled={busyId === String(item._id)}
+                      disabled={busyId === String(item._id) || (!item.householdId && !linkedHouseholdByReply[String(item._id)])}
                       onClick={() => handleApplyReply(item, 'attending')}
-                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       Apply Attending
                     </button>
                     <button
                       type="button"
-                      disabled={busyId === String(item._id)}
+                      disabled={busyId === String(item._id) || (!item.householdId && !linkedHouseholdByReply[String(item._id)])}
                       onClick={() => handleApplyReply(item, 'declined')}
-                      className="h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold cursor-pointer"
+                      className="h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       Mark Declined
                     </button>
+                    </div>
                   </div>
                 </div>
               );

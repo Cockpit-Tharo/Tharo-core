@@ -74,7 +74,7 @@ export function isHouseholdEligibleForCeremonyJob(params: {
 /**
  * Matches dynamic smart filter criteria or static group membership cleanly.
  */
-async function resolveGroupHouseholds(params: {
+export async function resolveGroupHouseholds(params: {
   weddingId: string;
   groupId?: string;
   adHocFilter?: IGuestGroupFilterCriteria;
@@ -712,6 +712,7 @@ export async function syncHouseholdPrepReminders(input: {
   const now = new Date();
   let scheduled = 0;
   let cancelled = 0;
+  let reactivated = 0;
 
   for (const ceremony of input.ceremonies || []) {
     const ceremonyId = String(ceremony._id);
@@ -795,8 +796,8 @@ export async function syncHouseholdPrepReminders(input: {
       scheduled += 1;
     } catch (err: any) {
       if (err?.code === 11000) {
-        await MessageJob.updateOne(
-          { idempotencyKey, status: { $in: ['queued', 'cancelled'] } },
+        const reactivateRes = await MessageJob.updateOne(
+          { idempotencyKey, status: 'cancelled' },
           {
             $set: {
               status: 'queued',
@@ -807,13 +808,27 @@ export async function syncHouseholdPrepReminders(input: {
             $unset: { lastError: 1 },
           }
         );
+        if (reactivateRes.modifiedCount > 0) {
+          reactivated += 1;
+        } else {
+          await MessageJob.updateOne(
+            { idempotencyKey, status: 'queued' },
+            {
+              $set: {
+                resolvedBody: body,
+                templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
+                scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
+              },
+            }
+          );
+        }
       } else {
         throw err;
       }
     }
   }
 
-  return { scheduled, cancelled };
+  return { scheduled, cancelled, reactivated };
 }
 
 /**
@@ -844,6 +859,7 @@ export async function syncWeddingAutomatedReminders(input: {
 
   let prepScheduled = 0;
   let prepCancelled = 0;
+  let prepReactivated = 0;
   let nudgesScheduled = 0;
   const now = new Date();
   const startMs = new Date(wedding.startDate).getTime();
@@ -857,6 +873,7 @@ export async function syncWeddingAutomatedReminders(input: {
     });
     prepScheduled += prepOut.scheduled;
     prepCancelled += prepOut.cancelled;
+    prepReactivated += prepOut.reactivated || 0;
 
     if (hh.rsvpStatus === 'pending') {
       const tone = resolveWeddingToneCopy(wedding, hh.preferredLocale || wedding.defaultLocale, {
@@ -907,7 +924,7 @@ export async function syncWeddingAutomatedReminders(input: {
     }
   }
 
-  return { prepScheduled, prepCancelled, nudgesScheduled };
+  return { prepScheduled, prepCancelled, prepReactivated, nudgesScheduled };
 }
 
 /**

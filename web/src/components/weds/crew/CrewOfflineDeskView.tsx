@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Wifi,
   WifiOff,
@@ -9,16 +9,23 @@ import {
   Car,
   BedDouble,
   Gift,
+  Lock,
   Unlock,
   CheckCircle2,
   Camera,
   CloudUpload,
+  ShieldCheck,
+  ShieldAlert,
+  Eye,
+  X,
 } from 'lucide-react';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { weddingApiFetch, WeddingApiError, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { registerWeddingServiceWorker, useWeddingOnlineStatus } from '@/weds/lib/offlineVault';
 import {
+  clearCrewVault,
   CrewOfflineActionType,
   enqueueCrewAction,
+  hashCrewPinClient,
   QueuedCrewAction,
   readCrewManifest,
   readCrewQueue,
@@ -47,9 +54,50 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
   const [btsCaption, setBtsCaption] = useState('');
   const [btsUploading, setBtsUploading] = useState(false);
 
+  // Online-only audited watermarked ID viewer (disabled unless planner enables it)
+  const [idModalTarget, setIdModalTarget] = useState<{
+    memberId: string;
+    fullName: string;
+    roomNumber?: string;
+  } | null>(null);
+  const [idViewLoading, setIdViewLoading] = useState(false);
+  const [idViewError, setIdViewError] = useState<string | null>(null);
+  const [idViewReady, setIdViewReady] = useState(false);
+  const [idViewRevealed, setIdViewRevealed] = useState(false);
+  const idCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   useEffect(() => {
     registerWeddingServiceWorker();
   }, []);
+
+  // Re-blur watermarked ID immediately whenever crew switches tabs or locks phone
+  useEffect(() => {
+    const onBlurOrHide = () => setIdViewRevealed(false);
+    document.addEventListener('visibilitychange', onBlurOrHide);
+    window.addEventListener('blur', onBlurOrHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onBlurOrHide);
+      window.removeEventListener('blur', onBlurOrHide);
+    };
+  }, []);
+
+  // Auto-wipe local crew vault if active pass expires
+  useEffect(() => {
+    const exp = manifest?.pass?.expiresAt ? new Date(manifest.pass.expiresAt).getTime() : null;
+    if (!exp || Number.isNaN(exp)) return;
+    const checkExpiry = async () => {
+      if (Date.now() >= exp) {
+        await clearCrewVault(weddingId, passToken);
+        setManifest(null);
+        setUnlockedPin(null);
+        setQueue([]);
+        setError('This 72-hour crew pass has expired. Offline cache has been cleared.');
+      }
+    };
+    void checkExpiry();
+    const timer = window.setInterval(() => void checkExpiry(), 30000);
+    return () => window.clearInterval(timer);
+  }, [manifest?.pass?.expiresAt, weddingId, passToken]);
 
   const refreshQueue = useCallback(async (wid: string) => {
     const items = await readCrewQueue(wid);
@@ -66,22 +114,52 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           method: 'POST',
           body: JSON.stringify({ pin: usePin }),
         });
+        const expMs = data?.pass?.expiresAt ? new Date(data.pass.expiresAt).getTime() : null;
+        if (expMs && Date.now() >= expMs) {
+          await clearCrewVault(String(data?.wedding?._id || slug), passToken);
+          setManifest(null);
+          setUnlockedPin(null);
+          setError('This 72-hour crew pass has expired.');
+          return;
+        }
         const wid = String(data?.wedding?._id || slug);
+        const pinHash = await hashCrewPinClient(passToken, usePin);
         setWeddingId(wid);
         setManifest(data);
         setUnlockedPin(usePin);
-        await saveCrewManifest(wid, passToken, data);
+        await saveCrewManifest(wid, passToken, data, pinHash);
         await refreshQueue(wid);
       } catch (err: any) {
-        // Offline fallback from IndexedDB
+        // Security safeguard: NEVER fall back to IndexedDB on HTTP 401/403 (revoked/expired/wrong PIN)!
+        if (err instanceof WeddingApiError && (err.status === 401 || err.status === 403)) {
+          await clearCrewVault(weddingId === 'default' ? slug : weddingId, passToken);
+          setManifest(null);
+          setUnlockedPin(null);
+          setQueue([]);
+          setError(err.message || 'Invalid PIN or revoked/expired crew pass. Local cache cleared.');
+          return;
+        }
+        // Offline / network failure fallback (strictly verifies stored SHA-256 PIN hash & 72h TTL)
         const cached = await readCrewManifest(weddingId === 'default' ? slug : weddingId, passToken);
-        if (cached?.manifest) {
+        const cachedExp = cached?.manifest?.pass?.expiresAt
+          ? new Date(cached.manifest.pass.expiresAt).getTime()
+          : null;
+        const candidateHash = await hashCrewPinClient(passToken, usePin);
+        const pinMatchesOffline = Boolean(cached?.pinSha256 && cached.pinSha256 === candidateHash);
+        if (cached?.manifest && (!cachedExp || Date.now() < cachedExp)) {
+          if (!pinMatchesOffline) {
+            setError('Incorrect offline PIN. Please enter the 4-digit PIN for this crew pass.');
+            return;
+          }
           setManifest(cached.manifest);
           setWeddingId(cached.weddingId);
           setUnlockedPin(usePin);
           await refreshQueue(cached.weddingId);
-          setStatusBanner('Loaded offline cached checklist. Actions will sync automatically when online.');
+          setStatusBanner('Loaded offline checklist. Taps will sync automatically once online.');
         } else {
+          if (cachedExp && Date.now() >= cachedExp) {
+            await clearCrewVault(cached?.weddingId || slug, passToken);
+          }
           setError(err?.message || 'Invalid PIN or expired 72-hour crew pass.');
         }
       } finally {
@@ -135,6 +213,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         );
         await fetchManifest(activePin);
       } catch (err: any) {
+        if (err instanceof WeddingApiError && (err.status === 401 || err.status === 403)) {
+          await clearCrewVault(wid, passToken);
+          setManifest(null);
+          setUnlockedPin(null);
+          setQueue([]);
+          setError(err.message || 'Crew pass revoked or expired. Local cache cleared.');
+          return;
+        }
         setStatusBanner(err?.message || 'Still offline — queued actions remain safely stored on device.');
       } finally {
         setSyncing(false);
@@ -234,6 +320,116 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     }
   };
 
+  const loadWatermarkedGuestId = useCallback(
+    async (target: { memberId: string; fullName: string; roomNumber?: string }) => {
+      if (!unlockedPin) return;
+      setIdModalTarget(target);
+      setIdViewLoading(true);
+      setIdViewError(null);
+      setIdViewReady(false);
+      setIdViewRevealed(false);
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+      let objectUrl: string | null = null;
+
+      try {
+        const res = await fetch(
+          `${WEDDING_API_BASE}/crew/${encodeURIComponent(passToken)}/members/${encodeURIComponent(target.memberId)}/id-view`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-crew-pin': unlockedPin,
+            },
+            body: JSON.stringify({ pin: unlockedPin }),
+            cache: 'no-store',
+            signal: controller.signal,
+          }
+        );
+        window.clearTimeout(timeoutId);
+
+        if (res.status === 401 || res.status === 403) {
+          const j = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            await clearCrewVault(weddingId, passToken);
+            setManifest(null);
+            setUnlockedPin(null);
+            setIdModalTarget(null);
+            setError(j?.error || 'Crew pass expired or revoked.');
+            return;
+          }
+          throw new Error(j?.error || 'Watermarked ID viewing is disabled for this pass.');
+        }
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j?.error || `Could not load ID (${res.status}).`);
+        }
+
+        const watermarkText =
+          res.headers.get('X-Watermark-Text') ||
+          `${manifest?.pass?.label || 'Hotel Desk'} · ${new Date().toLocaleTimeString('en-IN')}`;
+        const blob = await res.blob();
+        objectUrl = URL.createObjectURL(blob);
+
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Could not decode ID image.'));
+          el.src = objectUrl!;
+        });
+
+        const canvas = idCanvasRef.current;
+        if (canvas) {
+          const maxEdge = 1200;
+          const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const w = Math.max(1, Math.round((img.naturalWidth || 600) * scale));
+          const h = Math.max(1, Math.round((img.naturalHeight || 400) * scale));
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            ctx.save();
+            ctx.translate(w / 2, h / 2);
+            ctx.rotate(-Math.PI / 6);
+            ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+            ctx.font = `700 ${Math.max(14, Math.round(w / 28))}px ui-sans-serif, system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            for (let y = -h; y <= h; y += Math.max(64, Math.round(h / 5))) {
+              ctx.fillText(watermarkText, 0, y);
+            }
+            ctx.restore();
+          }
+        }
+        setIdViewReady(true);
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          setIdViewError('Weak signal — preview timed out after 9 seconds. Tap Retry or collect physical ID at desk.');
+        } else {
+          setIdViewError(err?.message || 'Unable to load online ID preview.');
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        setIdViewLoading(false);
+      }
+    },
+    [unlockedPin, passToken, weddingId, manifest?.pass?.label]
+  );
+
+  const closeIdViewer = () => {
+    setIdViewRevealed(false);
+    setIdViewReady(false);
+    setIdViewError(null);
+    setIdModalTarget(null);
+    const canvas = idCanvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  };
+
   // PIN Unlock Screen
   if (!manifest) {
     return (
@@ -252,7 +448,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             </span>
             <h1 className="text-xl font-bold pt-2">Enter Desk PIN</h1>
             <p className="text-xs text-slate-400">
-              Unlocks your high-contrast runner checklist with offline IndexedDB sync.
+              Unlocks your high-contrast runner checklist with automatic offline sync.
             </p>
           </div>
 
@@ -316,10 +512,28 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               type="button"
               disabled={syncing || isOffline}
               onClick={() => (queue.length > 0 ? syncPendingActions() : fetchManifest(unlockedPin!))}
-              className="h-9 px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
               {queue.length > 0 ? `Sync (${queue.length})` : 'Refresh'}
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await clearCrewVault(weddingId, passToken);
+                setManifest(null);
+                setUnlockedPin(null);
+                setPin('');
+                setQueue([]);
+                setStatusBanner(null);
+              }}
+              aria-label="Lock desk and clear local cache"
+              title="Lock Desk"
+              className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lock</span>
             </button>
           </div>
         </div>
@@ -340,14 +554,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               Official BTS Content Creator Upload Lane
             </h2>
             <p className="text-xs text-slate-400">
-              Uploads stream directly to private R2 storage and auto-publish to Guest Moments.
+              Photos and reels upload directly to your secure wedding vault and appear in Guest Moments.
             </p>
             <input
               type="text"
               value={btsCaption}
               onChange={(e) => setBtsCaption(e.target.value)}
               placeholder="Caption (e.g. Baraat entry ready!)"
-              className="w-full h-11 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm text-white"
+              className="w-full min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 px-3 text-base text-white"
             />
             <label className="w-full min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer">
               <CloudUpload className="w-5 h-5" />
@@ -387,7 +601,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                     </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-emerald-300 capitalize">
-                    {b.status}
+                    {String(b.status || 'scheduled').replace(/_/g, ' ')}
                   </span>
                 </div>
 
@@ -469,6 +683,60 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                   </span>
                 </div>
 
+                {/* DPDP ID Status-Only Indicators (Zero ID files cached offline) */}
+                {Array.isArray(r.guestIdStatus) && r.guestIdStatus.length > 0 && (
+                  <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-300">
+                      <span>{r.assignedHouseholdName || 'Assigned Guests'}</span>
+                      <span className="tabular-nums text-emerald-300">
+                        IDs: {r.idUploadedCount ?? 0}/{r.idTotalMembers ?? r.guestIdStatus.length}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {r.guestIdStatus.map((g: any) => (
+                        <div
+                          key={g.memberId}
+                          className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-medium text-white">{g.fullName}</span>
+                          <div className="flex items-center gap-2">
+                            {g.hasIdDoc ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                                <span>ID Uploaded</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                                <span>ID Missing (Collect at Desk)</span>
+                              </span>
+                            )}
+                            {Boolean(manifest.allowCrewWatermarkedIdView) &&
+                              pass.role === 'hotel_desk' &&
+                              g.hasIdDoc &&
+                              !isOffline && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    loadWatermarkedGuestId({
+                                      memberId: g.memberId,
+                                      fullName: g.fullName,
+                                      roomNumber: r.roomNumber,
+                                    })
+                                  }
+                                  className="min-h-[34px] px-2.5 rounded-xl bg-slate-800 border border-slate-600 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Verify ID</span>
+                                </button>
+                              )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
@@ -529,6 +797,89 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           </section>
         )}
       </main>
+
+      {/* Online-Only Audited Press-and-Hold Watermarked ID Verification Sheet */}
+      {idModalTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Watermarked check-in ID verification"
+          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={closeIdViewer}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 space-y-4 text-white max-h-[92dvh] flex flex-col"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                  Audited Online Check-In Preview
+                </p>
+                <h3 className="text-base font-bold">
+                  {idModalTarget.fullName}
+                  {idModalTarget.roomNumber ? ` · Room ${idModalTarget.roomNumber}` : ''}
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Watermarked &amp; never cached offline. Hold button below to view briefly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeIdViewer}
+                className="min-w-[44px] min-h-[44px] rounded-full bg-slate-800 border border-slate-700 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative rounded-2xl bg-slate-950 border border-slate-800 p-3 flex items-center justify-center min-h-[220px] overflow-hidden">
+              <canvas
+                ref={idCanvasRef}
+                className={`max-w-full max-h-[48dvh] w-auto h-auto rounded-lg select-none transition-all duration-150 ${
+                  idViewReady ? (idViewRevealed ? 'blur-0 opacity-100' : 'blur-xl opacity-45') : 'hidden'
+                }`}
+              />
+              {idViewLoading && (
+                <p className="text-xs text-slate-300">Fetching audited ID preview (9s timeout)...</p>
+              )}
+              {idViewError && (
+                <div className="text-center space-y-3 p-2">
+                  <p className="text-xs text-rose-300">{idViewError}</p>
+                  <button
+                    type="button"
+                    onClick={() => loadWatermarkedGuestId(idModalTarget)}
+                    className="min-h-[44px] px-4 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Retry Online Preview
+                  </button>
+                </div>
+              )}
+              {idViewReady && !idViewRevealed && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <span className="px-3.5 py-2 rounded-full bg-slate-900/90 border border-slate-600 text-xs font-bold text-white">
+                    Protected — Press &amp; Hold Below to Reveal
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {idViewReady && (
+              <button
+                type="button"
+                onPointerDown={() => setIdViewRevealed(true)}
+                onPointerUp={() => setIdViewRevealed(false)}
+                onPointerLeave={() => setIdViewRevealed(false)}
+                onPointerCancel={() => setIdViewRevealed(false)}
+                style={{ touchAction: 'none' }}
+                className="w-full min-h-[50px] rounded-2xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-bold text-sm select-none cursor-pointer"
+              >
+                {idViewRevealed ? 'Showing Watermarked ID (Release to Hide)' : 'Press & Hold to Reveal ID'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

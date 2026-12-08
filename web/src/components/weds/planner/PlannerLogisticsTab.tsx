@@ -16,8 +16,11 @@ import {
   List,
   LayoutGrid,
   ListChecks,
+  Clock,
+  Download,
+  FolderArchive,
 } from 'lucide-react';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
@@ -64,6 +67,8 @@ export function PlannerLogisticsTab({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [swapSelection, setSwapSelection] = useState<string[]>([]);
+  const [pickupDirection, setPickupDirection] = useState<'all' | 'arrival' | 'departure'>('all');
+  const [resetPinResult, setResetPinResult] = useState<{ passId: string; pin: string } | null>(null);
   const [isAddRoomBlockOpen, setIsAddRoomBlockOpen] = useState(false);
   const [isIssueCrewOpen, setIsIssueCrewOpen] = useState(false);
 
@@ -123,6 +128,136 @@ export function PlannerLogisticsTab({
     for (const h of households) m.set(String(h._id), h);
     return m;
   }, [households]);
+
+  const venueTimezone: string = wedding?.venueTimezone || 'Asia/Kolkata';
+  const hotelCheckInHour: number =
+    typeof wedding?.rsvpConfig?.hotelCheckInHour === 'number'
+      ? wedding.rsvpConfig.hotelCheckInHour
+      : 14;
+
+  // Shared memoized map: earliest arrival & Early Arrival flag per household, locked to venue timezone (IST default)
+  const arrivalMetaByHouseholdId = useMemo(() => {
+    const out = new Map<
+      string,
+      {
+        earliestMs: number;
+        arrivalLabel: string;
+        isEarlyArrival: boolean;
+      }
+    >();
+
+    const hourFmt = (() => {
+      try {
+        return new Intl.DateTimeFormat('en-US', {
+          timeZone: venueTimezone,
+          hour: 'numeric',
+          hourCycle: 'h23',
+        });
+      } catch {
+        return new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23' });
+      }
+    })();
+
+    const displayFmt = (() => {
+      try {
+        return new Intl.DateTimeFormat('en-IN', {
+          timeZone: venueTimezone,
+          day: '2-digit',
+          month: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+      } catch {
+        return new Intl.DateTimeFormat('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+      }
+    })();
+
+    for (const hh of households) {
+      let earliest: Date | null = null;
+      for (const m of hh.members || []) {
+        for (const leg of m.travelLegs || []) {
+          if (leg.direction === 'arrival' && leg.arrivalTime) {
+            const dt = new Date(leg.arrivalTime);
+            if (!Number.isNaN(dt.getTime()) && (!earliest || dt.getTime() < earliest.getTime())) {
+              earliest = dt;
+            }
+          }
+        }
+      }
+      if (earliest) {
+        const localHour = Number(hourFmt.format(earliest));
+        const localMinute = earliest.getMinutes();
+        const checkInTotalMins =
+          hotelCheckInHour * 60 + Number(wedding?.rsvpConfig?.hotelCheckInMinute ?? 0);
+        const arrivalTotalMins =
+          (Number.isFinite(localHour) ? localHour : 14) * 60 + (Number.isFinite(localMinute) ? localMinute : 0);
+        out.set(String(hh._id), {
+          earliestMs: earliest.getTime(),
+          arrivalLabel: displayFmt.format(earliest),
+          isEarlyArrival: arrivalTotalMins < checkInTotalMins,
+        });
+      }
+    }
+    return out;
+  }, [households, venueTimezone, hotelCheckInHour, wedding?.rsvpConfig?.hotelCheckInMinute]);
+
+  const departureMetaByHouseholdId = useMemo(() => {
+    const out = new Map<string, { departureLabel: string; carrierCode?: string }>();
+    const displayFmt = (() => {
+      try {
+        return new Intl.DateTimeFormat('en-IN', {
+          timeZone: venueTimezone,
+          day: '2-digit',
+          month: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+      } catch {
+        return new Intl.DateTimeFormat('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+      }
+    })();
+
+    for (const hh of households) {
+      let earliestDep: Date | null = null;
+      let carrier: string | undefined;
+      for (const m of hh.members || []) {
+        for (const leg of m.travelLegs || []) {
+          if (leg.direction === 'departure' && (leg.arrivalTime || leg.carrierCode)) {
+            if (leg.arrivalTime) {
+              const dt = new Date(leg.arrivalTime);
+              if (!Number.isNaN(dt.getTime()) && (!earliestDep || dt.getTime() < earliestDep.getTime())) {
+                earliestDep = dt;
+                carrier = leg.carrierCode;
+              }
+            } else if (!carrier && leg.carrierCode) {
+              carrier = leg.carrierCode;
+            }
+          }
+        }
+      }
+      if (earliestDep || carrier) {
+        out.set(String(hh._id), {
+          departureLabel: earliestDep ? displayFmt.format(earliestDep) : 'Timing TBD',
+          carrierCode: carrier,
+        });
+      }
+    }
+    return out;
+  }, [households, venueTimezone]);
 
   const filteredRooms = useMemo(() => {
     const q = roomSearch.trim().toLowerCase();
@@ -255,7 +390,69 @@ export function PlannerLogisticsTab({
     }
   };
 
-  const handleAutoClusterPickups = async () => {
+  const handleManualRoomAssign = async (roomId: string, assignedHouseholdId: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/rooms/${encodeURIComponent(roomId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            assignedHouseholdId: assignedHouseholdId || null,
+          }),
+        }
+      );
+      setNotice(assignedHouseholdId ? 'Room assigned to family (Reveal Lock active until published).' : 'Room cleared and marked available.');
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to update room assignment');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateBatchStatus = async (batchId: string, nextStatus: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/${encodeURIComponent(batchId)}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        }
+      );
+      setNotice(`Shuttle status updated to ${nextStatus.replace(/_/g, ' ')}.`);
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to update shuttle status');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetCrewPin = async (passId: string, label: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(passId)}/reset-pin`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (res?.plainPin) {
+        setResetPinResult({ passId, pin: String(res.plainPin) });
+        setNotice(`Reset PIN for "${label}": ${res.plainPin}`);
+      }
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to reset crew pass PIN');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAutoClusterPickups = async (direction: 'arrival' | 'departure' = 'arrival') => {
     setBusy(true);
     setNotice(null);
     try {
@@ -263,10 +460,15 @@ export function PlannerLogisticsTab({
         `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/auto-cluster`,
         {
           method: 'POST',
-          body: JSON.stringify({ windowMinutes: 45 }),
+          body: JSON.stringify({ windowMinutes: 45, direction }),
         }
       );
-      setNotice(`Auto-clustered ${out.createdBatches?.length ?? out.batchesCreated ?? 0} airport and rail pickup batches`);
+      const count = Number(out.createdBatchesCount ?? out.createdBatches ?? out.batches?.length ?? 0);
+      setNotice(
+        count > 0
+          ? `Auto-clustered ${count} ${direction === 'departure' ? 'departure shuttle' : 'arrival pickup'} batch${count === 1 ? '' : 'es'}.`
+          : `All confirmed ${direction === 'departure' ? 'departure' : 'arrival'} legs are already batched.`
+      );
       await onRefresh();
     } catch (err: any) {
       setNotice(err?.message || 'Pickup clustering failed');
@@ -532,6 +734,34 @@ export function PlannerLogisticsTab({
                       disabled: busy || swapSelection.length !== 2,
                       onClick: handleSwapRooms,
                     },
+                    {
+                      id: 'export-hotel-rooming-xlsx',
+                      label: 'Export Hotel Rooming XLSX',
+                      title: 'Download PII-free rooming sheet with ID status counts',
+                      icon: <Download className="w-3.5 h-3.5 shrink-0" />,
+                      onClick: () => {
+                        window.open(
+                          `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
+                            wedding._id
+                          )}/exports/hotel?format=xlsx`,
+                          '_blank'
+                        );
+                      },
+                    },
+                    {
+                      id: 'export-hotel-pack-zip',
+                      label: 'Download Hotel Check-In Pack (ZIP + IDs)',
+                      title: 'Planner-only audited ZIP with Rooming XLSX + masked check-in IDs',
+                      icon: <FolderArchive className="w-3.5 h-3.5 shrink-0" />,
+                      onClick: () => {
+                        window.open(
+                          `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
+                            wedding._id
+                          )}/exports/hotel-pack`,
+                          '_blank'
+                        );
+                      },
+                    },
                   ]}
                 />
                 {!isAddRoomBlockOpen && (
@@ -605,6 +835,8 @@ export function PlannerLogisticsTab({
                   <tbody>
                     {pagedRooms.map((room) => {
                       const hh = room.assignedHouseholdId ? hhMap.get(String(room.assignedHouseholdId)) : null;
+                      const arrivalMeta = hh ? arrivalMetaByHouseholdId.get(String(hh._id)) : undefined;
+                      const departureMeta = hh ? departureMetaByHouseholdId.get(String(hh._id)) : undefined;
                       const isSelected = swapSelection.includes(String(room._id));
                       const isDraft = room.visibility === 'draft_assigned';
                       const isPublished = room.visibility === 'published' || room.visibility === 'checked_in';
@@ -631,12 +863,59 @@ export function PlannerLogisticsTab({
                             <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
                               Floor {room.floor} · {room.wing} wing · {room.roomType}
                             </p>
-                            <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                              Family: {hh ? hh.householdName : 'Unassigned'}
+                            <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 space-y-0.5">
+                              <div>Family: {hh ? hh.householdName : 'Unassigned'}</div>
+                              {arrivalMeta && (
+                                <div className="tabular-nums">
+                                  {arrivalMeta.isEarlyArrival && (
+                                    <span className="font-semibold text-amber-700 dark:text-amber-300 mr-1.5">
+                                      Early Arrival
+                                    </span>
+                                  )}
+                                  <span>{arrivalMeta.arrivalLabel}</span>
+                                </div>
+                              )}
+                              {departureMeta && (
+                                <div className="tabular-nums text-slate-600 dark:text-zinc-300">
+                                  Checkout/Return: {departureMeta.carrierCode ? `${departureMeta.carrierCode} · ` : ''}
+                                  {departureMeta.departureLabel}
+                                </div>
+                              )}
                             </div>
                           </td>
                           <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center font-medium text-slate-800 dark:text-zinc-200">
-                            {hh ? hh.householdName : 'Unassigned'}
+                            <div onClick={(e) => e.stopPropagation()} className="inline-block w-full max-w-[180px]">
+                              <SalonSelect
+                                aria-label={`Assign family to Room ${room.roomNumber}`}
+                                value={room.assignedHouseholdId ? String(room.assignedHouseholdId) : ''}
+                                onChange={(e) => handleManualRoomAssign(String(room._id), e.target.value)}
+                                className="h-7 w-full rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                              >
+                                <option value="">Unassigned</option>
+                                {households.map((hOption: any) => (
+                                  <option key={String(hOption._id)} value={String(hOption._id)}>
+                                    {hOption.householdName}
+                                  </option>
+                                ))}
+                              </SalonSelect>
+                            </div>
+                            {arrivalMeta && (
+                              <div className="text-[10.5px] tabular-nums mt-0.5 text-slate-500 dark:text-zinc-400 inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                {arrivalMeta.isEarlyArrival && (
+                                  <span className="font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-0.5">
+                                    <Clock className="w-3 h-3" />
+                                    Early Arrival
+                                  </span>
+                                )}
+                                <span>{arrivalMeta.arrivalLabel}</span>
+                              </div>
+                            )}
+                            {departureMeta && (
+                              <div className="text-[10.5px] tabular-nums mt-0.5 text-slate-500 dark:text-zinc-400">
+                                Return: {departureMeta.carrierCode ? `${departureMeta.carrierCode} · ` : ''}
+                                {departureMeta.departureLabel}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 align-middle text-center">
                             <span
@@ -700,6 +979,8 @@ export function PlannerLogisticsTab({
                 <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
                   {pagedRooms.map((room) => {
                     const hh = room.assignedHouseholdId ? hhMap.get(String(room.assignedHouseholdId)) : null;
+                    const arrivalMeta = hh ? arrivalMetaByHouseholdId.get(String(hh._id)) : undefined;
+                    const departureMeta = hh ? departureMetaByHouseholdId.get(String(hh._id)) : undefined;
                     const isSelected = swapSelection.includes(String(room._id));
                     const isDraft = room.visibility === 'draft_assigned';
                     const isPublished = room.visibility === 'published' || room.visibility === 'checked_in';
@@ -751,6 +1032,24 @@ export function PlannerLogisticsTab({
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                             {room.hotelName} · Floor {room.floor} · {room.wing} wing ({room.roomType})
                           </p>
+
+                          {arrivalMeta && (
+                            <p className="text-[11px] tabular-nums flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-zinc-300">
+                              {arrivalMeta.isEarlyArrival && (
+                                <span className="font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  Early Arrival
+                                </span>
+                              )}
+                              <span>Arrives {arrivalMeta.arrivalLabel}</span>
+                            </p>
+                          )}
+                          {departureMeta && (
+                            <p className="text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
+                              Return {departureMeta.carrierCode ? `${departureMeta.carrierCode} · ` : ''}
+                              {departureMeta.departureLabel}
+                            </p>
+                          )}
 
                           {room.hostPreferenceNote && (
                             <p className="text-[11px] text-amber-900 dark:text-amber-200 bg-amber-50/90 dark:bg-amber-500/10 rounded-lg px-2 py-1">
@@ -923,15 +1222,35 @@ export function PlannerLogisticsTab({
       <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
         <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
           <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <SalonSegmentedControl
+                layoutId="wedding-pickup-direction"
+                ariaLabel="Filter shuttle direction"
+                equalWidth={false}
+                value={pickupDirection}
+                onChange={(v) => setPickupDirection(v as 'all' | 'arrival' | 'departure')}
+                options={[
+                  { value: 'all', label: `All (${batches.length})` },
+                  {
+                    value: 'arrival',
+                    label: `Arrivals (${batches.filter((b) => (b.direction || 'arrival') === 'arrival').length})`,
+                  },
+                  {
+                    value: 'departure',
+                    label: `Departures (${batches.filter((b) => b.direction === 'departure').length})`,
+                  },
+                ]}
+              />
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleAutoClusterPickups}
+                onClick={() => handleAutoClusterPickups(pickupDirection === 'departure' ? 'departure' : 'arrival')}
                 className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Car className="w-3.5 h-3.5" />
-                <span>Auto-Cluster Arrivals</span>
+                <span>
+                  {pickupDirection === 'departure' ? 'Auto-Cluster Departures' : 'Auto-Cluster Arrivals'}
+                </span>
               </button>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -1002,6 +1321,7 @@ export function PlannerLogisticsTab({
                 <div className="space-y-2">
                   {batches
                     .filter((b) => {
+                      if (pickupDirection !== 'all' && (b.direction || 'arrival') !== pickupDirection) return false;
                       const q = pickupSearch.trim().toLowerCase();
                       if (!q) return true;
                       return (
@@ -1017,25 +1337,66 @@ export function PlannerLogisticsTab({
                         )
                       );
                     })
-                    .map((b) => (
+                    .map((b) => {
+                      const batchEarly = (b.memberStops || []).some(
+                        (s: any) =>
+                          s.householdId &&
+                          arrivalMetaByHouseholdId.get(String(s.householdId))?.isEarlyArrival
+                      );
+                      const windowDt = b.windowStart ? new Date(b.windowStart) : null;
+                      const windowLabel =
+                        windowDt && !Number.isNaN(windowDt.getTime())
+                          ? (() => {
+                              try {
+                                return new Intl.DateTimeFormat('en-IN', {
+                                  timeZone: venueTimezone,
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                  hour12: true,
+                                }).format(windowDt);
+                              } catch {
+                                return windowDt.toLocaleString('en-IN');
+                              }
+                            })()
+                          : null;
+                      return (
                     <div
                       key={String(b._id)}
                       className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5"
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-semibold text-slate-900 dark:text-white">{b.batchLabel}</p>
-                        <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize">
-                          {b.status}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {batchEarly && (b.direction || 'arrival') === 'arrival' && (
+                            <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              Early Arrival
+                            </span>
+                          )}
+                          <SalonSelect
+                            aria-label={`Status for ${b.batchLabel}`}
+                            value={String(b.status || 'scheduled')}
+                            onChange={(e) => handleUpdateBatchStatus(String(b._id), e.target.value)}
+                            className="h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/15 px-2 text-[11px] font-semibold text-teal-700 dark:text-teal-300"
+                          >
+                            <option value="scheduled">Scheduled</option>
+                            <option value="en_route">En Route</option>
+                            <option value="picked_up">Picked Up</option>
+                            <option value="dropped">Dropped Off</option>
+                          </SalonSelect>
+                        </div>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                        Driver: {b.driverName || 'TBA'} ({b.vehiclePlate || b.vehicleLabel}) · Gate: {b.pickupGate || 'Main Arrival'}
+                        {windowLabel ? `${windowLabel} · ` : ''}Driver: {b.driverName || 'TBA'} ({b.vehiclePlate || b.vehicleLabel}) · Gate: {b.pickupGate || 'Main Arrival'}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                         Stops: {(b.memberStops || []).map((s: any) => s.memberName || s.householdName).join(', ') || '—'}
                       </p>
                     </div>
-                  ))}
+                      );
+                    })}
                   {batches.length === 0 && (
                     <p className="text-xs text-slate-500 dark:text-zinc-400 py-8 text-center">
                       No pickup batches yet — click Auto-Cluster Arrivals once guests submit flight or rail details
@@ -1078,7 +1439,21 @@ export function PlannerLogisticsTab({
                           {new Date(p.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                        {resetPinResult?.passId === String(p._id) && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums">
+                            PIN: {resetPinResult.pin}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleResetCrewPin(String(p._id), p.label)}
+                          className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>Reset PIN</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => copyCrewUrl(p.passToken)}

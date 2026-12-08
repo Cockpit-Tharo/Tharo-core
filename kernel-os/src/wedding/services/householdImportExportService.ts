@@ -13,6 +13,7 @@ import getWeddingModelDef from '../models/Wedding';
 import getMessageJobModel from '../models/MessageJob';
 import getRoomModel from '../models/Room';
 import getTravelBatchModel from '../models/TravelBatch';
+import getGuestSessionModel from '../models/GuestSession';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
@@ -214,7 +215,7 @@ export async function commitStagedHouseholds(input: {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '')
       .slice(0, 10) || 'guest';
-    const accessToken = `${tokenBase}-${generateUrlToken(3).toLowerCase()}`;
+    const accessToken = `${tokenBase}-${generateUrlToken(8).toLowerCase()}`;
 
     const matchedTier =
       (first.inviteTierId && tiers.find((t: any) => t.tierId === first.inviteTierId)) ||
@@ -259,13 +260,19 @@ export async function commitStagedHouseholds(input: {
       Math.min(30, effectiveScope === 'individual' ? 1 : effectiveScope === 'couple' ? 2 : Number(rawCap) || 6)
     );
 
-    const members = membersRows.map((m) => {
+    const members = membersRows.map((m, idx) => {
       const invitedCeremonyIds = resolveCeremonyIds(m.invitedCeremonies);
+      const isPrimary = idx === 0;
+      const distinctPhone =
+        isPrimary || (m.phoneE164 && m.phoneE164 !== first.phoneE164)
+          ? m.phoneE164
+          : undefined;
       return {
         fullName: m.memberName,
         salutation: m.salutation || 'Ji',
-        phoneE164: m.phoneE164,
-        email: m.email,
+        isPrimary,
+        ...(distinctPhone ? { phoneE164: distinctPhone } : {}),
+        email: isPrimary || m.email !== first.email ? m.email : undefined,
         ageGroup: m.ageGroup || 'adult',
         invitedCeremonyIds,
         ceremonyRsvps: invitedCeremonyIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const })),
@@ -348,6 +355,14 @@ export async function submitGuestRsvp(input: {
       originCity?: string;
       terminalOrStation?: string;
     };
+    travelLegs?: Array<{
+      direction: 'arrival' | 'departure';
+      mode: 'flight' | 'train' | 'road';
+      carrierCode?: string;
+      arrivalTime?: string | Date;
+      originCity?: string;
+      terminalOrStation?: string;
+    }>;
   }>;
   applyFirstTravelToAllMembers?: boolean;
 }) {
@@ -370,9 +385,14 @@ export async function submitGuestRsvp(input: {
   } else {
     let anyAttending = false;
     let anyDeclined = false;
-    const sharedTravel = input.applyFirstTravelToAllMembers
-      ? input.memberUpdates?.find((u) => u.travelLeg)?.travelLeg
+    const sharedLegsRaw = input.applyFirstTravelToAllMembers
+      ? input.memberUpdates?.find((u) => (u.travelLegs && u.travelLegs.length > 0) || u.travelLeg)
       : undefined;
+    const sharedTravelList = sharedLegsRaw?.travelLegs?.length
+      ? sharedLegsRaw.travelLegs
+      : sharedLegsRaw?.travelLeg
+      ? [sharedLegsRaw.travelLeg]
+      : [];
 
     for (const member of household.members) {
       const upd = input.memberUpdates?.find((u) => u.memberId === String(member._id));
@@ -413,9 +433,14 @@ export async function submitGuestRsvp(input: {
         member.rsvpAnswers = { ...(member.rsvpAnswers || {}), ...upd.rsvpAnswers };
       }
 
-      const leg = upd?.travelLeg || sharedTravel;
-      if (leg) {
-        const direction = leg.direction || 'arrival';
+      const memberLegs = upd?.travelLegs?.length
+        ? upd.travelLegs
+        : upd?.travelLeg
+        ? [upd.travelLeg]
+        : sharedTravelList;
+      for (const leg of memberLegs) {
+        if (!leg) continue;
+        const direction = leg.direction === 'departure' ? 'departure' : 'arrival';
         const existingLeg = member.travelLegs.find((l) => l.direction === direction);
         if (existingLeg) {
           existingLeg.mode = leg.mode || existingLeg.mode || 'flight';
@@ -453,6 +478,80 @@ export async function submitGuestRsvp(input: {
   }
 
   await household.save();
+
+  // Auto-Tighten on RSVP: Immediately revoke active GUEST sessions for declined non-primary members
+  // and emit `household.cap_tightened` if confirmed attending count < invitedSeatCap
+  let revokedDeclinedSessions = 0;
+  try {
+    const anyExplicitPrimary = household.members.some((m) => m.isPrimary === true);
+    const declinedNonPrimary = household.members.filter((m, idx) => {
+      const isPrimary = m.isPrimary === true || (!anyExplicitPrimary && idx === 0);
+      if (isPrimary) return false;
+      return (
+        household.rsvpStatus === 'declined' ||
+        (m.ceremonyRsvps.length > 0 && m.ceremonyRsvps.every((r) => r.status === 'declined'))
+      );
+    });
+    if (declinedNonPrimary.length > 0) {
+      const memberIds = declinedNonPrimary.map((m) => m._id);
+      const memberPhones = declinedNonPrimary
+        .map((m) => m.phoneE164)
+        .filter((p): p is string => Boolean(p && p !== household.primaryPhoneE164));
+      const memberEmails = declinedNonPrimary
+        .map((m) => m.email)
+        .filter((e): e is string => Boolean(e && e !== household.primaryEmail));
+      const orClauses: any[] = [{ memberId: { $in: memberIds } }];
+      if (memberPhones.length > 0) orClauses.push({ verifiedIdentifier: { $in: memberPhones } });
+      if (memberEmails.length > 0) orClauses.push({ verifiedIdentifier: { $in: memberEmails } });
+
+      const revokeRes = await getGuestSessionModel().updateMany(
+        {
+          weddingId: household.weddingId,
+          householdId: household._id,
+          role: 'GUEST',
+          revokedAt: { $exists: false },
+          $or: orClauses,
+        },
+        { $set: { revokedAt: new Date() } }
+      );
+      revokedDeclinedSessions = revokeRes.modifiedCount;
+    }
+
+    const attendingMembersCount = household.members.filter((m) =>
+      m.ceremonyRsvps.some((r) => r.status === 'attending')
+    ).length;
+    const invitedSeatCap = household.invitedSeatCap ?? household.maxMembersCap ?? 6;
+    if (
+      (household.rsvpStatus === 'confirmed' || household.rsvpStatus === 'partial') &&
+      attendingMembersCount < invitedSeatCap
+    ) {
+      await emitWeddingDomainEvent({
+        agencyId: String(household.agencyId),
+        weddingId: String(household.weddingId),
+        eventName: 'household.cap_tightened',
+        audience: 'host',
+        data: {
+          householdId: String(household._id),
+          householdName: household.householdName,
+          invitedSeatCap,
+          effectiveSeatCap: Math.max(1, attendingMembersCount),
+          revokedDeclinedSessions,
+        },
+        activity: {
+          actorRole: input.source && input.source !== 'portal' ? 'planner' : 'guest',
+          actorName: household.householdName,
+          summary: `${household.householdName} seat cap auto-tightened to ${Math.max(1, attendingMembersCount)}/${invitedSeatCap} attending${
+            revokedDeclinedSessions > 0 ? ` (${revokedDeclinedSessions} declined session(s) revoked)` : ''
+          }`,
+          entityType: 'household',
+          entityId: String(household._id),
+          hostVisible: true,
+        },
+      });
+    }
+  } catch {
+    // Non-blocking session revocation / cap tighten event
+  }
 
   // Auto-cancel pending RSVP nudges immediately upon confirm or decline!
   const cancelled = await getMessageJobModel().updateMany(

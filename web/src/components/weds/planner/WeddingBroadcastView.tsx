@@ -127,7 +127,7 @@ export function WeddingBroadcastView({
   externalShowKpiWidgets,
   onRefresh,
 }: WeddingBroadcastViewProps) {
-  const bundle = useActiveWeddingBundle();
+  const bundle = useActiveWeddingBundle({ skipCoreData: embedded });
   const wedding = externalWedding ?? bundle.wedding;
   const ceremonies = externalCeremonies ?? bundle.ceremonies ?? [];
   const households = externalHouseholds ?? bundle.households;
@@ -159,7 +159,9 @@ export function WeddingBroadcastView({
     initialTemplateBody ? 'composer' : 'pipeline'
   );
   const [pipelineTab, setPipelineTab] = useState<'all' | 'groups' | 'sent'>('all');
-  const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid'>('table');
+  const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'table'
+  );
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedPipelineItem, setSelectedPipelineItem] = useState<any | null>(null);
@@ -253,7 +255,12 @@ export function WeddingBroadcastView({
       title: g.name,
       subtitle: g.description || 'Saved dynamic household segment',
       audienceLabel: g.audienceMode === 'individual_member' ? 'Individual Members' : '1 / Household',
-      count: g.estimatedCount ?? households.length,
+      count:
+        typeof g.householdCount === 'number'
+          ? g.householdCount
+          : typeof g.estimatedCount === 'number'
+          ? g.estimatedCount
+          : households.length,
       status: 'Ready Segment',
       rawGroup: g,
     }));
@@ -372,6 +379,16 @@ export function WeddingBroadcastView({
     if (retargetHouseholdIds && retargetHouseholdIds.length > 0) {
       return retargetHouseholdIds.length;
     }
+    if (selectedGroupId) {
+      const grp = (groups || []).find((g: any) => String(g._id) === String(selectedGroupId));
+      if (grp) {
+        if (audienceMode === 'individual_member' && typeof grp.memberPhoneCount === 'number') {
+          return grp.memberPhoneCount;
+        }
+        if (typeof grp.householdCount === 'number') return grp.householdCount;
+        if (typeof grp.estimatedCount === 'number') return grp.estimatedCount;
+      }
+    }
     const base = households.filter((hh: any) => {
       if (filterSide && hh.side !== filterSide) return false;
       if (filterRsvp && hh.rsvpStatus !== filterRsvp) return false;
@@ -379,10 +396,17 @@ export function WeddingBroadcastView({
       return true;
     });
     if (audienceMode === 'individual_member') {
-      return base.reduce((sum: number, hh: any) => sum + (hh.members?.length || 1), 0);
+      return base.reduce((sum: number, hh: any) => {
+        const phones = new Set<string>();
+        for (const m of hh.members || []) {
+          if (m.phoneE164) phones.add(m.phoneE164);
+        }
+        if (phones.size === 0 && hh.primaryPhoneE164) phones.add(hh.primaryPhoneE164);
+        return sum + phones.size;
+      }, 0);
     }
     return base.length;
-  }, [dryRunPreview, retargetHouseholdIds, households, filterSide, filterRsvp, filterVip, audienceMode]);
+  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterVip, audienceMode]);
 
   const costForecast = useMemo(() => {
     const rate = getWeddingMetaCategoryRate(pricingCategory);
@@ -791,6 +815,9 @@ export function WeddingBroadcastView({
                               </p>
                               <div className="@[740px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
                                 Audience: {row.audienceLabel}
+                              </div>
+                              <div className="@[620px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                                Reach: {row.count} recipients
                               </div>
                             </td>
                             <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">

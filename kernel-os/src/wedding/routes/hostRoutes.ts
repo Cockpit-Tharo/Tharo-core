@@ -9,6 +9,11 @@ import getTravelBatchModel from '../models/TravelBatch';
 import getActivityLogModel from '../models/ActivityLog';
 import getThemePresetModel from '../models/ThemePreset';
 import getCommunityTonePackModel from '../models/CommunityTonePack';
+import getMediaPostModel from '../models/MediaPost';
+import getHostGuestRequestModel from '../models/HostGuestRequest';
+import getWeddingBlessingModel from '../models/WeddingBlessing';
+import { getStorageAdapter } from '../adapters';
+import { normalizeToE164 } from '../utils/phoneUtils';
 import {
   assertWeddingVisibleForRole,
   ensureSystemPresetsSeeded,
@@ -80,7 +85,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
   try {
     const wedding = await loadHostScopedWedding(req);
     await ensureSystemPresetsSeeded();
-    const [catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary] = await Promise.all([
+    const [catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs] = await Promise.all([
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel()
         .find({ weddingId: wedding._id })
@@ -90,7 +95,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       getHouseholdModel()
         .find({ weddingId: wedding._id })
         .select(
-          'householdName salutation side vipTier inviteTierId inviteScope invitedSeatCap maxMembersCap rsvpStatus declineBlessingNote elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs.pickupStatus'
+          'householdName salutation side vipTier inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs'
         )
         .lean(),
       getRoomModel()
@@ -112,15 +117,68 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .find({ $or: [{ scope: 'system' }, { agencyId: wedding.agencyId }] })
         .lean(),
       getWeddingReminderSummary(String(wedding._id)),
+      getHostGuestRequestModel()
+        .find({ weddingId: wedding._id })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      getMediaPostModel()
+        .find({ weddingId: wedding._id, authorType: 'guest' })
+        .sort({ createdAt: -1 })
+        .limit(80)
+        .lean(),
+      getWeddingBlessingModel()
+        .find({ weddingId: wedding._id })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
     ]);
 
-    const blessingsFeed = households
-      .filter((h) => h.rsvpStatus === 'declined' && h.declineBlessingNote)
-      .map((h) => ({
-        householdId: String(h._id),
-        householdName: h.householdName,
-        blessingNote: h.declineBlessingNote,
-      }));
+    const storage = getStorageAdapter();
+    const guestCamPhotos = await Promise.all(
+      guestCamRaw
+        .sort((a: any, b: any) => {
+          if (a.moderationStatus === 'pending_review' && b.moderationStatus !== 'pending_review') return -1;
+          if (b.moderationStatus === 'pending_review' && a.moderationStatus !== 'pending_review') return 1;
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        })
+        .map(async (p: any) => ({
+          ...p,
+          signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
+          thumbnailSignedUrl: p.thumbnailKey
+            ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
+            : undefined,
+        }))
+    );
+
+    const blessingsFeed = [
+      ...blessingDocs.map((b: any) => ({
+        blessingId: String(b._id),
+        householdId: b.householdId ? String(b.householdId) : undefined,
+        householdName: b.authorName,
+        authorName: b.authorName,
+        relationshipTag: b.relationshipTag || '',
+        blessingNote: b.message,
+        message: b.message,
+        source: b.source,
+        status: b.status || 'published',
+        createdAt: b.createdAt,
+      })),
+      ...households
+        .filter((h) => h.rsvpStatus === 'declined' && h.declineBlessingNote)
+        .map((h) => ({
+          blessingId: `decline:${String(h._id)}`,
+          householdId: String(h._id),
+          householdName: h.householdName,
+          authorName: h.householdName,
+          relationshipTag: 'Warm Wishes',
+          blessingNote: h.declineBlessingNote,
+          message: h.declineBlessingNote,
+          source: 'decline_note',
+          status: h.declineNoteHidden ? 'hidden' : 'published',
+          createdAt: (h as any).updatedAt || (h as any).createdAt || new Date(),
+        })),
+    ].sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
     const vvipAndElderArrivals = households.filter(
       (h) => h.vipTier === 'vvip' || h.vipTier === 'vip' || h.elderlyFlag
@@ -145,6 +203,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         startDate: wedding.startDate,
         endDate: wedding.endDate,
         venueCity: wedding.venueCity,
+        venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
         venueSetting: wedding.venueSetting || 'city_banquet',
         sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
         themePresetKey: wedding.themePresetKey,
@@ -155,6 +214,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         tonePackKey: wedding.tonePackKey,
         toneCopy: wedding.toneCopy,
         inviteTiers: wedding.inviteTiers || [],
+        weddingGuideItems: wedding.weddingGuideItems || [],
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         hostDesignRequest: wedding.hostDesignRequest || null,
         status: wedding.status,
@@ -170,6 +230,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       vvipAndElderArrivals,
       familyCodeJoins,
       blessingsFeed,
+      guestRequests,
+      guestCamPhotos,
       roomsOverview: rooms,
       pickupTracker: batches,
       liveFeed,
@@ -283,6 +345,25 @@ router.post('/weddings/:weddingId/invite-draft', async (req: Request, res: Respo
       updatedAt: new Date(),
     };
     await wedding.save();
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'host.invite_draft_uploaded',
+      audience: 'all',
+      data: {
+        mediaType: wedding.customInviteMedia.mediaType,
+        uploadedBy: req.weddingUser?.name || 'Family Host',
+      },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Family Host',
+        summary: `Host uploaded a custom ${wedding.customInviteMedia.mediaType || 'invite'} draft for planner review`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
     return res.json({ customInviteMedia: wedding.customInviteMedia });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -363,6 +444,192 @@ router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res
       actorName: req.weddingUser!.name || 'Family Host',
     });
     return res.json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Host Suggests New Family / Guest (`POST /api/wedding/host/weddings/:weddingId/guest-requests`):
+ * Persists strictly in HostGuestRequest (`pending_review`) until Planner approves + assigns tier.
+ */
+router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const householdName = String(req.body?.householdName || '').trim().slice(0, 120);
+    if (!householdName) {
+      return res.status(400).json({ error: 'Family or guest name is required.' });
+    }
+    const phoneE164 = normalizeToE164(String(req.body?.primaryPhoneE164 || req.body?.phone || ''), 'IN');
+    if (!phoneE164) {
+      return res.status(400).json({ error: 'Valid 10-digit Indian or E.164 WhatsApp number is required.' });
+    }
+
+    const Household = getHouseholdModel();
+    const HostGuestRequest = getHostGuestRequestModel();
+    const [existingHousehold, existingPending] = await Promise.all([
+      Household.findOne({
+        weddingId: wedding._id,
+        $or: [{ primaryPhoneE164: phoneE164 }, { 'members.phoneE164': phoneE164 }],
+      })
+        .select('_id householdName')
+        .lean(),
+      HostGuestRequest.findOne({
+        weddingId: wedding._id,
+        primaryPhoneE164: phoneE164,
+        status: 'pending_review',
+      })
+        .select('_id householdName')
+        .lean(),
+    ]);
+    if (existingHousehold) {
+      return res.status(409).json({
+        error: `${existingHousehold.householdName} is already on the wedding guest list with this number.`,
+        code: 'DUPLICATE_HOUSEHOLD_PHONE',
+      });
+    }
+    if (existingPending) {
+      return res.status(409).json({
+        error: `${existingPending.householdName} is already pending planner review with this number.`,
+        code: 'DUPLICATE_PENDING_REQUEST',
+      });
+    }
+
+    const side = ['bride', 'groom', 'both', 'vip'].includes(req.body?.side) ? req.body.side : 'bride';
+    const estimatedSeats = Math.max(1, Math.min(30, Math.floor(Number(req.body?.estimatedSeats || 2))));
+    const memberNames = Array.isArray(req.body?.memberNames)
+      ? req.body.memberNames.map((n: any) => String(n).trim()).filter(Boolean).slice(0, 30)
+      : String(req.body?.memberNamesText || '')
+          .split(/[\n,]+/)
+          .map((n) => n.trim())
+          .filter(Boolean)
+          .slice(0, 30);
+
+    const requestDoc = await HostGuestRequest.create({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      submittedByUserId: req.weddingUser!.userId,
+      submittedByName: req.weddingUser!.name || 'Family Host',
+      householdName,
+      salutation: String(req.body?.salutation || 'Dear').trim().slice(0, 30),
+      side,
+      primaryPhoneE164: phoneE164,
+      primaryEmail: req.body?.primaryEmail ? String(req.body.primaryEmail).trim().toLowerCase() : undefined,
+      estimatedSeats,
+      memberNames: memberNames.length > 0 ? memberNames : [householdName],
+      suggestedTierId: req.body?.suggestedTierId ? String(req.body.suggestedTierId).trim() : undefined,
+      notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 400) : undefined,
+      status: 'pending_review',
+    });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'host.guest_suggested',
+      audience: 'planner',
+      data: {
+        requestId: String(requestDoc._id),
+        householdName: requestDoc.householdName,
+        side: requestDoc.side,
+        estimatedSeats: requestDoc.estimatedSeats,
+        submittedByName: requestDoc.submittedByName,
+      },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser!.userId,
+        actorName: requestDoc.submittedByName,
+        summary: `Host suggested adding "${requestDoc.householdName}" (${requestDoc.estimatedSeats} seats)`,
+        entityType: 'host_guest_request',
+        entityId: String(requestDoc._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.status(201).json({ guestRequest: requestDoc });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Host Guest Cam Photo Moderation (`PATCH /api/wedding/host/weddings/:weddingId/media/:postId/moderation`):
+ * Toggles guest-submitted photo status between `published` and `hidden`.
+ */
+router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const moderationStatus = req.body?.moderationStatus;
+    if (!['published', 'hidden'].includes(moderationStatus)) {
+      return res.status(400).json({ error: 'moderationStatus must be "published" or "hidden".' });
+    }
+    const post = await getMediaPostModel().findOneAndUpdate(
+      { _id: req.params.postId, weddingId: wedding._id, authorType: 'guest' },
+      { $set: { moderationStatus } },
+      { new: true }
+    );
+    if (!post) {
+      return res.status(404).json({ error: 'Guest Cam photo not found.' });
+    }
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'media.moderated',
+      audience: 'all',
+      data: { postId: String(post._id), moderationStatus },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Family Host',
+        summary: `Host ${moderationStatus === 'published' ? 'approved' : 'hid'} a Guest Cam photo`,
+        entityType: 'media_post',
+        entityId: String(post._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.json({ post });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Host Couple Guestbook Moderation (`PATCH /api/wedding/host/weddings/:weddingId/blessings/:blessingId/moderation`):
+ * Instant Hide / Restore for both WeddingBlessing posts and `decline:<householdId>` decline notes.
+ */
+router.patch('/weddings/:weddingId/blessings/:blessingId/moderation', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const nextStatus = req.body?.status === 'hidden' ? 'hidden' : 'published';
+    const rawId = String(req.params.blessingId || '');
+
+    if (rawId.startsWith('decline:')) {
+      const householdId = rawId.slice('decline:'.length);
+      const hh = await getHouseholdModel().findOneAndUpdate(
+        { _id: householdId, weddingId: wedding._id },
+        { $set: { declineNoteHidden: nextStatus === 'hidden' } },
+        { new: true }
+      );
+      if (!hh) return res.status(404).json({ error: 'Decline blessing record not found.' });
+      return res.json({ blessingId: rawId, status: nextStatus });
+    }
+
+    const blessing = await getWeddingBlessingModel().findOneAndUpdate(
+      { _id: rawId, weddingId: wedding._id },
+      {
+        $set: {
+          status: nextStatus,
+          moderatedByName: req.weddingUser!.name || 'Family Host',
+          moderatedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+    if (!blessing) {
+      return res.status(404).json({ error: 'Blessing record not found.' });
+    }
+    return res.json({ blessingId: String(blessing._id), status: blessing.status });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

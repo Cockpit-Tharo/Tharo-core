@@ -10,6 +10,7 @@ export interface IGuestSession extends Document {
   userId?: Types.ObjectId;
   crewPassId?: Types.ObjectId;
   householdId?: Types.ObjectId;
+  memberId?: Types.ObjectId;
   allowedRoutes: string[];
   deviceSessionId: string;
   tokenHash: string;
@@ -30,6 +31,7 @@ const GuestSessionSchema = new Schema<IGuestSession>(
     userId: { type: Schema.Types.ObjectId },
     crewPassId: { type: Schema.Types.ObjectId },
     householdId: { type: Schema.Types.ObjectId, index: true },
+    memberId: { type: Schema.Types.ObjectId },
     allowedRoutes: { type: [String], default: [] },
     deviceSessionId: { type: String, required: true, unique: true },
     tokenHash: { type: String, required: true, unique: true },
@@ -45,6 +47,7 @@ const GuestSessionSchema = new Schema<IGuestSession>(
 
 GuestSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 GuestSessionSchema.index({ weddingId: 1, householdId: 1 });
+GuestSessionSchema.index({ weddingId: 1, householdId: 1, memberId: 1 });
 
 export default function getGuestSessionModel() {
   return getWeddingModel<IGuestSession>('WeddingGuestSession', GuestSessionSchema, 'guestSessions');

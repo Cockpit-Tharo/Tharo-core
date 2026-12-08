@@ -1,8 +1,13 @@
+import crypto from 'node:crypto';
 import mongoose, { Types } from 'mongoose';
 import getOtpChallengeModel, { OtpPurpose } from '../models/OtpChallenge';
 import getWeddingUserModel, { WeddingUserRole } from '../models/WeddingUser';
 import getWeddingAgencyModel from '../models/Agency';
-import getHouseholdModel, { generateMomentsViewerCode } from '../models/Household';
+import getHouseholdModel, {
+  generateMomentsViewerCode,
+  IHousehold,
+  IHouseholdMember,
+} from '../models/Household';
 import getGuestSessionModel, { ScopedWeddingSessionRole } from '../models/GuestSession';
 import getWeddingModelDef from '../models/Wedding';
 import getCrewPassModel from '../models/CrewPass';
@@ -239,6 +244,18 @@ export async function requestWeddingOtp(input: {
     const hh = await Household.findOne({ _id: householdId, weddingId: input.weddingId }).lean();
     if (!hh) {
       throw new Error('Household not found.');
+    }
+    const isKnownContact =
+      input.identifierType === 'phone'
+        ? hh.primaryPhoneE164 === normalizedId ||
+          (hh.members || []).some((m) => m.phoneE164 === normalizedId)
+        : hh.primaryEmail === normalizedId ||
+          (hh.members || []).some((m) => m.email === normalizedId);
+    if (!isKnownContact) {
+      const err: any = new Error('This contact is not linked to this household.');
+      err.status = 403;
+      err.code = 'UNLISTED_HOUSEHOLD_CONTACT';
+      throw err;
     }
   }
 
@@ -489,11 +506,18 @@ export async function verifyGuestOtpAndIssueSession(input: {
   const rawSessionToken = generateUrlToken(24);
   const deviceSessionId = `dev_${generateUrlToken(8)}`;
 
+  const matchedMember = household.members.find((m) =>
+    challenge.identifierType === 'phone'
+      ? m.phoneE164 === challenge.identifier
+      : m.email === challenge.identifier
+  );
+
   await GuestSession.create({
     agencyId: wedding.agencyId,
     weddingId: wedding._id,
     role: 'GUEST',
     householdId: household._id,
+    memberId: matchedMember?._id || household.members[0]?._id,
     allowedRoutes: buildRbacRoutesForRole(wedding.subdomainSlug, 'GUEST').allowedRoutes,
     deviceSessionId,
     tokenHash: hashWeddingSecret(rawSessionToken, 'guest_session_v1'),
@@ -598,14 +622,160 @@ async function resolveSlugParticipantRbac(params: {
   return null;
 }
 
+function getSlotClaimSecret(): string {
+  return (
+    process.env.WEDDING_JWT_SECRET ||
+    process.env.JWT_SECRET ||
+    'wedding_slot_claim_dev_secret'
+  );
+}
+
+interface SlotClaimTokenPayload {
+  typ: 'slot_claim';
+  weddingId: string;
+  householdId: string;
+  identifier: string;
+  identifierType: 'phone' | 'email';
+  exp: number;
+}
+
+function signSlotClaimToken(payload: Omit<SlotClaimTokenPayload, 'typ' | 'exp'>): string {
+  const full: SlotClaimTokenPayload = {
+    typ: 'slot_claim',
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + 10 * 60,
+  };
+  const body = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSlotClaimSecret())
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifySlotClaimToken(token: string): SlotClaimTokenPayload | null {
+  if (!token || !token.includes('.')) return null;
+  const [body, sig] = token.split('.');
+  if (!body || !sig) return null;
+  const expected = crypto
+    .createHmac('sha256', getSlotClaimSecret())
+    .update(body)
+    .digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SlotClaimTokenPayload;
+    if (parsed.typ !== 'slot_claim' || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function isMemberPrimaryInHousehold(
+  hh: Pick<IHousehold, 'members'>,
+  member: IHouseholdMember,
+  idx: number
+): boolean {
+  if (member.isPrimary === true) return true;
+  const anyExplicit = (hh.members || []).some((m) => m.isPrimary === true);
+  return !anyExplicit && idx === 0;
+}
+
+export function isMemberSlotUnclaimed(
+  hh: Pick<IHousehold, 'primaryPhoneE164' | 'members'>,
+  member: IHouseholdMember,
+  idx: number
+): boolean {
+  if (isMemberPrimaryInHousehold(hh, member, idx)) return false;
+  const hasPhone = Boolean(member.phoneE164 && member.phoneE164.trim());
+  const hasEmail = Boolean(member.email && member.email.trim());
+  if (!hasPhone && !hasEmail) return true;
+  if (hasPhone && member.phoneE164 === hh.primaryPhoneE164 && !member.claimedAt && idx > 0) {
+    return true;
+  }
+  return false;
+}
+
+export function isMemberAttendingAnyCeremony(member: IHouseholdMember): boolean {
+  return (
+    Array.isArray(member.ceremonyRsvps) &&
+    member.ceremonyRsvps.some((r) => r.status === 'attending')
+  );
+}
+
+export function isMemberFullyDeclined(member: IHouseholdMember): boolean {
+  return (
+    Array.isArray(member.ceremonyRsvps) &&
+    member.ceremonyRsvps.length > 0 &&
+    member.ceremonyRsvps.every((r) => r.status === 'declined')
+  );
+}
+
+export function computeEffectiveSeatState(hh: Pick<
+  IHousehold,
+  'invitedSeatCap' | 'maxMembersCap' | 'rsvpStatus' | 'inviteScope' | 'familyLinkLocked' | 'primaryPhoneE164' | 'members'
+>) {
+  const invitedSeatCap = hh.invitedSeatCap ?? hh.maxMembersCap ?? 6;
+  const members = hh.members || [];
+  const attendingMembers = members.filter((m) => isMemberAttendingAnyCeremony(m));
+  const declinedMembers = members.filter((m) => isMemberFullyDeclined(m));
+
+  let effectiveSeatCap = invitedSeatCap;
+  if (hh.rsvpStatus === 'declined') {
+    effectiveSeatCap = 0;
+  } else if (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') {
+    effectiveSeatCap = Math.min(
+      invitedSeatCap,
+      Math.max(1, attendingMembers.length, invitedSeatCap - declinedMembers.length)
+    );
+  }
+
+  const unclaimedSlots =
+    hh.rsvpStatus === 'declined'
+      ? []
+      : members.filter((m, idx) => {
+          if (!isMemberSlotUnclaimed(hh, m, idx)) return false;
+          if (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') {
+            return isMemberAttendingAnyCeremony(m);
+          }
+          return true;
+        });
+
+  const claimedMembersCount = members.filter((m, idx) => !isMemberSlotUnclaimed(hh, m, idx)).length;
+
+  return {
+    invitedSeatCap,
+    effectiveSeatCap,
+    attendingCount: attendingMembers.length,
+    claimedMembersCount,
+    unclaimedSlots,
+    isTightened:
+      (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') &&
+      effectiveSeatCap < invitedSeatCap,
+  };
+}
+
+function normalizeNameForMatch(value?: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 /**
  * Unified Slug OTP Request (`POST /api/wedding/:slug/auth/otp/request`):
  * Rejects unlisted phone/email with 404 BEFORE burning an OTP.
+ * Supports forwarded single-link `/g/<accessToken>` family login + phoneless spouse slot claim.
  */
 export async function requestUnifiedSlugOtp(input: {
   slug: string;
   identifier: string;
   identifierType: 'phone' | 'email';
+  accessToken?: string;
   familyInviteCode?: string;
   momentsViewerCode?: string;
   memberName?: string;
@@ -636,6 +806,7 @@ export async function requestUnifiedSlugOtp(input: {
   let pendingJoinFamilyInviteCode: string | undefined;
   let pendingJoinMomentsCode: string | undefined;
   let pendingJoinMemberName: string | undefined;
+  let pendingAccessToken: string | undefined;
 
   if (input.momentsViewerCode) {
     if (!wedding.rsvpConfig?.allowMomentsViewerSharing) {
@@ -679,6 +850,94 @@ export async function requestUnifiedSlugOtp(input: {
     };
     pendingJoinMomentsCode = momentsCodeUpper;
     pendingJoinMemberName = viewerNameClean;
+  } else if (!participant && input.accessToken) {
+    const cleanToken = input.accessToken.trim();
+    const hh = await getHouseholdModel()
+      .findOne({ weddingId: wedding._id, accessToken: cleanToken })
+      .lean();
+    if (!hh) {
+      const err: any = new Error('Invalid family invitation link.');
+      err.status = 404;
+      err.code = 'INVALID_ACCESS_TOKEN';
+      throw err;
+    }
+    if (hh.familyLinkLocked) {
+      const err: any = new Error(
+        'This family invite link is currently locked. Ask the primary guest or planner to unlock it.'
+      );
+      err.status = 403;
+      err.code = 'FAMILY_LINK_LOCKED';
+      throw err;
+    }
+    if (hh.rsvpStatus === 'declined') {
+      const err: any = new Error('This household has declined attendance for the celebration.');
+      err.status = 403;
+      err.code = 'HOUSEHOLD_DECLINED';
+      err.canUseMomentsViewer = Boolean(
+        wedding.rsvpConfig?.allowMomentsViewerSharing &&
+          wedding.rsvpConfig?.allowDeclinedGuestMomentsAccess
+      );
+      throw err;
+    }
+    if (hh.inviteScope === 'individual') {
+      const err: any = new Error(
+        'This personal invitation is strictly reserved for 1 guest. Contact your Host or Planner to adjust seats.'
+      );
+      err.status = 403;
+      err.code = 'INDIVIDUAL_INVITE_LOCKED';
+      throw err;
+    }
+
+    const seatState = computeEffectiveSeatState(hh);
+    const memberNameClean = String(input.memberName || '').trim();
+
+    if (seatState.unclaimedSlots.length > 0) {
+      // Pre-listed phoneless spouse/family slots can ALWAYS verify OTP and claim their own slot (even pre-RSVP or named_only)
+      participant = {
+        role: 'GUEST',
+        linkedHouseholdId: hh._id as Types.ObjectId,
+        linkedHouseholdToken: hh.accessToken,
+      };
+      pendingAccessToken = cleanToken;
+      if (memberNameClean.length >= 2) pendingJoinMemberName = memberNameClean;
+    } else if (hh.rsvpStatus === 'pending') {
+      const err: any = new Error(
+        'Please ask your family’s primary invitee to confirm RSVP before adding new family members on this link.'
+      );
+      err.status = 403;
+      err.code = 'PRE_RSVP_NEW_MEMBER_BLOCKED';
+      throw err;
+    } else if (hh.inviteScope === 'named_only') {
+      const err: any = new Error(
+        'All named family slots on this invitation are already linked. Contact your Host or Planner for additional seats.'
+      );
+      err.status = 403;
+      err.code = 'NAMED_ONLY_ALL_CLAIMED';
+      throw err;
+    } else if ((hh.members || []).length >= seatState.effectiveSeatCap) {
+      const err: any = new Error(
+        `All ${seatState.effectiveSeatCap} confirmed seat(s) for this family are filled. Contact your Host or Planner, or join as a Moments Viewer.`
+      );
+      err.status = 409;
+      err.code = 'FAMILY_MEMBER_CAP_REACHED';
+      err.canUseMomentsViewer = Boolean(wedding.rsvpConfig?.allowMomentsViewerSharing);
+      throw err;
+    } else {
+      if (memberNameClean.length < 2) {
+        const err: any = new Error('Please enter your full name to join this family invitation.');
+        err.status = 400;
+        err.code = 'MEMBER_NAME_REQUIRED';
+        err.needsMemberName = true;
+        throw err;
+      }
+      participant = {
+        role: 'GUEST',
+        linkedHouseholdId: hh._id as Types.ObjectId,
+        linkedHouseholdToken: hh.accessToken,
+      };
+      pendingAccessToken = cleanToken;
+      pendingJoinMemberName = memberNameClean;
+    }
   } else if (!participant && input.familyInviteCode) {
     const codeUpper = input.familyInviteCode.trim().toUpperCase();
     const memberNameClean = String(input.memberName || '').trim();
@@ -699,6 +958,20 @@ export async function requestUnifiedSlugOtp(input: {
       throw err;
     }
 
+    if (hh.familyLinkLocked) {
+      const err: any = new Error('This family invite code is locked by the primary guest or planner.');
+      err.status = 403;
+      err.code = 'FAMILY_LINK_LOCKED';
+      throw err;
+    }
+
+    if (hh.rsvpStatus === 'declined') {
+      const err: any = new Error('This household has declined attendance.');
+      err.status = 403;
+      err.code = 'HOUSEHOLD_DECLINED';
+      throw err;
+    }
+
     if (hh.inviteScope === 'individual' || hh.inviteScope === 'named_only') {
       const err: any = new Error(
         'This personal invitation is strictly reserved for the named guest(s). Contact your Host or Wedding Planner on WhatsApp to adjust your seats.'
@@ -708,10 +981,10 @@ export async function requestUnifiedSlugOtp(input: {
       throw err;
     }
 
-    const cap = hh.invitedSeatCap ?? hh.maxMembersCap ?? 6;
-    if ((hh.members || []).length >= cap) {
+    const seatState = computeEffectiveSeatState(hh);
+    if ((hh.members || []).length >= seatState.effectiveSeatCap) {
       const err: any = new Error(
-        `All ${cap} invited seat(s) for this family are filled. Contact your Host or Wedding Planner on WhatsApp to update your guest seats.`
+        `All ${seatState.effectiveSeatCap} invited seat(s) for this family are filled. Contact your Host or Wedding Planner on WhatsApp to update your guest seats.`
       );
       err.status = 409;
       err.code = 'FAMILY_MEMBER_CAP_REACHED';
@@ -764,6 +1037,7 @@ export async function requestUnifiedSlugOtp(input: {
     pendingJoinFamilyInviteCode,
     pendingJoinMomentsCode,
     pendingJoinMemberName,
+    pendingAccessToken,
     codeHash: hashWeddingSecret(code, 'otp_slug_unified_auth'),
     attempts: 0,
     maxAttempts: 5,
@@ -855,10 +1129,13 @@ export async function verifyUnifiedSlugOtp(input: {
     };
   }
 
-  // If joining via Family Invite Code, verify strict invitedSeatCap & scope before appending member
+  // If joining via single-link `/g/<accessToken>` OR Family Invite Code, handle atomic slot claim or seat addition
   let joinedViaInviteCode = false;
+  let joinedViaSlotClaim = false;
   let joinedAsMomentsViewer = role === 'MOMENTS_VIEWER';
-  if (role !== 'MOMENTS_VIEWER' && challenge.pendingJoinFamilyInviteCode && challenge.householdId) {
+  let boundMemberId: Types.ObjectId | undefined;
+
+  if (role !== 'MOMENTS_VIEWER' && challenge.pendingAccessToken && challenge.householdId) {
     const Household = getHouseholdModel();
     const hh = await Household.findOne({
       _id: challenge.householdId,
@@ -870,6 +1147,228 @@ export async function verifyUnifiedSlugOtp(input: {
       throw err;
     }
 
+    const existingMember = hh.members.find((m) =>
+      challenge.identifierType === 'phone'
+        ? m.phoneE164 === challenge.identifier
+        : m.email === challenge.identifier
+    );
+
+    if (existingMember) {
+      boundMemberId = existingMember._id;
+    } else {
+      if (hh.familyLinkLocked) {
+        const err: any = new Error('This family invite link has been locked.');
+        err.status = 403;
+        err.code = 'FAMILY_LINK_LOCKED';
+        throw err;
+      }
+      if (hh.rsvpStatus === 'declined') {
+        const err: any = new Error('This household has declined attendance.');
+        err.status = 403;
+        err.code = 'HOUSEHOLD_DECLINED';
+        throw err;
+      }
+      if (hh.inviteScope === 'individual') {
+        const err: any = new Error('This personal invitation is strictly for 1 guest.');
+        err.status = 403;
+        err.code = 'INDIVIDUAL_INVITE_LOCKED';
+        throw err;
+      }
+
+      const seatState = computeEffectiveSeatState(hh);
+      if (seatState.unclaimedSlots.length > 0) {
+        const normInput = normalizeNameForMatch(challenge.pendingJoinMemberName);
+        const exactNameMatch = normInput
+          ? seatState.unclaimedSlots.find((m) => normalizeNameForMatch(m.fullName) === normInput)
+          : undefined;
+        const autoTarget =
+          seatState.unclaimedSlots.length === 1 ? seatState.unclaimedSlots[0] : exactNameMatch;
+
+        if (autoTarget) {
+          const claimed = await Household.findOneAndUpdate(
+            {
+              _id: hh._id,
+              weddingId: wedding._id,
+              familyLinkLocked: { $ne: true },
+              members: {
+                $elemMatch: {
+                  _id: autoTarget._id,
+                  isPrimary: { $ne: true },
+                  $or: [
+                    { phoneE164: { $in: [null, ''] }, email: { $in: [null, ''] } },
+                    { phoneE164: { $exists: false }, email: { $exists: false } },
+                    { phoneE164: hh.primaryPhoneE164, claimedAt: { $exists: false } },
+                  ],
+                },
+              },
+            },
+            {
+              $set: {
+                ...(challenge.identifierType === 'phone'
+                  ? { 'members.$.phoneE164': challenge.identifier }
+                  : { 'members.$.email': challenge.identifier }),
+                'members.$.joinSource': 'slot_claim',
+                'members.$.claimedAt': new Date(),
+              },
+            },
+            { new: true }
+          );
+
+          if (!claimed) {
+            const err: any = new Error('This family member slot was just claimed by another phone.');
+            err.status = 409;
+            err.code = 'SLOT_ALREADY_CLAIMED';
+            throw err;
+          }
+
+          boundMemberId = autoTarget._id;
+          joinedViaSlotClaim = true;
+
+          await emitWeddingDomainEvent({
+            agencyId: String(wedding.agencyId),
+            weddingId: String(wedding._id),
+            eventName: 'family_slot_claimed',
+            audience: 'host',
+            data: {
+              householdId: String(hh._id),
+              householdName: hh.householdName,
+              memberId: String(autoTarget._id),
+              memberName: autoTarget.fullName,
+              joinSource: 'slot_claim',
+            },
+            activity: {
+              actorRole: 'guest',
+              actorName: autoTarget.fullName,
+              summary: `${autoTarget.fullName} linked their phone to ${hh.householdName} via shared family link`,
+              entityType: 'household',
+              entityId: String(hh._id),
+              hostVisible: true,
+            },
+          });
+        } else {
+          // 2+ unclaimed pre-listed slots — ask guest to tap their name cleanly before issuing session
+          const claimToken = signSlotClaimToken({
+            weddingId: String(wedding._id),
+            householdId: String(hh._id),
+            identifier: challenge.identifier,
+            identifierType: challenge.identifierType,
+          });
+          return {
+            requiresSlotClaim: true as const,
+            claimToken,
+            weddingId: String(wedding._id),
+            slug: wedding.subdomainSlug,
+            householdId: String(hh._id),
+            householdName: hh.householdName,
+            claimableMembers: seatState.unclaimedSlots.map((m) => ({
+              memberId: String(m._id),
+              fullName: m.fullName,
+              salutation: m.salutation,
+              ageGroup: m.ageGroup,
+            })),
+          };
+        }
+      } else {
+        if (hh.rsvpStatus === 'pending') {
+          const err: any = new Error(
+            'Please ask your family’s primary invitee to confirm RSVP before adding new family members.'
+          );
+          err.status = 403;
+          err.code = 'PRE_RSVP_NEW_MEMBER_BLOCKED';
+          throw err;
+        }
+        if (hh.inviteScope === 'named_only') {
+          const err: any = new Error('All named family slots are already linked.');
+          err.status = 403;
+          err.code = 'NAMED_ONLY_ALL_CLAIMED';
+          throw err;
+        }
+        if (hh.members.length >= seatState.effectiveSeatCap) {
+          const err: any = new Error(
+            `All ${seatState.effectiveSeatCap} confirmed seat(s) are already occupied.`
+          );
+          err.status = 409;
+          err.code = 'FAMILY_MEMBER_CAP_REACHED';
+          throw err;
+        }
+
+        const inheritedSet = new Map<string, Types.ObjectId>();
+        for (const m of hh.members) {
+          for (const cid of m.invitedCeremonyIds || []) {
+            inheritedSet.set(String(cid), cid);
+          }
+        }
+        const inheritedCeremonyIds = Array.from(inheritedSet.values());
+        const newMemberId = new Types.ObjectId();
+        const defaultDietLabel =
+          wedding.rsvpConfig?.dietaryOptions?.find((d: any) => d.enabled)?.label || 'Vegetarian';
+
+        hh.members.push({
+          _id: newMemberId,
+          fullName: challenge.pendingJoinMemberName || 'Family Member',
+          salutation: 'Ji',
+          isPrimary: false,
+          claimedAt: new Date(),
+          ...(challenge.identifierType === 'phone'
+            ? { phoneE164: challenge.identifier }
+            : { email: challenge.identifier }),
+          ageGroup: 'adult',
+          joinSource: 'slot_claim',
+          invitedCeremonyIds: inheritedCeremonyIds,
+          ceremonyRsvps: inheritedCeremonyIds.map((cid) => ({
+            ceremonyId: cid,
+            status: 'attending' as const,
+          })),
+          dietaryTags: [defaultDietLabel],
+          accessibilityTags: [],
+          travelLegs: [],
+        });
+        await hh.save();
+        boundMemberId = newMemberId;
+        joinedViaSlotClaim = true;
+
+        await emitWeddingDomainEvent({
+          agencyId: String(wedding.agencyId),
+          weddingId: String(wedding._id),
+          eventName: 'family_member_joined',
+          audience: 'host',
+          data: {
+            householdId: String(hh._id),
+            householdName: hh.householdName,
+            memberId: String(newMemberId),
+            memberName: challenge.pendingJoinMemberName || 'Family Member',
+            joinSource: 'slot_claim',
+          },
+          activity: {
+            actorRole: 'guest',
+            actorName: challenge.pendingJoinMemberName || 'Family Member',
+            summary: `${challenge.pendingJoinMemberName || 'Family Member'} joined ${hh.householdName} via shared family link`,
+            entityType: 'household',
+            entityId: String(hh._id),
+            hostVisible: true,
+          },
+        });
+      }
+    }
+  } else if (role !== 'MOMENTS_VIEWER' && challenge.pendingJoinFamilyInviteCode && challenge.householdId) {
+    const Household = getHouseholdModel();
+    const hh = await Household.findOne({
+      _id: challenge.householdId,
+      weddingId: wedding._id,
+    });
+    if (!hh) {
+      const err: any = new Error('Target household not found.');
+      err.status = 404;
+      throw err;
+    }
+
+    if (hh.familyLinkLocked) {
+      const err: any = new Error('This family invite code is locked.');
+      err.status = 403;
+      err.code = 'FAMILY_LINK_LOCKED';
+      throw err;
+    }
+
     if (hh.inviteScope === 'individual' || hh.inviteScope === 'named_only') {
       const err: any = new Error('This personal invitation does not allow self-adding members.');
       err.status = 403;
@@ -877,16 +1376,20 @@ export async function verifyUnifiedSlugOtp(input: {
       throw err;
     }
 
-    const alreadyListed = hh.members.some((m) =>
+    const alreadyListed = hh.members.find((m) =>
       challenge.identifierType === 'phone'
         ? m.phoneE164 === challenge.identifier
         : m.email === challenge.identifier
     );
 
-    if (!alreadyListed) {
-      const cap = hh.invitedSeatCap ?? hh.maxMembersCap ?? 6;
-      if (hh.members.length >= cap) {
-        const err: any = new Error(`All ${cap} invited seat(s) are already occupied. Contact Host/Planner.`);
+    if (alreadyListed) {
+      boundMemberId = alreadyListed._id;
+    } else {
+      const seatState = computeEffectiveSeatState(hh);
+      if (hh.members.length >= seatState.effectiveSeatCap) {
+        const err: any = new Error(
+          `All ${seatState.effectiveSeatCap} invited seat(s) are already occupied. Contact Host/Planner.`
+        );
         err.status = 409;
         err.code = 'FAMILY_MEMBER_CAP_REACHED';
         throw err;
@@ -908,6 +1411,8 @@ export async function verifyUnifiedSlugOtp(input: {
         _id: newMemberId,
         fullName: challenge.pendingJoinMemberName || 'Family Member',
         salutation: 'Ji',
+        isPrimary: false,
+        claimedAt: new Date(),
         ...(challenge.identifierType === 'phone'
           ? { phoneE164: challenge.identifier }
           : { email: challenge.identifier }),
@@ -929,6 +1434,7 @@ export async function verifyUnifiedSlugOtp(input: {
         hh.rsvpStatus = 'confirmed';
       }
       await hh.save();
+      boundMemberId = newMemberId;
       joinedViaInviteCode = true;
 
       await emitWeddingDomainEvent({
@@ -954,6 +1460,36 @@ export async function verifyUnifiedSlugOtp(input: {
         },
       });
     }
+  } else if (role === 'GUEST' && challenge.householdId) {
+    // Returning guest login: resolve memberId and block non-primary declined members from physical GUEST access
+    const hh = await getHouseholdModel()
+      .findOne({ _id: challenge.householdId, weddingId: wedding._id })
+      .lean();
+    if (hh) {
+      const idx = (hh.members || []).findIndex((m) =>
+        challenge.identifierType === 'phone'
+          ? m.phoneE164 === challenge.identifier
+          : m.email === challenge.identifier
+      );
+      const matched = idx >= 0 ? hh.members[idx] : hh.members[0];
+      if (matched) {
+        const isPrimary = isMemberPrimaryInHousehold(hh, matched, idx >= 0 ? idx : 0);
+        if (
+          !isPrimary &&
+          (hh.rsvpStatus === 'declined' || hh.rsvpStatus === 'partial') &&
+          isMemberFullyDeclined(matched)
+        ) {
+          const err: any = new Error(
+            'Your seat is currently marked not attending. Ask the primary guest to update RSVP, or sign in as a Moments Viewer.'
+          );
+          err.status = 403;
+          err.code = 'MEMBER_DECLINED';
+          err.canUseMomentsViewer = Boolean(wedding.rsvpConfig?.allowMomentsViewerSharing);
+          throw err;
+        }
+        boundMemberId = matched._id as Types.ObjectId;
+      }
+    }
   }
 
   // HOST / CREW / GUEST -> namespaced per-wedding `wed_sid_<weddingId>` valid through endDate + 30d
@@ -971,6 +1507,7 @@ export async function verifyUnifiedSlugOtp(input: {
     userId: challenge.userId,
     crewPassId: challenge.crewPassId,
     householdId: challenge.householdId,
+    memberId: boundMemberId,
     allowedRoutes: rbac.allowedRoutes,
     deviceSessionId,
     tokenHash: hashWeddingSecret(rawSessionToken, 'guest_session_v1'),
@@ -988,6 +1525,7 @@ export async function verifyUnifiedSlugOtp(input: {
   }
 
   return {
+    requiresSlotClaim: false as const,
     role,
     cookieName: getWeddingSessionCookieName(String(wedding._id)),
     cookieToken: rawSessionToken,
@@ -997,9 +1535,337 @@ export async function verifyUnifiedSlugOtp(input: {
     defaultRoute: rbac.defaultRoute,
     allowedRoutes: rbac.allowedRoutes,
     linkedHouseholdId,
+    memberId: boundMemberId ? String(boundMemberId) : null,
     joinedViaInviteCode,
+    joinedViaSlotClaim,
     joinedAsMomentsViewer,
   };
+}
+
+/**
+ * Atomic post-OTP Family Slot Claim (`POST /api/wedding/:slug/auth/claim-slot`):
+ * Used when a household has 2+ pre-listed phoneless/unclaimed members and the guest taps their own name.
+ */
+export async function claimHouseholdMemberSlot(input: {
+  slug: string;
+  claimToken: string;
+  memberId: string;
+  userAgent?: string;
+}) {
+  const cleanSlug = assertValidWeddingSlug(input.slug);
+  const payload = verifySlotClaimToken(input.claimToken);
+  if (!payload) {
+    const err: any = new Error('Slot claim token is invalid or expired. Please verify OTP again.');
+    err.status = 401;
+    err.code = 'INVALID_CLAIM_TOKEN';
+    throw err;
+  }
+
+  const wedding = await getWeddingModelDef().findOne({
+    _id: payload.weddingId,
+    subdomainSlug: cleanSlug,
+  }).lean();
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  if (!Types.ObjectId.isValid(input.memberId)) {
+    const err: any = new Error('Invalid memberId.');
+    err.status = 400;
+    throw err;
+  }
+
+  const Household = getHouseholdModel();
+  const hh = await Household.findOne({ _id: payload.householdId, weddingId: wedding._id }).lean();
+  if (!hh) {
+    const err: any = new Error('Household not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  if (hh.familyLinkLocked) {
+    const err: any = new Error('This family invite link has been locked.');
+    err.status = 403;
+    err.code = 'FAMILY_LINK_LOCKED';
+    throw err;
+  }
+  if (hh.rsvpStatus === 'declined') {
+    const err: any = new Error('This household has declined attendance.');
+    err.status = 403;
+    err.code = 'HOUSEHOLD_DECLINED';
+    throw err;
+  }
+  if (hh.inviteScope === 'individual') {
+    const err: any = new Error('This personal invitation is strictly reserved for 1 guest.');
+    err.status = 403;
+    err.code = 'INDIVIDUAL_INVITE_LOCKED';
+    throw err;
+  }
+
+  const targetIdx = (hh.members || []).findIndex((m) => String(m._id) === input.memberId);
+  if (targetIdx < 0) {
+    const err: any = new Error('Selected family member was not found.');
+    err.status = 404;
+    throw err;
+  }
+  const targetMember = hh.members[targetIdx];
+  if (isMemberPrimaryInHousehold(hh, targetMember, targetIdx)) {
+    const err: any = new Error('Cannot claim the primary invitee slot.');
+    err.status = 403;
+    err.code = 'CANNOT_CLAIM_PRIMARY';
+    throw err;
+  }
+  if (
+    (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') &&
+    !isMemberAttendingAnyCeremony(targetMember)
+  ) {
+    const err: any = new Error('This member is currently marked not attending.');
+    err.status = 409;
+    err.code = 'MEMBER_SLOT_NOT_ATTENDING';
+    throw err;
+  }
+
+  const targetObjId = new Types.ObjectId(input.memberId);
+  const updated = await Household.findOneAndUpdate(
+    {
+      _id: hh._id,
+      weddingId: wedding._id,
+      familyLinkLocked: { $ne: true },
+      members: {
+        $elemMatch: {
+          _id: targetObjId,
+          isPrimary: { $ne: true },
+          $or: [
+            { phoneE164: { $in: [null, ''] }, email: { $in: [null, ''] } },
+            { phoneE164: { $exists: false }, email: { $exists: false } },
+            { phoneE164: hh.primaryPhoneE164, claimedAt: { $exists: false } },
+          ],
+        },
+      },
+    },
+    {
+      $set: {
+        ...(payload.identifierType === 'phone'
+          ? { 'members.$.phoneE164': payload.identifier }
+          : { 'members.$.email': payload.identifier }),
+        'members.$.joinSource': 'slot_claim',
+        'members.$.claimedAt': new Date(),
+      },
+    },
+    { new: true }
+  );
+
+  if (!updated) {
+    const err: any = new Error('This family member slot was already linked to another phone.');
+    err.status = 409;
+    err.code = 'SLOT_ALREADY_CLAIMED';
+    throw err;
+  }
+
+  const rbac = buildRbacRoutesForRole(wedding.subdomainSlug, 'GUEST');
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(
+    Math.max(Date.now() + thirtyDaysMs, new Date(wedding.endDate).getTime() + thirtyDaysMs)
+  );
+  const rawSessionToken = generateUrlToken(24);
+  const deviceSessionId = `dev_${generateUrlToken(8)}`;
+
+  await getGuestSessionModel().create({
+    agencyId: wedding.agencyId,
+    weddingId: wedding._id,
+    role: 'GUEST',
+    householdId: hh._id,
+    memberId: targetObjId,
+    allowedRoutes: rbac.allowedRoutes,
+    deviceSessionId,
+    tokenHash: hashWeddingSecret(rawSessionToken, 'guest_session_v1'),
+    verifiedVia: payload.identifierType,
+    verifiedIdentifier: payload.identifier,
+    expiresAt,
+    userAgent: input.userAgent,
+  });
+
+  await Household.updateOne(
+    { _id: hh._id, inviteStatus: { $in: ['pending', 'sent'] } },
+    { $set: { inviteStatus: 'opened' } }
+  );
+
+  await emitWeddingDomainEvent({
+    agencyId: String(wedding.agencyId),
+    weddingId: String(wedding._id),
+    eventName: 'family_slot_claimed',
+    audience: 'host',
+    data: {
+      householdId: String(hh._id),
+      householdName: hh.householdName,
+      memberId: String(targetObjId),
+      memberName: targetMember.fullName,
+      joinSource: 'slot_claim',
+    },
+    activity: {
+      actorRole: 'guest',
+      actorName: targetMember.fullName,
+      summary: `${targetMember.fullName} linked their phone to ${hh.householdName} via shared family link`,
+      entityType: 'household',
+      entityId: String(hh._id),
+      hostVisible: true,
+    },
+  });
+
+  return {
+    role: 'GUEST' as const,
+    cookieName: getWeddingSessionCookieName(String(wedding._id)),
+    cookieToken: rawSessionToken,
+    expiresAt,
+    weddingId: String(wedding._id),
+    slug: wedding.subdomainSlug,
+    defaultRoute: rbac.defaultRoute,
+    allowedRoutes: rbac.allowedRoutes,
+    linkedHouseholdId: String(hh._id),
+    memberId: String(targetObjId),
+    memberName: targetMember.fullName,
+    joinedViaSlotClaim: true,
+  };
+}
+
+/**
+ * Unlinks a non-primary member's phone/email and immediately revokes all their active GuestSessions.
+ */
+export async function unlinkHouseholdMemberPhone(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  memberId: string;
+  actorRole: 'planner' | 'host' | 'guest';
+  actorName: string;
+  actorId?: string;
+}) {
+  const Household = getHouseholdModel();
+  const hh = await Household.findOne({ _id: input.householdId, weddingId: input.weddingId });
+  if (!hh) {
+    const err: any = new Error('Household not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const idx = hh.members.findIndex((m) => String(m._id) === input.memberId);
+  if (idx < 0) {
+    const err: any = new Error('Family member not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const member = hh.members[idx];
+  if (isMemberPrimaryInHousehold(hh, member, idx)) {
+    const err: any = new Error('Cannot unlink the primary invitee phone number.');
+    err.status = 400;
+    err.code = 'CANNOT_UNLINK_PRIMARY';
+    throw err;
+  }
+
+  const prevPhone = member.phoneE164;
+  const prevEmail = member.email;
+  member.phoneE164 = undefined;
+  member.email = undefined;
+  member.claimedAt = undefined;
+  await hh.save();
+
+  const orClauses: any[] = [{ memberId: member._id }];
+  if (prevPhone && prevPhone !== hh.primaryPhoneE164) {
+    orClauses.push({ verifiedIdentifier: prevPhone });
+  }
+  if (prevEmail && prevEmail !== hh.primaryEmail) {
+    orClauses.push({ verifiedIdentifier: prevEmail });
+  }
+
+  const revokeRes = await getGuestSessionModel().updateMany(
+    {
+      weddingId: hh.weddingId,
+      householdId: hh._id,
+      role: 'GUEST',
+      revokedAt: { $exists: false },
+      $or: orClauses,
+    },
+    { $set: { revokedAt: new Date() } }
+  );
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'family_member_unlinked',
+    audience: 'host',
+    data: {
+      householdId: String(hh._id),
+      householdName: hh.householdName,
+      memberId: String(member._id),
+      memberName: member.fullName,
+      revokedSessions: revokeRes.modifiedCount,
+    },
+    activity: {
+      actorRole: input.actorRole,
+      actorId: input.actorId,
+      actorName: input.actorName,
+      summary: `Unlinked phone for ${member.fullName} in ${hh.householdName} (${revokeRes.modifiedCount} session(s) revoked)`,
+      entityType: 'household',
+      entityId: String(hh._id),
+      hostVisible: true,
+    },
+  });
+
+  return {
+    household: hh,
+    memberId: String(member._id),
+    revokedSessions: revokeRes.modifiedCount,
+  };
+}
+
+/**
+ * Toggles `familyLinkLocked` on a Household to pause/resume new phone claims via `/g/<accessToken>` or invite code.
+ */
+export async function toggleHouseholdFamilyLinkLock(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  locked: boolean;
+  actorRole: 'planner' | 'host' | 'guest';
+  actorName: string;
+  actorId?: string;
+}) {
+  const Household = getHouseholdModel();
+  const hh = await Household.findOne({ _id: input.householdId, weddingId: input.weddingId });
+  if (!hh) {
+    const err: any = new Error('Household not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  hh.familyLinkLocked = Boolean(input.locked);
+  await hh.save();
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'household.family_link_lock_changed',
+    audience: 'host',
+    data: {
+      householdId: String(hh._id),
+      householdName: hh.householdName,
+      familyLinkLocked: hh.familyLinkLocked,
+    },
+    activity: {
+      actorRole: input.actorRole,
+      actorId: input.actorId,
+      actorName: input.actorName,
+      summary: `${hh.familyLinkLocked ? 'Locked' : 'Unlocked'} family invite link for ${hh.householdName}`,
+      entityType: 'household',
+      entityId: String(hh._id),
+      hostVisible: true,
+    },
+  });
+
+  return { household: hh, familyLinkLocked: hh.familyLinkLocked };
 }
 
 /**

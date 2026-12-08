@@ -2,6 +2,7 @@ import express, { Router, Request, Response } from 'express';
 import { verifyMetaSignature } from '../../core/webhook/webhookRouter';
 import { processWeddingInboundWebhook } from '../services/inboundReplyService';
 import { getStorageAdapter } from '../adapters';
+import { verifyLocalVaultToken } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { dispatchDueWeddingMessageJobs } from '../services/messagingOrchestrator';
 import { runWeddingRetentionSweep } from '../services/mediaAndArchiveService';
 
@@ -38,14 +39,23 @@ router.post('/webhooks/whatsapp', verifyMetaSignature, async (req: Request, res:
 });
 
 /**
- * Local dev private vault upload/download endpoints (active when Cloudflare R2 env vars aren't set).
+ * Local dev private vault upload/download endpoints (active ONLY when Cloudflare R2 env vars aren't set
+ * and NEVER in NODE_ENV === 'production'). Requires a short-lived HMAC-signed token & expiry.
  */
 router.put(
   '/storage/local-upload',
   express.raw({ type: '*/*', limit: '50mb' }),
   async (req: Request, res: Response) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Local storage endpoint is disabled in production.' });
+    }
     const key = String(req.query.key || '');
+    const exp = String(req.query.exp || '');
+    const sig = String(req.query.sig || '');
     if (!key) return res.status(400).json({ error: 'key query required' });
+    if (!verifyLocalVaultToken('upload', key, exp, sig)) {
+      return res.status(403).json({ error: 'Invalid or expired local vault upload signature.' });
+    }
     const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
     await getStorageAdapter().putBuffer(
       key,
@@ -57,10 +67,23 @@ router.put(
 );
 
 router.get('/storage/local-download', async (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'Local storage endpoint is disabled in production.' });
+  }
   const key = String(req.query.key || '');
+  const exp = String(req.query.exp || '');
+  const sig = String(req.query.sig || '');
   if (!key) return res.status(400).json({ error: 'key query required' });
+  if (!verifyLocalVaultToken('download', key, exp, sig)) {
+    return res.status(403).json({ error: 'Invalid or expired local vault download signature.' });
+  }
   const stream = await getStorageAdapter().getObjectStream(key);
   if (!stream) return res.status(404).json({ error: 'Object not found.' });
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  const filename = String(req.query.filename || '').replace(/["\r\n]/g, '');
+  if (filename) {
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  }
   stream.pipe(res);
 });
 

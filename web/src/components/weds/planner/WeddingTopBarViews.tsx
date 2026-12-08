@@ -808,6 +808,12 @@ export function WeddingTemplatesView({
                               <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
                                 {tpl.name}
                               </p>
+                              <div className="@[700px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                Category: {tpl.category === 'AUTHENTICATION' ? 'Auth OTP' : tpl.category === 'UTILITY' ? 'Utility' : 'Invite'} · Lang: {tpl.language.toUpperCase()}
+                              </div>
+                              <div className="@[980px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                {vars.length} fields · Est. {estFee}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -1722,7 +1728,7 @@ export function WeddingConnectorsView({
       await silentReload();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
       notifyConnector(
-        `Saved Own WABA Number ("${payload.brandName}" · ${payload.displayPhoneNumber}) to MongoDB`,
+        `Saved Own WhatsApp Number ("${payload.brandName}" · ${payload.displayPhoneNumber})`,
         'success'
       );
     } catch (err: any) {
@@ -2129,7 +2135,7 @@ export function WeddingConnectorsView({
                     Your Own Number (Couple Brand)
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Saved with AES-256-GCM encryption to MongoDB for Cloud API &amp; CoEx phone sync
+                    Encrypted securely for WhatsApp Cloud &amp; mobile companion sync
                   </p>
                 </div>
                 <button
@@ -2305,7 +2311,7 @@ export function WeddingConnectorsView({
                   Verification &amp; Subscribed Fields
                 </p>
                 <p className="text-[11px] leading-relaxed">
-                  Verify Token is enforced server-side via <code className="font-mono">META_WEBHOOK_VERIFY_TOKEN</code> (fail-closed in production). Subscribe to <code className="font-mono">messages</code> and <code className="font-mono">smb_message_echoes</code>.
+                  Webhook verification is secured automatically by your deployment settings. Subscribe to incoming messages and mobile reply sync events.
                 </p>
               </div>
 
@@ -2621,7 +2627,7 @@ export function WeddingAutomationsView({
       });
       await silentReload();
       await fetchReminderLogs();
-      notifyAuto(`${label} — saved to MongoDB & reminder queue re-synced`, 'success');
+      notifyAuto(`${label} — saved & reminder schedule updated`, 'success');
     } catch (err: any) {
       notifyAuto(err?.message || 'Unable to update automation configuration', 'error');
     } finally {

@@ -15,6 +15,7 @@ export interface IOtpChallenge extends Document {
   pendingJoinFamilyInviteCode?: string;
   pendingJoinMomentsCode?: string;
   pendingJoinMemberName?: string;
+  pendingAccessToken?: string;
   codeHash: string;
   attempts: number;
   maxAttempts: number;
@@ -40,6 +41,7 @@ const OtpChallengeSchema = new Schema<IOtpChallenge>(
     pendingJoinFamilyInviteCode: { type: String, uppercase: true, trim: true },
     pendingJoinMomentsCode: { type: String, uppercase: true, trim: true },
     pendingJoinMemberName: { type: String, trim: true },
+    pendingAccessToken: { type: String, trim: true },
     codeHash: { type: String, required: true },
     attempts: { type: Number, default: 0 },
     maxAttempts: { type: Number, default: 5 },

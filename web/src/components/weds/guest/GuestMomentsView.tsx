@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Camera, Download, Flame, Gamepad2, Heart, Lock, Sparkles } from 'lucide-react';
+import { Camera, Download, Flame, Gamepad2, Heart, HeartHandshake, Lock, MessageSquareHeart, Sparkles } from 'lucide-react';
 import { GuestBottomNavShell } from './GuestBottomNavShell';
 import { useGuestPortalData } from './useGuestPortalData';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { GuestBottomSheet } from './GuestBottomSheet';
 
 interface GuestMomentsViewProps {
   slug: string;
@@ -25,8 +26,16 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
   const [gameResult, setGameResult] = useState<Record<string, string>>({});
   const [zipLoadingId, setZipLoadingId] = useState<string | null>(null);
 
+  const [blessingSheetOpen, setBlessingSheetOpen] = useState(false);
+  const [blessingAuthor, setBlessingAuthor] = useState('');
+  const [blessingRelation, setBlessingRelation] = useState('');
+  const [blessingMessage, setBlessingMessage] = useState('');
+  const [submittingBlessing, setSubmittingBlessing] = useState(false);
+  const [blessingError, setBlessingError] = useState<string | null>(null);
+
   const isMomentsViewer = data?.role === 'MOMENTS_VIEWER' || Boolean(data?.isMomentsViewer);
   const btsFeed: any[] = data?.unlockedDetails?.btsFeed || [];
+  const blessingsFeed: any[] = data?.unlockedDetails?.blessingsFeed || [];
   const games: any[] = isMomentsViewer ? [] : (data?.unlockedDetails?.games || []);
   const visibleCeremonies: any[] = isMomentsViewer ? [] : (data?.ceremonyView?.visibleCeremonies || []);
   const isPostWedding =
@@ -63,11 +72,14 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
         }
       );
 
-      await fetch(signed.uploadUrl, {
+      const putRes = await fetch(signed.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': file.type || 'image/jpeg' },
         body: file,
       });
+      if (!putRes.ok) {
+        throw new Error('Could not upload photo to storage. Please check your connection and try again.');
+      }
 
       const created = await weddingApiFetch<{ post: { moderationStatus: string } }>(
         `/guest/portal/${encodeURIComponent(slug)}/me/media`,
@@ -114,6 +126,38 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
     }
   };
 
+  const handleSubmitBlessing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanMsg = blessingMessage.trim();
+    if (cleanMsg.length < 2) {
+      setBlessingError('Please write a short blessing before sending.');
+      return;
+    }
+    setSubmittingBlessing(true);
+    setBlessingError(null);
+    try {
+      await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/blessings`, {
+        method: 'POST',
+        body: JSON.stringify({
+          authorName:
+            blessingAuthor.trim() ||
+            `${data?.household?.salutation ? `${data.household.salutation} ` : ''}${data?.household?.householdName || 'Well-Wisher'}`.trim(),
+          relationshipTag: blessingRelation.trim() || undefined,
+          message: cleanMsg,
+        }),
+      });
+      setBlessingMessage('');
+      setBlessingRelation('');
+      setBlessingSheetOpen(false);
+      setNotice('Your blessing is now live in the Couple Guestbook.');
+      await reload();
+    } catch (err: any) {
+      setBlessingError(err?.message || 'Unable to post blessing right now.');
+    } finally {
+      setSubmittingBlessing(false);
+    }
+  };
+
   const handleDownloadCeremonyZip = async (ceremonyId: string) => {
     setZipLoadingId(ceremonyId);
     try {
@@ -139,6 +183,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
       isOffline={isOffline}
       isPlannerDemoPreview={data?.isPlannerDemoPreview}
       role={data?.role}
+      weddingId={weddingId}
     >
       {loading ? (
         <div className="space-y-4 animate-pulse">
@@ -203,11 +248,11 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{t('label_bts_stories')}</span>
               </div>
-              <div className="flex gap-3 overflow-x-auto pb-2">
+              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 scrollbar-none">
                 {stories.map((s) => (
                   <div
                     key={String(s._id)}
-                    className="w-24 shrink-0 text-center space-y-1.5"
+                    className="w-24 shrink-0 snap-start text-center space-y-1.5"
                   >
                     <div className="w-20 h-20 mx-auto rounded-full p-0.5 border-2 border-[color:var(--wed-primary)] overflow-hidden bg-[color:var(--wed-surface)] flex items-center justify-center">
                       {s.signedUrl && s.mimeType?.startsWith('image/') ? (
@@ -216,7 +261,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                         <Camera className="w-6 h-6 text-[color:var(--wed-primary)]" />
                       )}
                     </div>
-                    <p className="text-[11px] font-medium truncate">{s.authorName}</p>
+                    <p className="text-xs font-medium leading-tight whitespace-normal break-words">{s.authorName}</p>
                   </div>
                 ))}
               </div>
@@ -226,17 +271,17 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
           {/* Guest Cam Uploader (Hidden for virtual Moments Viewer pass) */}
           {!isMomentsViewer && (
             <section className="weds-ornamental-card rounded-3xl p-4 sm:p-5 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <input
                   type="text"
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="Write a warm caption for your candid photo..."
-                  className="flex-1 min-h-[44px] px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-sm"
+                  className="flex-1 min-h-[44px] px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base"
                 />
                 <label className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
                   <Camera className="w-4 h-4" />
-                  <span>{uploadingCam ? 'Uploading...' : t('cta_share_moment')}</span>
+                  <span>{uploadingCam ? 'Uploading…' : t('cta_share_moment')}</span>
                   <input
                     type="file"
                     accept="image/*,video/*"
@@ -246,12 +291,74 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 </label>
               </div>
               {notice && (
-                <p className="text-xs rounded-xl px-3 py-2 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30">
+                <p className="text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30">
                   {notice}
                 </p>
               )}
             </section>
           )}
+
+          {/* Couple Guestbook & Blessings Wall (Open to Attending Guests & MOMENTS_VIEWER) */}
+          <section className="weds-ornamental-card rounded-[26px] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
+                  <HeartHandshake className="w-4 h-4 text-[color:var(--wed-primary)]" />
+                  <span>Couple Guestbook</span>
+                </div>
+                <h2 className="weds-editorial-heading text-xl font-semibold">
+                  Warm Wishes &amp; Blessings
+                </h2>
+              </div>
+              {!data?.isPlannerDemoPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!blessingAuthor && data?.household?.householdName) {
+                      setBlessingAuthor(
+                        `${data.household.salutation ? `${data.household.salutation} ` : ''}${data.household.householdName}`.trim()
+                      );
+                    }
+                    setBlessingError(null);
+                    setBlessingSheetOpen(true);
+                  }}
+                  className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <MessageSquareHeart className="w-4 h-4" />
+                  <span>Write a Blessing</span>
+                </button>
+              )}
+            </div>
+
+            {blessingsFeed.length === 0 ? (
+              <p className="text-sm text-[color:var(--wed-muted-ink)]">
+                Be the first family to leave a blessing for the couple.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {blessingsFeed.slice(0, 12).map((b: any) => (
+                  <article
+                    key={b.blessingId || `${b.authorName}-${b.createdAt}`}
+                    className="rounded-2xl p-4 bg-[color:var(--wed-bg)]/85 border border-[color:var(--wed-accent)]/25 space-y-2"
+                  >
+                    <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed whitespace-normal break-words">
+                      &ldquo;{b.message}&rdquo;
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-1">
+                      <span className="font-semibold text-[color:var(--wed-primary)]">
+                        — {b.authorName}
+                      </span>
+                      {b.relationshipTag && (
+                        <span className="rounded-full px-2.5 py-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+                          {b.relationshipTag}
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* Toggleable Zero-Download Browser Games (Solemn Ritual Lock Aware) */}
           {games.length > 0 && (
@@ -375,27 +482,27 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                       {post.caption && (
                         <p className="text-xs sm:text-sm text-[color:var(--wed-ink)]/85">{post.caption}</p>
                       )}
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
                         <button
                           type="button"
                           onClick={() => handleReact(String(post._id), 'heart')}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs font-semibold weds-tabular cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs sm:text-sm font-semibold weds-tabular cursor-pointer"
                         >
-                          <Heart className="w-3.5 h-3.5 text-rose-600" />
+                          <Heart className="w-4 h-4 text-rose-600" />
                           <span>{post.reactions?.heart || 0}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleReact(String(post._id), 'fire')}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs font-semibold weds-tabular cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs sm:text-sm font-semibold weds-tabular cursor-pointer"
                         >
-                          <Flame className="w-3.5 h-3.5 text-amber-600" />
+                          <Flame className="w-4 h-4 text-amber-600" />
                           <span>{post.reactions?.fire || 0}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleReact(String(post._id), 'pray')}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs font-semibold weds-tabular cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs sm:text-sm font-semibold weds-tabular cursor-pointer"
                         >
                           <span>🙏</span>
                           <span>{post.reactions?.pray || 0}</span>
@@ -409,6 +516,76 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
           </section>
         </div>
       )}
+
+      <GuestBottomSheet
+        open={blessingSheetOpen}
+        onClose={() => setBlessingSheetOpen(false)}
+        title="Write a Blessing"
+        subtitle="Your note appears right away in the Couple Guestbook."
+        hasUnsavedChanges={Boolean(blessingMessage.trim())}
+        footer={
+          <div className="flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setBlessingSheetOpen(false)}
+              className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="guest-blessing-form"
+              disabled={submittingBlessing}
+              className="flex-1 sm:flex-none min-h-[44px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {submittingBlessing ? 'Sending…' : 'Send Blessing'}
+            </button>
+          </div>
+        }
+      >
+        <form id="guest-blessing-form" onSubmit={handleSubmitBlessing} className="space-y-4">
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+              Your Name / Family
+            </span>
+            <input
+              type="text"
+              value={blessingAuthor}
+              onChange={(e) => setBlessingAuthor(e.target.value)}
+              placeholder="e.g. Sharma Family"
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+              Relationship or City (Optional)
+            </span>
+            <input
+              type="text"
+              value={blessingRelation}
+              onChange={(e) => setBlessingRelation(e.target.value)}
+              placeholder="e.g. Bride's Mausi · Jaipur"
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+              Message for the Couple (max 500 characters)
+            </span>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={blessingMessage}
+              onChange={(e) => setBlessingMessage(e.target.value)}
+              placeholder="Wishing you a lifetime of joy, warmth, and togetherness..."
+              className="w-full p-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base"
+            />
+          </label>
+          {blessingError && (
+            <p className="text-sm text-red-700 font-medium">{blessingError}</p>
+          )}
+        </form>
+      </GuestBottomSheet>
     </GuestBottomNavShell>
   );
 }

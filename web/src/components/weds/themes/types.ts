@@ -25,6 +25,8 @@ export interface PublicInviteCoverData {
   sacredCrest?: string;
   tonePackKey?: string;
   status: string;
+  publicCeremonyCount?: number;
+  hasWeddingGuide?: boolean;
   allowMomentsViewerSharing?: boolean;
   isDemoPlannerPreview?: boolean;
   coverMedia?: {

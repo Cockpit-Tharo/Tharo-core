@@ -20,7 +20,28 @@ export interface CachedCrewManifest {
   passToken: string;
   weddingId: string;
   cachedAt: string;
+  pinSha256?: string;
   manifest: any;
+}
+
+export async function hashCrewPinClient(passToken: string, pin: string): Promise<string> {
+  const input = `tharo_crew_pin_v1:${passToken}:${pin.trim()}`;
+  if (typeof window !== 'undefined' && window.crypto?.subtle) {
+    const buf = new TextEncoder().encode(input);
+    const digest = await window.crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback deterministic 64-bit hex digest for non-HTTPS LAN dev contexts
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 const STORE_MANIFEST = 'crew_manifest';
@@ -48,11 +69,17 @@ function openCrewDb(weddingId: string): Promise<IDBDatabase> {
   });
 }
 
-export async function saveCrewManifest(weddingId: string, passToken: string, manifest: any): Promise<void> {
+export async function saveCrewManifest(
+  weddingId: string,
+  passToken: string,
+  manifest: any,
+  pinSha256?: string
+): Promise<void> {
   const record: CachedCrewManifest = {
     passToken,
     weddingId,
     cachedAt: new Date().toISOString(),
+    ...(pinSha256 ? { pinSha256 } : {}),
     manifest,
   };
   try {
@@ -160,5 +187,31 @@ export async function removeSyncedCrewActions(weddingId: string, actionIds: stri
     } catch {
       // ignore
     }
+  }
+}
+
+/**
+ * DPDP Crew Vault Wipe: clears cached manifest & queued actions from IndexedDB and localStorage
+ * immediately on 401/403 revocation or 72-hour pass expiry.
+ */
+export async function clearCrewVault(weddingId: string, passToken: string): Promise<void> {
+  try {
+    const db = await openCrewDb(weddingId);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_MANIFEST, STORE_QUEUE], 'readwrite');
+      tx.objectStore(STORE_MANIFEST).delete(passToken);
+      tx.objectStore(STORE_QUEUE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // ignore IndexedDB wipe errors
+  }
+  try {
+    window.localStorage.removeItem(`weds_crew_manifest_${passToken}`);
+    window.localStorage.removeItem(`weds_crew_queue_${weddingId}`);
+  } catch {
+    // ignore
   }
 }

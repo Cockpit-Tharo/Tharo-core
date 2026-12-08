@@ -13,6 +13,8 @@ import { EnterCelebrationLoginCard } from './EnterCelebrationLoginCard';
 import { WeddingEnvelopeSeal } from './WeddingEnvelopeSeal';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
+import { WeddingQrCode } from '@/weds/lib/qrSvg';
+import { GuestBottomSheet } from './GuestBottomSheet';
 
 interface PersonalizedTokenInfo {
   accessToken: string;
@@ -31,6 +33,7 @@ interface PublicInviteExperienceProps {
   host: string;
   personalized?: PersonalizedTokenInfo | null;
   authenticatedDefaultSubpath?: string | null;
+  isPlannerPreview?: boolean;
 }
 
 function renderTemplate(str: string, vars: Record<string, string>) {
@@ -45,6 +48,7 @@ export function PublicInviteExperience({
   host,
   personalized,
   authenticatedDefaultSubpath,
+  isPlannerPreview = false,
 }: PublicInviteExperienceProps) {
   const { activeLocale, t } = useWeddingLocale();
   const [showDeclineBox, setShowDeclineBox] = useState(false);
@@ -177,9 +181,9 @@ export function PublicInviteExperience({
 
   const topBarSlot = (
     <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         {cover.isDemoPlannerPreview && (
-          <span className="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)]">
+          <span className="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)]">
             {t('label_demo_preview')}
           </span>
         )}
@@ -187,88 +191,98 @@ export function PublicInviteExperience({
           type="button"
           onClick={() => setEnvelopeOpened(false)}
           aria-label="Replay envelope wax seal"
-          className="min-h-[32px] px-2.5 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <RotateCcw className="w-3 h-3" />
+          <RotateCcw className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Seal</span>
         </button>
         <button
           type="button"
-          onClick={() => setShowShareModal(true)}
+          onClick={() => {
+            setShowAvailabilitySheet(false);
+            setShowShareModal(true);
+          }}
           aria-label="Share invitation link and QR pass"
-          className="min-h-[32px] px-2.5 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <QrCode className="w-3 h-3" />
+          <QrCode className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Share QR</span>
         </button>
       </div>
       <div className="flex items-center gap-2">
-        {isSignedIn ? (
-          <Link
-            href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath || 'timetable')}
-            className="min-h-[34px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs"
-          >
-            <span>{t('cta_enter_portal')}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowAvailabilitySheet(true)}
-            className="min-h-[34px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <CalendarCheck2 className="w-3.5 h-3.5" />
-            <span>Confirm Your Availability</span>
-          </button>
-        )}
         <LocalePillSwitcher />
       </div>
     </div>
   );
 
-  const ceremonyShowcaseStrip = (
+  const celebrationSummaryCard = (
     <div className="space-y-3 pt-4 mt-4 border-t border-[color:var(--wed-accent)]/20 text-left">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-primary)] inline-flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[color:var(--wed-accent)]" />
-          Multi-Day Celebration Experience
+        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)] inline-flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[color:var(--wed-accent)] shrink-0" />
+          What&apos;s Inside Your Pass
         </span>
-        <span className="text-[10.5px] font-medium text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1">
-          <Lock className="w-3 h-3" />
+        <span className="text-xs font-medium text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1">
+          <Lock className="w-3.5 h-3.5 shrink-0" />
           Zero-App Private Family Access
         </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {[
-          { name: 'Haldi & Pithi', mood: 'Marigold Morning', scope: 'Circle RSVP' },
-          { name: 'Mehendi Garden', mood: 'Emerald & Henna', scope: 'Dress & Timing' },
-          { name: 'Sangeet Gala', mood: 'Royal Midnight', scope: 'Music & Dining' },
-          { name: 'Sacred Vows', mood: 'Traditional Crimson', scope: 'Ceremony Ritual' },
-          { name: 'Reception Feast', mood: 'Ivory Champagne', scope: 'Grand Banquet' },
-          { name: 'Dining & Stay', mood: 'Jain · Veg · Shuttle', scope: 'Suite Reveal Lock' },
-        ].map((fn) => (
-          <div
-            key={fn.name}
-            className="rounded-2xl px-3 py-2.5 border bg-[color:var(--wed-bg)]/75"
-            style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
-          >
-            <p className="text-xs font-semibold text-[color:var(--wed-ink)] leading-snug">{fn.name}</p>
-            <p className="text-[10.5px] text-[color:var(--wed-muted-ink)] mt-0.5">{fn.mood}</p>
-            <p className="text-[10px] font-semibold text-[color:var(--wed-primary)] mt-1">{fn.scope}</p>
-          </div>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div
+          className="rounded-2xl px-3.5 py-3 border bg-[color:var(--wed-bg)]/80"
+          style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
+        >
+          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">Celebrations</p>
+          <p className="text-sm font-semibold text-[color:var(--wed-ink)] mt-0.5 leading-snug tabular-nums">
+            {cover.publicCeremonyCount && cover.publicCeremonyCount > 0
+              ? `${cover.publicCeremonyCount} Functions in ${cover.venueCity}`
+              : `Ceremony Schedule in ${cover.venueCity}`}
+          </p>
+          <p className="text-xs text-[color:var(--wed-muted-ink)] mt-1 leading-snug">{dateRangeLabel}</p>
+        </div>
+
+        <div
+          className="rounded-2xl px-3.5 py-3 border bg-[color:var(--wed-bg)]/80"
+          style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
+        >
+          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">RSVP &amp; Dining</p>
+          <p className="text-sm font-semibold text-[color:var(--wed-ink)] mt-0.5 leading-snug">
+            Family Member Selection
+          </p>
+          <p className="text-xs text-[color:var(--wed-muted-ink)] mt-1 leading-snug">
+            Pick events per guest, dietary meals &amp; allergies
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl px-3.5 py-3 border bg-[color:var(--wed-bg)]/80"
+          style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
+        >
+          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">Stay &amp; Transfers</p>
+          <p className="text-sm font-semibold text-[color:var(--wed-ink)] mt-0.5 leading-snug">
+            Room &amp; Chauffeur Pass
+          </p>
+          <p className="text-xs text-[color:var(--wed-muted-ink)] mt-1 leading-snug">
+            {cover.hasWeddingGuide
+              ? 'Includes Wedding Guide, airport tips & dress notes'
+              : 'Suite details, check-in ID & pickup schedule'}
+          </p>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[color:var(--wed-muted-ink)] pt-0.5">
-        <span className="inline-flex items-center gap-1">
-          <Utensils className="w-3.5 h-3.5 text-[color:var(--wed-accent)]" />
-          Function-wise RSVPs, Jain/Veg plate counts &amp; airport transfers inside
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-0.5">
+        <span className="inline-flex items-center gap-1.5">
+          <Utensils className="w-3.5 h-3.5 text-[color:var(--wed-accent)] shrink-0" />
+          Private venues &amp; timings unlock after quick phone OTP verification
         </span>
         <button
           type="button"
-          onClick={() => setShowShareModal(true)}
-          className="font-semibold text-[color:var(--wed-primary)] underline cursor-pointer"
+          onClick={() => {
+            setShowAvailabilitySheet(false);
+            setShowShareModal(true);
+          }}
+          className="min-h-[44px] px-2 font-semibold text-[color:var(--wed-primary)] underline cursor-pointer inline-flex items-center"
         >
           Open QR Invite Pass
         </button>
@@ -296,7 +310,7 @@ export function PublicInviteExperience({
                 setLoginPrefillCode(personalized.momentsViewerCode || '');
                 setShowAvailabilitySheet(true);
               }}
-              className="w-full sm:w-auto min-h-[42px] px-5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>Watch BTS Moments From Afar</span>
@@ -304,11 +318,11 @@ export function PublicInviteExperience({
           )}
         </div>
       ) : (
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           {isSignedIn ? (
             <Link
               href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath || 'timetable')}
-              className="w-full sm:w-auto min-h-[46px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-sm inline-flex items-center justify-center gap-2"
+              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>{t('cta_enter_portal')}</span>
@@ -316,21 +330,26 @@ export function PublicInviteExperience({
           ) : (
             <button
               type="button"
-              onClick={() => setShowAvailabilitySheet(true)}
-              className="w-full sm:w-auto min-h-[46px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+              onClick={() => {
+                setShowShareModal(false);
+                setShowAvailabilitySheet(true);
+              }}
+              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Confirm Your Availability</span>
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowDeclineBox((v) => !v)}
-            className="w-full sm:w-auto min-h-[46px] px-5 rounded-full border border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)]/80 text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer"
-          >
-            {t('cta_no_unable')}
-          </button>
+          {(personalized.rsvpStatus === 'pending' || isSignedIn) && (
+            <button
+              type="button"
+              onClick={() => setShowDeclineBox((v) => !v)}
+              className="w-full sm:w-auto min-h-[48px] px-5 rounded-full border border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)]/80 text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+            >
+              {t('cta_no_unable')}
+            </button>
+          )}
         </div>
       )}
 
@@ -339,7 +358,7 @@ export function PublicInviteExperience({
           onSubmit={handleZeroOtpDecline}
           className="mt-3 text-left rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 p-4 space-y-3"
         >
-          <label className="block space-y-1">
+          <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
               {t('label_blessing_note')}
             </span>
@@ -348,62 +367,91 @@ export function PublicInviteExperience({
               value={blessingNote}
               onChange={(e) => setBlessingNote(e.target.value)}
               placeholder="Warm blessings for the couple..."
-              className="w-full rounded-xl p-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
+              className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
             />
           </label>
-          {declineError && <p className="text-xs text-red-600">{declineError}</p>}
+          {declineError && <p className="text-xs text-red-700 font-medium">{declineError}</p>}
           <button
             type="submit"
             disabled={declining}
-            className="w-full min-h-[42px] rounded-full bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold cursor-pointer"
+            className="w-full min-h-[44px] rounded-full bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)] text-sm font-semibold cursor-pointer"
           >
-            {declining ? 'Saving...' : t('cta_confirm_decline')}
+            {declining ? 'Saving…' : t('cta_confirm_decline')}
           </button>
         </form>
       )}
 
-      {ceremonyShowcaseStrip}
+      {celebrationSummaryCard}
     </div>
   ) : !isSignedIn ? (
-    <div className="pt-4 border-t border-[color:var(--wed-accent)]/25 flex flex-col items-center gap-2">
+    <div className="pt-4 border-t border-[color:var(--wed-accent)]/25 flex flex-col items-center gap-3">
       <button
         type="button"
-        onClick={() => setShowAvailabilitySheet(true)}
-        className="w-full sm:w-auto min-h-[46px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+        onClick={() => {
+          setShowShareModal(false);
+          setShowAvailabilitySheet(true);
+        }}
+        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
       >
         <CalendarCheck2 className="w-4 h-4" />
         <span>Confirm Your Availability</span>
       </button>
-      <p className="text-[11px] text-[color:var(--wed-muted-ink)]">
-        RSVP, check ceremony timetable, or join with your Family Invite Code
+      <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
+        RSVP, view ceremony timetable, or join using your Family Invite Code
       </p>
-      <div className="w-full">{ceremonyShowcaseStrip}</div>
+      <div className="w-full">{celebrationSummaryCard}</div>
     </div>
   ) : (
-    ceremonyShowcaseStrip
+    celebrationSummaryCard
   );
 
   const footerActionSlot = authenticatedDefaultSubpath ? (
     <div className="weds-ornamental-card rounded-[26px] p-5 sm:p-6 text-center space-y-3">
       <p className="text-sm font-medium text-[color:var(--wed-muted-ink)]">
-        You are already signed in to {cover.coupleNames.partner1} &amp; {cover.coupleNames.partner2}&apos;s celebration.
+        {isPlannerPreview
+          ? `Preview ${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}'s Guest View directly, or sign in with an OTP / Family Code.`
+          : `You are already signed in to ${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}'s celebration.`}
       </p>
-      <Link
-        href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath)}
-        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-sm inline-flex items-center justify-center gap-2"
-      >
-        <span>{t('cta_enter_portal')}</span>
-        <ArrowRight className="w-4 h-4" />
-      </Link>
+      <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <Link
+          href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath)}
+          className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2"
+        >
+          <span>{isPlannerPreview ? 'Enter Guest Celebration' : t('cta_enter_portal')}</span>
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+        {isPlannerPreview && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowShareModal(false);
+              setShowAvailabilitySheet(true);
+            }}
+            className="w-full sm:w-auto min-h-[48px] px-6 rounded-full border border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <CalendarCheck2 className="w-4 h-4" />
+            <span>Sign In via OTP / Code</span>
+          </button>
+        )}
+      </div>
     </div>
   ) : (
-    <EnterCelebrationLoginCard
-      slug={cover.slug}
-      host={host}
-      initialTab={loginInitialTab}
-      prefillCode={loginPrefillCode}
-      allowMomentsViewerSharing={Boolean(cover.allowMomentsViewerSharing)}
-    />
+    <div className="weds-ornamental-card rounded-[26px] p-5 sm:p-6 text-center space-y-3">
+      <p className="text-sm font-medium text-[color:var(--wed-muted-ink)]">
+        Ready to respond for your family or enter with a Family / Moments code?
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          setShowShareModal(false);
+          setShowAvailabilitySheet(true);
+        }}
+        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+      >
+        <CalendarCheck2 className="w-4 h-4" />
+        <span>Confirm Your Availability</span>
+      </button>
+    </div>
   );
 
   if (!envelopeOpened) {
@@ -440,110 +488,67 @@ export function PublicInviteExperience({
         footerActionSlot={footerActionSlot}
       />
 
-      {/* Quick QR & WhatsApp Share Pass Sheet */}
-      {showShareModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Share digital wedding invitation"
-          onClick={() => setShowShareModal(false)}
-          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[28px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 p-5 shadow-2xl space-y-4 text-center"
-          >
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-primary)]">
-                Digital Invite Pass
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowShareModal(false)}
-                className="w-8 h-8 rounded-full border border-[color:var(--wed-accent)]/30 inline-flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="mx-auto w-36 h-36 rounded-2xl bg-white p-3 border border-slate-200 flex items-center justify-center shadow-xs">
-              <QrCode className="w-28 h-28 text-slate-900" />
-            </div>
-
-            <div>
-              <h4 className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)]">
-                {cover.coupleNames.partner1} &amp; {cover.coupleNames.partner2}
-              </h4>
-              <p className="text-xs text-[color:var(--wed-muted-ink)] mt-0.5 break-all">
-                {publicInviteUrl}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await copyTextSafe(publicInviteUrl);
-                  setCopiedInviteUrl(true);
-                  setTimeout(() => setCopiedInviteUrl(false), 1800);
-                }}
-                className="h-10 rounded-full border border-[color:var(--wed-accent)]/40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {copiedInviteUrl ? <Check className="w-3.5 h-3.5 text-teal-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedInviteUrl ? 'Copied Link' : 'Copy Link'}</span>
-              </button>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(
-                  `You are warmly invited to celebrate ${cover.coupleNames.partner1} & ${cover.coupleNames.partner2} in ${cover.venueCity}: ${publicInviteUrl}`
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="h-10 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-              >
-                <span>Share WhatsApp</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Celebratory Slide-Up Availability & Login Sheet (Preserves Public Invitation Scroll Position) */}
-      {showAvailabilitySheet && !isSignedIn && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm your availability and enter celebration"
-          onClick={() => setShowAvailabilitySheet(false)}
-          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[color:var(--wed-bg)] border-t sm:border border-[color:var(--wed-accent)]/35 p-4 sm:p-5 shadow-2xl space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2 px-1">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
-                Confirm Your Availability
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowAvailabilitySheet(false)}
-                aria-label="Close availability sheet"
-                className="w-8 h-8 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] inline-flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <EnterCelebrationLoginCard
-              slug={cover.slug}
-              host={host}
-              initialTab={loginInitialTab}
-              prefillCode={loginPrefillCode}
-              allowMomentsViewerSharing={Boolean(cover.allowMomentsViewerSharing)}
+      <GuestBottomSheet
+        open={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        title="Digital Invite Pass"
+        subtitle={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2} · ${cover.venueCity}`}
+        maxWidth="md"
+      >
+        <div className="space-y-4 text-center">
+          <div className="mx-auto w-40 h-40 rounded-2xl bg-white p-2.5 border border-slate-200 flex items-center justify-center shadow-xs">
+            <WeddingQrCode
+              value={publicInviteUrl}
+              size={136}
+              ariaLabel={`Scannable QR code for ${cover.coupleNames.partner1} and ${cover.coupleNames.partner2}`}
             />
           </div>
+          <p className="text-xs text-[color:var(--wed-muted-ink)] break-all">{publicInviteUrl}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={async () => {
+                await copyTextSafe(publicInviteUrl);
+                setCopiedInviteUrl(true);
+                setTimeout(() => setCopiedInviteUrl(false), 1800);
+              }}
+              className="min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/40 text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {copiedInviteUrl ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
+              <span>{copiedInviteUrl ? 'Copied' : 'Copy Link'}</span>
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `You are warmly invited to celebrate ${cover.coupleNames.partner1} & ${cover.coupleNames.partner2} in ${cover.venueCity}: ${publicInviteUrl}`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <span>WhatsApp</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          </div>
         </div>
-      )}
+      </GuestBottomSheet>
+
+      <GuestBottomSheet
+        open={showAvailabilitySheet && (!isSignedIn || isPlannerPreview)}
+        onClose={() => setShowAvailabilitySheet(false)}
+        title="Confirm Your Availability"
+        subtitle="Enter with your WhatsApp number, Family Invite Code, or Moments Pass."
+        maxWidth="lg"
+      >
+        <EnterCelebrationLoginCard
+          slug={cover.slug}
+          host={host}
+          accessToken={personalized?.accessToken}
+          householdNameHint={personalized?.householdName}
+          initialTab={loginInitialTab}
+          prefillCode={loginPrefillCode}
+          allowMomentsViewerSharing={Boolean(cover.allowMomentsViewerSharing)}
+        />
+      </GuestBottomSheet>
     </>
   );
 }

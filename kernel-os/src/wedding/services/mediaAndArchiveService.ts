@@ -1,10 +1,12 @@
 import { PassThrough } from 'node:stream';
+import { Response } from 'express';
 import { Types } from 'mongoose';
 import { ZipArchive } from 'archiver';
 import getWeddingModelDef from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
 import getMediaPostModel from '../models/MediaPost';
 import getHouseholdModel from '../models/Household';
+import getRoomModel from '../models/Room';
 import getWeddingGameModel from '../models/WeddingGame';
 import getMessageJobModel from '../models/MessageJob';
 import { getStorageAdapter } from '../adapters';
@@ -12,6 +14,7 @@ import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { buildGuestPortalUrl } from './messagingOrchestrator';
 import { resolveWeddingToneCopy } from './toneResolverService';
+import { generateSafeOperationalExport } from './householdImportExportService';
 
 /**
  * Generates short-lived presigned PUT upload URLs to private Cloudflare R2 vault.
@@ -168,6 +171,126 @@ export async function buildCeremonyZipArchive(input: {
   );
 
   return { status: 'ready', storageKey: zipKey, fileCount: includedFiles, signedDownloadUrl, cached: false };
+}
+
+/**
+ * Builds or reuses the Master Wedding Keepsake ZIP across all published photos/videos & ceremonies
+ * and returns a short-lived signed download URL (`GET /weddings/:weddingId/archive/download`).
+ */
+export async function buildOrGetMasterKeepsakeArchive(input: {
+  agencyId: string;
+  weddingId: string;
+  forceRebuild?: boolean;
+}) {
+  const Wedding = getWeddingModelDef();
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId });
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const storage = getStorageAdapter();
+  const fileName = `${safeFileSegment(wedding.subdomainSlug)}-keepsake-archive.zip`;
+
+  if (
+    !input.forceRebuild &&
+    wedding.masterArchive?.status === 'ready' &&
+    wedding.masterArchive.storageKey
+  ) {
+    const signedDownloadUrl = await storage.createPresignedDownloadUrl(
+      wedding.masterArchive.storageKey,
+      180,
+      fileName
+    );
+    return {
+      status: 'ready' as const,
+      storageKey: wedding.masterArchive.storageKey,
+      fileCount: wedding.masterArchive.fileCount || 0,
+      builtAt: wedding.masterArchive.builtAt || new Date(),
+      signedDownloadUrl,
+      cached: true,
+    };
+  }
+
+  wedding.masterArchive = {
+    ...(wedding.masterArchive || {}),
+    status: 'building',
+    error: undefined,
+  };
+  await wedding.save();
+
+  const [ceremonies, posts] = await Promise.all([
+    getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
+    getMediaPostModel()
+      .find({ weddingId: wedding._id, moderationStatus: 'published' })
+      .sort({ createdAt: 1 })
+      .lean(),
+  ]);
+
+  const ceremonyNameById = new Map(
+    ceremonies.map((c) => [String(c._id), safeFileSegment(c.title)])
+  );
+
+  const zipKey = `wedding/${input.agencyId}/${input.weddingId}/archives/master-keepsake.zip`;
+  const passThrough = new PassThrough();
+  const archive = new ZipArchive({ zlib: { level: 6 } });
+  const uploadPromise = storage.uploadStream(zipKey, passThrough, 'application/zip');
+
+  archive.on('error', (err: Error) => {
+    passThrough.destroy(err);
+  });
+  archive.pipe(passThrough);
+
+  let includedFiles = 0;
+  for (let i = 0; i < posts.length; i++) {
+    const p = posts[i];
+    const objStream = await storage.getObjectStream(p.storageKey);
+    if (objStream) {
+      const ext = p.mimeType?.includes('mp4') ? 'mp4' : 'jpg';
+      const folder = p.ceremonyId
+        ? ceremonyNameById.get(String(p.ceremonyId)) || 'Ceremony'
+        : 'Highlights';
+      archive.append(objStream, {
+        name: `${folder}/${String(i + 1).padStart(3, '0')}-${safeFileSegment(p.authorName)}.${ext}`,
+      });
+      includedFiles += 1;
+    }
+  }
+
+  archive.append(
+    [
+      `Master Keepsake Archive — ${wedding.title}`,
+      `Couple: ${wedding.coupleNames.partner1} & ${wedding.coupleNames.partner2}`,
+      `City: ${wedding.venueCity}`,
+      `Generated: ${new Date().toISOString()}`,
+      `Included Media Files: ${includedFiles}`,
+    ].join('\n'),
+    { name: 'README-KEEPSAKE.txt' }
+  );
+
+  await archive.finalize();
+  await uploadPromise;
+
+  const builtAt = new Date();
+  wedding.masterArchive = {
+    status: 'ready',
+    storageKey: zipKey,
+    fileCount: includedFiles,
+    builtAt,
+  };
+  await wedding.save();
+
+  const signedDownloadUrl = await storage.createPresignedDownloadUrl(zipKey, 180, fileName);
+
+  return {
+    status: 'ready' as const,
+    storageKey: zipKey,
+    fileCount: includedFiles,
+    builtAt,
+    signedDownloadUrl,
+    cached: false,
+  };
 }
 
 /**
@@ -462,19 +585,25 @@ export async function runWeddingRetentionSweep(now = new Date()) {
     // 1B. ID/Ticket Purge (leaves Gallery intact!)
     if (!w.retentionState?.idPurgedAt && now.getTime() >= new Date(idPurgeAt).getTime()) {
       const households = await Household.find({ weddingId: w._id });
+      let purgedIdDocs = 0;
+      let purgedTickets = 0;
       for (const hh of households) {
         let changed = false;
         for (const m of hh.members) {
           if (m.idDocKey) {
             await storage.deleteObject(m.idDocKey).catch(() => {});
             m.idDocKey = undefined;
+            m.idDocUploadedAt = undefined;
+            m.idDocumentType = undefined;
             changed = true;
+            purgedIdDocs += 1;
           }
           for (const leg of m.travelLegs || []) {
             if (leg.ticketStorageKey) {
               await storage.deleteObject(leg.ticketStorageKey).catch(() => {});
               leg.ticketStorageKey = undefined;
               changed = true;
+              purgedTickets += 1;
             }
           }
         }
@@ -485,6 +614,26 @@ export async function runWeddingRetentionSweep(now = new Date()) {
         { _id: w._id },
         { $set: { 'retentionState.idPurgedAt': now } }
       );
+      await emitWeddingDomainEvent({
+        agencyId: String(w.agencyId),
+        weddingId: String(w._id),
+        eventName: 'ID_DOC_PURGED',
+        audience: 'planner',
+        data: {
+          reason: 'retention_sweep',
+          purgedIdDocs,
+          purgedTickets,
+          purgedAt: now.toISOString(),
+        },
+        activity: {
+          actorRole: 'system',
+          actorName: 'Retention Guard',
+          summary: `DPDP retention sweep permanently purged ${purgedIdDocs} guest ID document(s) and ${purgedTickets} travel ticket(s).`,
+          entityType: 'wedding',
+          entityId: String(w._id),
+          hostVisible: false,
+        },
+      });
       idPurgedCount += 1;
     }
 
@@ -553,4 +702,198 @@ export async function runWeddingRetentionSweep(now = new Date()) {
   }
 
   return { idRemindersSent, galleryRemindersSent, idPurgedCount, galleryPurgedCount };
+}
+
+/**
+ * DPDP Rules 2025 1-Tap Guest Right-to-Erasure:
+ * Permanently deletes a member's ID file from R2/vault, clears metadata, and records a PII-free `ID_DOC_PURGED` receipt.
+ */
+export async function purgeMemberIdDocument(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  memberId: string;
+  actorRole: 'guest' | 'planner' | 'system';
+  actorName: string;
+  actorId?: string;
+}) {
+  const Household = getHouseholdModel();
+  const hh = await Household.findOne({ _id: input.householdId, weddingId: input.weddingId });
+  if (!hh) {
+    const err: any = new Error('Household not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const member = hh.members.find((m) => String(m._id) === input.memberId);
+  if (!member) {
+    const err: any = new Error('Member not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const oldKey = member.idDocKey;
+  if (oldKey) {
+    await getStorageAdapter().deleteObject(oldKey).catch(() => {});
+  }
+
+  member.idDocKey = undefined;
+  member.idDocUploadedAt = undefined;
+  member.idDocumentType = undefined;
+  member.idConsentAcceptedAt = undefined;
+  member.idConsentVersion = undefined;
+  member.idConsentPurpose = undefined;
+  await hh.save();
+
+  const purgedAt = new Date();
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'ID_DOC_PURGED',
+    audience: 'planner',
+    data: {
+      reason: 'guest_erasure_request',
+      householdId: String(hh._id),
+      memberId: String(member._id),
+      hadFile: Boolean(oldKey),
+      purgedAt: purgedAt.toISOString(),
+    },
+    activity: {
+      actorRole: input.actorRole,
+      actorId: input.actorId,
+      actorName: input.actorRole === 'guest' ? 'Guest (Self-Service)' : input.actorName,
+      summary: 'Guest ID document permanently erased from private vault (DPDP erasure receipt)',
+      entityType: 'household',
+      entityId: String(hh._id),
+      hostVisible: false,
+    },
+  });
+
+  return { purged: true, hadFile: Boolean(oldKey), purgedAt };
+}
+
+function safeFileSegment(raw: string): string {
+  return String(raw || 'item')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'item';
+}
+
+/**
+ * Planner-only 1-click Hotel Check-In Pack ZIP:
+ * Streams Hotel Rooming XLSX + per-room-named masked ID files directly to HTTP response with `HOTEL_PACK_EXPORTED` audit log.
+ */
+export async function streamPlannerHotelCheckInPackZip(input: {
+  agencyId: string;
+  weddingId: string;
+  actorUserId: string;
+  actorName: string;
+  res: Response;
+}) {
+  const Wedding = getWeddingModelDef();
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId }).lean();
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const [rooms, households, roomingXlsx] = await Promise.all([
+    getRoomModel().find({ weddingId: wedding._id }).sort({ hotelName: 1, floor: 1, roomNumber: 1 }).lean(),
+    getHouseholdModel().find({ weddingId: wedding._id }).lean(),
+    generateSafeOperationalExport({
+      weddingId: String(wedding._id),
+      exportType: 'hotel',
+      format: 'xlsx',
+    }),
+  ]);
+
+  const roomByHouseholdId = new Map<string, string>();
+  for (const r of rooms) {
+    if (r.assignedHouseholdId && !roomByHouseholdId.has(String(r.assignedHouseholdId))) {
+      roomByHouseholdId.set(String(r.assignedHouseholdId), r.roomNumber || 'Room');
+    }
+  }
+
+  const storage = getStorageAdapter();
+  const zipFileName = `hotel-checkin-pack-${safeFileSegment(wedding.subdomainSlug)}.zip`;
+  input.res.setHeader('Content-Type', 'application/zip');
+  input.res.setHeader('Content-Disposition', `attachment; filename="${zipFileName}"`);
+  input.res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+
+  const archive = new ZipArchive({ zlib: { level: 6 } });
+  archive.on('error', (err: Error) => {
+    if (!input.res.headersSent) {
+      input.res.status(500).json({ error: err.message });
+    } else {
+      input.res.destroy(err);
+    }
+  });
+  archive.pipe(input.res);
+
+  archive.append(roomingXlsx.buffer, { name: '00-Hotel-Rooming-List.xlsx' });
+
+  let includedIdCount = 0;
+  let missingIdCount = 0;
+
+  for (const hh of households) {
+    const roomNum = roomByHouseholdId.get(String(hh._id));
+    const roomPrefix = roomNum ? `Room-${safeFileSegment(roomNum)}` : 'Unassigned-Room';
+    const hhLabel = safeFileSegment(hh.householdName);
+
+    for (const m of hh.members || []) {
+      if (!m.idDocKey) {
+        missingIdCount += 1;
+        continue;
+      }
+      const stream = await storage.getObjectStream(m.idDocKey);
+      if (!stream) {
+        missingIdCount += 1;
+        continue;
+      }
+      const extMatch = m.idDocKey.match(/\.([a-zA-Z0-9]{2,5})$/);
+      const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+      const memberLabel = safeFileSegment(m.fullName);
+      const entryName = `IDs/${roomPrefix}_${hhLabel}_${memberLabel}.${ext}`;
+      archive.append(stream, { name: entryName });
+      includedIdCount += 1;
+    }
+  }
+
+  archive.append(
+    [
+      `Hotel Front-Desk Check-In Pack — ${wedding.title}`,
+      `Generated At: ${new Date().toISOString()}`,
+      `Included Masked IDs: ${includedIdCount}`,
+      `Guests Without Uploaded ID (Collect at Desk): ${missingIdCount}`,
+      '',
+      'DPDP COMPLIANCE NOTICE:',
+      'These guest identity documents were voluntarily uploaded with masked details solely for statutory hotel check-in.',
+      'Do not redistribute on WhatsApp or retain beyond statutory hotel checkout compliance.',
+    ].join('\n'),
+    { name: 'README-DPDP-NOTICE.txt' }
+  );
+
+  await archive.finalize();
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'HOTEL_PACK_EXPORTED',
+    audience: 'planner',
+    data: {
+      includedIdCount,
+      missingIdCount,
+      roomCount: rooms.length,
+    },
+    activity: {
+      actorRole: 'planner',
+      actorId: input.actorUserId,
+      actorName: input.actorName,
+      summary: `Exported Hotel Check-In Pack ZIP (${includedIdCount} masked IDs + rooming XLSX)`,
+      entityType: 'wedding',
+      entityId: String(wedding._id),
+      hostVisible: false,
+    },
+  });
 }

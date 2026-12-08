@@ -5,7 +5,7 @@ import getHouseholdModel, { IHousehold } from '../models/Household';
 import { IThemeTokens } from '../models/ThemePreset';
 import { computeCanonicalHash } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
-import { queueCeremonyLiveAlert } from './messagingOrchestrator';
+import { queueCeremonyLiveAlert, syncWeddingAutomatedReminders } from './messagingOrchestrator';
 
 export type WeddingThemeContext = Pick<
   IWedding,
@@ -354,7 +354,8 @@ export async function applyPlannerCeremonyOverride(input: {
       });
 
       for (const sub of subsequent) {
-        sub.delayMinutes += deltaMinutes;
+        // Shift startTime/endTime directly WITHOUT also adding to sub.delayMinutes (prevents 2x double-shift
+        // in effectiveStart = startTime + delayMinutes calculations).
         sub.startTime = new Date(new Date(sub.startTime).getTime() + deltaMs);
         sub.endTime = new Date(new Date(sub.endTime).getTime() + deltaMs);
         sub.icsSequence = (sub.icsSequence || 0) + 1;
@@ -391,6 +392,27 @@ export async function applyPlannerCeremonyOverride(input: {
       updatedAt: new Date(),
     };
     await wedding.save();
+  }
+
+  // Re-evaluate Gate-3 travel-aware prep reminders after delay/venue/restore so previously skipped
+  // guests who can now make the delayed ceremony automatically re-activate to `queued`!
+  let reactivatedPrepJobs = 0;
+  if (
+    input.action === 'delay' ||
+    input.action === 'contingency' ||
+    input.action === 'rain_swap' ||
+    input.action === 'venue_swap' ||
+    input.action === 'restore_primary'
+  ) {
+    try {
+      const syncRes = await syncWeddingAutomatedReminders({
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+      });
+      reactivatedPrepJobs = syncRes.prepReactivated || 0;
+    } catch {
+      // Non-blocking Gate-3 re-sync
+    }
   }
 
   if (input.notifyAttendingGuests) {
@@ -490,7 +512,7 @@ export async function applyPlannerCeremonyOverride(input: {
     });
   }
 
-  return { wedding, ceremony, shiftedCeremonyIds, rescheduledJobs, queuedAlerts };
+  return { wedding, ceremony, shiftedCeremonyIds, rescheduledJobs, reactivatedPrepJobs, queuedAlerts };
 }
 
 /**

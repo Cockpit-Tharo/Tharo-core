@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Palette, Sparkles, MapPin, Send, AlertCircle } from 'lucide-react';
 import {
   CeremonyPhaseKey,
@@ -64,6 +64,20 @@ export function PlannerThemeDesignTab({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTonePackKey(wedding.tonePackKey || 'pack_marwari_roman');
+    setThemeKey(wedding.themePresetKey || 'royal_rajasthani');
+    setSacredCrest(wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '');
+    setVenueCity(wedding.venueCity || 'Udaipur');
+    setVenueSetting(wedding.venueSetting || 'city_banquet');
+    setCustomCrestUrl(wedding.customCrestUrl || '');
+    setCustomCoverBannerUrl(wedding.customCoverBannerUrl || '');
+    setOverridePrimary(wedding.customPaletteOverrides?.primary || '');
+    setOverrideAccent(wedding.customPaletteOverrides?.accent || '');
+    setFeedback(null);
+    setError(null);
+  }, [wedding?._id, wedding?.updatedAt]);
 
   const customDbThemes = useMemo(() => {
     const builtInKeys = new Set<string>([

@@ -80,8 +80,14 @@ export function useGuestPortalData(slug: string, weddingId: string) {
     };
     es.addEventListener('ceremony.status_changed', refreshHandler);
     es.addEventListener('room.published', refreshHandler);
+    es.addEventListener('room.updated', refreshHandler);
+    es.addEventListener('pickup.updated', refreshHandler);
+    es.addEventListener('rsvp.updated', refreshHandler);
+    es.addEventListener('family_slot_claimed', refreshHandler);
     es.addEventListener('wedding.post_wedding_published', refreshHandler);
     es.addEventListener('wedding.theme_published', refreshHandler);
+    es.addEventListener('guest.blessing_posted', refreshHandler);
+    es.addEventListener('media.moderated', refreshHandler);
 
     return () => {
       es.close();

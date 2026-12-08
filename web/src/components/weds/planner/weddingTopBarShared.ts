@@ -171,7 +171,8 @@ export const BUILTIN_WEDDING_TEMPLATES: WeddingTemplateItem[] = [
   },
 ];
 
-export function useActiveWeddingBundle() {
+export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
+  const skipCoreData = Boolean(options?.skipCoreData);
   const [wedding, setWedding] = useState<any>(null);
   const [households, setHouseholds] = useState<any[]>([]);
   const [rooms, setRooms] = useState<any[]>([]);
@@ -213,6 +214,40 @@ export function useActiveWeddingBundle() {
 
       if (selected?._id) {
         const wid = encodeURIComponent(String(selected._id));
+        if (skipCoreData) {
+          const [cmp, agencySettled] = await Promise.all([
+            Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/campaigns`)]).then((r) => r[0]),
+            agencyLevelCalls,
+          ]);
+          if (cmp.status === 'fulfilled' && Array.isArray(cmp.value?.campaigns)) {
+            setCampaigns(cmp.value.campaigns);
+          }
+          const [wb, tpl] = agencySettled;
+          if (wb.status === 'fulfilled') setWabaConfig(mapApiWabaConfig(wb.value));
+          if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
+            setTemplates(
+              tpl.value.templates.map((t: any) => ({
+                id: String(t._id || t.id || t.name),
+                name: String(t.name || ''),
+                title: String(t.title || t.name || 'Template'),
+                category:
+                  t.category === 'MARKETING'
+                    ? 'MARKETING'
+                    : t.category === 'AUTHENTICATION'
+                    ? 'AUTHENTICATION'
+                    : 'UTILITY',
+                status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
+                language: String(t.language || 'en'),
+                headerType: t.headerType === 'TEXT' ? 'TEXT' : 'NONE',
+                headerText: t.headerText || '',
+                body: String(t.body || ''),
+                footerText: t.footerText || '',
+                buttons: Array.isArray(t.buttons) ? t.buttons : [],
+                isCustom: Boolean(t.isCustom),
+              }))
+            );
+          }
+        } else {
         const [ov, hh, tr, rm, gr, pk, ct, cmp, agencySettled] = await Promise.all([
           Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/overview`)]).then((r) => r[0]),
           Promise.allSettled([weddingApiFetch(`/planner/weddings/${wid}/households`)]).then((r) => r[0]),
@@ -266,6 +301,7 @@ export function useActiveWeddingBundle() {
               isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
             }))
           );
+        }
         }
       } else {
         const [wb, tpl] = await agencyLevelCalls;

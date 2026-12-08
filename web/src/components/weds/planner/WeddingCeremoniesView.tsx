@@ -21,6 +21,9 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { CeremonyAttireSwatches } from '../themes/sharedPrimitives';
 
 interface WeddingCeremoniesViewProps {
@@ -93,6 +96,7 @@ export function WeddingCeremoniesView({
     }>
   >([]);
   const [contingencySuggestions, setContingencySuggestions] = useState<any[]>([]);
+  const [deleteCeremonyAnchor, setDeleteCeremonyAnchor] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -713,9 +717,9 @@ export function WeddingCeremoniesView({
                         </div>
                       </div>
 
-                      <div className="mt-auto pt-2.5 mt-3 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
                         <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                          {c.isPrivate ? 'Gate 1 Private' : 'All Guests'}
+                          {c.isPrivate ? 'Private Invite Only' : 'All Guests'}
                           {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
                         </span>
                         <button
@@ -798,25 +802,49 @@ export function WeddingCeremoniesView({
                 </SalonSelect>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Time</span>
-                  <input
-                    type="datetime-local"
-                    value={startTimeInput}
-                    onChange={(e) => setStartTimeInput(e.target.value)}
-                    className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Time</span>
-                  <input
-                    type="datetime-local"
-                    value={endTimeInput}
-                    onChange={(e) => setEndTimeInput(e.target.value)}
-                    className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <SalonDatePicker
+                      value={startTimeInput.slice(0, 10)}
+                      onChange={(e) => {
+                        const t = startTimeInput.slice(11, 16) || '16:00';
+                        setStartTimeInput(`${e.target.value}T${t}`);
+                      }}
+                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2 text-xs tabular-nums"
+                    />
+                    <SalonTimePicker
+                      value={startTimeInput.slice(11, 16) || '16:00'}
+                      onChange={(val) => {
+                        const d = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                        setStartTimeInput(`${d}T${val}`);
+                      }}
+                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2 text-xs tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">End Date &amp; Time</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <SalonDatePicker
+                      value={endTimeInput.slice(0, 10)}
+                      onChange={(e) => {
+                        const t = endTimeInput.slice(11, 16) || '20:00';
+                        setEndTimeInput(`${e.target.value}T${t}`);
+                      }}
+                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2 text-xs tabular-nums"
+                    />
+                    <SalonTimePicker
+                      value={endTimeInput.slice(11, 16) || '20:00'}
+                      onChange={(val) => {
+                        const d = endTimeInput.slice(0, 10) || startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                        setEndTimeInput(`${d}T${val}`);
+                      }}
+                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2 text-xs tabular-nums"
+                    />
+                  </div>
+                </div>
               </div>
 
               <label className="flex flex-col gap-1">
@@ -1122,24 +1150,66 @@ export function WeddingCeremoniesView({
               </div>
             </div>
 
-            <div className="px-4 py-3 flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setDrawerMode(null)}
-                className="h-9 px-3.5 rounded-xl bg-white/80 dark:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer transition"
-              >
-                {busy ? 'Saving' : drawerMode === 'create' ? 'Create Ceremony' : 'Save Changes'}
-              </button>
+            <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+              {drawerMode === 'edit' && editingId ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => setDeleteCeremonyAnchor(e.currentTarget)}
+                  className="h-9 px-3 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/75 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs font-semibold cursor-pointer"
+                >
+                  Delete
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerMode(null)}
+                  className="h-9 px-3.5 rounded-xl bg-white/80 dark:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer transition"
+                >
+                  {busy ? 'Saving' : drawerMode === 'create' ? 'Create Ceremony' : 'Save Changes'}
+                </button>
+              </div>
             </div>
           </form>
         </SalonSplitInspector>
+        <TahoeConfirmPopover
+          open={Boolean(deleteCeremonyAnchor && editingId)}
+          anchorEl={deleteCeremonyAnchor}
+          title="Delete Ceremony"
+          description={`Remove "${title || 'this ceremony'}" from the wedding timetable? Guest RSVPs and invite tiers referencing it will be updated cleanly.`}
+          confirmLabel="Delete Ceremony"
+          tone="danger"
+          isBusy={busy}
+          onConfirm={async () => {
+            if (!editingId) return;
+            setBusy(true);
+            try {
+              await weddingApiFetch(
+                `/planner/weddings/${encodeURIComponent(wedding._id)}/ceremonies/${encodeURIComponent(editingId)}`,
+                { method: 'DELETE' }
+              );
+              setDeleteCeremonyAnchor(null);
+              setDrawerMode(null);
+              setNotice(`Deleted ceremony "${title}".`);
+              await onRefresh();
+            } catch (err: any) {
+              setNotice(err?.message || 'Unable to delete ceremony');
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onCancel={() => setDeleteCeremonyAnchor(null)}
+        />
       </div>
     </div>
   );

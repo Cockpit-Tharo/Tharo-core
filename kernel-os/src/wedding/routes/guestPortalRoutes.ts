@@ -7,13 +7,23 @@ import getRoomModel from '../models/Room';
 import getTravelBatchModel from '../models/TravelBatch';
 import getMediaPostModel from '../models/MediaPost';
 import getWeddingGameModel from '../models/WeddingGame';
+import getWeddingBlessingModel from '../models/WeddingBlessing';
+import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
 import {
   getWeddingSessionCookieName,
   buildFirstPartyCookieOptions,
   resolveGuestSessionFromRequest,
   resolvePlannerSessionFromRequest,
 } from '../middleware/weddingAuth';
-import { requestWeddingOtp, verifyGuestOtpAndIssueSession } from '../services/authService';
+import {
+  computeEffectiveSeatState,
+  isMemberPrimaryInHousehold,
+  isMemberSlotUnclaimed,
+  requestWeddingOtp,
+  toggleHouseholdFamilyLinkLock,
+  unlinkHouseholdMemberPhone,
+  verifyGuestOtpAndIssueSession,
+} from '../services/authService';
 import {
   buildHouseholdIcsCalendar,
   resolvePortalCeremonyStateForHousehold,
@@ -25,14 +35,77 @@ import {
   getGuestMediaFeed,
   issuePresignedUploadUrl,
   isSolemnRitualCurrentlyActive,
+  purgeMemberIdDocument,
   submitGameResponse,
 } from '../services/mediaAndArchiveService';
-import { subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
+import { getStorageAdapter } from '../adapters';
 import { cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
 
 const router = Router();
+
+const ALLOWED_ID_DOC_TYPES = new Set([
+  'aadhaar_masked',
+  'passport',
+  'driving_license',
+  'voter_id',
+  'other',
+]);
+
+function sanitizeMemberForGuest(hh: any, rawMember: any, idx: number) {
+  const m = typeof rawMember?.toObject === 'function' ? rawMember.toObject() : { ...rawMember };
+  const isPrimary = isMemberPrimaryInHousehold(hh, m, idx);
+  const isSlotUnclaimed = isMemberSlotUnclaimed(hh, m, idx);
+  const hasOwnPhone = Boolean(m.phoneE164 && (!isSlotUnclaimed || isPrimary));
+  const {
+    idDocKey,
+    ...restMember
+  } = m;
+  return {
+    ...restMember,
+    isPrimary,
+    isSlotUnclaimed,
+    hasPhone: hasOwnPhone,
+    phoneMasked: hasOwnPhone && m.phoneE164 ? String(m.phoneE164).replace(/.(?=.{4})/g, '*') : null,
+    hasIdDoc: Boolean(idDocKey),
+    idDocumentType: m.idDocumentType || null,
+    idDocUploadedAt: m.idDocUploadedAt || null,
+    idConsentAcceptedAt: m.idConsentAcceptedAt || null,
+    travelLegs: Array.isArray(m.travelLegs)
+      ? m.travelLegs.map((leg: any) => {
+          const { ticketStorageKey, ...restLeg } = leg || {};
+          return { ...restLeg, hasTicket: Boolean(ticketStorageKey) };
+        })
+      : [],
+  };
+}
+
+function isSessionPrimaryOrPrivileged(ctx: {
+  role: string;
+  isPlannerDemoPreview: boolean;
+  household: any;
+  sessionMemberId?: string;
+  sessionIdentifier?: string;
+}): boolean {
+  if (ctx.isPlannerDemoPreview || ctx.role === 'PLANNER' || ctx.role === 'HOST') return true;
+  const members = ctx.household.members || [];
+  const primaryIdx = members.findIndex((m: any, idx: number) =>
+    isMemberPrimaryInHousehold(ctx.household, m, idx)
+  );
+  const primaryMember = primaryIdx >= 0 ? members[primaryIdx] : members[0];
+  if (!primaryMember) return false;
+  if (ctx.sessionMemberId && String(primaryMember._id) === ctx.sessionMemberId) return true;
+  if (
+    ctx.sessionIdentifier &&
+    (ctx.sessionIdentifier === ctx.household.primaryPhoneE164 ||
+      ctx.sessionIdentifier === ctx.household.primaryEmail ||
+      ctx.sessionIdentifier === primaryMember.phoneE164)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 async function resolveWeddingForGuestOrPlannerPreview(req: Request, slug: string) {
   const cleanSlug = slug.toLowerCase().trim();
@@ -119,6 +192,21 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
     const inviteMedia =
       wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null;
 
+    const seatState = computeEffectiveSeatState(household);
+
+    // Pre-OTP `/g/<accessToken>` hides private ceremonies & private helpdesk directory until OTP verified!
+    const publicVisibleCeremonies = isVerifiedSession
+      ? ceremonyView.visibleCeremonies
+      : (ceremonyView.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
+    const publicOngoing =
+      isVerifiedSession || !(ceremonyView.ongoingCeremony as any)?.isPrivate
+        ? ceremonyView.ongoingCeremony
+        : null;
+    const publicUpNext =
+      isVerifiedSession || !(ceremonyView.upNextCeremony as any)?.isPrivate
+        ? ceremonyView.upNextCeremony
+        : null;
+
     // Public Invite Card Payload (visible immediately, zero OTP wall)
     const publicInvitePayload = {
       isVerifiedSession,
@@ -133,13 +221,17 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         startDate: wedding.startDate,
         endDate: wedding.endDate,
         venueCity: wedding.venueCity,
+        venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
         venueSetting: wedding.venueSetting || 'city_banquet',
         sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
         themePresetKey: wedding.themePresetKey,
         customCrestUrl: wedding.customCrestUrl || '',
         customCoverBannerUrl: wedding.customCoverBannerUrl || '',
         customPaletteOverrides: wedding.customPaletteOverrides || null,
-        hospitalityDeskPhoneE164: wedding.hospitalityDeskPhoneE164,
+        hospitalityDeskPhoneE164: isVerifiedSession ? wedding.hospitalityDeskPhoneE164 : undefined,
+        helpdeskContacts: isVerifiedSession ? wedding.helpdeskContacts || [] : [],
+        privacyContactEmail: isVerifiedSession ? wedding.privacyContactEmail || '' : undefined,
+        privacyContactPhoneE164: isVerifiedSession ? wedding.privacyContactPhoneE164 || '' : undefined,
         status: wedding.status,
         customInviteMedia: inviteMedia,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
@@ -153,7 +245,10 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         inviteTierId: household.inviteTierId,
         inviteScope: household.inviteScope || 'sahparivar',
         customGreetingSuffix: household.customGreetingSuffix,
-        invitedSeatCap: household.invitedSeatCap ?? household.maxMembersCap ?? 6,
+        invitedSeatCap: seatState.invitedSeatCap,
+        effectiveSeatCap: seatState.effectiveSeatCap,
+        familyLinkLocked: Boolean(household.familyLinkLocked),
+        unclaimedSlotCount: seatState.unclaimedSlots.length,
         rsvpStatus: household.rsvpStatus,
         memberCount: household.members.length,
         primaryPhoneMasked: household.primaryPhoneE164.replace(/.(?=.{4})/g, '*'),
@@ -161,11 +256,11 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
       ceremonyView: {
         phaseMode: ceremonyView.phaseMode,
         activeThemeTokens: ceremonyView.activeThemeTokens,
-        ongoingCeremony: ceremonyView.ongoingCeremony,
-        upNextCeremony: ceremonyView.upNextCeremony,
+        ongoingCeremony: publicOngoing,
+        upNextCeremony: publicUpNext,
         delayBannerMinutes: ceremonyView.delayBannerMinutes,
         ceremonyPrivacyApplied: ceremonyView.ceremonyPrivacyApplied,
-        visibleCeremonies: ceremonyView.visibleCeremonies,
+        visibleCeremonies: publicVisibleCeremonies,
       },
     };
 
@@ -216,9 +311,18 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
           ? household.momentsViewerCode
           : null,
         inviteScope: household.inviteScope || 'sahparivar',
-        invitedSeatCap: household.invitedSeatCap ?? household.maxMembersCap ?? 6,
-        maxMembersCap: household.invitedSeatCap ?? household.maxMembersCap ?? 6,
-        members: household.members,
+        invitedSeatCap: seatState.invitedSeatCap,
+        effectiveSeatCap: seatState.effectiveSeatCap,
+        maxMembersCap: seatState.invitedSeatCap,
+        familyLinkLocked: Boolean(household.familyLinkLocked),
+        isPrimarySession: isSessionPrimaryOrPrivileged({
+          role: session?.role || (isPlannerDemoPreview ? 'PLANNER' : 'GUEST'),
+          isPlannerDemoPreview,
+          household,
+          sessionMemberId: session?.memberId,
+          sessionIdentifier: session?.verifiedIdentifier,
+        }),
+        members: household.members.map((m: any, idx: number) => sanitizeMemberForGuest(household, m, idx)),
         publishedRooms,
         pickupBatches,
         btsFeed,
@@ -245,6 +349,22 @@ router.post('/portal/:slug/g/:accessToken/decline', async (req: Request, res: Re
       .findOne({ weddingId: wedding._id, accessToken: String(req.params.accessToken) })
       .lean();
     if (!household) return res.status(404).json({ error: 'Invite link not found.' });
+
+    if (household.rsvpStatus !== 'pending') {
+      const scoped = await resolveGuestSessionFromRequest(
+        req,
+        String(wedding._id),
+        String(household._id)
+      );
+      const planner = await resolvePlannerSessionFromRequest(req);
+      const isPlannerOwner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+      if (!scoped && !isPlannerOwner) {
+        return res.status(401).json({
+          error: 'This family has already responded to the invitation. Please verify via OTP to update RSVP.',
+          code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+        });
+      }
+    }
 
     const updated = await submitGuestRsvp({
       agencyId: String(wedding.agencyId),
@@ -380,6 +500,20 @@ async function requireVerifiedGuest(req: Request, res: Response): Promise<{ wedd
     res.status(401).json({ error: 'Please verify via OTP first.', code: 'GUEST_OTP_REQUIRED' });
     return null;
   }
+  if (session.role === 'MOMENTS_VIEWER') {
+    res.status(403).json({
+      error: 'Virtual Moments passes provide read-only highlights only.',
+      code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
+    });
+    return null;
+  }
+  if (session.role === 'HOST') {
+    res.status(403).json({
+      error: 'Host preview sessions cannot modify another family’s guest record.',
+      code: 'HOST_READ_ONLY_GUEST_PREVIEW',
+    });
+    return null;
+  }
 
   return { wedding, household };
 }
@@ -428,16 +562,45 @@ router.post('/portal/:slug/g/:accessToken/member-docs', async (req: Request, res
   const ctx = await requireVerifiedGuest(req, res);
   if (!ctx) return;
 
-  const { memberId, idDocKey } = req.body || {};
+  const { memberId, idDocKey, idDocumentType, consentAccepted } = req.body || {};
   const member = ctx.household.members.find((m: any) => String(m._id) === String(memberId));
   if (!member) return res.status(404).json({ error: 'Member not found.' });
 
   if (idDocKey) {
-    member.idDocKey = String(idDocKey);
+    if (consentAccepted !== true) {
+      return res.status(400).json({
+        error: 'Explicit DPDP check-in consent is required before saving an ID document.',
+        code: 'DPDP_CONSENT_REQUIRED',
+      });
+    }
+    const expectedPrefix = `wedding/${String(ctx.wedding.agencyId)}/${String(ctx.wedding._id)}/private-sensitive/id_doc/`;
+    const cleanKey = String(idDocKey);
+    if (!cleanKey.startsWith(expectedPrefix) || cleanKey.includes('..')) {
+      return res.status(400).json({
+        error: 'Invalid ID document storage key.',
+        code: 'INVALID_STORAGE_KEY',
+      });
+    }
+    if (member.idDocKey && member.idDocKey !== cleanKey) {
+      await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
+    }
+    member.idDocKey = cleanKey;
     member.idDocUploadedAt = new Date();
+    member.idDocumentType = ALLOWED_ID_DOC_TYPES.has(String(idDocumentType || ''))
+      ? String(idDocumentType)
+      : 'aadhaar_masked';
+    member.idConsentAcceptedAt = new Date();
+    member.idConsentVersion = 'dpdp-2025-v1';
+    member.idConsentPurpose = 'hotel_checkin';
   }
   await ctx.household.save();
-  return res.json({ ok: true, memberId });
+  return res.json({
+    ok: true,
+    memberId: String(member._id),
+    hasIdDoc: Boolean(member.idDocKey),
+    idDocumentType: member.idDocumentType || null,
+    idDocUploadedAt: member.idDocUploadedAt || null,
+  });
 });
 
 router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Response) => {
@@ -523,7 +686,10 @@ router.get('/portal/:slug/g/:accessToken/calendar.ics', async (req: Request, res
 });
 
 router.get('/portal/:slug/g/:accessToken/events/stream', async (req: Request, res: Response) => {
-  const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+  const { wedding, isPlannerDemoPreview } = await resolveWeddingForGuestOrPlannerPreview(
+    req,
+    String(req.params.slug)
+  );
   if (!wedding) return res.status(404).json({ error: 'Not found.' });
 
   const household = await getHouseholdModel()
@@ -531,6 +697,23 @@ router.get('/portal/:slug/g/:accessToken/events/stream', async (req: Request, re
     .select('_id')
     .lean();
   if (!household) return res.status(404).json({ error: 'Invite not found.' });
+
+  // Security guard: Require verified guest session or agency planner session before attaching SSE stream
+  const session = await resolveGuestSessionFromRequest(
+    req,
+    String(wedding._id),
+    String(household._id)
+  );
+  const planner = await resolvePlannerSessionFromRequest(req);
+  const isPlannerOwner = Boolean(
+    isPlannerDemoPreview || (planner && planner.agencyId === String(wedding.agencyId))
+  );
+  if (!session && !isPlannerOwner) {
+    return res.status(401).json({
+      error: 'Please verify via OTP before connecting to live ceremony updates.',
+      code: 'GUEST_OTP_REQUIRED',
+    });
+  }
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -576,13 +759,15 @@ async function resolveAuthenticatedPortalContext(req: Request, res: Response) {
     return null;
   }
 
+  const queryHhId = typeof req.query.householdId === 'string' ? req.query.householdId.trim() : '';
+  const explicitPlannerPreview = Boolean(isAgencyPlanner && queryHhId);
+
   const Household = getHouseholdModel();
   let household = null;
-  if (scoped?.householdId) {
+  if (!explicitPlannerPreview && scoped?.householdId) {
     household = await Household.findOne({ _id: scoped.householdId, weddingId: wedding._id });
   }
   if (!household && (isAgencyPlanner || isPlannerDemoPreview || scoped?.role === 'HOST')) {
-    const queryHhId = typeof req.query.householdId === 'string' ? req.query.householdId : null;
     household = queryHhId
       ? await Household.findOne({ _id: queryHhId, weddingId: wedding._id })
       : await Household.findOne({ weddingId: wedding._id }).sort({ createdAt: 1 });
@@ -592,11 +777,19 @@ async function resolveAuthenticatedPortalContext(req: Request, res: Response) {
     return null;
   }
 
+  const resolvedRole = explicitPlannerPreview
+    ? 'PLANNER'
+    : scoped?.role || (isAgencyPlanner ? 'PLANNER' : 'GUEST');
+  const resolvedPreview =
+    explicitPlannerPreview || (!scoped && (isPlannerDemoPreview || isAgencyPlanner));
+
   return {
     wedding,
     household,
-    role: isAgencyPlanner ? 'PLANNER' : scoped?.role || 'GUEST',
-    isPlannerDemoPreview: isPlannerDemoPreview || isAgencyPlanner,
+    role: resolvedRole,
+    isPlannerDemoPreview: resolvedPreview,
+    sessionMemberId: scoped?.memberId,
+    sessionIdentifier: scoped?.verifiedIdentifier,
   };
 }
 
@@ -639,7 +832,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         new Set(household.members.flatMap((m: any) => (m.invitedCeremonyIds || []).map(String)))
       );
 
-  const [publishedRooms, pickupBatches, btsFeed, games, solemnLocked] = await Promise.all([
+  const [publishedRooms, pickupBatches, btsFeed, games, solemnLocked, blessingDocs, declinedHouseholds] = await Promise.all([
     isMomentsViewer
       ? Promise.resolve([])
       : getRoomModel()
@@ -672,10 +865,47 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
           .select('type title description ceremonyId lockedDuringSolemnRitual questions')
           .lean(),
     isSolemnRitualCurrentlyActive(String(wedding._id)),
+    getWeddingBlessingModel()
+      .find({ weddingId: wedding._id, status: 'published' })
+      .sort({ createdAt: -1 })
+      .limit(80)
+      .lean(),
+    getHouseholdModel()
+      .find({
+        weddingId: wedding._id,
+        rsvpStatus: 'declined',
+        declineBlessingNote: { $exists: true, $nin: ['', null] },
+        declineNoteHidden: { $ne: true },
+      })
+      .select('householdName declineBlessingNote updatedAt')
+      .sort({ updatedAt: -1 })
+      .limit(40)
+      .lean(),
   ]);
 
+  const blessingsFeed = [
+    ...blessingDocs.map((b: any) => ({
+      blessingId: String(b._id),
+      authorName: b.authorName,
+      relationshipTag: b.relationshipTag || '',
+      message: b.message,
+      source: b.source,
+      createdAt: b.createdAt,
+    })),
+    ...declinedHouseholds.map((dh: any) => ({
+      blessingId: `decline:${String(dh._id)}`,
+      authorName: dh.householdName,
+      relationshipTag: 'Warm Wishes',
+      message: dh.declineBlessingNote,
+      source: 'decline_note',
+      createdAt: dh.updatedAt,
+    })),
+  ].sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
   const effectiveScope = household.inviteScope || 'sahparivar';
-  const effectiveCap = household.invitedSeatCap ?? household.maxMembersCap ?? 6;
+  const seatState = computeEffectiveSeatState(household);
+  const effectiveCap = seatState.invitedSeatCap;
+  const isPrimarySession = isSessionPrimaryOrPrivileged(ctx);
   const activeTier =
     (household.inviteTierId &&
       (wedding.inviteTiers || []).find((t: any) => t.tierId === household.inviteTierId)) ||
@@ -732,7 +962,12 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       startDate: wedding.startDate,
       endDate: wedding.endDate,
       venueCity: wedding.venueCity,
+      venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
       hospitalityDeskPhoneE164: isMomentsViewer ? undefined : wedding.hospitalityDeskPhoneE164,
+      helpdeskContacts: isMomentsViewer ? [] : wedding.helpdeskContacts || [],
+      weddingGuideItems: isMomentsViewer ? [] : wedding.weddingGuideItems || [],
+      privacyContactEmail: isMomentsViewer ? undefined : wedding.privacyContactEmail || '',
+      privacyContactPhoneE164: isMomentsViewer ? undefined : wedding.privacyContactPhoneE164 || '',
       status: wedding.status,
       themePresetKey: wedding.themePresetKey,
       customInviteMedia: wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null,
@@ -756,7 +991,10 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       inviteScope: effectiveScope,
       customGreetingSuffix: household.customGreetingSuffix,
       invitedSeatCap: effectiveCap,
+      effectiveSeatCap: seatState.effectiveSeatCap,
       maxMembersCap: effectiveCap,
+      familyLinkLocked: Boolean(household.familyLinkLocked),
+      isPrimarySession,
       rsvpStatus: household.rsvpStatus,
       memberCount: isMomentsViewer ? 0 : household.members.length,
     },
@@ -770,11 +1008,17 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         effectiveRsvpConfig.allowMomentsViewerSharing ? household.momentsViewerCode : null,
       inviteScope: effectiveScope,
       invitedSeatCap: effectiveCap,
+      effectiveSeatCap: seatState.effectiveSeatCap,
       maxMembersCap: effectiveCap,
-      members: isMomentsViewer ? [] : household.members,
+      familyLinkLocked: Boolean(household.familyLinkLocked),
+      isPrimarySession,
+      members: isMomentsViewer
+        ? []
+        : household.members.map((m: any, idx: number) => sanitizeMemberForGuest(household, m, idx)),
       publishedRooms,
       pickupBatches,
       btsFeed,
+      blessingsFeed,
       games: games.map((g) => ({
         ...g,
         isPaused: Boolean(g.lockedDuringSolemnRitual && solemnLocked),
@@ -783,15 +1027,128 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
   });
 });
 
-router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
+/**
+ * Post Couple Guestbook Blessing (`POST /api/wedding/guest/portal/:slug/me/blessings`):
+ * Available to verified physical GUEST and MOMENTS_VIEWER passes (max 5 per household/pass).
+ */
+router.post('/portal/:slug/me/blessings', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
-  if (ctx.role === 'MOMENTS_VIEWER') {
+  if (ctx.isPlannerDemoPreview) {
     return res.status(403).json({
+      error: 'Read-only planner demo preview cannot submit guestbook blessings.',
+      code: 'DEMO_PREVIEW_READ_ONLY',
+    });
+  }
+  try {
+    const rawMsg = String(req.body?.message || '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .trim()
+      .slice(0, 500);
+    if (rawMsg.length < 2) {
+      return res.status(400).json({ error: 'Please write a short blessing message first.' });
+    }
+    const rawAuthor = String(
+      req.body?.authorName || `${ctx.household.salutation || ''} ${ctx.household.householdName || ''}`
+    )
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .trim()
+      .slice(0, 100);
+    const relationshipTag = req.body?.relationshipTag
+      ? String(req.body.relationshipTag).replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 60)
+      : undefined;
+
+    const WeddingBlessing = getWeddingBlessingModel();
+    const existingCount = await WeddingBlessing.countDocuments({
+      weddingId: ctx.wedding._id,
+      householdId: ctx.household._id,
+    });
+    if (existingCount >= 5) {
+      return res.status(429).json({
+        error: 'You have already posted 5 blessings from this invitation pass.',
+      });
+    }
+
+    const doc = await WeddingBlessing.create({
+      agencyId: ctx.wedding.agencyId,
+      weddingId: ctx.wedding._id,
+      householdId: ctx.household._id,
+      momentsViewerCode: ctx.role === 'MOMENTS_VIEWER' ? ctx.household.momentsViewerCode : undefined,
+      authorName: rawAuthor || ctx.household.householdName,
+      relationshipTag,
+      message: rawMsg,
+      source: ctx.role === 'MOMENTS_VIEWER' ? 'moments_viewer' : 'guest',
+      status: 'published',
+    });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      eventName: 'guest.blessing_posted',
+      audience: 'host',
+      householdId: String(ctx.household._id),
+      data: {
+        blessingId: String(doc._id),
+        authorName: doc.authorName,
+        source: doc.source,
+      },
+      activity: {
+        actorRole: 'guest',
+        actorName: doc.authorName,
+        summary: `${doc.authorName} left a blessing in the Couple Guestbook`,
+        entityType: 'blessing',
+        entityId: String(doc._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.status(201).json({
+      blessing: {
+        blessingId: String(doc._id),
+        authorName: doc.authorName,
+        relationshipTag: doc.relationshipTag || '',
+        message: doc.message,
+        source: doc.source,
+        createdAt: doc.createdAt,
+      },
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+function assertGuestWriteAllowed(
+  ctx: NonNullable<Awaited<ReturnType<typeof resolveAuthenticatedPortalContext>>>,
+  res: Response
+): boolean {
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    res.status(403).json({
       error: 'Virtual Moments passes provide read-only highlights only.',
       code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
     });
+    return false;
   }
+  if (ctx.role === 'HOST') {
+    res.status(403).json({
+      error: 'Host preview sessions cannot modify guest records.',
+      code: 'HOST_READ_ONLY_GUEST_PREVIEW',
+    });
+    return false;
+  }
+  if (ctx.isPlannerDemoPreview) {
+    res.status(403).json({
+      error: 'Planner preview mode is read-only. Sign in as a guest to test edits.',
+      code: 'DEMO_PREVIEW_READ_ONLY',
+    });
+    return false;
+  }
+  return true;
+}
+
+router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
   try {
     const updated = await submitGuestRsvp({
       agencyId: String(ctx.wedding.agencyId),
@@ -812,12 +1169,7 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
 router.post('/portal/:slug/me/upload-url', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
-  if (ctx.role === 'MOMENTS_VIEWER') {
-    return res.status(403).json({
-      error: 'Virtual Moments passes provide read-only highlights only.',
-      code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
-    });
-  }
+  if (!assertGuestWriteAllowed(ctx, res)) return;
   const category =
     req.body.category === 'id_doc' || req.body.category === 'travel_ticket'
       ? req.body.category
@@ -836,48 +1188,162 @@ router.post('/portal/:slug/me/upload-url', async (req: Request, res: Response) =
 router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
-  if (ctx.role === 'MOMENTS_VIEWER') {
-    return res.status(403).json({
-      error: 'Virtual Moments passes provide read-only highlights only.',
-      code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
-    });
-  }
-  const { memberId, idDocKey, ticketStorageKey } = req.body || {};
+  if (!assertGuestWriteAllowed(ctx, res)) return;
+  const { memberId, idDocKey, idDocumentType, consentAccepted, ticketStorageKey } = req.body || {};
   const member =
     ctx.household.members.find((m: any) => String(m._id) === String(memberId)) ||
     ctx.household.members[0];
   if (!member) return res.status(404).json({ error: 'Member not found.' });
 
   if (idDocKey) {
-    member.idDocKey = String(idDocKey);
+    if (consentAccepted !== true) {
+      return res.status(400).json({
+        error: 'Explicit DPDP check-in consent is required before saving an ID document.',
+        code: 'DPDP_CONSENT_REQUIRED',
+      });
+    }
+    const expectedIdPrefix = `wedding/${String(ctx.wedding.agencyId)}/${String(ctx.wedding._id)}/private-sensitive/id_doc/`;
+    const cleanIdKey = String(idDocKey);
+    if (!cleanIdKey.startsWith(expectedIdPrefix) || cleanIdKey.includes('..')) {
+      return res.status(400).json({
+        error: 'Invalid ID document storage key.',
+        code: 'INVALID_STORAGE_KEY',
+      });
+    }
+    if (member.idDocKey && member.idDocKey !== cleanIdKey) {
+      await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
+    }
+    member.idDocKey = cleanIdKey;
     member.idDocUploadedAt = new Date();
+    member.idDocumentType = ALLOWED_ID_DOC_TYPES.has(String(idDocumentType || ''))
+      ? (String(idDocumentType) as any)
+      : 'aadhaar_masked';
+    member.idConsentAcceptedAt = new Date();
+    member.idConsentVersion = 'dpdp-2025-v1';
+    member.idConsentPurpose = 'hotel_checkin';
   }
   if (ticketStorageKey) {
+    const expectedTicketPrefix = `wedding/${String(ctx.wedding.agencyId)}/${String(ctx.wedding._id)}/private-sensitive/travel_ticket/`;
+    const cleanTicketKey = String(ticketStorageKey);
+    if (!cleanTicketKey.startsWith(expectedTicketPrefix) || cleanTicketKey.includes('..')) {
+      return res.status(400).json({
+        error: 'Invalid travel ticket storage key.',
+        code: 'INVALID_STORAGE_KEY',
+      });
+    }
     if (!member.travelLegs || member.travelLegs.length === 0) {
       member.travelLegs.push({
         _id: new Types.ObjectId(),
         direction: 'arrival',
         mode: 'flight',
-        ticketStorageKey: String(ticketStorageKey),
+        ticketStorageKey: cleanTicketKey,
         pickupStatus: 'pending',
       });
     } else {
-      member.travelLegs[0].ticketStorageKey = String(ticketStorageKey);
+      const oldTicket = member.travelLegs[0].ticketStorageKey;
+      if (oldTicket && oldTicket !== cleanTicketKey) {
+        await getStorageAdapter().deleteObject(oldTicket).catch(() => {});
+      }
+      member.travelLegs[0].ticketStorageKey = cleanTicketKey;
     }
   }
   await ctx.household.save();
-  return res.json({ ok: true, memberId: String(member._id) });
+  return res.json({
+    ok: true,
+    memberId: String(member._id),
+    hasIdDoc: Boolean(member.idDocKey),
+    idDocumentType: member.idDocumentType || null,
+    idDocUploadedAt: member.idDocUploadedAt || null,
+    idConsentAcceptedAt: member.idConsentAcceptedAt || null,
+  });
+});
+
+/**
+ * DPDP 1-Tap "Delete My ID Now" — permanently purges a family member's ID file & emits PII-free `ID_DOC_PURGED`.
+ */
+router.delete('/portal/:slug/me/member-docs/:memberId', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
+  try {
+    const out = await purgeMemberIdDocument({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      memberId: String(req.params.memberId),
+      actorRole: ctx.role === 'PLANNER' ? 'planner' : 'guest',
+      actorName: ctx.household.householdName,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Primary Member Unlink Phone — clears a non-primary member's phone and revokes their active GuestSession(s).
+ */
+router.post('/portal/:slug/me/members/:memberId/unlink', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
+  if (!isSessionPrimaryOrPrivileged(ctx)) {
+    return res.status(403).json({
+      error: 'Only the primary family invitee or planner can unlink family phones.',
+      code: 'PRIMARY_MEMBER_REQUIRED',
+    });
+  }
+  try {
+    const out = await unlinkHouseholdMemberPhone({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      memberId: String(req.params.memberId),
+      actorRole: ctx.role === 'PLANNER' ? 'planner' : ctx.role === 'HOST' ? 'host' : 'guest',
+      actorName: ctx.household.householdName,
+    });
+    return res.json({
+      ok: true,
+      memberId: out.memberId,
+      revokedSessions: out.revokedSessions,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Primary Member Lock/Unlock Family Link — prevents further phone claims on forwarded `/g/<accessToken>`.
+ */
+router.patch('/portal/:slug/me/family-link-lock', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
+  if (!isSessionPrimaryOrPrivileged(ctx)) {
+    return res.status(403).json({
+      error: 'Only the primary family invitee or planner can lock or unlock the family link.',
+      code: 'PRIMARY_MEMBER_REQUIRED',
+    });
+  }
+  try {
+    const out = await toggleHouseholdFamilyLinkLock({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      locked: Boolean(req.body?.locked),
+      actorRole: ctx.role === 'PLANNER' ? 'planner' : ctx.role === 'HOST' ? 'host' : 'guest',
+      actorName: ctx.household.householdName,
+    });
+    return res.json({ ok: true, familyLinkLocked: out.familyLinkLocked });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
 });
 
 router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
-  if (ctx.role === 'MOMENTS_VIEWER') {
-    return res.status(403).json({
-      error: 'Virtual Moments passes provide read-only highlights only.',
-      code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
-    });
-  }
+  if (!assertGuestWriteAllowed(ctx, res)) return;
   const moderationStatus =
     ctx.wedding.guestCamMode === 'auto_live' ? 'published' : 'pending_review';
   const post = await getMediaPostModel().create({
@@ -914,12 +1380,7 @@ router.post('/portal/:slug/me/media/:postId/react', async (req: Request, res: Re
 router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
-  if (ctx.role === 'MOMENTS_VIEWER') {
-    return res.status(403).json({
-      error: 'Virtual Moments passes provide read-only highlights only.',
-      code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
-    });
-  }
+  if (!assertGuestWriteAllowed(ctx, res)) return;
   try {
     const out = await submitGameResponse({
       weddingId: String(ctx.wedding._id),

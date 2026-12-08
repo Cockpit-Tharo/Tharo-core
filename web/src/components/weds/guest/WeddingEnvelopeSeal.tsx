@@ -171,7 +171,7 @@ export function WeddingEnvelopeSeal({
                 }}
               >
                 <span
-                  className={`weds-editorial-heading font-bold tracking-wider text-white ${
+                  className={`weds-editorial-heading font-bold tracking-wider text-[color:var(--wed-bg)] ${
                     compact ? 'text-xs' : 'text-sm'
                   }`}
                 >

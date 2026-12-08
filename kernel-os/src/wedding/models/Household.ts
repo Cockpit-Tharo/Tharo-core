@@ -25,6 +25,7 @@ export type VipTier = 'standard' | 'vip' | 'vvip';
 export type HouseholdInviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
 export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'declined' | 'partial';
 export type RsvpSource = 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
+export type IdDocumentType = 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
 
 export interface IMemberCeremonyRsvp {
   ceremonyId: Types.ObjectId;
@@ -37,6 +38,7 @@ export interface ITravelLeg {
   mode: 'flight' | 'train' | 'road';
   carrierCode?: string;
   arrivalTime?: Date;
+  departureTime?: Date;
   originCity?: string;
   terminalOrStation?: string;
   ticketStorageKey?: string;
@@ -48,10 +50,12 @@ export interface IHouseholdMember {
   _id: Types.ObjectId;
   fullName: string;
   salutation: string;
+  isPrimary?: boolean;
+  claimedAt?: Date;
   phoneE164?: string;
   email?: string;
   ageGroup: 'adult' | 'child' | 'elder';
-  joinSource?: 'planner_import' | 'invite_code' | 'manual';
+  joinSource?: 'planner_import' | 'invite_code' | 'slot_claim' | 'manual';
   invitedCeremonyIds: Types.ObjectId[];
   ceremonyRsvps: IMemberCeremonyRsvp[];
   dietaryTags: string[];
@@ -60,6 +64,10 @@ export interface IHouseholdMember {
   rsvpAnswers?: Record<string, string | boolean>;
   idDocKey?: string;
   idDocUploadedAt?: Date;
+  idDocumentType?: IdDocumentType;
+  idConsentAcceptedAt?: Date;
+  idConsentVersion?: string;
+  idConsentPurpose?: string;
   travelLegs: ITravelLeg[];
 }
 
@@ -76,6 +84,7 @@ export interface IHousehold extends Document {
   customGreetingSuffix?: string;
   invitedSeatCap: number;
   maxMembersCap: number;
+  familyLinkLocked?: boolean;
   side: HouseholdSide;
   vipTier: VipTier;
   primaryPhoneE164: string;
@@ -86,6 +95,7 @@ export interface IHousehold extends Document {
   rsvpStatus: HouseholdRsvpStatus;
   rsvpSource: RsvpSource;
   declineBlessingNote?: string;
+  declineNoteHidden?: boolean;
   replyChannels: Array<'audio' | 'text'>;
   latestReplyType?: 'audio' | 'text';
   hasUnreviewedReply: boolean;
@@ -127,12 +137,14 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
   {
     fullName: { type: String, required: true, trim: true },
     salutation: { type: String, default: 'Ji', trim: true },
+    isPrimary: { type: Boolean, default: false },
+    claimedAt: { type: Date },
     phoneE164: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true },
     ageGroup: { type: String, enum: ['adult', 'child', 'elder'], default: 'adult' },
     joinSource: {
       type: String,
-      enum: ['planner_import', 'invite_code', 'manual'],
+      enum: ['planner_import', 'invite_code', 'slot_claim', 'manual'],
       default: 'planner_import',
     },
     invitedCeremonyIds: { type: [Schema.Types.ObjectId], default: [] },
@@ -149,6 +161,13 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
     rsvpAnswers: { type: Schema.Types.Mixed, default: {} },
     idDocKey: { type: String },
     idDocUploadedAt: { type: Date },
+    idDocumentType: {
+      type: String,
+      enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
+    },
+    idConsentAcceptedAt: { type: Date },
+    idConsentVersion: { type: String, trim: true },
+    idConsentPurpose: { type: String, trim: true },
     travelLegs: { type: [TravelLegSchema], default: [] },
   },
   { _id: true }
@@ -187,6 +206,7 @@ const HouseholdSchema = new Schema<IHousehold>(
     customGreetingSuffix: { type: String, trim: true },
     invitedSeatCap: { type: Number, default: 6, min: 1, max: 30 },
     maxMembersCap: { type: Number, default: 6, min: 1, max: 30 },
+    familyLinkLocked: { type: Boolean, default: false },
     side: { type: String, enum: ['bride', 'groom', 'both', 'vip'], default: 'bride' },
     vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
     primaryPhoneE164: { type: String, required: true, trim: true },
@@ -205,6 +225,7 @@ const HouseholdSchema = new Schema<IHousehold>(
       default: 'portal',
     },
     declineBlessingNote: { type: String, trim: true },
+    declineNoteHidden: { type: Boolean, default: false },
     replyChannels: { type: [String], enum: ['audio', 'text'], default: [] },
     latestReplyType: { type: String, enum: ['audio', 'text'] },
     hasUnreviewedReply: { type: Boolean, default: false },
@@ -233,12 +254,15 @@ HouseholdSchema.pre('validate', function (next) {
   const capRaw = this.invitedSeatCap ?? this.maxMembersCap ?? 6;
   let clamped = Math.max(1, Math.min(30, Number(capRaw) || 6));
   if (this.inviteScope === 'individual') clamped = 1;
-  else if (this.inviteScope === 'couple') clamped = 2;
+  else if (this.inviteScope === 'couple') clamped = Math.min(2, clamped);
   else if (this.inviteScope === 'named_only' && Array.isArray(this.members) && this.members.length > 0) {
     clamped = Math.max(1, this.members.length);
   }
   this.invitedSeatCap = clamped;
   this.maxMembersCap = clamped;
+  if (Array.isArray(this.members) && this.members.length > 0 && !this.members.some((m: any) => m.isPrimary)) {
+    (this.members[0] as any).isPrimary = true;
+  }
   if (!this.momentsViewerCode) {
     this.momentsViewerCode = generateMomentsViewerCode(this.householdName);
   }

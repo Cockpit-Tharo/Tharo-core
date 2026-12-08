@@ -2209,11 +2209,17 @@ export function WeddingWhatsAppChatsView({
 
       {/* ── COLUMN 3: FAMILY CRM DOSSIER DRAWER (Matches Salon CustomerDrawer Parity) ── */}
       {activeThread && isDossierOpen && (
-        <aside
-          className={`relative z-20 w-[300px] sm:w-[324px] h-full border-l border-slate-200/75 dark:border-white/[0.08] flex flex-col shrink-0 overflow-hidden ${
-            isDarkMode ? styles.sidebarGlassDark : styles.sidebarGlassLight
-          } max-xl:absolute max-xl:right-0 max-xl:top-0 max-xl:shadow-2xl`}
-        >
+        <>
+          <div
+            onClick={() => setIsDossierOpen(false)}
+            aria-hidden="true"
+            className="hidden max-xl:block fixed inset-0 z-10 bg-black/[0.08]"
+          />
+          <aside
+            className={`relative z-20 w-[min(324px,90vw)] h-full border-l border-slate-200/75 dark:border-white/[0.08] flex flex-col shrink-0 overflow-hidden ${
+              isDarkMode ? styles.sidebarGlassDark : styles.sidebarGlassLight
+            } max-xl:absolute max-xl:right-0 max-xl:top-0 max-xl:shadow-2xl`}
+          >
           <div className="px-4 py-3 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
@@ -2474,6 +2480,7 @@ export function WeddingWhatsAppChatsView({
             </div>
           </div>
         </aside>
+        </>
       )}
 
       <SalonNoticeToast notice={noticeToast} onDismiss={() => setNoticeToast(null)} />

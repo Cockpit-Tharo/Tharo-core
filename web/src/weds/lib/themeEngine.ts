@@ -312,11 +312,30 @@ export function resolveThemeTokens(
   };
 }
 
+export function isDarkHexColor(hex?: string | null): boolean {
+  const raw = String(hex || '').replace('#', '').trim();
+  const full =
+    raw.length === 3
+      ? raw
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return false;
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return lum < 0.22;
+}
+
 /**
- * Converts WeddingThemeTokens into isolated `--wed-*` CSS custom properties.
- * Layout geometry stays locked across themes so relatives never lose navigation muscle memory.
+ * Converts WeddingThemeTokens into isolated `--wed-*` CSS custom properties,
+ * including WCAG AA/AAA semantic badge tokens for both light & dark ceremony skins.
  */
 export function buildWeddingThemeCssVars(tokens: WeddingThemeTokens): CSSProperties {
+  const dark = isDarkHexColor(tokens.background);
   return {
     ['--wed-bg' as string]: tokens.background,
     ['--wed-surface' as string]: tokens.surface,
@@ -325,5 +344,15 @@ export function buildWeddingThemeCssVars(tokens: WeddingThemeTokens): CSSPropert
     ['--wed-ink' as string]: tokens.ink,
     ['--wed-muted-ink' as string]: tokens.mutedInk,
     ['--wed-motif' as string]: tokens.motifAsset,
+    ['--wed-color-scheme' as string]: dark ? 'dark' : 'light',
+    ['--wed-badge-ok-bg' as string]: dark ? 'rgba(16, 185, 129, 0.22)' : 'rgba(5, 150, 105, 0.12)',
+    ['--wed-badge-ok-ink' as string]: dark ? '#A7F3D0' : '#065F46',
+    ['--wed-badge-warn-bg' as string]: dark ? 'rgba(245, 158, 11, 0.24)' : 'rgba(245, 158, 11, 0.14)',
+    ['--wed-badge-warn-ink' as string]: dark ? '#FDE68A' : '#92400E',
+    ['--wed-badge-danger-bg' as string]: dark ? 'rgba(244, 63, 94, 0.24)' : 'rgba(225, 29, 72, 0.12)',
+    ['--wed-badge-danger-ink' as string]: dark ? '#FECDD3' : '#9F1239',
+    ['--wed-badge-neutral-bg' as string]: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.07)',
+    ['--wed-badge-neutral-ink' as string]: dark ? '#E2E8F0' : '#334155',
+    colorScheme: dark ? 'dark' : 'light',
   };
 }

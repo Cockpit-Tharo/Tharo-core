@@ -14,11 +14,16 @@ import {
   ListChecks,
   List,
   LayoutGrid,
+  Link2Off,
+  Lock,
+  Unlock,
+  ShieldCheck,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
   SalonAdaptiveFilterDrawer,
@@ -42,17 +47,19 @@ interface PlannerHouseholdsTabProps {
   host: string;
   households: any[];
   ceremonies?: any[];
+  guestRequests?: any[];
   showKpiWidgets?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
-type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | null;
+type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | 'host_requests' | null;
 
 export function PlannerHouseholdsTab({
   wedding,
   host,
   households,
   ceremonies = [],
+  guestRequests = [],
   showKpiWidgets = true,
   onRefresh,
 }: PlannerHouseholdsTabProps) {
@@ -62,7 +69,14 @@ export function PlannerHouseholdsTab({
   const [sideFilter, setSideFilter] = useState<string>('all');
   const [tierFilter, setTierFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'table'
+  );
+  const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{
+    householdId: string;
+    householdName: string;
+    anchorEl: HTMLElement;
+  } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
 
   // Disclosure sections inside Left Filter Drawer (#1 & Sort open by default)
@@ -95,6 +109,13 @@ export function PlannerHouseholdsTab({
   const [newHhTierId, setNewHhTierId] = useState<string>('');
   const [newHhScope, setNewHhScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
   const [newHhSeatCap, setNewHhSeatCap] = useState<number>(6);
+  const [requestTierById, setRequestTierById] = useState<Record<string, string>>({});
+  const [requestNoteById, setRequestNoteById] = useState<Record<string, string>>({});
+
+  const pendingHostRequests = useMemo(
+    () => guestRequests.filter((r) => r.status === 'pending_review'),
+    [guestRequests]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -290,6 +311,38 @@ export function PlannerHouseholdsTab({
     }
   };
 
+  const handleReviewGuestRequest = async (requestId: string, decision: 'approve' | 'decline') => {
+    setActionBusy(true);
+    setStatusMsg(null);
+    try {
+      const selectedTierId =
+        requestTierById[requestId] || (wedding.inviteTiers?.[0]?.tierId ?? undefined);
+      const out = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/guest-requests/${encodeURIComponent(requestId)}/review`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            decision,
+            ...(decision === 'approve' && selectedTierId ? { inviteTierId: selectedTierId } : {}),
+            ...(requestNoteById[requestId]?.trim()
+              ? { plannerNote: requestNoteById[requestId].trim() }
+              : {}),
+          }),
+        }
+      );
+      setStatusMsg(
+        decision === 'approve'
+          ? `Approved "${out.household?.householdName || 'guest'}" and added to Household list.`
+          : 'Declined host guest suggestion.'
+      );
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not review guest suggestion');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handlePatchHousehold = async (householdId: string, patch: Record<string, any>, msg?: string) => {
     setActionBusy(true);
     try {
@@ -304,6 +357,56 @@ export function PlannerHouseholdsTab({
       await onRefresh();
     } catch (err: any) {
       setStatusMsg(err?.message || 'Could not update household');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const [unlinkConfirmTarget, setUnlinkConfirmTarget] = useState<{
+    householdId: string;
+    memberId: string;
+    memberName: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+
+  const handleConfirmUnlinkMember = async () => {
+    if (!unlinkConfirmTarget) return;
+    setActionBusy(true);
+    try {
+      const out = await weddingApiFetch<{ revokedSessions?: number }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
+          unlinkConfirmTarget.householdId
+        )}/members/${encodeURIComponent(unlinkConfirmTarget.memberId)}/unlink`,
+        { method: 'POST' }
+      );
+      setStatusMsg(
+        `Unlinked phone for ${unlinkConfirmTarget.memberName} (${out.revokedSessions || 0} session(s) revoked)`
+      );
+      setUnlinkConfirmTarget(null);
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not unlink member phone');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleToggleFamilyLinkLock = async (householdId: string, nextLocked: boolean) => {
+    setActionBusy(true);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
+          householdId
+        )}/family-link-lock`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ locked: nextLocked }),
+        }
+      );
+      setStatusMsg(nextLocked ? 'Locked family invite link' : 'Unlocked family invite link');
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not update family link lock');
     } finally {
       setActionBusy(false);
     }
@@ -512,6 +615,7 @@ export function PlannerHouseholdsTab({
                 { value: 'bride', label: 'Bride Side', count: households.filter((h) => h.side === 'bride').length },
                 { value: 'groom', label: 'Groom Side', count: households.filter((h) => h.side === 'groom').length },
                 { value: 'both', label: 'Both / Common', count: households.filter((h) => h.side === 'both').length },
+                { value: 'vip', label: 'VIP Guests', count: households.filter((h) => h.side === 'vip').length },
               ].map((opt) => (
                 <button
                   key={opt.value}
@@ -561,7 +665,7 @@ export function PlannerHouseholdsTab({
                 { value: 'all', label: 'All Tiers' },
                 { value: 'vvip', label: 'VVIP' },
                 { value: 'vip', label: 'VIP' },
-                { value: 'regular', label: 'Standard' },
+                { value: 'standard', label: 'Standard' },
               ].map((opt) => (
                 <button
                   key={opt.value}
@@ -710,6 +814,16 @@ export function PlannerHouseholdsTab({
                   },
                 ]}
               />
+              {pendingHostRequests.length > 0 && activeDrawer !== 'host_requests' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('host_requests')}
+                  className="h-8 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Host Requests ({pendingHostRequests.length})</span>
+                </button>
+              )}
               {activeDrawer !== 'importer' && (
                 <SalonToolbarPrimaryButton
                   label="Import CSV/XLSX"
@@ -779,6 +893,9 @@ export function PlannerHouseholdsTab({
                           </div>
                           <div className="@[900px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 font-mono mt-0.5">
                             Invite Code: {hh.familyInviteCode || '—'}
+                          </div>
+                          <div className="@[620px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                            Rooms: {(hh.roomIds || []).length}
                           </div>
                         </td>
                         <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
@@ -884,7 +1001,7 @@ export function PlannerHouseholdsTab({
                         </div>
                       </div>
 
-                      <div className="mt-auto pt-2.5 mt-3 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
                         <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                           {(hh.roomIds || []).length} rooms allotted
                         </span>
@@ -923,6 +1040,122 @@ export function PlannerHouseholdsTab({
           workspaceId="wedding-os-workspace"
           ariaLabel="Household operations drawer"
         >
+          {activeDrawer === 'host_requests' && (
+            <div className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Host Guest Suggestions ({guestRequests.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Assign an Invite Tier and approve to create the household, or decline with a note
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close drawer"
+                  onClick={closeDrawer}
+                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+
+              {guestRequests.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-zinc-400 py-8 text-center">
+                  No host guest suggestions yet.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {guestRequests.map((reqItem: any) => {
+                    const rid = String(reqItem._id);
+                    const isPending = reqItem.status === 'pending_review';
+                    const tiers: any[] = wedding.inviteTiers || [];
+                    return (
+                      <div
+                        key={rid}
+                        className="rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                              {reqItem.householdName}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize tabular-nums">
+                              {reqItem.side} · {reqItem.estimatedSeats} seats · {reqItem.primaryPhoneE164}
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                              reqItem.status === 'approved'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : reqItem.status === 'declined'
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {String(reqItem.status || '').replace('_', ' ')}
+                          </span>
+                        </div>
+                        {reqItem.notes && (
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-300 italic">
+                            Host note: &ldquo;{reqItem.notes}&rdquo;
+                          </p>
+                        )}
+                        {isPending && (
+                          <div className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-white/10">
+                            {tiers.length > 0 && (
+                              <SalonSelect
+                                value={requestTierById[rid] || tiers[0].tierId}
+                                onChange={(e) =>
+                                  setRequestTierById((prev) => ({ ...prev, [rid]: e.target.value }))
+                                }
+                                className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                              >
+                                {tiers.map((t: any) => (
+                                  <option key={t.tierId} value={t.tierId}>
+                                    {t.label} ({t.defaultSeatCap} seats)
+                                  </option>
+                                ))}
+                              </SalonSelect>
+                            )}
+                            <input
+                              type="text"
+                              value={requestNoteById[rid] || ''}
+                              onChange={(e) =>
+                                setRequestNoteById((prev) => ({ ...prev, [rid]: e.target.value }))
+                              }
+                              placeholder="Optional note back to Host..."
+                              className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={() => handleReviewGuestRequest(rid, 'approve')}
+                                className="flex-1 h-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Approve &amp; Invite
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={() => handleReviewGuestRequest(rid, 'decline')}
+                                className="h-8 px-3 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Decline
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {activeDrawer === 'add_household' && (
             <form
               onSubmit={handleCreateManualHousehold}
@@ -939,6 +1172,7 @@ export function PlannerHouseholdsTab({
                 </div>
                 <button
                   type="button"
+                  aria-label="Close drawer"
                   onClick={closeDrawer}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
@@ -1097,6 +1331,7 @@ export function PlannerHouseholdsTab({
                 </div>
                 <button
                   type="button"
+                  aria-label="Close drawer"
                   onClick={closeDrawer}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
@@ -1170,6 +1405,7 @@ export function PlannerHouseholdsTab({
                 </div>
                 <button
                   type="button"
+                  aria-label="Close drawer"
                   onClick={closeDrawer}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
@@ -1334,6 +1570,36 @@ export function PlannerHouseholdsTab({
                   </div>
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">Shared Family Link</span>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() =>
+                      handleToggleFamilyLinkLock(
+                        String(selectedHousehold._id),
+                        !Boolean(selectedHousehold.familyLinkLocked)
+                      )
+                    }
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                      selectedHousehold.familyLinkLocked
+                        ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                        : 'border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200'
+                    }`}
+                  >
+                    {selectedHousehold.familyLinkLocked ? (
+                      <>
+                        <Lock className="w-3 h-3" />
+                        <span>Locked (Unlock)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Unlock className="w-3 h-3" />
+                        <span>Open (Lock Link)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
                   <span className="text-[11px] text-slate-500 dark:text-zinc-400">Max Household Cap</span>
                   <div className="flex items-center gap-1">
                     {[4, 6, 10, 15].map((cap) => (
@@ -1362,29 +1628,91 @@ export function PlannerHouseholdsTab({
                   Members ({(selectedHousehold.members || []).length})
                 </p>
                 <div className="space-y-1.5">
-                  {(selectedHousehold.members || []).map((m: any) => (
-                    <div
-                      key={String(m._id || m.fullName)}
-                      className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900 dark:text-white">{m.fullName}</span>
-                        <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
-                          {m.ageGroup || 'adult'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                        Diet: {(m.dietaryTags || ['Vegetarian']).join(', ')}
-                        {m.joinSource === 'invite_code' ? ' · Joined via Family Code' : ''}
-                      </p>
-                      {(m.travelLegs || []).length > 0 && (
-                        <p className="text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
-                          Arrival: {m.travelLegs[0].carrierCode || m.travelLegs[0].mode} (
-                          {m.travelLegs[0].pickupStatus || 'pending'})
+                  {(selectedHousehold.members || []).map((m: any, mIdx: number) => {
+                    const anyExplicitPrimary = (selectedHousehold.members || []).some(
+                      (x: any) => x.isPrimary === true
+                    );
+                    const isPrimary = m.isPrimary === true || (!anyExplicitPrimary && mIdx === 0);
+                    const hasOwnPhone = Boolean(
+                      m.phoneE164 &&
+                        (isPrimary ||
+                          m.phoneE164 !== selectedHousehold.primaryPhoneE164 ||
+                          Boolean(m.claimedAt))
+                    );
+                    const hasIdDoc = Boolean(m.idDocKey || m.hasIdDoc);
+                    return (
+                      <div
+                        key={String(m._id || m.fullName)}
+                        className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                            {m.fullName}
+                          </span>
+                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 shrink-0">
+                            {m.ageGroup || 'adult'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                          <span
+                            className={
+                              isPrimary
+                                ? 'font-semibold text-teal-700 dark:text-teal-300'
+                                : hasOwnPhone
+                                ? 'font-medium text-emerald-700 dark:text-emerald-300 tabular-nums'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }
+                          >
+                            {isPrimary
+                              ? 'Primary Invitee'
+                              : hasOwnPhone
+                              ? `Phone Linked · ${m.phoneE164}`
+                              : 'Unclaimed Slot'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {hasIdDoc && (
+                              <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300">
+                                <ShieldCheck className="w-3 h-3" />
+                                ID Saved
+                              </span>
+                            )}
+                            {!isPrimary && hasOwnPhone && (
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={(e) =>
+                                  setUnlinkConfirmTarget({
+                                    householdId: String(selectedHousehold._id),
+                                    memberId: String(m._id),
+                                    memberName: m.fullName,
+                                    anchorEl: e.currentTarget,
+                                  })
+                                }
+                                className="h-6 px-2 rounded-md border border-rose-200 dark:border-rose-500/30 text-[10.5px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Link2Off className="w-3 h-3" />
+                                <span>Unlink</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Diet: {(m.dietaryTags || ['Vegetarian']).join(', ')}
+                          {m.joinSource === 'invite_code'
+                            ? ' · Joined via Family Code'
+                            : m.joinSource === 'slot_claim'
+                            ? ' · Claimed via Shared Link'
+                            : ''}
                         </p>
-                      )}
-                    </div>
-                  ))}
+                        {(m.travelLegs || []).length > 0 && (
+                          <p className="text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
+                            Arrival: {m.travelLegs[0].carrierCode || m.travelLegs[0].mode} (
+                            {m.travelLegs[0].pickupStatus || 'pending'})
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1404,6 +1732,20 @@ export function PlannerHouseholdsTab({
                     <ExternalLink className="w-3.5 h-3.5" />
                     Preview Household Guest Link
                   </a>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={(e) =>
+                      setDeleteConfirmTarget({
+                        householdId: String(selectedHousehold._id),
+                        householdName: String(selectedHousehold.householdName || 'this household'),
+                        anchorEl: e.currentTarget,
+                      })
+                    }
+                    className="w-full h-8 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-rose-100/80 dark:hover:bg-rose-950/45 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    Remove Household from Guest List
+                  </button>
                   {wedding.isDemo && (
                     <p className="text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
                       Demo Sandbox preview works inside this Planner session. Create a Live Wedding (+ New Wedding) to test public Incognito &amp; mobile OTP links.
@@ -1416,6 +1758,57 @@ export function PlannerHouseholdsTab({
         </SalonSplitInspector>
       </div>
       )}
+
+      <TahoeConfirmPopover
+        open={Boolean(deleteConfirmTarget)}
+        anchorEl={deleteConfirmTarget?.anchorEl || null}
+        title="Remove Household"
+        description={
+          deleteConfirmTarget
+            ? `Permanently remove "${deleteConfirmTarget.householdName}" from this wedding? Any assigned hotel rooms will become available again and active guest sessions will be signed out.`
+            : ''
+        }
+        confirmLabel="Remove Household"
+        tone="danger"
+        isBusy={actionBusy}
+        onConfirm={async () => {
+          if (!deleteConfirmTarget) return;
+          setActionBusy(true);
+          try {
+            await weddingApiFetch(
+              `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
+                deleteConfirmTarget.householdId
+              )}`,
+              { method: 'DELETE' }
+            );
+            setStatusMsg(`Removed "${deleteConfirmTarget.householdName}" from guest list.`);
+            setDeleteConfirmTarget(null);
+            closeDrawer();
+            await onRefresh();
+          } catch (err: any) {
+            setStatusMsg(err?.message || 'Unable to remove household');
+          } finally {
+            setActionBusy(false);
+          }
+        }}
+        onCancel={() => setDeleteConfirmTarget(null)}
+      />
+
+      <TahoeConfirmPopover
+        open={Boolean(unlinkConfirmTarget)}
+        anchorEl={unlinkConfirmTarget?.anchorEl || null}
+        title="Unlink Member Phone"
+        description={
+          unlinkConfirmTarget
+            ? `Unlink ${unlinkConfirmTarget.memberName}'s phone number and immediately sign out their active guest session(s)? Their slot will become available to claim again.`
+            : ''
+        }
+        confirmLabel="Unlink Phone"
+        tone="danger"
+        isBusy={actionBusy}
+        onConfirm={handleConfirmUnlinkMember}
+        onCancel={() => setUnlinkConfirmTarget(null)}
+      />
     </div>
   );
 }

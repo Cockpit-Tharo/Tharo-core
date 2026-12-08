@@ -18,11 +18,7 @@ import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
 import bentoStyles from './SalonBento.module.css';
 import {
-  CapsuleBarDatum,
-  ConcentricRadialRings,
-  ConcentricRingItem,
   DonutSliceDatum,
-  FocusedCapsuleBarChart,
   HeroMultiSegmentRing,
   ProportionalPillTrack,
   ProportionalSegment,
@@ -32,6 +28,165 @@ import {
   SpotlightChartPoint,
   SpotlightInteractiveBars
 } from './SalonBentoCharts';
+
+const WeddingConcentricRings: React.FC<{
+  rings: Array<{ label: string; count: number; pct: number; tone: SalonChartTone }>;
+  sizePx: number;
+  compact?: boolean;
+  isDarkMode?: boolean;
+}> = ({ rings, sizePx, compact = false, isDarkMode = false }) => {
+  const strokeW = compact ? 6 : 8;
+  const gap = compact ? 3 : 4;
+  const center = sizePx / 2;
+  const outerR = center - strokeW / 2 - 2;
+  const trackStroke = isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+
+  return (
+    <div className="flex items-center gap-3 w-full min-w-0">
+      <svg
+        width={sizePx}
+        height={sizePx}
+        viewBox={`0 0 ${sizePx} ${sizePx}`}
+        className="shrink-0 overflow-visible"
+        aria-hidden="true"
+      >
+        {rings.map((ring, idx) => {
+          const r = Math.max(8, outerR - idx * (strokeW + gap));
+          const circ = 2 * Math.PI * r;
+          const clampedPct = Math.max(0, Math.min(100, ring.pct));
+          const dashLen = (clampedPct / 100) * circ;
+          const color = SALON_TONE_GRADIENTS[ring.tone].solid;
+          return (
+            <g key={ring.label}>
+              <circle
+                cx={center}
+                cy={center}
+                r={r}
+                fill="none"
+                stroke={trackStroke}
+                strokeWidth={strokeW}
+              />
+              {clampedPct > 0 && (
+                <circle
+                  cx={center}
+                  cy={center}
+                  r={r}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={strokeW}
+                  strokeLinecap="round"
+                  strokeDasharray={`${dashLen} ${circ}`}
+                  transform={`rotate(-90 ${center} ${center})`}
+                />
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <div className="flex-1 min-w-0 space-y-1.5">
+        {rings.map((ring) => (
+          <div key={ring.label} className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: SALON_TONE_GRADIENTS[ring.tone].solid }}
+              />
+              <span className="text-slate-700 dark:text-zinc-200 font-medium truncate">
+                {ring.label}
+              </span>
+            </span>
+            <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+              {ring.count} ({ring.pct}%)
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+interface WeddingBarDatum {
+  label: string;
+  value: number;
+  valueLabel: string;
+  tone?: SalonChartTone;
+  badge?: string;
+}
+
+const WeddingCompactBarChart: React.FC<{
+  bars: WeddingBarDatum[];
+  defaultTone: SalonChartTone;
+  insightText?: string;
+  compact?: boolean;
+  isDarkMode?: boolean;
+}> = ({ bars, defaultTone, insightText, compact = false, isDarkMode = false }) => {
+  const maxVal = Math.max(1, ...bars.map((b) => b.value));
+  const barAreaH = compact ? 54 : 84;
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 w-full">
+      <div className="grid gap-1.5 items-end w-full pt-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, bars.length)}, minmax(0, 1fr))` }}>
+        {bars.map((bar) => {
+          const tone = bar.tone || defaultTone;
+          const fill = SALON_TONE_GRADIENTS[tone].solid;
+          const heightPx = bar.value <= 0 ? 4 : Math.max(10, Math.round((bar.value / maxVal) * barAreaH));
+          return (
+            <div key={bar.label} className="flex flex-col items-center gap-1 min-w-0">
+              <span className="text-[9.5px] font-bold tabular-nums text-slate-700 dark:text-zinc-200 leading-none truncate max-w-full">
+                {bar.badge || bar.valueLabel}
+              </span>
+              <div
+                className="w-full flex items-end justify-center rounded-lg px-0.5"
+                style={{
+                  height: `${barAreaH}px`,
+                  backgroundColor: isDarkMode ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.035)',
+                }}
+              >
+                <div
+                  className="w-full max-w-[26px] rounded-t-md rounded-b-sm transition-all duration-300"
+                  style={{
+                    height: `${heightPx}px`,
+                    backgroundColor: bar.value <= 0 ? (isDarkMode ? 'rgba(255,255,255,0.16)' : 'rgba(148,163,184,0.35)') : fill,
+                  }}
+                />
+              </div>
+              <span
+                className="text-[9.5px] font-medium text-slate-600 dark:text-zinc-300 leading-tight text-center truncate w-full"
+                title={bar.label}
+              >
+                {bar.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {insightText && (
+        <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate leading-tight">
+          {insightText}
+        </p>
+      )}
+    </div>
+  );
+};
+
+function shortCeremonyLabel(title: string, phaseKey?: string): string {
+  const phaseMap: Record<string, string> = {
+    haldi: 'Haldi',
+    mehendi: 'Mehendi',
+    sangeet: 'Sangeet',
+    pheras: 'Pheras',
+    reception: 'Reception',
+    nikah: 'Nikah',
+    anand_karaj: 'Anand',
+    roka: 'Roka',
+  };
+  if (phaseKey && phaseMap[phaseKey]) return phaseMap[phaseKey];
+  const cleaned = String(title || 'Event').replace(/[,&]+/g, ' ').trim();
+  const keywords = ['Pithi', 'Haldi', 'Mehendi', 'Sangeet', 'Baraat', 'Pheras', 'Reception', 'Nikah', 'Cocktail', 'Brunch'];
+  const hit = keywords.find((kw) => cleaned.toLowerCase().includes(kw.toLowerCase()));
+  if (hit) return hit;
+  return cleaned.split(/\s+/)[0].slice(0, 9);
+}
 
 type AnyRecord = Record<string, any>;
 
@@ -182,28 +337,31 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               chartTitle: 'Operational Queue Mix',
               chartSeries: [
                 {
-                  label: 'Rooms',
-                  value: Math.max(1, Number(d.unassignedRooms ?? 0)),
-                  valueLabel: `${Number(d.unassignedRooms ?? 0)} open`
+                  label: 'Need Rooms',
+                  value: Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0),
+                  valueLabel: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} fam`
                 },
                 {
                   label: 'Triage',
-                  value: Math.max(1, Number(d.pendingTriage ?? 0)),
+                  value: Number(d.pendingTriage ?? 0),
                   valueLabel: `${Number(d.pendingTriage ?? 0)} due`
                 },
                 {
                   label: 'No RSVP',
-                  value: Math.max(1, Number(d.unansweredHouseholds ?? 0)),
-                  valueLabel: `${Number(d.unansweredHouseholds ?? 0)} hh`
+                  value: Number(d.unansweredHouseholds ?? 0),
+                  valueLabel: `${Number(d.unansweredHouseholds ?? 0)} fam`
                 },
                 {
-                  label: 'Host',
-                  value: Math.max(1, Number(d.pendingApprovals ?? 0)),
-                  valueLabel: `${Number(d.pendingApprovals ?? 0)} sign`
+                  label: 'Host Sign',
+                  value: Number(d.pendingApprovals ?? 0),
+                  valueLabel: `${Number(d.pendingApprovals ?? 0)} open`
                 }
               ],
               kpis: [
-                { label: 'Rooms Open', value: String(d.unassignedRooms ?? 0) },
+                {
+                  label: 'Need Rooms',
+                  value: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} (${Number(d.availableRooms ?? 0)} free)`
+                },
                 { label: 'Reply Triage', value: String(d.pendingTriage ?? 0) }
               ],
               ctaLabel: 'Open Live Control',
@@ -214,33 +372,33 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               theme: 'purple',
               tag: 'Hospitality Split',
               heroValue: `${Number(d.confirmedPax ?? 0)} Pax`,
-              headline: 'Confirmed guest headcount, room allotment progress & crew pickup dispatches.',
+              headline: 'Confirmed guest headcount, room allotment progress & crew shuttle dispatches.',
               detail: 'Rooms remain hidden from guests until you release the Reveal Lock.',
               chartTitle: 'Guest & Room Progress',
               chartSeries: [
                 {
                   label: 'Confirmed',
-                  value: Math.max(1, Number(d.confirmedHh ?? 0)),
-                  valueLabel: `${Number(d.confirmedHh ?? 0)} hh`
+                  value: Number(d.confirmedHh ?? 0),
+                  valueLabel: `${Number(d.confirmedHh ?? 0)} fam`
                 },
                 {
                   label: 'Pending',
-                  value: Math.max(1, Number(d.pendingHh ?? 0)),
-                  valueLabel: `${Number(d.pendingHh ?? 0)} hh`
+                  value: Number(d.pendingHh ?? 0),
+                  valueLabel: `${Number(d.pendingHh ?? 0)} fam`
                 },
                 {
                   label: 'Published',
-                  value: Math.max(1, Number(d.publishedRooms ?? 0)),
+                  value: Number(d.publishedRooms ?? 0),
                   valueLabel: `${Number(d.publishedRooms ?? 0)} rms`
                 },
                 {
-                  label: 'Pickups',
-                  value: Math.max(1, Number(d.pickupBatchesCount ?? 0)),
+                  label: 'Shuttles',
+                  value: Number(d.pickupBatchesCount ?? 0),
                   valueLabel: `${Number(d.pickupBatchesCount ?? 0)} runs`
                 }
               ],
               kpis: [
-                { label: 'Confirmed HH', value: String(d.confirmedHh ?? 0) },
+                { label: 'Confirmed Families', value: String(d.confirmedHh ?? 0) },
                 { label: 'Published Rooms', value: String(d.publishedRooms ?? 0) }
               ],
               ctaLabel: 'Manage Rooms',
@@ -487,7 +645,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 3. HOTEL ROOMS & REVEAL LOCK (Concentric Radial Rings matching Salon Capacity/Chair Utilization)
+  // 3. HOTEL ROOMS & REVEAL LOCK (Wedding-native unclipped Concentric Radial Rings)
   if (definition.id === 'wedding_room_readiness') {
     const published = Number(d.publishedRooms ?? 0);
     const draftLocked = Number(d.draftRooms ?? 0);
@@ -495,24 +653,60 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     const totalRooms = Math.max(1, published + draftLocked + available);
     const roomPct = Number(d.percentage ?? Math.round(((published + draftLocked) / totalRooms) * 100));
 
-    const rings: ConcentricRingItem[] = [
-      { label: 'Published', pct: Math.round((published / totalRooms) * 100), tone: 'teal' },
-      { label: 'Draft Lock', pct: Math.round((draftLocked / totalRooms) * 100), tone: 'blue' },
-      { label: 'Open Inventory', pct: Math.round((available / totalRooms) * 100), tone: 'amber' }
+    const rings = [
+      { label: 'Revealed', count: published, pct: Math.round((published / totalRooms) * 100), tone: 'teal' as SalonChartTone },
+      { label: 'Reveal Lock', count: draftLocked, pct: Math.round((draftLocked / totalRooms) * 100), tone: 'blue' as SalonChartTone },
+      { label: 'Free Rooms', count: available, pct: Math.round((available / totalRooms) * 100), tone: 'amber' as SalonChartTone }
     ];
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-          <BentoHeader title="Room Readiness" right={<DeltaChip text={`${roomPct}% allotted`} dotTone="blue" />} />
-          <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {String(d.formatted || `${published + draftLocked}/${totalRooms}`)}
-            </span>
-            <Hotel className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+          <BentoHeader title="Room Readiness" right={<DeltaChip text={`${roomPct}%`} dotTone="blue" />} />
+          <div className="my-auto flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+                {String(d.formatted || `${published + draftLocked}/${totalRooms}`)}
+              </div>
+              <p className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1">
+                {published} live · {draftLocked} draft · {available} free
+              </p>
+            </div>
+            <svg width={58} height={58} viewBox="0 0 58 58" className="shrink-0" aria-hidden="true">
+              {rings.map((ring, idx) => {
+                const r = 24 - idx * 7;
+                const circ = 2 * Math.PI * r;
+                const dash = (Math.max(0, Math.min(100, ring.pct)) / 100) * circ;
+                return (
+                  <g key={ring.label}>
+                    <circle
+                      cx={29}
+                      cy={29}
+                      r={r}
+                      fill="none"
+                      stroke={isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}
+                      strokeWidth={5}
+                    />
+                    {ring.pct > 0 && (
+                      <circle
+                        cx={29}
+                        cy={29}
+                        r={r}
+                        fill="none"
+                        stroke={SALON_TONE_GRADIENTS[ring.tone].solid}
+                        strokeWidth={5}
+                        strokeLinecap="round"
+                        strokeDasharray={`${dash} ${circ}`}
+                        transform="rotate(-90 29 29)"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
           </div>
-          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-            {published} revealed · {draftLocked} gated · {available} free
+          <div className="text-[10px] text-slate-400 dark:text-zinc-500 truncate">
+            {available} free rooms ready to assign
           </div>
         </div>
       );
@@ -525,22 +719,22 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           right={<DeltaChip text={String(d.formatted || `${roomPct}% allotted`)} dotTone="blue" />}
         />
         <div className="flex-1 min-h-0 flex items-center">
-          <ConcentricRadialRings
+          <WeddingConcentricRings
             rings={rings}
-            sizePx={isMd ? 116 : 144}
-            showLeaderLines
+            sizePx={isMd ? 88 : 124}
+            compact={isMd}
             isDarkMode={isDarkMode}
           />
         </div>
         <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span>
-            {published} live to guests · {draftLocked} reveal-gated
+          <span className="truncate">
+            {published} revealed · {draftLocked} gated · {available} free
           </span>
           {!isPreview && handlers?.onNavigateSubTab && (
             <button
               type="button"
               onClick={(e) => jumpTo('rooms', e)}
-              className="font-semibold text-blue-700 dark:text-blue-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-semibold text-blue-700 dark:text-blue-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
             >
               <span>Room Matrix</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -551,7 +745,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 4. WHATSAPP REPLY TRIAGE (Focused Capsule Bar Chart matching Salon Intake & Lead Funnel)
+  // 4. WHATSAPP REPLY TRIAGE (Unclipped Wedding Bar Chart)
   if (definition.id === 'wedding_reply_triage') {
     const audio = Number(d.audioReplies ?? 0);
     const text = Number(d.textReplies ?? 0);
@@ -560,18 +754,18 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     const noReply = Number(d.noReplyCount ?? 0);
     const totalPending = audio + text + followUp + unlinked;
 
-    const bars: CapsuleBarDatum[] = [
-      { label: 'Text', primary: text, primaryText: `${text} msgs`, badge: `${text}` },
-      { label: 'Audio', primary: audio, primaryText: `${audio} meta`, badge: `${audio}` },
-      { label: 'Follow', primary: followUp, primaryText: `${followUp} due`, badge: `${followUp}` },
-      { label: 'Unlinked', primary: unlinked, primaryText: `${unlinked} num`, badge: `${unlinked}` },
-      { label: 'Silent', primary: noReply, primaryText: `${noReply} hh`, badge: `${noReply}` }
+    const bars: WeddingBarDatum[] = [
+      { label: 'Text', value: text, valueLabel: `${text}`, tone: 'amber' },
+      { label: 'Voice', value: audio, valueLabel: `${audio}`, tone: 'purple' },
+      { label: 'Follow', value: followUp, valueLabel: `${followUp}`, tone: 'blue' },
+      { label: 'Unlinked', value: unlinked, valueLabel: `${unlinked}`, tone: 'coral' },
+      { label: 'Waiting', value: noReply, valueLabel: `${noReply}`, tone: 'slate' }
     ];
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-          <BentoHeader title="Reply Triage" right={<DeltaChip text="0-Audio" dotTone="amber" />} />
+          <BentoHeader title="Reply Triage" right={<DeltaChip text="WhatsApp" dotTone="amber" />} />
           <div className="my-auto flex items-baseline justify-between gap-2">
             <span className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
               {totalPending} Pending
@@ -579,7 +773,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
             <MessageCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-            {text} text · {audio} voice metadata · {noReply} no reply
+            {text} text · {audio} voice notes · {noReply} awaiting reply
           </div>
         </div>
       );
@@ -591,50 +785,49 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           title="WhatsApp Reply Triage"
           right={<DeltaChip text={`${totalPending} actionable`} dotTone={totalPending > 0 ? 'amber' : 'teal'} />}
         />
-        <FocusedCapsuleBarChart
-          data={bars}
-          primaryLabel="Queue"
-          primaryTone="amber"
+        <WeddingCompactBarChart
+          bars={bars}
+          defaultTone="amber"
           compact={isMd}
-          insightText={`Zero-Audio Policy active · ${noReply} silent households ready for reminder`}
+          insightText={`Voice replies open in WhatsApp · ${noReply} families awaiting RSVP`}
           isDarkMode={isDarkMode}
         />
       </div>
     );
   }
 
-  // 5. CEREMONY PULSE (Focused Timeline + Status Bars)
+  // 5. CEREMONY PULSE (Unclipped Timeline + Accurate Real State Mapping)
   if (definition.id === 'wedding_ceremony_pulse') {
-    const ceremonyBars: CapsuleBarDatum[] =
+    const ceremonyBars: WeddingBarDatum[] =
       items.length > 0
-        ? items.slice(0, 6).map((c, idx) => ({
-            label: String(c.name || `Event ${idx + 1}`).split(' ')[0],
-            primary:
-              c.status === 'live_now'
-                ? 100
-                : c.status === 'delayed'
-                ? 78
-                : c.status === 'rain_swapped'
-                ? 65
-                : c.status === 'completed'
-                ? 45
-                : 60,
-            primaryText: String(c.time || c.status || 'Scheduled'),
-            badge: c.status === 'live_now' ? 'LIVE' : undefined
-          }))
+        ? items.slice(0, 5).map((c: any, idx: number) => {
+            const st = String(c.status || 'scheduled').toLowerCase();
+            const isLive = st === 'live';
+            const isDelayed = st === 'delayed';
+            const isDone = st === 'completed' || st === 'ended';
+            const isPre = st === 'pre_event';
+            return {
+              label: shortCeremonyLabel(String(c.name || `Event ${idx + 1}`), c.phaseKey),
+              value: isLive ? 100 : isDelayed ? 82 : isPre ? 74 : isDone ? 45 : 62,
+              valueLabel: isLive ? 'LIVE' : isDelayed ? String(c.time || 'Delay') : String(c.time || 'On time'),
+              badge: isLive ? 'LIVE' : isDelayed ? String(c.time || 'Delay') : undefined,
+              tone: isLive ? 'teal' : isDelayed ? 'amber' : isDone ? 'slate' : 'purple',
+            };
+          })
         : [
-            { label: 'Mehendi', primary: 80, primaryText: 'Day 1' },
-            { label: 'Sangeet', primary: 95, primaryText: 'Day 1' },
-            { label: 'Haldi', primary: 70, primaryText: 'Day 2' },
-            { label: 'Baraat', primary: 100, primaryText: 'Day 2' }
+            { label: 'Haldi', value: 62, valueLabel: 'Day 1', tone: 'purple' },
+            { label: 'Mehendi', value: 62, valueLabel: 'Day 1', tone: 'purple' },
+            { label: 'Sangeet', value: 62, valueLabel: 'Day 2', tone: 'purple' },
+            { label: 'Pheras', value: 62, valueLabel: 'Day 3', tone: 'purple' },
+            { label: 'Reception', value: 62, valueLabel: 'Day 3', tone: 'purple' },
           ];
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-          <BentoHeader title="Ceremony Pulse" right={<DeltaChip text={String(d.status || 'Scheduled')} dotTone="purple" />} />
+          <BentoHeader title="Ceremony Pulse" right={<DeltaChip text={String(d.status || 'On time')} dotTone="purple" />} />
           <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none truncate">
+            <span className="text-[20px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-tight line-clamp-2">
               {String(d.formatted || `${items.length} Events`)}
             </span>
             <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
@@ -650,14 +843,13 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
           title="Ceremony & Venue Pulse"
-          right={<DeltaChip text={String(d.formatted || `${items.length} Ceremonies`)} dotTone="purple" />}
+          right={<DeltaChip text={String(d.status || `${items.length} Ceremonies`)} dotTone="purple" />}
         />
-        <FocusedCapsuleBarChart
-          data={ceremonyBars}
-          primaryLabel="Schedule Slot"
-          primaryTone="purple"
+        <WeddingCompactBarChart
+          bars={ceremonyBars}
+          defaultTone="purple"
           compact={isMd}
-          insightText={`Next up: ${String(d.upcomingNext || items[0]?.name || 'All ceremonies synced')}`}
+          insightText={`Next up: ${String(d.formatted || items[0]?.name || 'All ceremonies synced')} · ${String(d.upcomingNext || '')}`}
           isDarkMode={isDarkMode}
         />
       </div>
@@ -755,7 +947,9 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
   if (definition.id === 'wedding_pickup_batches') {
     const activePasses = Number(d.activePasses ?? 0);
     const batchesCount = Number(d.batchesCount ?? items.length ?? 0);
-    const dispatchScore = Math.min(100, Math.max(20, batchesCount * 20 + activePasses * 10));
+    const completedBatches = Number(d.completedBatches ?? 0);
+    const dispatchScore =
+      batchesCount > 0 ? Math.round((completedBatches / batchesCount) * 100) : activePasses > 0 ? 100 : 0;
 
     if (isSm) {
       return (
@@ -830,9 +1024,10 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 8. HOST APPROVALS & DESIGN OVERRIDES (Segmented Governance Gauge)
+  // 8. HOST APPROVALS & DESIGN OVERRIDES (Real Gate Percentage Gauge)
   const pendingCount = Number(d.pendingCount ?? items.length ?? 0);
-  const approvalScore = Math.max(15, Math.min(100, 100 - pendingCount * 18));
+  const totalGates = Math.max(1, Number(d.totalGates ?? 3));
+  const approvalScore = Math.max(0, Math.min(100, Math.round(((totalGates - pendingCount) / totalGates) * 100)));
 
   if (isSm) {
     return (

@@ -12,16 +12,18 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { syncHouseholdPrepReminders } from './messagingOrchestrator';
 
 /**
- * Deterministic 30–45 minute Pickup Batch Clusterer.
- * Groups unbatched arriving members sharing carrier or 45-minute landing windows.
+ * Deterministic 30–45 minute Pickup / Departure Batch Clusterer.
+ * Groups unbatched arriving or departing members sharing carrier or 45-minute windows.
  */
 export async function autoClusterArrivalBatches(input: {
   agencyId: string;
   weddingId: string;
+  direction?: 'arrival' | 'departure';
   windowMinutes?: number;
   defaultDriverName?: string;
   defaultDriverPhoneE164?: string;
 }) {
+  const direction: 'arrival' | 'departure' = input.direction === 'departure' ? 'departure' : 'arrival';
   const windowMs = (input.windowMinutes || 45) * 60 * 1000;
   const households = await getHouseholdModel()
     .find({
@@ -39,7 +41,7 @@ export async function autoClusterArrivalBatches(input: {
     travelLegId: Types.ObjectId;
     mode: 'flight' | 'train' | 'road';
     carrierCode: string;
-    arrivalTime: Date;
+    scheduledTime: Date;
     terminalOrStation?: string;
   }
 
@@ -47,7 +49,11 @@ export async function autoClusterArrivalBatches(input: {
   for (const hh of households) {
     for (const m of hh.members || []) {
       for (const leg of m.travelLegs || []) {
-        if (leg.direction === 'arrival' && !leg.batchId && leg.arrivalTime) {
+        const targetTime =
+          direction === 'departure'
+            ? leg.departureTime || leg.arrivalTime
+            : leg.arrivalTime || leg.departureTime;
+        if (leg.direction === direction && !leg.batchId && targetTime) {
           unbatched.push({
             householdId: hh._id as Types.ObjectId,
             householdName: hh.householdName,
@@ -56,7 +62,7 @@ export async function autoClusterArrivalBatches(input: {
             travelLegId: leg._id as Types.ObjectId,
             mode: leg.mode || 'flight',
             carrierCode: leg.carrierCode || 'GENERIC',
-            arrivalTime: new Date(leg.arrivalTime),
+            scheduledTime: new Date(targetTime),
             terminalOrStation: leg.terminalOrStation,
           });
         }
@@ -64,7 +70,7 @@ export async function autoClusterArrivalBatches(input: {
     }
   }
 
-  unbatched.sort((a, b) => a.arrivalTime.getTime() - b.arrivalTime.getTime());
+  unbatched.sort((a, b) => a.scheduledTime.getTime() - b.scheduledTime.getTime());
 
   const clusters: UnbatchedLeg[][] = [];
   for (const leg of unbatched) {
@@ -72,7 +78,7 @@ export async function autoClusterArrivalBatches(input: {
       if (group.length >= 4) return false; // 4 passengers max per Innova batch
       const first = group[0];
       const sameCarrier = first.carrierCode === leg.carrierCode;
-      const withinWindow = Math.abs(leg.arrivalTime.getTime() - first.arrivalTime.getTime()) <= windowMs;
+      const withinWindow = Math.abs(leg.scheduledTime.getTime() - first.scheduledTime.getTime()) <= windowMs;
       return first.mode === leg.mode && (sameCarrier || withinWindow);
     });
 
@@ -86,14 +92,15 @@ export async function autoClusterArrivalBatches(input: {
 
   for (let idx = 0; idx < clusters.length; idx++) {
     const group = clusters[idx];
-    const start = group[0].arrivalTime;
-    const end = new Date(group[group.length - 1].arrivalTime.getTime() + 15 * 60 * 1000);
+    const start = group[0].scheduledTime;
+    const end = new Date(group[group.length - 1].scheduledTime.getTime() + 15 * 60 * 1000);
+    const labelPrefix = direction === 'departure' ? 'Departure Shuttle' : 'Arrival Batch';
 
     const batch = await TravelBatch.create({
       agencyId: input.agencyId,
       weddingId: input.weddingId,
-      batchLabel: `Auto Batch #${idx + 1} (${group[0].carrierCode})`,
-      direction: 'arrival',
+      batchLabel: `${labelPrefix} #${idx + 1} (${group[0].carrierCode})`,
+      direction,
       mode: group[0].mode,
       carrierCode: group[0].carrierCode,
       windowStart: start,
@@ -101,7 +108,9 @@ export async function autoClusterArrivalBatches(input: {
       vehicleLabel: `Innova #${idx + 1}`,
       driverName: input.defaultDriverName || 'Assigned Wedding Fleet',
       driverPhoneE164: input.defaultDriverPhoneE164 || '+919820000101',
-      pickupGate: group[0].terminalOrStation || 'Main Arrival Gate',
+      pickupGate:
+        group[0].terminalOrStation ||
+        (direction === 'departure' ? 'Hotel Main Porch' : 'Main Arrival Gate'),
       memberStops: group.map((g) => ({
         householdId: g.householdId,
         memberId: g.memberId,
@@ -109,7 +118,7 @@ export async function autoClusterArrivalBatches(input: {
         memberName: g.memberName,
         householdName: g.householdName,
         paxCount: 1,
-        arrivalTime: g.arrivalTime,
+        arrivalTime: g.scheduledTime,
       })),
       status: 'scheduled',
     });
@@ -124,7 +133,156 @@ export async function autoClusterArrivalBatches(input: {
     createdBatches.push(batch);
   }
 
-  return { createdBatchesCount: createdBatches.length, batches: createdBatches };
+  if (createdBatches.length > 0) {
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'pickup.updated',
+      audience: 'all',
+      data: { direction, createdBatchesCount: createdBatches.length },
+      dispatchOutboundWebhooks: false,
+    });
+  }
+
+  return {
+    direction,
+    createdBatchesCount: createdBatches.length,
+    createdBatches: createdBatches.length,
+    batches: createdBatches,
+  };
+}
+
+export const autoClusterTravelBatches = autoClusterArrivalBatches;
+
+/**
+ * Planner manual status update for a pickup or departure shuttle batch.
+ */
+export async function updateTravelBatchStatus(input: {
+  agencyId: string;
+  weddingId: string;
+  batchId: string;
+  status: 'scheduled' | 'en_route' | 'picked_up' | 'dropped' | 'reached_hotel' | 'completed';
+  driverName?: string;
+  driverPhoneE164?: string;
+  vehicleLabel?: string;
+  pickupGate?: string;
+  actorName: string;
+}) {
+  const TravelBatch = getTravelBatchModel();
+  const batch = await TravelBatch.findOne({
+    _id: input.batchId,
+    weddingId: input.weddingId,
+    agencyId: input.agencyId,
+  });
+  if (!batch) {
+    const err: any = new Error('Shuttle batch not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const normalizedBatchStatus: 'scheduled' | 'en_route' | 'picked_up' | 'dropped' =
+    input.status === 'dropped' || input.status === 'reached_hotel' || input.status === 'completed'
+      ? 'dropped'
+      : input.status === 'picked_up'
+      ? 'picked_up'
+      : input.status === 'en_route'
+      ? 'en_route'
+      : 'scheduled';
+
+  batch.status = normalizedBatchStatus;
+  if (input.driverName !== undefined) batch.driverName = String(input.driverName).trim();
+  if (input.driverPhoneE164 !== undefined) {
+    batch.driverPhoneE164 = normalizeToE164(String(input.driverPhoneE164), 'IN') || batch.driverPhoneE164;
+  }
+  if (input.vehicleLabel !== undefined) batch.vehicleLabel = String(input.vehicleLabel).trim();
+  if (input.pickupGate !== undefined) batch.pickupGate = String(input.pickupGate).trim();
+  await batch.save();
+
+  const Household = getHouseholdModel();
+  const legStatus: 'pending' | 'picked_up' | 'dropped' =
+    normalizedBatchStatus === 'dropped'
+      ? 'dropped'
+      : normalizedBatchStatus === 'picked_up'
+      ? 'picked_up'
+      : 'pending';
+
+  for (const stop of batch.memberStops || []) {
+    await Household.updateOne(
+      { _id: stop.householdId, 'members._id': stop.memberId },
+      { $set: { 'members.$.travelLegs.$[leg].pickupStatus': legStatus } },
+      { arrayFilters: [{ 'leg._id': stop.travelLegId }] }
+    );
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'pickup.updated',
+    audience: 'all',
+    data: { batchId: String(batch._id), status: batch.status, direction: batch.direction },
+    activity: {
+      actorRole: 'planner',
+      actorName: input.actorName,
+      summary: `Updated "${batch.batchLabel}" status to ${batch.status.replace(/_/g, ' ')}`,
+      entityType: 'travel_batch',
+      entityId: String(batch._id),
+      hostVisible: true,
+    },
+  });
+
+  return { batch };
+}
+
+/**
+ * Resets a 72h Ground Crew Pass 4-digit PIN and returns the new PIN once for Planner sharing.
+ */
+export async function resetCrewPassPin(input: {
+  agencyId: string;
+  weddingId: string;
+  passId: string;
+  pin?: string;
+  actorName: string;
+}) {
+  const CrewPass = getCrewPassModel();
+  const pass = await CrewPass.findOne({
+    _id: input.passId,
+    weddingId: input.weddingId,
+    agencyId: input.agencyId,
+  });
+  if (!pass) {
+    const err: any = new Error('Crew pass not found.');
+    err.status = 404;
+    throw err;
+  }
+  const cleanPin =
+    input.pin && /^\d{4,6}$/.test(String(input.pin).trim())
+      ? String(input.pin).trim()
+      : String(Math.floor(1000 + Math.random() * 9000));
+  pass.pinRequired = true;
+  pass.pinHash = hashWeddingSecret(cleanPin, 'crew_pin_v1');
+  if (pass.revokedAt) pass.revokedAt = null as any;
+  if (!pass.expiresAt || pass.expiresAt.getTime() < Date.now() + 12 * 3600 * 1000) {
+    pass.expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  }
+  await pass.save();
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'crew.pass_pin_reset',
+    audience: 'planner',
+    data: { passId: String(pass._id), label: pass.label },
+    activity: {
+      actorRole: 'planner',
+      actorName: input.actorName,
+      summary: `Reset 4-digit PIN for crew pass "${pass.label}"`,
+      entityType: 'crew_pass',
+      entityId: String(pass._id),
+      hostVisible: false,
+    },
+  });
+
+  return { pass, plainPin: cleanPin, crewUrlPath: `/crew/${pass.passToken}` };
 }
 
 /**

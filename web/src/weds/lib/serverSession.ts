@@ -11,6 +11,7 @@ export interface WeddingServerSession {
   authenticated: boolean;
   role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER' | null;
   isDemoPlannerPreview?: boolean;
+  hasPlannerAccess?: boolean;
   weddingId?: string;
   slug?: string;
   linkedHouseholdId?: string | null;

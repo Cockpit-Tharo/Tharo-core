@@ -4,6 +4,8 @@
  * HttpOnly cookies persist cleanly on iOS Safari, Android Chrome, and desktop browsers.
  */
 
+export const WEDDING_API_BASE = '/api/wedding';
+
 export class WeddingApiError extends Error {
   public readonly status: number;
   public readonly code?: string;

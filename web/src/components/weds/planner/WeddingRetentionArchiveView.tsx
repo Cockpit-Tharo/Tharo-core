@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Archive, CheckCircle2, ShieldCheck, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Archive, CheckCircle2, Download, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 
@@ -22,6 +22,31 @@ export function WeddingRetentionArchiveView({
   const [galleryDays, setGalleryDays] = useState<number>(wedding.galleryRetentionDays || 45);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIdDays(wedding.idRetentionDays || 10);
+    setGalleryDays(wedding.galleryRetentionDays || 45);
+    setNotice(null);
+  }, [wedding?._id, wedding?.idRetentionDays, wedding?.galleryRetentionDays]);
+
+  const handleDownloadMasterArchive = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const out = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/archive/download`
+      );
+      if (out?.signedDownloadUrl) {
+        window.open(out.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+      }
+      setNotice(`Master keepsake ZIP ready (${out?.fileCount ?? 0} files) — download started.`);
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to generate master keepsake archive');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSaveRetention = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,6 +94,9 @@ export function WeddingRetentionArchiveView({
         `/planner/weddings/${encodeURIComponent(wedding._id)}/memories/zip/${encodeURIComponent(ceremonyId)}`,
         { method: 'POST' }
       );
+      if (out?.signedDownloadUrl) {
+        window.open(out.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+      }
       setNotice(`Built ZIP archive for "${ceremonyTitle}" (${out.fileCount ?? 0} files)`);
       await onRefresh();
     } catch (err: any) {
@@ -127,7 +155,7 @@ export function WeddingRetentionArchiveView({
       {notice && (
         <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
+          <button type="button" aria-label="Dismiss notice" onClick={() => setNotice(null)} className="cursor-pointer">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -240,12 +268,23 @@ export function WeddingRetentionArchiveView({
         </section>
       </div>
 
-      {/* Ceremony Streaming ZIP Builders */}
+      {/* Ceremony Streaming ZIP Builders + Master Keepsake Download */}
       <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5">
-          <Archive className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-          Ceremony Memory ZIP Archives
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5">
+            <Archive className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            Ceremony &amp; Master Keepsake ZIP Archives
+          </h3>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleDownloadMasterArchive}
+            className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download Master Keepsake ZIP</span>
+          </button>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {ceremonies.map((c) => (
             <div

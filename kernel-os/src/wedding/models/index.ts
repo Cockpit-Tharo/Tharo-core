@@ -19,3 +19,5 @@ export { default as getCrewSyncReceiptModel } from './CrewSyncReceipt';
 export { default as getActivityLogModel } from './ActivityLog';
 export { default as getWebhookSubscriptionModel } from './WebhookSubscription';
 export { default as getWeddingTemplateModel } from './WeddingTemplate';
+export { default as getHostGuestRequestModel } from './HostGuestRequest';
+export { default as getWeddingBlessingModel } from './WeddingBlessing';

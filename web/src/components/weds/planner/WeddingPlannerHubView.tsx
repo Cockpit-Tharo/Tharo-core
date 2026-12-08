@@ -9,6 +9,7 @@ import {
   ChevronUp,
   ExternalLink,
   LayoutGrid,
+  Link2,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
@@ -29,6 +30,8 @@ import { PlannerHouseholdsTab } from './PlannerHouseholdsTab';
 import { PlannerThemeDesignTab } from './PlannerThemeDesignTab';
 import { PlannerCommsAndTriageTab } from './PlannerCommsAndTriageTab';
 import { PlannerLogisticsTab } from './PlannerLogisticsTab';
+import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
+import { WeddingShareLinksDrawer } from './WeddingShareLinksDrawer';
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
@@ -39,6 +42,7 @@ export type WeddingPlannerSubTab =
   | 'triage'
   | 'wedding_comms'
   | 'theme_design'
+  | 'wedding_setup'
   | 'rooms'
   | 'pickups'
   | 'retention';
@@ -111,6 +115,10 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
     title: 'Theme & Design Studio',
     subtitle: 'Customize 9 cultural stationery themes, sacred crests, venue scenes, and host requests',
   },
+  wedding_setup: {
+    title: 'Wedding Setup & Hospitality',
+    subtitle: 'Configure invite tiers, dietary options, hotel check-in hours, helpdesk contacts, wedding guide, and privacy',
+  },
   rooms: {
     title: 'Rooms & Reveal Lock',
     subtitle: 'Generate hotel room inventory, assign families, swap rooms, and control reveal timing',
@@ -178,6 +186,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   };
 
   const [timeScope, setTimeScope] = useState<'today' | 'week' | 'event'>('event');
+  const [shareLinksOpen, setShareLinksOpen] = useState(false);
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
   const [needsOtpLogin, setNeedsOtpLogin] = useState(false);
@@ -208,6 +217,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [groups, setGroups] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
   const [crewPasses, setCrewPasses] = useState<any[]>([]);
+  const [guestRequests, setGuestRequests] = useState<any[]>([]);
+  const [liveToastNotice, setLiveToastNotice] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -270,9 +281,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/groups`),
       weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/pickups`),
       weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/crew-passes`),
+      weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/guest-requests`),
     ]);
     try {
-      const [ov, hh, rm, tr, gr, pk, cp] = loadSettled;
+      const [ov, hh, rm, tr, gr, pk, cp, reqs] = loadSettled;
       if (ov.status === 'fulfilled') setOverview(ov.value);
       if (hh.status === 'fulfilled') setHouseholds(hh.value.households || []);
       if (rm.status === 'fulfilled') setRooms(rm.value.rooms || []);
@@ -280,6 +292,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       if (gr.status === 'fulfilled') setGroups(gr.value.groups || []);
       if (pk.status === 'fulfilled') setBatches(pk.value.batches || []);
       if (cp.status === 'fulfilled') setCrewPasses(cp.value.passes || []);
+      if (reqs.status === 'fulfilled') setGuestRequests(reqs.value.guestRequests || []);
     } catch (err: any) {
       setAuthError(err?.message || 'Unable to load wedding workspace');
     } finally {
@@ -338,11 +351,29 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     };
     es.addEventListener('connected', () => setSseConnected(true));
     es.addEventListener('host.design_requested', refresh);
+    es.addEventListener('wedding.esign_approved', refresh);
     es.addEventListener('host.esign_approved', refresh);
+    es.addEventListener('host.invite_draft_uploaded', refresh);
     es.addEventListener('family_member_joined', refresh);
+    es.addEventListener('family_slot_claimed', refresh);
     es.addEventListener('ceremony.status_changed', refresh);
     es.addEventListener('room.published', refresh);
+    es.addEventListener('room.updated', refresh);
+    es.addEventListener('pickup.updated', refresh);
+    es.addEventListener('rsvp.updated', refresh);
     es.addEventListener('wedding.theme_published', refresh);
+    es.addEventListener('guest.blessing_posted', refresh);
+    es.addEventListener('media.moderated', refresh);
+    es.addEventListener('host.guest_suggested', (ev: any) => {
+      try {
+        const parsed = JSON.parse(ev.data || '{}');
+        const hName = parsed?.data?.householdName || 'a new family';
+        setLiveToastNotice(`Host suggested adding "${hName}" — ready for tier review.`);
+      } catch {
+        setLiveToastNotice('Host suggested a new family for guest review.');
+      }
+      refresh();
+    });
     es.onerror = () => setSseConnected(false);
     return () => {
       es.close();
@@ -413,8 +444,24 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return `${salutation}, ${agencyName}`;
   }, [agency?.name]);
 
-  // Live MongoDB Telemetry payload for DashboardWidgetGrid's 8 Event Planner widgets
+  // Live MongoDB Telemetry payload for DashboardWidgetGrid's 8 Event Planner widgets (respects timeScope)
   const weddingLiveWidgets = useMemo<Record<string, unknown>>(() => {
+    const nowMs = Date.now();
+    const todayEndMs = nowMs + 24 * 60 * 60 * 1000;
+    const weekEndMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+    const inTimeScope = (dateVal?: string | Date | null) => {
+      if (timeScope === 'event' || !dateVal) return true;
+      const t = new Date(dateVal).getTime();
+      if (Number.isNaN(t)) return true;
+      if (timeScope === 'today') return t >= nowMs - 12 * 3600 * 1000 && t <= todayEndMs;
+      return t >= nowMs - 24 * 3600 * 1000 && t <= weekEndMs;
+    };
+    const scopedCeremonies = ceremonies.filter((c: any) => inTimeScope(c.startTime));
+    const displayCeremonies = scopedCeremonies.length > 0 || timeScope === 'event' ? scopedCeremonies : ceremonies;
+    const scopedBatches = batches.filter((b: any) => inTimeScope(b.windowStart));
+    const displayBatches = scopedBatches.length > 0 || timeScope === 'event' ? scopedBatches : batches;
+    const scopeLabel = timeScope === 'today' ? 'Today' : timeScope === 'week' ? '7 Days' : 'Full Event';
+
     const confirmedPax = catering?.totalAttendingPax ?? catering?.totalConfirmedPax ?? 0;
     const totalHouseholds = households.length || 0;
     const confirmedHh = households.filter((h) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial').length;
@@ -440,8 +487,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const noReplyCount = triage?.noReplyYet?.length ?? triage?.no_reply_yet ?? pendingHh;
     const totalTriage = audioReplies + textReplies + followUps + unlinkedNums;
 
-    const liveCeremony = ceremonies.find((c: any) => c.state === 'live');
-    const nextCeremony = ceremonies.find((c: any) => c.state !== 'ended') || ceremonies[0];
+    const liveCeremony = displayCeremonies.find((c: any) => c.state === 'live');
+    const nextCeremony = displayCeremonies.find((c: any) => c.state !== 'ended' && c.state !== 'completed') || displayCeremonies[0];
     const activeDelay = activeWedding?.liveOverride?.delayMinutes || 0;
 
     const unassignedConfirmed = Math.max(0, confirmedHh - assignedRooms);
@@ -467,16 +514,31 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const vegPlates = dietaryTotals.Vegetarian || dietaryTotals['Regular Veg'] || 0;
     const nonVegPlates = dietaryTotals['Non-Vegetarian'] || dietaryTotals['Non-Veg'] || 0;
 
-    const nowMs = Date.now();
     const activePasses = crewPasses.filter(
       (p) => !p.revokedAt && (!p.expiresAt || new Date(p.expiresAt).getTime() > nowMs)
     ).length;
+    const completedBatchesCount = displayBatches.filter((b: any) =>
+      ['picked_up', 'reached_hotel', 'completed'].includes(String(b.status || ''))
+    ).length;
     const hostApprovalsPending = pendingHostDesign + pendingESign + pendingDrafts;
+    const fmtCeremonyTime = (iso?: string) => {
+      if (!iso) return 'On time';
+      try {
+        return new Date(iso).toLocaleTimeString('en-IN', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+          timeZone: activeWedding?.venueTimezone || 'Asia/Kolkata',
+        });
+      } catch {
+        return 'On time';
+      }
+    };
 
     return {
       wedding_confirmed_guests: {
         formatted: `${confirmedPax} Pax`,
-        status: `${confirmedHh}/${totalHouseholds} families confirmed`,
+        status: `${confirmedHh}/${totalHouseholds} families confirmed · ${scopeLabel}`,
         percentage: rsvpPct,
         change: `${rsvpPct}% RSVP`,
         confirmedHh,
@@ -510,8 +572,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       },
       wedding_reply_triage: {
         formatted: `${totalTriage} Pending`,
-        status: `${audioReplies} audio · ${textReplies} text`,
-        channels: 'Zero-audio storage policy',
+        status: `${audioReplies} voice · ${textReplies} text`,
+        channels: 'Open guest voice notes in WhatsApp',
         audioReplies,
         textReplies,
         followUps,
@@ -520,8 +582,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         items: [
           ...(triage?.audioReplies || []).slice(0, 2).map((m: any) => ({
             name: m.householdName || m.senderProfileName || m.fromPhoneE164,
-            category: 'Audio reply — open in WhatsApp',
-            status: 'Audio',
+            category: 'Voice reply — open in WhatsApp',
+            status: 'Voice',
           })),
           ...(triage?.textReplies || []).slice(0, 2).map((m: any) => ({
             name: m.householdName || m.senderProfileName || m.fromPhoneE164,
@@ -532,22 +594,25 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       },
       wedding_ceremony_pulse: {
         formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'Scheduled',
-        status: activeDelay > 0 ? `+${activeDelay}m active delay` : 'On schedule',
+        status: activeDelay > 0 ? `+${activeDelay}m delay` : `${displayCeremonies.length} ${scopeLabel}`,
         upcomingNext: nextCeremony?.venueName || activeWedding?.venueCity || 'Venue ready',
-        items: ceremonies.slice(0, 4).map((c: any) => ({
+        items: displayCeremonies.slice(0, 5).map((c: any) => ({
           name: c.title,
+          phaseKey: c.phaseKey,
           category: c.usingBackupVenue
             ? `${c.activeNoticeReason || 'Alternate Venue'}: ${c.backupVenueName}`
             : c.venueName,
-          status: c.state || 'upcoming',
-          time: c.delayMinutes ? `+${c.delayMinutes}m` : 'On time',
+          status: c.state || 'scheduled',
+          time: c.delayMinutes ? `+${c.delayMinutes}m` : fmtCeremonyTime(c.startTime),
         })),
       },
       wedding_readiness_radar: {
         formatted: `${blockersCount} Blockers`,
         status: blockersCount === 0 ? 'All systems ready' : 'Action needed before ceremony',
         blockersCount,
+        unassignedConfirmed,
         unassignedRooms: unassignedConfirmed,
+        availableRooms: availableRoomsCount,
         pendingTriage: totalTriage,
         unansweredHouseholds: noReplyCount,
         pendingApprovals: hostApprovalsPending,
@@ -555,10 +620,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         confirmedHh,
         pendingHh,
         publishedRooms: revealedRooms,
-        pickupBatchesCount: batches.length,
+        pickupBatchesCount: displayBatches.length,
         items: [
           {
-            name: 'Unassigned Confirmed Rooms',
+            name: 'Confirmed Families Needing Rooms',
             category: 'Hospitality & Reveal Lock',
             status: unassignedConfirmed > 0 ? `${unassignedConfirmed} families` : 'Clear',
           },
@@ -573,8 +638,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             status: pendingHostDesign ? 'Review' : 'Clear',
           },
           {
-            name: 'Inbound Audio Replies',
-            category: 'Zero-Audio WhatsApp Triage',
+            name: 'Inbound Voice Replies',
+            category: 'WhatsApp Reply Triage',
             status: audioReplies > 0 ? `${audioReplies} waiting` : 'Clear',
           },
         ],
@@ -598,18 +663,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 status: `${e.count}`,
               }))
             : [
-                { name: 'Confirmed Ceremonies', category: 'Active meal events', status: `${ceremonies.length}` },
+                { name: 'Confirmed Ceremonies', category: 'Active meal events', status: `${displayCeremonies.length}` },
               ],
       },
       wedding_pickup_batches: {
-        formatted: `${batches.length} Batches`,
+        formatted: `${displayBatches.length} Shuttles`,
         status: `${activePasses} active 72h crew passes`,
         activePasses,
-        batchesCount: batches.length,
-        items: batches.slice(0, 4).map((b) => ({
+        batchesCount: displayBatches.length,
+        completedBatches: completedBatchesCount,
+        items: displayBatches.slice(0, 4).map((b: any) => ({
           name: b.batchLabel || `${b.mode || 'flight'} Transfer`,
           category: `${b.driverName || 'TBA'} · ${b.vehiclePlate || b.vehicleLabel || 'Assign vehicle'}`,
-          status: b.status || 'scheduled',
+          status: String(b.status || 'scheduled').replace(/_/g, ' '),
           time: `${b.memberStops?.length || 0} stops`,
         })),
       },
@@ -617,6 +683,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         formatted: `${hostApprovalsPending} Pending`,
         status: activeWedding?.eSignApproval?.approved ? 'E-Sign completed' : 'Awaiting Host E-Sign',
         pendingCount: hostApprovalsPending,
+        totalGates: 3,
         items: [
           {
             name: 'Host Final E-Sign',
@@ -629,14 +696,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             status: pendingHostDesign ? 'Pending' : 'Synced',
           },
           {
-            name: 'Host Draft Broadcast',
-            category: activeWedding?.customInviteMedia?.status || 'none',
+            name: 'Host Custom Invite Draft',
+            category: activeWedding?.customInviteMedia?.status === 'host_draft' ? 'Waiting to publish' : 'No pending draft',
             status: pendingDrafts ? 'Review' : 'Clear',
           },
         ],
       },
     };
-  }, [activeWedding, batches, catering, ceremonies, crewPasses, households, rooms, triage]);
+  }, [activeWedding, batches, catering, ceremonies, crewPasses, households, rooms, timeScope, triage]);
 
   const readinessAlerts = useMemo(() => {
     if (!activeWedding) return [];
@@ -855,15 +922,24 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               />
             )}
 
-            {/* Quick Connected Guest & Host Previews */}
+            {/* Persistent Share Links Button + Quick Guest & Host Previews */}
             {activeWedding?.subdomainSlug && (
-              <div className="hidden @[640px]:inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShareLinksOpen(true)}
+                  data-tahoe-tooltip="Share Guest, Host, Crew & Calendar links"
+                  className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Share Links</span>
+                </button>
                 <a
                   href={buildWeddingHref(host, activeWedding.subdomainSlug, '')}
                   target="_blank"
                   rel="noreferrer"
                   data-tahoe-tooltip="Open live Guest Invite"
-                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition"
+                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition"
                 >
                   <span>Guest Invite</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
@@ -873,7 +949,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   target="_blank"
                   rel="noreferrer"
                   data-tahoe-tooltip="Open connected Host View"
-                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition"
+                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition"
                 >
                   <span>Host View</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
@@ -903,6 +979,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 'ceremonies',
                 'households',
                 'triage',
+                'wedding_comms',
+                'theme_design',
                 'rooms',
                 'pickups',
                 'retention',
@@ -981,9 +1059,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 : undefined
             }
           >
-            {/* Standalone Mode Navigation Bar (when accessed directly via weds.tharo.tech/planner or /[slug]/planner-live) */}
+            {/* Standalone Mode Desktop Navigation Bar (mobile uses left-side Operations Menu drawer) */}
             {standaloneMode && (
-              <div className="shrink-0 pb-3 overflow-x-auto scrollbar-none">
+              <div className="hidden md:block shrink-0 pb-3 overflow-x-auto scrollbar-none">
                 <div className="inline-flex items-center gap-1.5">
                   {(Object.keys(MODULE_META) as WeddingPlannerSubTab[]).map((tabKey) => {
                     const active = currentSubTab === tabKey;
@@ -1002,6 +1080,31 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {liveToastNotice && (
+              <div className="shrink-0 mb-2.5 rounded-xl bg-amber-50/95 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-500/30 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-100 flex items-center justify-between gap-2">
+                <span>{liveToastNotice}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiveToastNotice(null);
+                      navigateSubTab('households');
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Review in Households
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLiveToastNotice(null)}
+                    className="text-amber-800 dark:text-amber-200 px-1.5 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
                 </div>
               </div>
             )}
@@ -1115,6 +1218,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   host={host}
                   households={households}
                   ceremonies={ceremonies}
+                  guestRequests={guestRequests}
                   showKpiWidgets={showKpiWidgets}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
@@ -1157,6 +1261,16 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   tonePacks={tonePacks}
                   showKpiWidgets={showKpiWidgets}
                   onPublished={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </div>
+            )}
+
+            {currentSubTab === 'wedding_setup' && activeWedding && (
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-6">
+                <WeddingInviteConfigPanel
+                  wedding={activeWedding}
+                  ceremonies={ceremonies}
+                  onSaved={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
               </div>
             )}
@@ -1225,6 +1339,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* Central Share Links Drawer (Guest QR, Host Portal, Crew Passes + PIN Reset, .ics Calendar) */}
+        <WeddingShareLinksDrawer
+          isOpen={shareLinksOpen}
+          onClose={() => setShareLinksOpen(false)}
+          wedding={activeWedding}
+          host={host}
+          crewPasses={crewPasses}
+          onRefresh={() => {
+            if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
+          }}
+        />
       </MotionConfig>
     </div>
   );

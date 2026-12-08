@@ -37,6 +37,8 @@ export interface ScopedWeddingSessionContext {
   agencyId: string;
   role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER';
   householdId?: string;
+  memberId?: string;
+  verifiedIdentifier?: string;
   userId?: string;
   crewPassId?: string;
   allowedRoutes: string[];
@@ -242,6 +244,8 @@ export async function resolveGuestSessionFromRequest(
     agencyId: String(session.agencyId),
     role: (session.role as ScopedWeddingSessionContext['role']) || 'GUEST',
     householdId: session.householdId ? String(session.householdId) : undefined,
+    memberId: session.memberId ? String(session.memberId) : undefined,
+    verifiedIdentifier: session.verifiedIdentifier,
     userId: session.userId ? String(session.userId) : undefined,
     crewPassId: session.crewPassId ? String(session.crewPassId) : undefined,
     allowedRoutes: session.allowedRoutes || [],

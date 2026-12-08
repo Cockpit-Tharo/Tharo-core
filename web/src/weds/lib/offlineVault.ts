@@ -73,6 +73,22 @@ export async function readOfflineGuestPass(weddingId: string): Promise<OfflineGu
   }
 }
 
+export async function clearOfflineGuestPass(weddingId?: string): Promise<void> {
+  if (!weddingId) return;
+  try {
+    const db = await openWeddingDb(weddingId);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete('latest');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function useWeddingOnlineStatus() {
   const [isOffline, setIsOffline] = useState(false);
 

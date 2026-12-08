@@ -468,20 +468,47 @@ export async function getAgencyDemoVisibility(agencyId: string): Promise<{
   };
 }
 
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+function istTimestamp(baseUtcDayStartMs: number, dayOffset: number, hourIst: number, minuteIst = 0): Date {
+  return new Date(
+    baseUtcDayStartMs +
+      dayOffset * 24 * 60 * 60 * 1000 +
+      (hourIst * 60 + minuteIst) * 60 * 1000 -
+      IST_OFFSET_MS
+  );
+}
+
 /**
- * Ensures an interactive 40-household, 4-ceremony, 15-room, 4-batch Demo Wedding exists for `agencyId`.
+ * Ensures an interactive 40-household, 5-ceremony, 15-room, 6-shuttle Demo Wedding exists for `agencyId`.
+ * Automatically upgrades stale local dev demo seeds (non-:00/:30 IST ceremony timestamps, Room #200,
+ * missing saved groups, or missing departure shuttles) while preserving the demo slug.
  */
 export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWedding> {
   await ensureSystemPresetsSeeded();
   const Wedding = getWeddingModelDef();
   const existing = await Wedding.findOne({ agencyId, isDemo: true });
   if (existing) {
-    // Upgrade legacy sparse demo seed (missing saved broadcast groups) if demo is currently visible
-    const groupCount = await getGuestGroupModel().countDocuments({ weddingId: existing._id });
-    if (groupCount === 0) {
+    const [groupCount, firstCeremony, departureCount, badRoom200] = await Promise.all([
+      getGuestGroupModel().countDocuments({ weddingId: existing._id }),
+      getCeremonyModel().findOne({ weddingId: existing._id }).sort({ sortOrder: 1 }).select('startTime').lean(),
+      getTravelBatchModel().countDocuments({ weddingId: existing._id, direction: 'departure' }),
+      getRoomModel().exists({ weddingId: existing._id, roomNumber: '200' }),
+    ]);
+
+    const firstStartIstMins = firstCeremony?.startTime
+      ? new Date(new Date(firstCeremony.startTime).getTime() + IST_OFFSET_MS).getUTCMinutes()
+      : 1;
+    const isStaleDemo =
+      groupCount === 0 ||
+      departureCount === 0 ||
+      Boolean(badRoom200) ||
+      firstStartIstMins % 30 !== 0;
+
+    if (isStaleDemo) {
       const vis = await getAgencyDemoVisibility(agencyId);
       if (vis.demoVisible) {
-        return resetDemoWeddingForAgency(agencyId);
+        return resetDemoWeddingForAgency(agencyId, existing.subdomainSlug);
       }
     }
     return existing;
@@ -493,7 +520,10 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
 /**
  * Resets and rebuilds the Demo Wedding cleanly (refused if a live real wedding is active).
  */
-export async function resetDemoWeddingForAgency(agencyId: string): Promise<IWedding> {
+export async function resetDemoWeddingForAgency(
+  agencyId: string,
+  preserveSlug?: string
+): Promise<IWedding> {
   const vis = await getAgencyDemoVisibility(agencyId);
   if (!vis.demoVisible) {
     const err: any = new Error(
@@ -522,10 +552,10 @@ export async function resetDemoWeddingForAgency(agencyId: string): Promise<IWedd
     ]);
   }
 
-  return seedDemoWeddingData(agencyId);
+  return seedDemoWeddingData(agencyId, preserveSlug);
 }
 
-async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
+async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Promise<IWedding> {
   const ThemePreset = getThemePresetModel();
   const CommunityTonePack = getCommunityTonePackModel();
   const Wedding = getWeddingModelDef();
@@ -542,8 +572,14 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
   const baseSkin: IThemeTokens = preset?.ceremonySkins.pre_wedding || DEVELOPER_THEME_PRESETS[0].ceremonySkins.pre_wedding;
 
   const now = Date.now();
-  const startDate = new Date(now + 3 * 24 * 60 * 60 * 1000);
-  const endDate = new Date(now + 5 * 24 * 60 * 60 * 1000);
+  const istNowPlus3d = new Date(now + 3 * 24 * 60 * 60 * 1000 + IST_OFFSET_MS);
+  const baseUtcDayStartMs = Date.UTC(
+    istNowPlus3d.getUTCFullYear(),
+    istNowPlus3d.getUTCMonth(),
+    istNowPlus3d.getUTCDate()
+  );
+  const startDate = istTimestamp(baseUtcDayStartMs, 0, 9, 0);
+  const endDate = istTimestamp(baseUtcDayStartMs, 2, 23, 30);
   const idRetentionDays = 10;
   const galleryRetentionDays = 45;
 
@@ -551,13 +587,15 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
     agencyId,
     title: 'Ananya & Kabir — Demo Royal Udaipur Wedding',
     coupleNames: { partner1: 'Ananya', partner2: 'Kabir' },
-    subdomainSlug: `demo-${agencyId.slice(-6)}-${generateUrlToken(2).toLowerCase()}`,
+    subdomainSlug: preserveSlug || `demo-${agencyId.slice(-6)}-${generateUrlToken(2).toLowerCase()}`,
     startDate,
     endDate,
     venueCity: 'Udaipur',
     venueSetting: 'palace_fort',
     sacredCrest: '|| Shree Ganeshay Namah ||',
     hospitalityDeskPhoneE164: '+919820000100',
+    leadPartnerName: 'Riya Kapoor',
+    leadPartnerPhoneE164: '+919820111222',
     isDemo: true,
     isPublished: true,
     status: 'active',
@@ -587,19 +625,74 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
     },
   });
 
-  // 5 Ceremonies (Baraati-style full itinerary: Haldi private Gate 1 + Mehendi + Sangeet + Baraat & Pheras solemn ritual + Reception)
+  // 5 Realistic IST-snapped Ceremonies (Day 1 Haldi + Mehendi, Day 2 Sangeet, Day 3 Pheras + Reception)
   const ceremonyConfigs = [
-    { phaseKey: 'haldi' as const, title: 'Private Family Pithi & Mayra', offsetHours: 6, isPrivate: true, isSolemnRitual: false, venueName: 'Zana Courtyard Pool', dressCode: 'Marigold Yellows & Bandhani' },
-    { phaseKey: 'mehendi' as const, title: 'Sunset Mehendi & Folk Hi-Tea', offsetHours: 14, isPrivate: false, isSolemnRitual: false, venueName: 'Lakeview Verandah', dressCode: 'Emerald Green & Gota Patti' },
-    { phaseKey: 'sangeet' as const, title: 'Sangeet Gala & Sufi Cocktails', offsetHours: 32, isPrivate: false, isSolemnRitual: false, venueName: 'Darbar Ballroom', dressCode: 'Royal Indo-Western & Sequins' },
-    { phaseKey: 'pheras' as const, title: 'Safai, Baraat & Sacred Pheras', offsetHours: 54, isPrivate: false, isSolemnRitual: true, venueName: 'Zenana Mahal Courtyard', dressCode: 'Crimson Silk & Pastel Ivory' },
-    { phaseKey: 'reception' as const, title: 'Grand Reception & Dawat-e-Khas', offsetHours: 64, isPrivate: false, isSolemnRitual: false, venueName: 'Lotus Heritage Terrace', dressCode: 'Velvet Noir & Zari Gold' },
+    {
+      phaseKey: 'haldi' as const,
+      title: 'Private Family Pithi & Mayra',
+      dayOffset: 0,
+      startHour: 11,
+      startMinute: 0,
+      durationHours: 3,
+      isPrivate: true,
+      isSolemnRitual: false,
+      venueName: 'Zana Courtyard Pool',
+      dressCode: 'Marigold Yellows & Bandhani',
+    },
+    {
+      phaseKey: 'mehendi' as const,
+      title: 'Sunset Mehendi & Folk Hi-Tea',
+      dayOffset: 0,
+      startHour: 16,
+      startMinute: 30,
+      durationHours: 3,
+      isPrivate: false,
+      isSolemnRitual: false,
+      venueName: 'Lakeview Verandah',
+      dressCode: 'Emerald Green & Gota Patti',
+    },
+    {
+      phaseKey: 'sangeet' as const,
+      title: 'Sangeet Gala & Sufi Cocktails',
+      dayOffset: 1,
+      startHour: 19,
+      startMinute: 30,
+      durationHours: 4,
+      isPrivate: false,
+      isSolemnRitual: false,
+      venueName: 'Darbar Ballroom',
+      dressCode: 'Royal Indo-Western & Sequins',
+    },
+    {
+      phaseKey: 'pheras' as const,
+      title: 'Safai, Baraat & Sacred Pheras',
+      dayOffset: 2,
+      startHour: 16,
+      startMinute: 0,
+      durationHours: 4,
+      isPrivate: false,
+      isSolemnRitual: true,
+      venueName: 'Zenana Mahal Courtyard',
+      dressCode: 'Crimson Silk & Pastel Ivory',
+    },
+    {
+      phaseKey: 'reception' as const,
+      title: 'Grand Reception & Dawat-e-Khas',
+      dayOffset: 2,
+      startHour: 20,
+      startMinute: 30,
+      durationHours: 3,
+      isPrivate: false,
+      isSolemnRitual: false,
+      venueName: 'Lotus Heritage Terrace',
+      dressCode: 'Velvet Noir & Zari Gold',
+    },
   ];
 
   const ceremonies = await Ceremony.insertMany(
     ceremonyConfigs.map((cfg, idx) => {
-      const start = new Date(startDate.getTime() + cfg.offsetHours * 3600 * 1000);
-      const end = new Date(start.getTime() + 4 * 3600 * 1000);
+      const start = istTimestamp(baseUtcDayStartMs, cfg.dayOffset, cfg.startHour, cfg.startMinute);
+      const end = new Date(start.getTime() + cfg.durationHours * 3600 * 1000);
       const skin = preset?.ceremonySkins[cfg.phaseKey] || baseSkin;
       return {
         agencyId,
@@ -626,22 +719,104 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
   const allCeremonyIds = ceremonies.map((c) => c._id);
   const publicCeremonyIds = ceremonies.filter((c) => !c.isPrivate).map((c) => c._id);
 
-  // Attach default customizable Invite Tiers cleanly to the Demo Wedding
+  // Attach default customizable Invite Tiers + Hospitality & Assistance Directory cleanly to the Demo Wedding
   const demoTiers = buildStarterInviteTiersFromCeremonies(ceremonies);
-  await Wedding.updateOne({ _id: wedding._id }, { $set: { inviteTiers: demoTiers } });
+  const demoHelpdeskContacts = [
+    {
+      contactId: 'hd_hotel_desk',
+      category: 'hotel_desk',
+      label: 'Hotel Check-In & Hospitality Desk',
+      contactName: 'Anjali Deshmukh (Lobby Captain)',
+      phoneE164: '+919820110001',
+      deskLocation: 'Main Heritage Lobby — Counter 2',
+      notes: 'Room keys, extra beds, early check-in lounge & hamper support',
+    },
+    {
+      contactId: 'hd_transport',
+      category: 'transport',
+      label: 'Airport & Station Pickup Coordinator',
+      contactName: 'Vikram Rathore (Fleet Lead)',
+      phoneE164: '+919820110002',
+      deskLocation: 'Palace Porch Dispatch Desk',
+      notes: 'Flight/train transfers, Innovas & buggy shuttles',
+    },
+    {
+      contactId: 'hd_medical',
+      category: 'medical_wheelchair',
+      label: 'Doctor On-Call & Wheelchair Assist',
+      contactName: 'Dr. Kavita Joshi & Elder Care Desk',
+      phoneE164: '+919820110003',
+      deskLocation: 'Ground Floor Courtyard Wellness Room',
+      notes: '24x7 physician on call, wheelchair & golf-cart mobility support',
+    },
+    {
+      contactId: 'hd_planner',
+      category: 'planner_desk',
+      label: 'Shadow Planner & Family Concierge',
+      contactName: 'Riya Kapoor (Lead Planner)',
+      phoneE164: '+919820111222',
+      deskLocation: 'Royal Events Control Room',
+      notes: 'Ceremony timings, attire & VIP family assistance',
+    },
+  ];
+  await Wedding.updateOne(
+    { _id: wedding._id },
+    {
+      $set: {
+        inviteTiers: demoTiers,
+        venueTimezone: 'Asia/Kolkata',
+        helpdeskContacts: demoHelpdeskContacts,
+        hospitalityDeskPhoneE164: '+919820110001',
+        allowCrewWatermarkedIdView: false,
+        privacyContactEmail: 'privacy@tharoevents.dev',
+        privacyContactPhoneE164: '+919820111222',
+        'rsvpConfig.hotelCheckInHour': 14,
+        'rsvpConfig.hotelCheckOutHour': 11,
+        'rsvpConfig.hotelCheckoutNote': 'Express bag-drop is available at the Royal Lobby Concierge from 9:30 AM.',
+        weddingGuideItems: [
+          {
+            itemId: 'guide_arrival',
+            category: 'arrival',
+            title: 'Airport & Station Transfers',
+            summary: 'Chauffeur pickups run every 45 mins from Udaipur Airport (UDR). Share flight details in My Stay for auto-dispatch.',
+          },
+          {
+            itemId: 'guide_weather',
+            category: 'weather',
+            title: 'Evening Courtyard Weather',
+            summary: 'Pleasant mornings (~24°C) and breezy lakeside evenings (~13°C). Carry a light shawl or jacket for Sangeet.',
+          },
+          {
+            itemId: 'guide_attire',
+            category: 'attire',
+            title: 'Lawn & Heritage Footwear Tip',
+            summary: 'Mehndi & Sangeet are set on manicured palace lawns—wedges, juttis, or block heels are most comfortable.',
+          },
+          {
+            itemId: 'guide_venue',
+            category: 'venue',
+            title: 'Senior & Mobility Assistance',
+            summary: 'Dedicated golf carts & wheelchairs are stationed at Lobby Gate B and elevator lobbies across every ceremony.',
+          },
+        ],
+      },
+    }
+  );
 
-  // 15 Hotel Rooms
+  // 15 Hotel Rooms (clean sequential room numbers: 301-303 VIP Suites, 101-106 Accessible Deluxe, 201-206 Deluxe)
   const roomDocs = [];
+  const floorSeq: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
   for (let i = 1; i <= 15; i++) {
     const isVip = i <= 3;
     const floor = isVip ? 3 : i <= 9 ? 1 : 2;
+    floorSeq[floor] += 1;
     roomDocs.push({
       agencyId,
       weddingId: wedding._id,
       hotelName: 'Heritage Lake Resort Udaipur',
       wing: isVip ? 'vip' : i % 2 === 0 ? 'bride' : 'groom',
       floor,
-      roomNumber: `${floor}0${i % 10}`,
+      roomNumber: `${floor}${String(floorSeq[floor]).padStart(2, '0')}`,
       roomType: isVip ? 'suite' : 'deluxe',
       capacity: isVip ? 4 : 3,
       extraBedCount: 0,
@@ -731,6 +906,7 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
           _id: member1Id,
           fullName: `Rajesh ${surname}`,
           salutation: 'Ji',
+          isPrimary: true,
           phoneE164: phoneNum,
           ageGroup: idx % 5 === 0 ? 'elder' : 'adult',
           invitedCeremonyIds: invitedIds,
@@ -742,18 +918,42 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
           accessibilityTags: idx % 5 === 0 ? ['Wheelchair Assist'] : [],
           travelLegs:
             confirmed || partial
-              ? [
-                  {
-                    direction: 'arrival',
-                    mode: idx % 4 === 0 ? 'train' : 'flight',
-                    carrierCode:
-                      idx % 4 === 0 ? '12964 Mewar Exp' : idx % 2 === 0 ? '6E-2045' : 'AI-471',
-                    arrivalTime: new Date(startDate.getTime() - (2 + (idx % 4)) * 3600 * 1000),
-                    originCity: idx % 3 === 0 ? 'Jaipur' : idx % 2 === 0 ? 'Mumbai' : 'Delhi',
-                    terminalOrStation: idx % 4 === 0 ? 'UDZ Junction PF-1' : 'UDR Terminal 1',
-                    pickupStatus: idx < 6 ? 'picked_up' : 'pending',
-                  },
-                ]
+              ? (() => {
+                  const batchSlot = Math.floor(idx / 3) % 4;
+                  const arrivalSpecs = [
+                    { hour: 9, minute: 30, mode: 'flight' as const, carrier: '6E-2045', origin: 'Mumbai', gate: 'UDR Terminal 1' },
+                    { hour: 10, minute: 30, mode: 'flight' as const, carrier: 'AI-471', origin: 'Delhi', gate: 'UDR Terminal 1' },
+                    { hour: 11, minute: 30, mode: 'train' as const, carrier: '12964 Mewar Exp', origin: 'Jaipur', gate: 'UDZ Junction PF-1' },
+                    { hour: 13, minute: 0, mode: 'flight' as const, carrier: 'UK-613', origin: 'Bengaluru', gate: 'UDR Terminal 1' },
+                  ];
+                  const spec = arrivalSpecs[batchSlot];
+                  const legs: any[] = [
+                    {
+                      direction: 'arrival',
+                      mode: spec.mode,
+                      carrierCode: spec.carrier,
+                      arrivalTime: istTimestamp(baseUtcDayStartMs, 0, spec.hour, spec.minute),
+                      originCity: spec.origin,
+                      terminalOrStation: spec.gate,
+                      pickupStatus: idx < 6 ? 'picked_up' : 'pending',
+                    },
+                  ];
+                  if (idx < 12) {
+                    const depHour = idx < 6 ? 9 : 11;
+                    const depMin = idx < 6 ? 30 : 30;
+                    legs.push({
+                      direction: 'departure',
+                      mode: 'flight',
+                      carrierCode: idx < 6 ? '6E-2046' : 'AI-472',
+                      departureTime: istTimestamp(baseUtcDayStartMs, 3, depHour, depMin),
+                      arrivalTime: istTimestamp(baseUtcDayStartMs, 3, depHour, depMin),
+                      originCity: 'Udaipur',
+                      terminalOrStation: 'Heritage Lake Resort Porch',
+                      pickupStatus: 'pending',
+                    });
+                  }
+                  return legs;
+                })()
               : [],
         },
         {
@@ -826,24 +1026,33 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
     },
   ]);
 
-  // 4 Pickup Batches
+  // 4 Staggered Arrival Pickup Batches (Day 1 morning IST windows aligned with member flights/trains)
   const drivers = ['Mahendra Singh', 'Ramesh Yadav', 'Kishan Lal', 'Bhawani Singh'];
+  const arrivalBatchMeta = [
+    { label: 'Car #1 — Innova Crysta (6E-2045)', carrier: '6E-2045', mode: 'flight' as const, gate: 'UDR Arrival Gate 2', hour: 9, minute: 30 },
+    { label: 'Car #2 — Innova Crysta (AI-471)', carrier: 'AI-471', mode: 'flight' as const, gate: 'UDR Arrival Gate 2', hour: 10, minute: 30 },
+    { label: 'Car #3 — Tempo Traveller (12964 Mewar Exp)', carrier: '12964 Mewar Exp', mode: 'train' as const, gate: 'UDZ Junction PF-1 Porch', hour: 11, minute: 30 },
+    { label: 'Car #4 — Innova Hycross (UK-613)', carrier: 'UK-613', mode: 'flight' as const, gate: 'UDR Arrival Gate 1', hour: 13, minute: 0 },
+  ];
   for (let b = 0; b < 4; b++) {
     const slice = households.slice(b * 3, b * 3 + 3);
-    await TravelBatch.create({
+    const meta = arrivalBatchMeta[b];
+    const winStart = istTimestamp(baseUtcDayStartMs, 0, meta.hour, meta.minute);
+    const winEnd = new Date(winStart.getTime() + 45 * 60 * 1000);
+    const batch = await TravelBatch.create({
       agencyId,
       weddingId: wedding._id,
-      batchLabel: `Car #${b + 1} — Innova Crysta (${b % 2 === 0 ? '6E-2045' : 'AI-471'})`,
+      batchLabel: meta.label,
       direction: 'arrival',
-      mode: 'flight',
-      carrierCode: b % 2 === 0 ? '6E-2045' : 'AI-471',
-      windowStart: new Date(startDate.getTime() - 3 * 3600 * 1000),
-      windowEnd: new Date(startDate.getTime() - 2 * 3600 * 1000),
+      mode: meta.mode,
+      carrierCode: meta.carrier,
+      windowStart: winStart,
+      windowEnd: winEnd,
       vehicleLabel: `Innova #${b + 1}`,
       vehiclePlate: `RJ-27-TA-${4010 + b}`,
       driverName: drivers[b],
       driverPhoneE164: `+91982900110${b}`,
-      pickupGate: 'UDR Gate 2',
+      pickupGate: meta.gate,
       memberStops: slice.map((hh) => ({
         householdId: hh._id,
         memberId: hh.members[0]._id,
@@ -851,10 +1060,69 @@ async function seedDemoWeddingData(agencyId: string): Promise<IWedding> {
         memberName: hh.members[0].fullName,
         householdName: hh.householdName,
         paxCount: hh.members.length,
-        arrivalTime: hh.members[0].travelLegs[0]?.arrivalTime || startDate,
+        arrivalTime: hh.members[0].travelLegs[0]?.arrivalTime || winStart,
       })),
       status: b < 2 ? 'picked_up' : 'scheduled',
     });
+    for (const hh of slice) {
+      const legId = (hh.members[0].travelLegs[0] as any)?._id;
+      if (legId) {
+        await Household.updateOne(
+          { _id: hh._id, 'members._id': hh.members[0]._id },
+          { $set: { 'members.$.travelLegs.$[leg].batchId': batch._id } },
+          { arrayFilters: [{ 'leg._id': legId }] }
+        );
+      }
+    }
+  }
+
+  // 2 Post-Wedding Departure Drop-Off Shuttles (Day 4 morning IST)
+  const departureSpecs = [
+    { label: 'Drop-Off #1 — Airport Morning Shuttle (6E-2046)', carrier: '6E-2046', hour: 9, minute: 30, slice: households.slice(0, 3), driver: 'Pratap Singh', plate: 'RJ-27-TA-4021' },
+    { label: 'Drop-Off #2 — Airport Late-Morning Shuttle (AI-472)', carrier: 'AI-472', hour: 11, minute: 30, slice: households.slice(6, 9), driver: 'Harish Meena', plate: 'RJ-27-TA-4022' },
+  ];
+  for (let d = 0; d < departureSpecs.length; d++) {
+    const dep = departureSpecs[d];
+    const depStart = istTimestamp(baseUtcDayStartMs, 3, dep.hour, dep.minute);
+    const depEnd = new Date(depStart.getTime() + 45 * 60 * 1000);
+    const depBatch = await TravelBatch.create({
+      agencyId,
+      weddingId: wedding._id,
+      batchLabel: dep.label,
+      direction: 'departure',
+      mode: 'flight',
+      carrierCode: dep.carrier,
+      windowStart: depStart,
+      windowEnd: depEnd,
+      vehicleLabel: `Shuttle #${d + 1}`,
+      vehiclePlate: dep.plate,
+      driverName: dep.driver,
+      driverPhoneE164: `+91982900120${d}`,
+      pickupGate: 'Heritage Lake Resort Main Porch',
+      memberStops: dep.slice.map((hh) => {
+        const depLeg = (hh.members[0].travelLegs || []).find((l: any) => l.direction === 'departure');
+        return {
+          householdId: hh._id,
+          memberId: hh.members[0]._id,
+          travelLegId: (depLeg as any)?._id || new mongoose.Types.ObjectId(),
+          memberName: hh.members[0].fullName,
+          householdName: hh.householdName,
+          paxCount: hh.members.length,
+          arrivalTime: depLeg?.departureTime || depStart,
+        };
+      }),
+      status: 'scheduled',
+    });
+    for (const hh of dep.slice) {
+      const depLeg = (hh.members[0].travelLegs || []).find((l: any) => l.direction === 'departure');
+      if ((depLeg as any)?._id) {
+        await Household.updateOne(
+          { _id: hh._id, 'members._id': hh.members[0]._id },
+          { $set: { 'members.$.travelLegs.$[leg].batchId': depBatch._id } },
+          { arrayFilters: [{ 'leg._id': (depLeg as any)._id }] }
+        );
+      }
+    }
   }
 
   // Rich Baraati WhatsApp Inbound Replies across ALL triage buckets (2 Audio zero-download, 3 Text, 2 Changed Follow-up, 2 Unlinked numbers)

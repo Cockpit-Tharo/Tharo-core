@@ -368,7 +368,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const isPageActive = (pageId: string) => {
     if (activeVertical === 'salon') return activeTab === 'salon' && salonSubTab === pageId;
-    if (activeVertical === 'wedding_os') return activeTab === 'wedding_os' && weddingSubTab === pageId;
+    if (activeVertical === 'wedding_os') {
+      if (activeTab === 'wedding_os') return weddingSubTab === pageId;
+      if (activeTab === 'broadcast' && pageId === 'wedding_comms') return true;
+      if (activeTab === 'contacts' && pageId === 'households') return true;
+      if (activeTab === 'chats' && pageId === 'triage') return true;
+      return false;
+    }
     if (activeVertical === 'developer_os') return activeTab === 'developer_os' && developerSubTab === pageId;
     if (activeVertical === 'broker_os') return activeTab === 'broker_os' && brokerSubTab === pageId;
     if (activeVertical === 'real_estate') return activeTab === 'real_estate' && realEstateSubTab === pageId;

@@ -29,9 +29,15 @@ export default async function WeddingHostPage({
     redirect(buildWeddingHref(host, slug, 'moments'));
   }
 
-  if (session.role !== 'HOST' && session.role !== 'PLANNER') {
+  if (session.role !== 'HOST' && session.role !== 'PLANNER' && !session.hasPlannerAccess) {
     redirect(buildWeddingHref(host, slug, 'timetable'));
   }
 
-  return <HostCelebrationView slug={slug} host={host} />;
+  return (
+    <HostCelebrationView
+      slug={slug}
+      host={host}
+      isPlannerPreview={session.role === 'PLANNER' || Boolean(session.hasPlannerAccess)}
+    />
+  );
 }

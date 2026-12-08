@@ -442,6 +442,18 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       cfg.minAttendanceWindowMinutes !== undefined && Number.isFinite(Number(cfg.minAttendanceWindowMinutes))
         ? Math.max(0, Math.min(180, Number(cfg.minAttendanceWindowMinutes)))
         : (fallback.minAttendanceWindowMinutes ?? 60),
+    hotelCheckInHour:
+      cfg.hotelCheckInHour !== undefined && Number.isFinite(Number(cfg.hotelCheckInHour))
+        ? Math.max(0, Math.min(23, Math.floor(Number(cfg.hotelCheckInHour))))
+        : 14,
+    hotelCheckOutHour:
+      cfg.hotelCheckOutHour !== undefined && Number.isFinite(Number(cfg.hotelCheckOutHour))
+        ? Math.max(0, Math.min(23, Math.floor(Number(cfg.hotelCheckOutHour))))
+        : 11,
+    hotelCheckoutNote:
+      typeof cfg.hotelCheckoutNote === 'string' && cfg.hotelCheckoutNote.trim()
+        ? cfg.hotelCheckoutNote.trim().slice(0, 240)
+        : undefined,
   };
 }
 

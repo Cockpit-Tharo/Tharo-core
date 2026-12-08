@@ -81,10 +81,11 @@ export function WeddingLiveControlView({
   }, [loadReminderStats]);
 
   useEffect(() => {
-    if (!selectedCeremonyId && ceremonies[0]?._id) {
+    const exists = ceremonies.some((c) => String(c._id) === selectedCeremonyId);
+    if ((!selectedCeremonyId || !exists) && ceremonies[0]?._id) {
       setSelectedCeremonyId(String(ceremonies[0]._id));
     }
-  }, [ceremonies, selectedCeremonyId]);
+  }, [wedding?._id, ceremonies, selectedCeremonyId]);
 
   const activeCeremony = ceremonies.find((c) => String(c._id) === selectedCeremonyId) || ceremonies[0];
 
@@ -259,36 +260,46 @@ export function WeddingLiveControlView({
             ]}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => runOverride('auto')}
-            className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Auto</span>
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => runOverride('pin')}
-            className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Pin className="w-3.5 h-3.5" />
-            <span>Pin</span>
-          </button>
-          {[15, 30, 45].map((mins) => (
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden @[1040px]:flex items-center gap-1.5">
             <button
-              key={mins}
               type="button"
               disabled={busy}
-              onClick={() => runOverride('delay', mins)}
-              className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-amber-800 dark:text-amber-300 tabular-nums inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => runOverride('auto')}
+              className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
             >
-              <Clock className="w-3 h-3" />+{mins}m
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Auto</span>
             </button>
-          ))}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runOverride('pin')}
+              className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Pin className="w-3.5 h-3.5" />
+              <span>Pin</span>
+            </button>
+            {[15, 30, 45].map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                disabled={busy}
+                onClick={() => runOverride('delay', mins)}
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-amber-800 dark:text-amber-300 tabular-nums inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Clock className="w-3 h-3" />+{mins}m
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runOverride('mark_ended')}
+              className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+            >
+              Mark Ended
+            </button>
+          </div>
           <button
             type="button"
             disabled={busy}
@@ -296,7 +307,7 @@ export function WeddingLiveControlView({
             className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
-            <span>Contingency / Switch</span>
+            <span>Adjust / Delay</span>
           </button>
           <button
             type="button"
@@ -306,14 +317,6 @@ export function WeddingLiveControlView({
           >
             <Radio className="w-3.5 h-3.5" />
             <span>Live Now</span>
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => runOverride('mark_ended')}
-            className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-          >
-            Mark Ended
           </button>
         </div>
       </SalonToolbarBar>

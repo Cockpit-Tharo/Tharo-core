@@ -30,6 +30,10 @@ import getInboundReplyModel from '../models/InboundReply';
 import getMediaPostModel from '../models/MediaPost';
 import getWeddingGameModel from '../models/WeddingGame';
 import getWeddingUserModel from '../models/WeddingUser';
+import getHostGuestRequestModel from '../models/HostGuestRequest';
+import getWeddingBlessingModel from '../models/WeddingBlessing';
+import getTravelBatchModel from '../models/TravelBatch';
+import getGuestSessionModel from '../models/GuestSession';
 
 async function main() {
   console.log('=== THARO WEDDING OS — 150-GUEST END-TO-END BACKEND STRESS TEST ===');
@@ -2132,11 +2136,886 @@ async function main() {
         'Scheduled 1:1 chat job must preserve future scheduledFor timestamp'
       );
       console.log('✓ 13k. Entry 022 Template Edit + Campaign Funnel Audit + Scheduled 1:1 Chat verified');
+
+      // 13l. Entry 023 End-to-End Verification (All 4 Pillars + Security Hardening)
+      // 13l-1. Single-Link Family Login, Phoneless Spouse Slot Claim, Race Safety, Pre-RSVP Guard, Auto-Tighten, Unlink & Lock
+      const sharmaCreateRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/households`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `wed_planner_sid=${plannerAuth.token}`,
+          },
+          body: JSON.stringify({
+            householdName: 'Sharma Parivar Entry23',
+            salutation: 'Shri & Smt.',
+            primaryPhoneE164: '+919820800101',
+            inviteScope: 'sahparivar',
+            invitedSeatCap: 4,
+            members: [
+              { fullName: 'Rajesh Sharma', ageGroup: 'adult' },
+              { fullName: 'Sunita Sharma', ageGroup: 'adult' },
+              { fullName: 'Priya Sharma', ageGroup: 'adult' },
+              { fullName: 'Rohan Sharma', ageGroup: 'adult' },
+            ],
+          }),
+        }
+      );
+      assert.equal(sharmaCreateRes.status, 201);
+      const sharmaJson = (await sharmaCreateRes.json()) as any;
+      const sharmaHh = sharmaJson.household;
+      assert.equal(sharmaHh.members[0].isPrimary, true, 'Primary member must be flagged isPrimary');
+      assert.equal(sharmaHh.members[1].phoneE164, undefined, 'Non-primary member must NOT copy primary phone');
+      assert.ok(sharmaHh.accessToken.length >= 16, 'New accessToken must have high entropy');
+
+      // Pre-OTP security: private ceremonies hidden & SSE stream returns 401
+      const unauthPortalRes = await fetch(
+        `${baseUrl}/guest/portal/priyawedspravin/g/${encodeURIComponent(sharmaHh.accessToken)}`
+      );
+      assert.equal(unauthPortalRes.status, 200);
+      const unauthPortalJson = (await unauthPortalRes.json()) as any;
+      assert.equal(
+        (unauthPortalJson.ceremonyView?.visibleCeremonies || []).some((c: any) => c.isPrivate),
+        false,
+        'Pre-OTP portal must hide private ceremonies'
+      );
+      assert.equal((unauthPortalJson.wedding?.helpdeskContacts || []).length, 0);
+      const unauthSseRes = await fetch(
+        `${baseUrl}/guest/portal/priyawedspravin/g/${encodeURIComponent(sharmaHh.accessToken)}/events/stream`
+      );
+      assert.equal(unauthSseRes.status, 401, 'Unverified SSE stream must return 401');
+
+      // Pre-RSVP guard: 0-unclaimed pending household blocks adding brand-new unnamed member via accessToken
+      const soloPendingRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/households`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `wed_planner_sid=${plannerAuth.token}`,
+          },
+          body: JSON.stringify({
+            householdName: 'Pending Guard Family',
+            primaryPhoneE164: '+919820800199',
+            inviteScope: 'sahparivar',
+            invitedSeatCap: 4,
+            members: [{ fullName: 'Head Pending', ageGroup: 'adult' }],
+          }),
+        }
+      );
+      const soloPendingHh = ((await soloPendingRes.json()) as any).household;
+      const preRsvpBlockRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: '+919820800198',
+          identifierType: 'phone',
+          accessToken: soloPendingHh.accessToken,
+          memberName: 'Early Unlisted Cousin',
+        }),
+      });
+      assert.equal(preRsvpBlockRes.status, 403, 'Pre-RSVP brand-new unnamed member must be blocked');
+      assert.equal(((await preRsvpBlockRes.json()) as any).code, 'PRE_RSVP_NEW_MEMBER_BLOCKED');
+
+      // Phoneless spouse Sunita verifies OTP with forwarded accessToken (no invite code) -> requiresSlotClaim
+      const sunitaOtpRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: '+919820800102',
+          identifierType: 'phone',
+          accessToken: sharmaHh.accessToken,
+        }),
+      });
+      assert.equal(sunitaOtpRes.status, 200);
+      const sunitaOtpJson = (await sunitaOtpRes.json()) as any;
+      const sunitaVerifyRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: sunitaOtpJson.challengeId, code: sunitaOtpJson.devPreviewCode }),
+      });
+      assert.equal(sunitaVerifyRes.status, 200);
+      const sunitaVerifyJson = (await sunitaVerifyRes.json()) as any;
+      assert.equal(sunitaVerifyJson.requiresSlotClaim, true);
+      assert.equal(sunitaVerifyJson.claimableMembers.length, 3);
+
+      // Concurrent slot-claim race: two parallel claims for Sunita's slot -> 1 wins (200), 1 gets 409
+      const sunitaMemberId = String(sharmaHh.members[1]._id);
+      const [claimA, claimB] = await Promise.all([
+        fetch(`${baseUrl}/priyawedspravin/auth/claim-slot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ claimToken: sunitaVerifyJson.claimToken, memberId: sunitaMemberId }),
+        }),
+        fetch(`${baseUrl}/priyawedspravin/auth/claim-slot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ claimToken: sunitaVerifyJson.claimToken, memberId: sunitaMemberId }),
+        }),
+      ]);
+      const claimStatuses = [claimA.status, claimB.status].sort();
+      assert.deepEqual(claimStatuses, [200, 409], 'Concurrent slot claim must allow exactly 1 winner and reject the race with 409');
+      const sunitaWinnerRes = claimA.status === 200 ? claimA : claimB;
+      const sunitaCookie = (sunitaWinnerRes.headers.get('set-cookie') || '').split(';')[0];
+      assert.ok(sunitaCookie.includes(`wed_sid_${String(realWedding._id)}=`));
+
+      // Rohan also claims his slot so we can test RSVP Auto-Tighten session revocation
+      const rohanOtpRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: '+919820800104',
+          identifierType: 'phone',
+          accessToken: sharmaHh.accessToken,
+          memberName: 'Rohan Sharma',
+        }),
+      });
+      assert.equal(rohanOtpRes.status, 200);
+      const rohanOtpJson = (await rohanOtpRes.json()) as any;
+      const rohanVerifyRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: rohanOtpJson.challengeId, code: rohanOtpJson.devPreviewCode }),
+      });
+      assert.equal(rohanVerifyRes.status, 200);
+      const rohanCookie = (rohanVerifyRes.headers.get('set-cookie') || '').split(';')[0];
+      assert.ok(rohanCookie.includes(`wed_sid_${String(realWedding._id)}=`));
+
+      // Primary Rajesh logs in
+      const rajeshOtpRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '+919820800101', identifierType: 'phone' }),
+      });
+      const rajeshOtpJson = (await rajeshOtpRes.json()) as any;
+      const rajeshVerifyRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: rajeshOtpJson.challengeId, code: rajeshOtpJson.devPreviewCode }),
+      });
+      assert.equal(rajeshVerifyRes.status, 200);
+      const rajeshCookie = (rajeshVerifyRes.headers.get('set-cookie') || '').split(';')[0];
+
+      // Rajesh confirms 3 attending (Rajesh, Sunita, Priya) and declines Rohan -> Auto-Tighten revokes Rohan's session!
+      await submitGuestRsvp({
+        agencyId,
+        weddingId: String(realWedding._id),
+        householdId: String(sharmaHh._id),
+        mode: 'attending',
+        memberUpdates: [
+          { memberId: String(sharmaHh.members[0]._id), allInvitedAttending: true },
+          { memberId: String(sharmaHh.members[1]._id), allInvitedAttending: true },
+          { memberId: String(sharmaHh.members[2]._id), allInvitedAttending: true },
+          { memberId: String(sharmaHh.members[3]._id), attendingCeremonyIds: [] },
+        ],
+      });
+      const rohanAfterDeclineRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, {
+        headers: { Cookie: rohanCookie },
+      });
+      assert.equal(rohanAfterDeclineRes.status, 401, 'Declined member session must be immediately revoked on Auto-Tighten');
+
+      // Confirmed household rejects unauthenticated zero-OTP /decline
+      const unauthDeclineConfirmed = await fetch(`${baseUrl}/g/${encodeURIComponent(sharmaHh.accessToken)}/decline`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blessingNote: 'Accidental tap' }),
+      });
+      assert.equal(unauthDeclineConfirmed.status, 401, 'Zero-OTP decline must be blocked once household is no longer pending');
+
+      // Primary Rajesh unlinks Sunita's phone -> Sunita's session revoked immediately
+      const unlinkSunitaRes = await fetch(
+        `${baseUrl}/guest/portal/priyawedspravin/me/members/${sunitaMemberId}/unlink`,
+        {
+          method: 'POST',
+          headers: { Cookie: rajeshCookie },
+        }
+      );
+      assert.equal(unlinkSunitaRes.status, 200);
+      const sunitaAfterUnlink = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, {
+        headers: { Cookie: sunitaCookie },
+      });
+      assert.equal(sunitaAfterUnlink.status, 401, 'Unlinked member session must be revoked');
+
+      // Primary Rajesh locks family link -> new claim blocked with 403 FAMILY_LINK_LOCKED
+      const lockRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/family-link-lock`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({ locked: true }),
+      });
+      assert.equal(lockRes.status, 200);
+      const lockedClaimAttempt = await fetch(`${baseUrl}/priyawedspravin/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: '+919820800105',
+          identifierType: 'phone',
+          accessToken: sharmaHh.accessToken,
+        }),
+      });
+      assert.equal(lockedClaimAttempt.status, 403);
+      assert.equal(((await lockedClaimAttempt.json()) as any).code, 'FAMILY_LINK_LOCKED');
+
+      // 13l-2. DPDP Rules 2025 ID Vault, Signed Local Storage, Crew Status-Only, Online Watermarked View, Planner ZIP & Erasure
+      const unsignedLocalDownload = await fetch(
+        `${baseUrl}/storage/local-download?key=wedding/test/fake.jpg`
+      );
+      assert.equal(unsignedLocalDownload.status, 403, 'Unsigned local vault download must be rejected with 403');
+
+      const uploadUrlRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({ category: 'id_doc', fileName: 'rajesh_masked.jpg', mimeType: 'image/jpeg' }),
+      });
+      assert.equal(uploadUrlRes.status, 200);
+      const uploadUrlJson = (await uploadUrlRes.json()) as any;
+      assert.ok(uploadUrlJson.uploadUrl.includes('sig='), 'Local dev upload URL must be HMAC-signed');
+
+      // Reject missing consent & forged storage prefix
+      const noConsentRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({
+          memberId: String(sharmaHh.members[0]._id),
+          idDocKey: uploadUrlJson.storageKey,
+        }),
+      });
+      assert.equal(noConsentRes.status, 400);
+      assert.equal(((await noConsentRes.json()) as any).code, 'DPDP_CONSENT_REQUIRED');
+
+      const badPrefixRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({
+          memberId: String(sharmaHh.members[0]._id),
+          idDocKey: 'wedding/other-agency/hack/id.jpg',
+          consentAccepted: true,
+        }),
+      });
+      assert.equal(badPrefixRes.status, 400);
+      assert.equal(((await badPrefixRes.json()) as any).code, 'INVALID_STORAGE_KEY');
+
+      // Valid signed PUT + consented metadata save
+      const putIdRes = await fetch(`${baseUrl.replace('/api/wedding', '')}${uploadUrlJson.uploadUrl}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg' },
+        body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+      });
+      assert.equal(putIdRes.status, 200);
+
+      const saveDocRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({
+          memberId: String(sharmaHh.members[0]._id),
+          idDocKey: uploadUrlJson.storageKey,
+          idDocumentType: 'aadhaar_masked',
+          consentAccepted: true,
+        }),
+      });
+      assert.equal(saveDocRes.status, 200);
+
+      // Guest `/me` strips raw `idDocKey` while exposing `hasIdDoc: true`
+      const rajeshMeRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, {
+        headers: { Cookie: rajeshCookie },
+      });
+      const rajeshMeJson = (await rajeshMeRes.json()) as any;
+      assert.equal(rajeshMeJson.unlockedDetails.members[0].idDocKey, undefined, 'Guest /me must never leak raw idDocKey');
+      assert.equal(rajeshMeJson.unlockedDetails.members[0].hasIdDoc, true);
+      assert.equal(rajeshMeJson.unlockedDetails.members[0].idDocumentType, 'aadhaar_masked');
+
+      // Crew hotel_desk pass: manifest returns status-only (no idDocKey), id-view blocked while toggle is off
+      const hotelCrewPass = await createCrewPass({
+        agencyId,
+        weddingId: String(realWedding._id),
+        role: 'hotel_desk',
+        label: 'Lobby Front Desk E23',
+        pin: '4321',
+        createdByRole: 'planner',
+        createdByUserId: plannerAuth.user.userId,
+      });
+      const crewManifestRes = await fetch(`${baseUrl}/crew/${encodeURIComponent(hotelCrewPass.pass.passToken)}/manifest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: '4321' }),
+      });
+      assert.equal(crewManifestRes.status, 200);
+      const crewManifestJson = (await crewManifestRes.json()) as any;
+      assert.equal(crewManifestJson.allowCrewWatermarkedIdView, false);
+      assert.equal(JSON.stringify(crewManifestJson).includes('private-sensitive'), false, 'Crew manifest must never contain raw storage keys');
+
+      const blockedCrewIdView = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(hotelCrewPass.pass.passToken)}/members/${String(sharmaHh.members[0]._id)}/id-view`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '4321' }),
+        }
+      );
+      assert.equal(blockedCrewIdView.status, 403);
+      assert.equal(((await blockedCrewIdView.json()) as any).code, 'CREW_ID_VIEW_DISABLED');
+
+      // Enable Crew Watermarked View + save Helpdesk Contacts + hotelCheckInHour via Planner config
+      const cfgPatchResE23 = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/invite-config`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: `wed_planner_sid=${plannerAuth.token}` },
+          body: JSON.stringify({
+            allowCrewWatermarkedIdView: true,
+            privacyContactEmail: 'privacy@priyapravin.in',
+            rsvpConfig: { hotelCheckInHour: 14 },
+            helpdeskContacts: [
+              {
+                contactId: 'hd_med_1',
+                category: 'medical_wheelchair',
+                label: 'Doctor & Wheelchair Desk',
+                contactName: 'Dr. Meera',
+                phoneE164: '+919820800555',
+                deskLocation: 'Ground Lobby',
+              },
+              {
+                contactId: 'hd_hotel_1',
+                category: 'hotel_desk',
+                label: 'Hotel Check-In Desk',
+                contactName: 'Karan Lobby Captain',
+                phoneE164: '+919820800556',
+              },
+            ],
+          }),
+        }
+      );
+      assert.equal(cfgPatchResE23.status, 200);
+
+      // Now Crew online watermarked ID view returns 200 with no-store & watermark header
+      const allowedCrewIdView = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(hotelCrewPass.pass.passToken)}/members/${String(sharmaHh.members[0]._id)}/id-view`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '4321' }),
+        }
+      );
+      assert.equal(allowedCrewIdView.status, 200);
+      assert.ok((allowedCrewIdView.headers.get('cache-control') || '').includes('no-store'));
+      assert.ok(Boolean(allowedCrewIdView.headers.get('x-watermark-text')));
+
+      // Planner 1-Click Hotel Check-In Pack ZIP
+      const zipPackRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/exports/hotel-pack`,
+        { headers: { Cookie: `wed_planner_sid=${plannerAuth.token}` } }
+      );
+      assert.equal(zipPackRes.status, 200);
+      assert.ok((zipPackRes.headers.get('content-type') || '').includes('application/zip'));
+      const zipBytes = Buffer.from(await zipPackRes.arrayBuffer());
+      assert.equal(zipBytes[0], 0x50, 'Hotel Check-In Pack must be a valid PK ZIP archive');
+      assert.equal(zipBytes[1], 0x4b);
+
+      // 13l-3. Structured Helpdesk Directory visible to verified GUEST, hidden from MOMENTS_VIEWER
+      const rajeshHelpdeskRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, {
+        headers: { Cookie: rajeshCookie },
+      });
+      const rajeshHelpdeskJson = (await rajeshHelpdeskRes.json()) as any;
+      assert.equal(rajeshHelpdeskJson.wedding.helpdeskContacts.length, 2);
+
+      // Guest 1-tap DPDP Erasure (`DELETE /me/member-docs/:memberId`)
+      const eraseRes = await fetch(
+        `${baseUrl}/guest/portal/priyawedspravin/me/member-docs/${String(sharmaHh.members[0]._id)}`,
+        { method: 'DELETE', headers: { Cookie: rajeshCookie } }
+      );
+      assert.equal(eraseRes.status, 200);
+      const afterEraseMe = await (
+        await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, { headers: { Cookie: rajeshCookie } })
+      ).json();
+      assert.equal((afterEraseMe as any).unlockedDetails.members[0].hasIdDoc, false);
+
+      // 13l-4. Cascade Delay No-Double-Shift Fix
+      const nowMs = Date.now();
+      const cA = await Ceremony.create({
+        agencyId,
+        weddingId: realWedding._id,
+        title: 'Cascade Anchor Ritual',
+        phaseKey: 'mehendi',
+        sortOrder: 90,
+        startTime: new Date(nowMs + 20 * 3600 * 1000),
+        endTime: new Date(nowMs + 22 * 3600 * 1000),
+        venueName: 'Main Courtyard',
+        themeTokens: realWedding.baseThemeTokens,
+      });
+      const cBOrigStart = new Date(nowMs + 24 * 3600 * 1000);
+      const cB = await Ceremony.create({
+        agencyId,
+        weddingId: realWedding._id,
+        title: 'Cascade Downstream Ritual',
+        phaseKey: 'sangeet',
+        sortOrder: 91,
+        startTime: cBOrigStart,
+        endTime: new Date(nowMs + 26 * 3600 * 1000),
+        venueName: 'Grand Lawn',
+        themeTokens: realWedding.baseThemeTokens,
+      });
+      await applyPlannerCeremonyOverride({
+        agencyId,
+        weddingId: String(realWedding._id),
+        ceremonyId: String(cA._id),
+        action: 'delay',
+        delayMinutes: 30,
+        cascade: true,
+        actorUserId: plannerAuth.user.userId,
+        actorName: plannerAuth.user.name,
+      });
+      const cBAfter = await Ceremony.findById(cB._id).lean();
+      assert.ok(cBAfter);
+      assert.equal(
+        new Date(cBAfter!.startTime).getTime() - cBOrigStart.getTime(),
+        30 * 60 * 1000,
+        'Cascaded ceremony startTime must shift by +30m'
+      );
+      assert.equal(
+        cBAfter!.delayMinutes,
+        0,
+        'Cascaded ceremony delayMinutes must stay 0 (preventing 2x double-shift)'
+      );
+
+      console.log('✓ 13l. Entry 023 Single-Link Slot Claim, Auto-Tighten, DPDP Vault/ZIP/Erasure, Helpdesk & Cascade Fix verified');
+
+      // --- 13m. Entry 024 UX Redesign & Connected Workflows: Departure Legs, Guide FAQ, Host Guest Request Atomic Review, Couple Guestbook & Host Photo Moderation ---
+      console.log('13m. Verifying Entry 024 Departure Legs, Guide FAQ, Atomic Host Guest Requests, Blessings & Photo Moderation...');
+
+      // 13m-1. Host OTP Session Login
+      const hOtp = await requestWeddingOtp({
+        purpose: 'host_auth',
+        identifier: '+919820999888',
+        identifierType: 'phone',
+      });
+      const hostAuth = await verifyPlannerOrHostOtp({
+        role: 'host',
+        challengeId: hOtp.challengeId,
+        code: hOtp.devPreviewCode!,
+      });
+      const hostCookie = `wed_host_sid=${hostAuth.token}`;
+
+      // 13m-2. Persist weddingGuideItems, hotelCheckOutHour & hotelCheckoutNote via Planner invite-config
+      const cfgE24Res = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/invite-config`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `wed_planner_sid=${plannerAuth.token}`,
+          },
+          body: JSON.stringify({
+            rsvpConfig: {
+              hotelCheckInHour: 14,
+              hotelCheckOutHour: 11,
+              hotelCheckoutNote: 'Express bag drop open from 9:30 AM at Royal Desk.',
+            },
+            weddingGuideItems: [
+              {
+                itemId: 'g_weather',
+                category: 'weather',
+                title: 'December Breeze',
+                summary: 'Carry a light wrap for lakeside Sangeet evenings.',
+              },
+            ],
+          }),
+        }
+      );
+      assert.equal(cfgE24Res.status, 200);
+
+      // Public Invite Cover projects publicCeremonyCount & hasWeddingGuide without private locations
+      const pubCoverRes = await fetch(`${baseUrl}/priyawedspravin/public-invite`);
+      assert.equal(pubCoverRes.status, 200);
+      const pubCoverJson = (await pubCoverRes.json()) as any;
+      assert.ok(typeof pubCoverJson.publicCeremonyCount === 'number' && pubCoverJson.publicCeremonyCount >= 1);
+      assert.equal(pubCoverJson.hasWeddingGuide, true);
+
+      // 13m-3. Arrival + Departure travelLegs[] upsert & projection
+      const depTime = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+      const depRsvpRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/rsvp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({
+          mode: 'attending',
+          applyFirstTravelToAllMembers: true,
+          memberUpdates: [
+            {
+              memberId: String(sharmaHh.members[0]._id),
+              travelLegs: [
+                { direction: 'arrival', mode: 'flight', carrierCode: '6E-2045' },
+                { direction: 'departure', mode: 'flight', carrierCode: 'UK-812', arrivalTime: depTime },
+              ],
+            },
+          ],
+        }),
+      });
+      assert.equal(depRsvpRes.status, 200);
+      const afterDepMe = (await (
+        await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, { headers: { Cookie: rajeshCookie } })
+      ).json()) as any;
+      assert.equal(afterDepMe.wedding.rsvpConfig.hotelCheckOutHour, 11);
+      assert.equal(afterDepMe.wedding.weddingGuideItems.length, 1);
+      const savedDepLeg = afterDepMe.unlockedDetails.members[0].travelLegs.find(
+        (l: any) => l.direction === 'departure'
+      );
+      assert.equal(savedDepLeg?.carrierCode, 'UK-812');
+
+      // 13m-4. Host Co-Pilot Guest Intake (409 duplicate guard + concurrent atomic approval lock)
+      const dupHostReq = await fetch(
+        `${baseUrl}/host/weddings/${String(realWedding._id)}/guest-requests`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
+          body: JSON.stringify({
+            householdName: 'Dup Sharma Family',
+            primaryPhoneE164: sharmaHh.primaryPhoneE164,
+            side: 'bride',
+            estimatedSeats: 2,
+          }),
+        }
+      );
+      assert.equal(dupHostReq.status, 409, 'Host suggestion with existing household phone must 409');
+
+      const newHostReqRes = await fetch(
+        `${baseUrl}/host/weddings/${String(realWedding._id)}/guest-requests`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
+          body: JSON.stringify({
+            householdName: 'Mehta Uncle Parivar',
+            primaryPhoneE164: '+919820700999',
+            side: 'groom',
+            estimatedSeats: 3,
+            memberNames: ['Suresh Mehta', 'Kamla Mehta'],
+            notes: 'Groom paternal uncle',
+          }),
+        }
+      );
+      assert.equal(newHostReqRes.status, 201);
+      const newReqId = ((await newHostReqRes.json()) as any).guestRequest._id;
+
+      // Ensure pending suggestion does NOT pollute Households before Planner Approval
+      const beforeApproveCount = await Household.countDocuments({
+        weddingId: realWedding._id,
+        primaryPhoneE164: '+919820700999',
+      });
+      assert.equal(beforeApproveCount, 0);
+
+      // Fire 2 concurrent Planner Approvals -> strictly one 200 and one 409 (atomic guard)
+      const [rev1, rev2] = await Promise.all([
+        fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}/guest-requests/${newReqId}/review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: `wed_planner_sid=${plannerAuth.token}` },
+          body: JSON.stringify({ decision: 'approve', plannerNote: 'Welcome VIP Uncle' }),
+        }),
+        fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}/guest-requests/${newReqId}/review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: `wed_planner_sid=${plannerAuth.token}` },
+          body: JSON.stringify({ decision: 'approve', plannerNote: 'Duplicate click' }),
+        }),
+      ]);
+      const statuses = [rev1.status, rev2.status].sort();
+      assert.deepEqual(statuses, [200, 409], 'Concurrent HostGuestRequest approvals must lock atomically');
+      const approvedHhDocs = await Household.find({
+        weddingId: realWedding._id,
+        primaryPhoneE164: '+919820700999',
+      }).lean();
+      assert.equal(approvedHhDocs.length, 1);
+      assert.equal(approvedHhDocs[0].members[0].isPrimary, true);
+      assert.ok(approvedHhDocs[0].accessToken.length >= 12);
+
+      // 13m-5. Couple Guestbook Blessing & Instant Host Hide/Restore Moderation
+      const postBlessRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/blessings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({
+          authorName: 'Sharma Parivar',
+          relationshipTag: 'Jaipur',
+          message: 'May your marriage shine brighter every year!',
+        }),
+      });
+      assert.equal(postBlessRes.status, 201);
+      const blessingId = ((await postBlessRes.json()) as any).blessing.blessingId;
+
+      // Visible on Host dashboard & Guest /me right away
+      const hostDashE24 = (await (
+        await fetch(`${baseUrl}/host/weddings/${String(realWedding._id)}/dashboard`, {
+          headers: { Cookie: hostCookie },
+        })
+      ).json()) as any;
+      assert.ok(hostDashE24.blessingsFeed.some((b: any) => b.blessingId === blessingId));
+
+      // Host hides the blessing -> excluded from Guest /me
+      const hideBlessRes = await fetch(
+        `${baseUrl}/host/weddings/${String(realWedding._id)}/blessings/${blessingId}/moderation`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
+          body: JSON.stringify({ status: 'hidden' }),
+        }
+      );
+      assert.equal(hideBlessRes.status, 200);
+      const afterHideMe = (await (
+        await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, { headers: { Cookie: rajeshCookie } })
+      ).json()) as any;
+      assert.equal(
+        afterHideMe.unlockedDetails.blessingsFeed.some((b: any) => b.blessingId === blessingId),
+        false
+      );
+
+      // 13m-6. Host Guest Cam photo moderation (`PATCH /host/.../media/:postId/moderation`)
+      const MediaPostModel = getMediaPostModel();
+      const guestPost = await MediaPostModel.create({
+        agencyId,
+        weddingId: realWedding._id,
+        authorType: 'guest',
+        authorName: 'Meera Guest',
+        mediaType: 'photo',
+        mimeType: 'image/jpeg',
+        storageKey: 'test/guest-cam-sample.jpg',
+        moderationStatus: 'pending_review',
+      });
+      const modPhotoRes = await fetch(
+        `${baseUrl}/host/weddings/${String(realWedding._id)}/media/${String(guestPost._id)}/moderation`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
+          body: JSON.stringify({ moderationStatus: 'published' }),
+        }
+      );
+      assert.equal(modPhotoRes.status, 200);
+      const modPhotoDoc = await MediaPostModel.findById(guestPost._id).lean();
+      assert.equal(modPhotoDoc?.moderationStatus, 'published');
+      assert.ok((await getWeddingBlessingModel().countDocuments({ weddingId: realWedding._id })) >= 1);
+      assert.ok((await getHostGuestRequestModel().countDocuments({ weddingId: realWedding._id })) >= 1);
+
+      console.log('✓ 13m. Entry 024 Departure Legs, Guide FAQ, Atomic Host Guest Requests, Blessings & Photo Moderation verified');
+
+      // =========================================================================
+      // 13n. Entry 025 Security, Correctness, IST Demo Seeder & Operations Suite
+      // =========================================================================
+      console.log('13n. Testing Entry 025 IDOR/Moments Guards, Logout, Bulk Rooms, Groups, Departures, PIN Reset & Lead Partner...');
+      const plannerCookie = `wed_planner_sid=${plannerAuth.token}`;
+
+      // 13n-1. IST Demo Seeder verification (snapped :00/:30 IST ceremonies, no Room #200, seeded departure batches)
+      if (demoWedding) {
+        const demoCeremonies = await getCeremonyModel().find({ weddingId: demoWedding._id }).lean();
+        for (const dc of demoCeremonies) {
+          const istMins = new Date(new Date(dc.startTime).getTime() + 330 * 60 * 1000).getUTCMinutes();
+          assert.equal(istMins % 30, 0, `Demo ceremony "${dc.title}" must align to :00 or :30 IST (got :${istMins})`);
+        }
+        const badRoom200 = await getRoomModel().findOne({ weddingId: demoWedding._id, roomNumber: '200' }).lean();
+        assert.equal(badRoom200, null, 'Demo seeder must never generate Room #200');
+        const demoDepBatches = await getTravelBatchModel().countDocuments({
+          weddingId: demoWedding._id,
+          direction: 'departure',
+        });
+        assert.ok(demoDepBatches >= 2, 'Demo seeder must include departure shuttle batches');
+      }
+
+      // 13n-2. Host IDOR Guard on `/guest/portal/:slug/me/*` mutations (403 HOST_READ_ONLY_GUEST_PREVIEW)
+      const hostIdorOtpReq = await fetch(`${baseUrl}/priyawedspravin/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9820999888', identifierType: 'phone' }),
+      });
+      const hostIdorOtpJson = (await hostIdorOtpReq.json()) as any;
+      if (hostIdorOtpReq.status === 200 && hostIdorOtpJson.devPreviewCode) {
+        const hostSlugVerify = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            challengeId: hostIdorOtpJson.challengeId,
+            code: hostIdorOtpJson.devPreviewCode,
+          }),
+        });
+        const hostScopedCookie = (hostSlugVerify.headers.get('set-cookie') || '').split(';')[0];
+        if (hostScopedCookie) {
+          const hostIdorRes = await fetch(
+            `${baseUrl}/guest/portal/priyawedspravin/me/rsvp?householdId=${String(sharmaHh._id)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Cookie: hostScopedCookie },
+              body: JSON.stringify({ mode: 'declined' }),
+            }
+          );
+          assert.equal(hostIdorRes.status, 403, 'HOST session must be blocked (403) from mutating /me/rsvp');
+          const hostIdorJson = (await hostIdorRes.json()) as any;
+          assert.equal(hostIdorJson.code, 'HOST_READ_ONLY_GUEST_PREVIEW');
+        }
+      }
+
+      // 13n-3. Bulk Room Generation accepts `{ startNumber, count }` (previously created 0 rooms!) + Manual Room Assign
+      const bulkNumRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/rooms/bulk`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            blocks: [
+              {
+                hotelName: 'Entry025 Palace',
+                wing: 'bride',
+                floor: 4,
+                startNumber: 401,
+                count: 3,
+                roomType: 'deluxe',
+                capacity: 3,
+              },
+            ],
+          }),
+        }
+      );
+      assert.equal(bulkNumRes.status, 201);
+      const bulkNumJson = (await bulkNumRes.json()) as any;
+      assert.equal(bulkNumJson.createdCount, 3, 'Bulk room creation with startNumber + count must create 3 rooms');
+
+      const room401 = await getRoomModel().findOne({
+        weddingId: realWedding._id,
+        hotelName: 'Entry025 Palace',
+        roomNumber: '401',
+      });
+      assert.ok(room401, 'Room 401 must exist');
+      const assignRoomRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/rooms/${String(room401!._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ assignedHouseholdId: String(sharmaHh._id) }),
+        }
+      );
+      assert.equal(assignRoomRes.status, 200);
+      const assigned401 = await getRoomModel().findById(room401!._id).lean();
+      assert.equal(String(assigned401?.assignedHouseholdId), String(sharmaHh._id));
+
+      // 13n-4. `GET /groups` returns accurate computed `householdCount` & `memberPhoneCount`
+      const createGrpRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/groups`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            name: 'Entry025 Static Pair',
+            kind: 'static',
+            householdIds: [String(sharmaHh._id)],
+          }),
+        }
+      );
+      assert.equal(createGrpRes.status, 201);
+      const groupsRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/groups`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(groupsRes.status, 200);
+      const groupsJson = (await groupsRes.json()) as any;
+      const createdGrp = (groupsJson.groups || []).find((g: any) => g.name === 'Entry025 Static Pair');
+      assert.ok(createdGrp, 'Created group should appear in GET /groups');
+      assert.equal(createdGrp.householdCount, 1, 'Static 1-household group must report householdCount = 1');
+      assert.ok(createdGrp.memberPhoneCount >= 1, 'Group must report memberPhoneCount >= 1');
+
+      // 13n-5. Departure Auto-Clustering + Batch Status Update + Crew Pass PIN Reset
+      const depClusterRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/pickups/auto-cluster`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ direction: 'departure', windowMinutes: 45 }),
+        }
+      );
+      assert.equal(depClusterRes.status, 200);
+      const depClusterJson = (await depClusterRes.json()) as any;
+      assert.ok(depClusterJson.createdBatchesCount >= 1, 'Departure leg from Suite 13m must cluster into departure shuttle');
+      const depBatchId = String(depClusterJson.batches[0]._id);
+
+      const batchStatusRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/pickups/${depBatchId}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ status: 'en_route' }),
+        }
+      );
+      assert.equal(batchStatusRes.status, 200);
+      const updatedBatch = await getTravelBatchModel().findById(depBatchId).lean();
+      assert.equal(updatedBatch?.status, 'en_route');
+
+      const crewCreateRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/crew-passes`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ role: 'airport_desk', label: 'Entry025 Resettable Desk', pin: '1111' }),
+        }
+      );
+      assert.equal(crewCreateRes.status, 201);
+      const crewCreateJson = (await crewCreateRes.json()) as any;
+      const resetPinRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/crew-passes/${String(crewCreateJson.pass._id)}/reset-pin`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ pin: '8899' }),
+        }
+      );
+      assert.equal(resetPinRes.status, 200);
+      const resetPinJson = (await resetPinRes.json()) as any;
+      assert.equal(resetPinJson.plainPin, '8899');
+
+      // 13n-6. Lead Partner Persistence on PATCH /weddings/:weddingId + Master Archive Download
+      const patchWedRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            leadPartnerName: 'Meera Lead Partner',
+            leadPartnerPhone: '+919820777666',
+          }),
+        }
+      );
+      assert.equal(patchWedRes.status, 200);
+      const patchWedJson = (await patchWedRes.json()) as any;
+      assert.equal(patchWedJson.wedding.leadPartnerName, 'Meera Lead Partner');
+      assert.equal(patchWedJson.wedding.leadPartnerPhoneE164, '+919820777666');
+      assert.ok(patchWedJson.wedding.leadPartnerUserId, 'Lead Partner WeddingUser must be linked');
+      const partnerUserDoc = await getWeddingUserModel().findById(patchWedJson.wedding.leadPartnerUserId).lean();
+      assert.ok(
+        partnerUserDoc?.allowedWeddingIds?.some((id: any) => String(id) === String(realWedding._id)),
+        'Lead Partner WeddingUser must include weddingId in allowedWeddingIds'
+      );
+
+      const masterZipRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/download`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(masterZipRes.status, 200);
+      const masterZipJson = (await masterZipRes.json()) as any;
+      assert.equal(masterZipJson.status, 'ready');
+      assert.ok(masterZipJson.signedDownloadUrl, 'Master archive must return signed download URL');
+
+      // 13n-7. Per-Wedding Guest Session Logout revokes GuestSession & clears cookie
+      const logoutRes = await fetch(`${baseUrl}/priyawedspravin/session/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: rajeshCookie },
+        body: JSON.stringify({ clearPlanner: false }),
+      });
+      assert.equal(logoutRes.status, 200);
+      const setCookieAfterLogout = logoutRes.headers.get('set-cookie') || '';
+      assert.ok(
+        setCookieAfterLogout.includes(`wed_sid_${String(realWedding._id)}=;`),
+        'Logout must clear namespaced wed_sid_<weddingId> cookie'
+      );
+      const afterLogoutMeRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me`, {
+        headers: { Cookie: rajeshCookie },
+      });
+      assert.equal(afterLogoutMeRes.status, 401, 'Revoked guest cookie must immediately return 401');
+
+      console.log('✓ 13n. Entry 025 IST Demo Seeder, Host IDOR 403, Bulk Rooms, Group Counts, Departures, PIN Reset, Lead Partner & Logout verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES PASSED SUCCESSFULLY (150+ GUESTS, ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

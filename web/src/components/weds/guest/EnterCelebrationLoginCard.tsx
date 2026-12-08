@@ -10,21 +10,32 @@ import { useWeddingLocale } from '../WeddingLocaleProvider';
 interface EnterCelebrationLoginCardProps {
   slug: string;
   host: string;
+  accessToken?: string;
+  householdNameHint?: string;
   initialTab?: 'invited' | 'family_code' | 'moments';
   prefillIdentifier?: string;
   prefillCode?: string;
   allowMomentsViewerSharing?: boolean;
 }
 
+interface ClaimableMemberOption {
+  memberId: string;
+  fullName: string;
+  salutation?: string;
+  ageGroup?: string;
+}
+
 /**
  * End-of-Invitation Theme-Matched Login Card:
- * - Tab 1: Already Invited (Phone/Email -> 6-digit OTP -> RBAC redirect)
+ * - Tab 1: Already Invited / Shared Family Link (Phone/Email -> 6-digit OTP -> auto-link or 1-tap name claim)
  * - Tab 2: Join Family with Invite Code (`familyInviteCode` + Full Name + Phone/Email -> OTP -> `/timetable`)
  * - Tab 3 (Optional, Planner-enabled): Watch Moments (`momentsViewerCode` -> OTP -> read-only `/moments`)
  */
 export function EnterCelebrationLoginCard({
   slug,
   host,
+  accessToken,
+  householdNameHint,
   initialTab = 'invited',
   prefillIdentifier = '',
   prefillCode = '',
@@ -47,6 +58,11 @@ export function EnterCelebrationLoginCard({
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState('');
   const [devPreviewCode, setDevPreviewCode] = useState<string | null>(null);
+  const [needsMemberNameForLink, setNeedsMemberNameForLink] = useState(false);
+  const [claimToken, setClaimToken] = useState<string | null>(null);
+  const [claimHouseholdName, setClaimHouseholdName] = useState<string>('');
+  const [claimableMembers, setClaimableMembers] = useState<ClaimableMemberOption[]>([]);
+  const [canSwitchToMoments, setCanSwitchToMoments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,13 +102,19 @@ export function EnterCelebrationLoginCard({
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setCanSwitchToMoments(false);
     setBusy(true);
     try {
       const payload: Record<string, string> = {
         identifier: identifier.trim(),
         identifierType,
       };
-      if (tab === 'family_code') {
+      if (tab === 'invited' && accessToken) {
+        payload.accessToken = accessToken;
+        if (memberName.trim().length >= 2) {
+          payload.memberName = memberName.trim();
+        }
+      } else if (tab === 'family_code') {
         payload.familyInviteCode = familyInviteCode.trim().toUpperCase();
         payload.memberName = memberName.trim();
       } else if (tab === 'moments') {
@@ -111,14 +133,36 @@ export function EnterCelebrationLoginCard({
       setChallengeId(res.challengeId);
       setDevPreviewCode(res.devPreviewCode || null);
     } catch (err: any) {
-      if (err instanceof WeddingApiError && err.code === 'UNLISTED_CONTACT') {
-        setError('This number/email is not listed yet. Ask your family for their Family Invite Code and use the "Join with Family Code" tab.');
+      if (err instanceof WeddingApiError && err.code === 'MEMBER_NAME_REQUIRED' && tab === 'invited' && accessToken) {
+        setNeedsMemberNameForLink(true);
+        setError('Please enter your full name so we can add you to your family invitation.');
+      } else if (err instanceof WeddingApiError && err.code === 'UNLISTED_CONTACT') {
+        setError('This number/email is not listed yet. Ask your family to forward their invitation link or share their Family Invite Code.');
       } else {
+        if (allowMomentsViewerSharing && err instanceof WeddingApiError && (err.code === 'FAMILY_MEMBER_CAP_REACHED' || err.code === 'HOUSEHOLD_DECLINED')) {
+          setCanSwitchToMoments(true);
+        }
         setError(err?.message || 'Could not send OTP. Please check your contact details.');
       }
     } finally {
       setBusy(false);
     }
+  };
+
+  const navigateAfterRole = (role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER') => {
+    const subTarget =
+      role === 'PLANNER'
+        ? 'planner-live'
+        : role === 'HOST'
+        ? 'host'
+        : role === 'CREW'
+        ? 'crew'
+        : role === 'MOMENTS_VIEWER'
+        ? 'moments'
+        : 'timetable';
+
+    router.push(buildWeddingHref(host, slug, subTarget));
+    router.refresh();
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -129,8 +173,12 @@ export function EnterCelebrationLoginCard({
     try {
       const res = await weddingApiFetch<{
         verified: boolean;
-        role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER';
-        defaultRoute: string;
+        requiresSlotClaim?: boolean;
+        claimToken?: string;
+        householdName?: string;
+        claimableMembers?: ClaimableMemberOption[];
+        role?: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER';
+        defaultRoute?: string;
       }>(`/${encodeURIComponent(slug)}/auth/otp/verify`, {
         method: 'POST',
         body: JSON.stringify({
@@ -139,21 +187,39 @@ export function EnterCelebrationLoginCard({
         }),
       });
 
-      const subTarget =
-        res.role === 'PLANNER'
-          ? 'planner-live'
-          : res.role === 'HOST'
-          ? 'host'
-          : res.role === 'CREW'
-          ? 'crew'
-          : res.role === 'MOMENTS_VIEWER'
-          ? 'moments'
-          : 'timetable';
+      if (res.requiresSlotClaim && res.claimToken && Array.isArray(res.claimableMembers)) {
+        setClaimToken(res.claimToken);
+        setClaimHouseholdName(res.householdName || householdNameHint || 'Your Family');
+        setClaimableMembers(res.claimableMembers);
+        return;
+      }
 
-      router.push(buildWeddingHref(host, slug, subTarget));
-      router.refresh();
+      navigateAfterRole(res.role || 'GUEST');
     } catch (err: any) {
+      if (allowMomentsViewerSharing && err instanceof WeddingApiError && err.code === 'MEMBER_DECLINED') {
+        setCanSwitchToMoments(true);
+      }
       setError(err?.message || 'Invalid verification code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClaimSlot = async (memberId: string) => {
+    if (!claimToken) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await weddingApiFetch<{
+        verified: boolean;
+        role: 'PLANNER' | 'HOST' | 'CREW' | 'GUEST' | 'MOMENTS_VIEWER';
+      }>(`/${encodeURIComponent(slug)}/auth/claim-slot`, {
+        method: 'POST',
+        body: JSON.stringify({ claimToken, memberId }),
+      });
+      navigateAfterRole(res.role || 'GUEST');
+    } catch (err: any) {
+      setError(err?.message || 'Could not link your name. Please pick another slot or try again.');
     } finally {
       setBusy(false);
     }
@@ -234,8 +300,74 @@ export function EnterCelebrationLoginCard({
         )}
       </div>
 
-      {!challengeId ? (
+      {claimToken && claimableMembers.length > 0 ? (
+        <div className="space-y-4">
+          <div className="space-y-1 text-center">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-primary)]">
+              {claimHouseholdName}
+            </p>
+            <h3 className="text-lg font-semibold text-[color:var(--wed-ink)]">
+              Tap your name to link this phone
+            </h3>
+            <p className="text-xs text-[color:var(--wed-muted-ink)]">
+              Select your name on your family&apos;s invitation so your phone stays signed in through the celebration.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5">
+            {claimableMembers.map((m) => (
+              <button
+                key={m.memberId}
+                type="button"
+                disabled={busy}
+                onClick={() => handleClaimSlot(m.memberId)}
+                className="w-full min-h-[52px] px-4 py-3 rounded-2xl border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] hover:border-[color:var(--wed-primary)] text-left flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
+              >
+                <div className="min-w-0">
+                  <p className="text-base font-semibold text-[color:var(--wed-ink)] whitespace-normal break-words">
+                    {m.fullName}
+                  </p>
+                  {m.ageGroup && (
+                    <p className="text-xs text-[color:var(--wed-muted-ink)] capitalize">
+                      {m.ageGroup}
+                    </p>
+                  )}
+                </div>
+                <ArrowRight className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+              </button>
+            ))}
+          </div>
+
+          {error && (
+            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+              {error}
+            </p>
+          )}
+        </div>
+      ) : !challengeId ? (
         <form onSubmit={handleRequestOtp} className="space-y-4">
+          {tab === 'invited' && accessToken && (
+            <div className="rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs text-[color:var(--wed-muted-ink)] leading-snug">
+              Opening {householdNameHint ? `${householdNameHint}’s` : 'your family’s'} invitation — enter your own phone number to verify with OTP (no code needed).
+            </div>
+          )}
+
+          {tab === 'invited' && accessToken && needsMemberNameForLink && (
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+                {t('label_full_name')}
+              </span>
+              <input
+                type="text"
+                required
+                value={memberName}
+                onChange={(e) => setMemberName(e.target.value)}
+                placeholder="Your full name"
+                className="w-full min-h-[46px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+              />
+            </label>
+          )}
+
           {tab === 'family_code' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1.5">
@@ -250,7 +382,7 @@ export function EnterCelebrationLoginCard({
                     value={familyInviteCode}
                     onChange={(e) => setFamilyInviteCode(e.target.value.toUpperCase())}
                     placeholder="e.g. VERMA-482"
-                    className="w-full min-h-[44px] pl-10 pr-3 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-sm font-semibold uppercase tracking-wider text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+                    className="w-full min-h-[46px] pl-10 pr-3 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base font-semibold uppercase tracking-wider text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
                   />
                 </div>
               </label>
@@ -264,7 +396,7 @@ export function EnterCelebrationLoginCard({
                   value={memberName}
                   onChange={(e) => setMemberName(e.target.value)}
                   placeholder="Rohan Verma"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-sm text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
                 />
               </label>
             </div>
@@ -285,7 +417,7 @@ export function EnterCelebrationLoginCard({
                       value={momentsViewerCode}
                       onChange={(e) => setMomentsViewerCode(e.target.value.toUpperCase())}
                       placeholder="e.g. BTS-VERMA-482"
-                      className="w-full min-h-[44px] pl-10 pr-3 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-sm font-semibold uppercase tracking-wider text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+                      className="w-full min-h-[46px] pl-10 pr-3 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base font-semibold uppercase tracking-wider text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
                     />
                   </div>
                 </label>
@@ -298,7 +430,7 @@ export function EnterCelebrationLoginCard({
                     value={memberName}
                     onChange={(e) => setMemberName(e.target.value)}
                     placeholder="Well-wisher name"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-sm text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+                    className="w-full min-h-[46px] px-3.5 rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
                   />
                 </label>
               </div>
@@ -351,9 +483,24 @@ export function EnterCelebrationLoginCard({
           </label>
 
           {error && (
-            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
-              {error}
-            </p>
+            <div className="space-y-2">
+              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+                {error}
+              </p>
+              {canSwitchToMoments && allowMomentsViewerSharing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('moments');
+                    setError(null);
+                    setCanSwitchToMoments(false);
+                  }}
+                  className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-primary)]/40 text-xs sm:text-sm font-semibold text-[color:var(--wed-primary)] cursor-pointer"
+                >
+                  Switch to Watch Moments Pass
+                </button>
+              )}
+            </div>
           )}
 
           <button
@@ -390,9 +537,24 @@ export function EnterCelebrationLoginCard({
           </label>
 
           {error && (
-            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
-              {error}
-            </p>
+            <div className="space-y-2">
+              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+                {error}
+              </p>
+              {canSwitchToMoments && allowMomentsViewerSharing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('moments');
+                    setError(null);
+                    setCanSwitchToMoments(false);
+                  }}
+                  className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-primary)]/40 text-xs sm:text-sm font-semibold text-[color:var(--wed-primary)] cursor-pointer"
+                >
+                  Switch to Watch Moments Pass
+                </button>
+              )}
+            </div>
           )}
 
           <div className="flex flex-col sm:flex-row gap-2.5">

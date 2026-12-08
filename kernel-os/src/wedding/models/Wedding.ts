@@ -87,6 +87,38 @@ export interface IWeddingRsvpConfig {
   gate3TravelFilterEnabled?: boolean;
   transitBufferMinutes?: number;
   minAttendanceWindowMinutes?: number;
+  hotelCheckInHour?: number; // Default: 14 (2:00 PM venue local time)
+  hotelCheckInMinute?: number; // Default: 0 (0 or 30)
+  hotelCheckOutHour?: number; // Default: 11 (11:00 AM venue local time)
+  hotelCheckOutMinute?: number; // Default: 0 (0 or 30)
+  hotelCheckoutNote?: string;
+}
+
+export type WeddingGuideCategory = 'arrival' | 'weather' | 'attire' | 'venue' | 'faq';
+
+export interface IWeddingGuideItem {
+  itemId: string;
+  category: WeddingGuideCategory;
+  title: string;
+  summary: string;
+  linkUrl?: string;
+}
+
+export type HelpdeskContactCategory =
+  | 'medical_wheelchair'
+  | 'hotel_desk'
+  | 'transport'
+  | 'planner_desk'
+  | 'emergency';
+
+export interface IHelpdeskContact {
+  contactId: string;
+  category: HelpdeskContactCategory;
+  label: string;
+  contactName: string;
+  phoneE164: string;
+  deskLocation?: string;
+  notes?: string;
 }
 
 export interface IToneCopyLocaleBlock {
@@ -114,6 +146,15 @@ export interface IWedding extends Document {
   venueSetting: WeddingVenueSetting;
   sacredCrest?: string;
   hospitalityDeskPhoneE164?: string;
+  venueTimezone?: string;
+  helpdeskContacts?: IHelpdeskContact[];
+  weddingGuideItems?: IWeddingGuideItem[];
+  allowCrewWatermarkedIdView?: boolean;
+  privacyContactEmail?: string;
+  privacyContactPhoneE164?: string;
+  leadPartnerName?: string;
+  leadPartnerPhoneE164?: string;
+  leadPartnerUserId?: Types.ObjectId | null;
   isDemo: boolean;
   isPublished: boolean;
   status: WeddingStatus;
@@ -255,6 +296,49 @@ const WeddingSchema = new Schema<IWedding>(
     },
     sacredCrest: { type: String, trim: true, default: '' },
     hospitalityDeskPhoneE164: { type: String },
+    venueTimezone: { type: String, trim: true, default: 'Asia/Kolkata' },
+    helpdeskContacts: {
+      type: [
+        {
+          _id: false,
+          contactId: { type: String, required: true, trim: true },
+          category: {
+            type: String,
+            enum: ['medical_wheelchair', 'hotel_desk', 'transport', 'planner_desk', 'emergency'],
+            required: true,
+          },
+          label: { type: String, required: true, trim: true },
+          contactName: { type: String, required: true, trim: true },
+          phoneE164: { type: String, required: true, trim: true },
+          deskLocation: { type: String, trim: true },
+          notes: { type: String, trim: true },
+        },
+      ],
+      default: [],
+    },
+    weddingGuideItems: {
+      type: [
+        {
+          _id: false,
+          itemId: { type: String, required: true, trim: true },
+          category: {
+            type: String,
+            enum: ['arrival', 'weather', 'attire', 'venue', 'faq'],
+            default: 'faq',
+          },
+          title: { type: String, required: true, trim: true },
+          summary: { type: String, required: true, trim: true },
+          linkUrl: { type: String, trim: true },
+        },
+      ],
+      default: [],
+    },
+    allowCrewWatermarkedIdView: { type: Boolean, default: false },
+    privacyContactEmail: { type: String, trim: true, lowercase: true },
+    privacyContactPhoneE164: { type: String, trim: true },
+    leadPartnerName: { type: String, trim: true },
+    leadPartnerPhoneE164: { type: String, trim: true },
+    leadPartnerUserId: { type: Schema.Types.ObjectId, default: null },
     isDemo: { type: Boolean, default: false, index: true },
     isPublished: { type: Boolean, default: false },
     status: {

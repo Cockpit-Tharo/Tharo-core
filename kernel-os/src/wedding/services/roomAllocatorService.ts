@@ -6,16 +6,19 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 export interface BulkRoomBlockSpec {
   hotelName: string;
   wing: 'bride' | 'groom' | 'shared' | 'vip';
-  floor: number;
-  startRoom: number;
-  endRoom: number;
+  floor?: number;
+  startRoom?: number;
+  endRoom?: number;
+  startNumber?: number;
+  count?: number;
   roomType: 'standard' | 'deluxe' | 'suite';
-  capacity: number;
+  capacity?: number;
   isAccessible?: boolean;
 }
 
 /**
  * Generates or imports bulk room inventory in seconds (e.g., 201–230 Deluxe [Bride Wing]).
+ * Accepts either `{ startRoom, endRoom }` or `{ startNumber, count }`.
  */
 export async function bulkGenerateHotelRooms(input: {
   agencyId: string;
@@ -26,7 +29,24 @@ export async function bulkGenerateHotelRooms(input: {
   let createdCount = 0;
 
   for (const blk of input.blocks) {
-    for (let num = blk.startRoom; num <= blk.endRoom; num++) {
+    const rawStart = Number(blk.startRoom ?? blk.startNumber);
+    const rawEnd =
+      blk.endRoom !== undefined && blk.endRoom !== null
+        ? Number(blk.endRoom)
+        : blk.count !== undefined && blk.count !== null
+        ? rawStart + Math.max(1, Math.min(250, Number(blk.count))) - 1
+        : rawStart;
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawEnd < rawStart) {
+      continue;
+    }
+    const cappedEnd = Math.min(rawEnd, rawStart + 249);
+    const floorVal =
+      blk.floor !== undefined && Number.isFinite(Number(blk.floor))
+        ? Number(blk.floor)
+        : Math.max(1, Math.floor(rawStart / 100));
+    const capacityVal = Math.max(1, Math.min(10, Number(blk.capacity || (blk.roomType === 'suite' ? 4 : 2))));
+
+    for (let num = rawStart; num <= cappedEnd; num++) {
       const res = await Room.updateOne(
         { weddingId: input.weddingId, hotelName: blk.hotelName, roomNumber: String(num) },
         {
@@ -34,12 +54,12 @@ export async function bulkGenerateHotelRooms(input: {
             agencyId: input.agencyId,
             weddingId: input.weddingId,
             hotelName: blk.hotelName,
-            wing: blk.wing,
-            floor: blk.floor,
+            wing: blk.wing || 'shared',
+            floor: floorVal,
             roomNumber: String(num),
-            roomType: blk.roomType,
-            capacity: blk.capacity,
-            isAccessible: Boolean(blk.isAccessible ?? blk.floor <= 1),
+            roomType: blk.roomType || 'deluxe',
+            capacity: capacityVal,
+            isAccessible: Boolean(blk.isAccessible ?? floorVal <= 1),
             visibility: 'available',
             version: 1,
           },
@@ -48,6 +68,17 @@ export async function bulkGenerateHotelRooms(input: {
       );
       if (res.upsertedCount > 0) createdCount += 1;
     }
+  }
+
+  if (createdCount > 0) {
+    await emitWeddingDomainEvent({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      eventName: 'room.updated',
+      audience: 'host',
+      data: { createdCount },
+      dispatchOutboundWebhooks: false,
+    });
   }
 
   return { createdCount };
@@ -160,9 +191,94 @@ export async function autoSuggestRoomAllotment(input: {
 
   return {
     assignedHouseholds: assignments.length,
+    assignedCount: assignments.length,
     remainingAvailableRooms: pool.length,
     assignments,
   };
+}
+
+/**
+ * Manual Room Assignment / Unassignment for Planner Operations (`PATCH /rooms/:roomId`).
+ */
+export async function assignOrUnassignRoom(input: {
+  agencyId: string;
+  weddingId: string;
+  roomId: string;
+  assignedHouseholdId: string | null;
+  visibility?: 'available' | 'draft_assigned' | 'published';
+  actorName: string;
+}) {
+  const Room = getRoomModel();
+  const Household = getHouseholdModel();
+
+  const room = await Room.findOne({
+    _id: input.roomId,
+    weddingId: input.weddingId,
+    agencyId: input.agencyId,
+  });
+  if (!room) {
+    const err: any = new Error('Room not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const prevHouseholdId = room.assignedHouseholdId ? String(room.assignedHouseholdId) : null;
+  const nextHouseholdId = input.assignedHouseholdId ? String(input.assignedHouseholdId).trim() : null;
+
+  if (nextHouseholdId) {
+    const targetHh = await Household.findOne({ _id: nextHouseholdId, weddingId: input.weddingId }).select('_id').lean();
+    if (!targetHh) {
+      const err: any = new Error('Selected household not found.');
+      err.status = 404;
+      throw err;
+    }
+    room.assignedHouseholdId = new Types.ObjectId(nextHouseholdId);
+    room.visibility = input.visibility && input.visibility !== 'available'
+      ? input.visibility
+      : room.visibility === 'published'
+      ? 'published'
+      : 'draft_assigned';
+  } else {
+    room.assignedHouseholdId = null;
+    room.visibility = 'available';
+  }
+  room.version += 1;
+  await room.save();
+
+  if (prevHouseholdId && prevHouseholdId !== nextHouseholdId) {
+    const prevRooms = await Room.find({ weddingId: input.weddingId, assignedHouseholdId: prevHouseholdId }).select('_id').lean();
+    await Household.updateOne({ _id: prevHouseholdId }, { $set: { roomIds: prevRooms.map((r) => r._id) } });
+  }
+  if (nextHouseholdId) {
+    const nextRooms = await Room.find({ weddingId: input.weddingId, assignedHouseholdId: nextHouseholdId }).select('_id').lean();
+    await Household.updateOne({ _id: nextHouseholdId }, { $set: { roomIds: nextRooms.map((r) => r._id) } });
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'room.updated',
+    audience: 'all',
+    householdId: nextHouseholdId || prevHouseholdId || undefined,
+    data: {
+      roomId: String(room._id),
+      roomNumber: room.roomNumber,
+      assignedHouseholdId: nextHouseholdId,
+      visibility: room.visibility,
+    },
+    activity: {
+      actorRole: 'planner',
+      actorName: input.actorName,
+      summary: nextHouseholdId
+        ? `Assigned Room ${room.roomNumber} (${room.visibility})`
+        : `Cleared assignment on Room ${room.roomNumber}`,
+      entityType: 'room',
+      entityId: String(room._id),
+      hostVisible: true,
+    },
+  });
+
+  return { room };
 }
 
 /**

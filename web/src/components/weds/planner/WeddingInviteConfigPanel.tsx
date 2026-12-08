@@ -2,10 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Camera,
   Check,
+  Clock,
+  HeartPulse,
   Plus,
   Save,
+  ShieldCheck,
   Sparkles,
   Tag,
   Trash2,
@@ -29,6 +33,22 @@ export function WeddingInviteConfigPanel({
   const [presets, setPresets] = useState<any[]>([]);
   const [tiers, setTiers] = useState<any[]>(() => wedding?.inviteTiers || []);
   const [rsvpConfig, setRsvpConfig] = useState<any>(() => wedding?.rsvpConfig || {});
+  const [helpdeskContacts, setHelpdeskContacts] = useState<any[]>(() => wedding?.helpdeskContacts || []);
+  const [allowCrewWatermarkedIdView, setAllowCrewWatermarkedIdView] = useState<boolean>(
+    () => Boolean(wedding?.allowCrewWatermarkedIdView)
+  );
+  const [privacyContactEmail, setPrivacyContactEmail] = useState<string>(
+    () => wedding?.privacyContactEmail || ''
+  );
+  const [privacyContactPhoneE164, setPrivacyContactPhoneE164] = useState<string>(
+    () => wedding?.privacyContactPhoneE164 || ''
+  );
+  const [venueTimezone, setVenueTimezone] = useState<string>(
+    () => wedding?.venueTimezone || 'Asia/Kolkata'
+  );
+  const [weddingGuideItems, setWeddingGuideItems] = useState<any[]>(
+    () => wedding?.weddingGuideItems || []
+  );
   const [newDietLabel, setNewDietLabel] = useState('');
   const [newDietEarly, setNewDietEarly] = useState(false);
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
@@ -39,7 +59,13 @@ export function WeddingInviteConfigPanel({
   useEffect(() => {
     setTiers(wedding?.inviteTiers || []);
     setRsvpConfig(wedding?.rsvpConfig || {});
-  }, [wedding?._id]);
+    setHelpdeskContacts(wedding?.helpdeskContacts || []);
+    setAllowCrewWatermarkedIdView(Boolean(wedding?.allowCrewWatermarkedIdView));
+    setPrivacyContactEmail(wedding?.privacyContactEmail || '');
+    setPrivacyContactPhoneE164(wedding?.privacyContactPhoneE164 || '');
+    setVenueTimezone(wedding?.venueTimezone || 'Asia/Kolkata');
+    setWeddingGuideItems(wedding?.weddingGuideItems || []);
+  }, [wedding?._id, wedding?.updatedAt]);
 
   useEffect(() => {
     weddingApiFetch('/planner/rsvp-suggestions')
@@ -184,9 +210,15 @@ export function WeddingInviteConfigPanel({
         body: JSON.stringify({
           inviteTiers: tiers,
           rsvpConfig,
+          helpdeskContacts,
+          allowCrewWatermarkedIdView,
+          privacyContactEmail: privacyContactEmail.trim(),
+          privacyContactPhoneE164: privacyContactPhoneE164.trim(),
+          venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
+          weddingGuideItems,
         }),
       });
-      setNotice('Saved Invite Tiers, Meal Options, Question Pages & Moments Sharing settings live!');
+      setNotice('Saved Invite Tiers, Wedding Guide, Hospitality Helpdesk & DPDP Privacy live!');
       await onSaved();
     } catch (err: any) {
       setNotice(err?.message || 'Unable to save wedding invite configuration');
@@ -404,6 +436,17 @@ export function WeddingInviteConfigPanel({
                   <span className="text-[10px] font-semibold uppercase text-slate-400 shrink-0">
                     {q.type}
                   </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove question ${q.label}`}
+                    onClick={() => {
+                      const next = questionsList.filter((_, i) => i !== idx);
+                      setRsvpConfig({ ...rsvpConfig, questions: next });
+                    }}
+                    className="w-6 h-6 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               ))}
             </div>
@@ -436,10 +479,10 @@ export function WeddingInviteConfigPanel({
             <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
               <div>
                 <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Automated Prep Reminders &amp; Gate 3 Travel Filter
+                  Automated Pre-Ceremony Reminders &amp; Travel Timing Filter
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Zero-hardcoding controls for T-minus WhatsApp reminders &amp; arrival-aware suppression
+                  Configure pre-ceremony WhatsApp reminder timing and smart arrival-aware filtering
                 </p>
               </div>
               <label className="flex items-center justify-between gap-2 text-xs text-slate-800 dark:text-zinc-200 cursor-pointer">
@@ -581,6 +624,394 @@ export function WeddingInviteConfigPanel({
                   </label>
                 </div>
               )}
+            </div>
+          </section>
+
+          {/* Hotel Check-In Threshold, Venue Timezone & DPDP Crew Privacy */}
+          <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <div className="space-y-0.5">
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                Check-In Policy, DPDP Vault &amp; Crew ID Access
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Configure Early Arrival hour detection, privacy contact footer, and optional online Crew ID verification
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  Standard Hotel Check-In Time
+                </span>
+                <SalonSelect
+                  aria-label="Standard Hotel Check-In Time"
+                  value={`${rsvpConfig?.hotelCheckInHour ?? 14}:${String(rsvpConfig?.hotelCheckInMinute ?? 0).padStart(2, '0')}`}
+                  onChange={(e) => {
+                    const [h, m] = e.target.value.split(':').map(Number);
+                    setRsvpConfig({
+                      ...rsvpConfig,
+                      hotelCheckInHour: Number.isFinite(h) ? h : 14,
+                      hotelCheckInMinute: Number.isFinite(m) ? m : 0,
+                    });
+                  }}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                >
+                  {Array.from({ length: 48 }, (_, i) => {
+                    const h = Math.floor(i / 2);
+                    const m = (i % 2) * 30;
+                    const val = `${h}:${String(m).padStart(2, '0')}`;
+                    const h12 = h % 12 === 0 ? 12 : h % 12;
+                    const ampm = h < 12 ? 'AM' : 'PM';
+                    return (
+                      <option key={val} value={val}>
+                        {h12}:{String(m).padStart(2, '0')} {ampm}
+                      </option>
+                    );
+                  })}
+                </SalonSelect>
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  Standard Hotel Check-Out Time
+                </span>
+                <SalonSelect
+                  aria-label="Standard Hotel Check-Out Time"
+                  value={`${rsvpConfig?.hotelCheckOutHour ?? 11}:${String(rsvpConfig?.hotelCheckOutMinute ?? 0).padStart(2, '0')}`}
+                  onChange={(e) => {
+                    const [h, m] = e.target.value.split(':').map(Number);
+                    setRsvpConfig({
+                      ...rsvpConfig,
+                      hotelCheckOutHour: Number.isFinite(h) ? h : 11,
+                      hotelCheckOutMinute: Number.isFinite(m) ? m : 0,
+                    });
+                  }}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                >
+                  {Array.from({ length: 48 }, (_, i) => {
+                    const h = Math.floor(i / 2);
+                    const m = (i % 2) * 30;
+                    const val = `${h}:${String(m).padStart(2, '0')}`;
+                    const h12 = h % 12 === 0 ? 12 : h % 12;
+                    const ampm = h < 12 ? 'AM' : 'PM';
+                    return (
+                      <option key={val} value={val}>
+                        {h12}:{String(m).padStart(2, '0')} {ampm}
+                      </option>
+                    );
+                  })}
+                </SalonSelect>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Hotel Check-Out Note (Guest My Stay)
+                </span>
+                <input
+                  type="text"
+                  value={rsvpConfig?.hotelCheckoutNote ?? ''}
+                  onChange={(e) =>
+                    setRsvpConfig({
+                      ...rsvpConfig,
+                      hotelCheckoutNote: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Express bag drop at lobby from 9:30 AM"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Venue Timezone
+                </span>
+                <SalonSelect
+                  value={venueTimezone}
+                  onChange={(e) => setVenueTimezone(e.target.value)}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="Asia/Kolkata">India Standard Time (Asia/Kolkata)</option>
+                  <option value="Asia/Dubai">UAE / Dubai (Asia/Dubai)</option>
+                  <option value="Asia/Bangkok">Thailand (Asia/Bangkok)</option>
+                  <option value="Asia/Makassar">Bali (Asia/Makassar)</option>
+                  <option value="Europe/Rome">Italy (Europe/Rome)</option>
+                </SalonSelect>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
+                  DPDP Privacy Email (Guest Footer)
+                </span>
+                <input
+                  type="email"
+                  value={privacyContactEmail}
+                  onChange={(e) => setPrivacyContactEmail(e.target.value)}
+                  placeholder="privacy@agency.com"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
+                  DPDP Privacy Phone (+91)
+                </span>
+                <input
+                  type="tel"
+                  value={privacyContactPhoneE164}
+                  onChange={(e) => setPrivacyContactPhoneE164(e.target.value)}
+                  placeholder="+919820111222"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+                />
+              </label>
+            </div>
+
+            <label className="salon-tahoe-inset-well rounded-xl p-3 flex items-start justify-between gap-3 cursor-pointer">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Allow Hotel Desk Crew Online Watermarked ID View
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                  Off by default (DPDP safest). When off, 72h Hotel Desk crew see ID Uploaded / Missing badges only and never download guest IDs.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowCrewWatermarkedIdView}
+                onChange={(e) => setAllowCrewWatermarkedIdView(e.target.checked)}
+                className="mt-0.5 w-4 h-4 shrink-0 accent-teal-700"
+              />
+            </label>
+          </section>
+
+          {/* Structured Hospitality & Assistance Desk Directory (V2 Pipo AI Ready) */}
+          <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <HeartPulse className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  Hospitality &amp; Assistance Desk Directory ({helpdeskContacts.length})
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Shown to verified attending guests on My Stay (hidden from Moments Viewers &amp; public cover)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setHelpdeskContacts((prev) => [
+                    ...prev,
+                    {
+                      contactId: `hd_${Date.now()}`,
+                      category: 'hotel_desk',
+                      label: 'Hospitality & Check-In Desk',
+                      contactName: '',
+                      phoneE164: '+91',
+                      deskLocation: '',
+                      notes: '',
+                    },
+                  ])
+                }
+                className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                Add Contact
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {helpdeskContacts.map((c, idx) => (
+                <div
+                  key={c.contactId || idx}
+                  className="salon-tahoe-inset-well rounded-xl p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <SalonSelect
+                      value={c.category || 'hotel_desk'}
+                      onChange={(e) => {
+                        const next = [...helpdeskContacts];
+                        next[idx] = { ...c, category: e.target.value };
+                        setHelpdeskContacts(next);
+                      }}
+                      className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs font-semibold"
+                    >
+                      <option value="hotel_desk">Hotel Check-In Desk</option>
+                      <option value="transport">Transport &amp; Pickups</option>
+                      <option value="medical_wheelchair">Medical &amp; Wheelchair</option>
+                      <option value="planner_desk">Planner Concierge</option>
+                      <option value="emergency">Emergency Support</option>
+                    </SalonSelect>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHelpdeskContacts(helpdeskContacts.filter((_, i) => i !== idx))
+                      }
+                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={c.label || ''}
+                      onChange={(e) => {
+                        const next = [...helpdeskContacts];
+                        next[idx] = { ...c, label: e.target.value };
+                        setHelpdeskContacts(next);
+                      }}
+                      placeholder="Desk Label (e.g. Doctor On-Call)"
+                      className="h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={c.contactName || ''}
+                      onChange={(e) => {
+                        const next = [...helpdeskContacts];
+                        next[idx] = { ...c, contactName: e.target.value };
+                        setHelpdeskContacts(next);
+                      }}
+                      placeholder="Person Name"
+                      className="h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    />
+                    <input
+                      type="tel"
+                      value={c.phoneE164 || ''}
+                      onChange={(e) => {
+                        const next = [...helpdeskContacts];
+                        next[idx] = { ...c, phoneE164: e.target.value };
+                        setHelpdeskContacts(next);
+                      }}
+                      placeholder="+919820110001"
+                      className="h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                    />
+                    <input
+                      type="text"
+                      value={c.deskLocation || ''}
+                      onChange={(e) => {
+                        const next = [...helpdeskContacts];
+                        next[idx] = { ...c, deskLocation: e.target.value };
+                        setHelpdeskContacts(next);
+                      }}
+                      placeholder="Location (e.g. Main Lobby Counter 2)"
+                      className="h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    />
+                  </div>
+                </div>
+              ))}
+              {helpdeskContacts.length === 0 && (
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  No helpdesk contacts configured yet. Add Hotel Desk, Pickup Coordinator, or Doctor On-Call above.
+                </p>
+              )}
+            </div>
+          </section>
+
+          {/* Wedding Guide & Know-Before-You-Go FAQ Builder */}
+          <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  Wedding Guide &amp; Helpful Tips ({weddingGuideItems.length})
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Shown inside Guest Schedule Guide card (hidden from Moments Viewers &amp; public cover)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setWeddingGuideItems((prev) => [
+                    ...prev,
+                    {
+                      itemId: `guide_${Date.now()}`,
+                      category: 'faq',
+                      title: '',
+                      summary: '',
+                      linkUrl: '',
+                    },
+                  ])
+                }
+                className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                Add Tip
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {weddingGuideItems.map((item, idx) => (
+                <div
+                  key={item.itemId || idx}
+                  className="salon-tahoe-inset-well rounded-xl p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <SalonSelect
+                      value={item.category || 'faq'}
+                      onChange={(e) => {
+                        const next = [...weddingGuideItems];
+                        next[idx] = { ...item, category: e.target.value };
+                        setWeddingGuideItems(next);
+                      }}
+                      className="w-36 h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs font-semibold"
+                    >
+                      <option value="arrival">Arrival</option>
+                      <option value="weather">Weather</option>
+                      <option value="attire">Attire</option>
+                      <option value="venue">Venue</option>
+                      <option value="faq">FAQ</option>
+                    </SalonSelect>
+                    <input
+                      type="text"
+                      value={item.title || ''}
+                      onChange={(e) => {
+                        const next = [...weddingGuideItems];
+                        next[idx] = { ...item, title: e.target.value };
+                        setWeddingGuideItems(next);
+                      }}
+                      placeholder="Tip title (e.g. Evening Weather)"
+                      className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-semibold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWeddingGuideItems(weddingGuideItems.filter((_, i) => i !== idx))
+                      }
+                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={item.summary || ''}
+                    onChange={(e) => {
+                      const next = [...weddingGuideItems];
+                      next[idx] = { ...item, summary: e.target.value };
+                      setWeddingGuideItems(next);
+                    }}
+                    placeholder="Concise guidance for guests..."
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  />
+                  <input
+                    type="url"
+                    value={item.linkUrl || ''}
+                    onChange={(e) => {
+                      const next = [...weddingGuideItems];
+                      next[idx] = { ...item, linkUrl: e.target.value };
+                      setWeddingGuideItems(next);
+                    }}
+                    placeholder="Optional https:// link (maps, lookbook)"
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  />
+                </div>
+              ))}
             </div>
           </section>
         </div>

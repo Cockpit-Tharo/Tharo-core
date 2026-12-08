@@ -840,6 +840,15 @@ function HomeContent() {
     return () => window.removeEventListener('tharo:action_completed', handleMilestone);
   }, [suggestionsEngine.autoSurfaceAfterActions, suggestionsEngine.isPopupSuppressed]);
 
+  const wedNavHandlersRef = useRef({
+    navigateSubTab: handleNavigateWeddingSubTab,
+    navigateTab: handleNavigateTab,
+  });
+  wedNavHandlersRef.current = {
+    navigateSubTab: handleNavigateWeddingSubTab,
+    navigateTab: handleNavigateTab,
+  };
+
   // Scoped Wedding OS deep navigation event listener (NextStepPopup & UtilitySidePanels)
   useEffect(() => {
     if (activeVertical !== 'wedding_os' || typeof window === 'undefined') return;
@@ -847,14 +856,14 @@ function HomeContent() {
       const detail = (evt as CustomEvent<{ tab?: TabType; subTab?: string }>).detail;
       if (!detail) return;
       if (detail.subTab) {
-        handleNavigateWeddingSubTab(detail.subTab);
+        wedNavHandlersRef.current.navigateSubTab(detail.subTab);
       } else if (detail.tab) {
-        handleNavigateTab(detail.tab);
+        wedNavHandlersRef.current.navigateTab(detail.tab);
       }
     };
     window.addEventListener('tharo:wedding-navigate', onWedNav);
     return () => window.removeEventListener('tharo:wedding-navigate', onWedNav);
-  });
+  }, [activeVertical]);
 
   const handleSelectVertical = (vert: IndustryVerticalId) => {
     const targetTab: TabType =
@@ -1151,12 +1160,25 @@ function HomeContent() {
           >
           {activeTab === 'chats' && (
             activeVertical === 'wedding_os' ? (
-              <WeddingWhatsAppChatsView
-                isDarkMode={isDarkMode}
-                onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
-                onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
-                onMobileThreadOpenChange={setWeddingMobileChatOpen}
-              />
+              <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
+                {!weddingMobileChatOpen && (
+                  <div className="lg:hidden shrink-0 px-3 pt-2 pb-1 flex items-center justify-between border-b border-slate-200/70 dark:border-white/[0.06] bg-white/90 dark:bg-[#101014]">
+                    <button
+                      type="button"
+                      onClick={() => handleNavigateTab('wedding_os')}
+                      className="h-8 px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>← Back to Wedding Cockpit</span>
+                    </button>
+                  </div>
+                )}
+                <WeddingWhatsAppChatsView
+                  isDarkMode={isDarkMode}
+                  onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
+                  onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
+                  onMobileThreadOpenChange={setWeddingMobileChatOpen}
+                />
+              </div>
             ) : (
               <ChatsView
                 tenant={tenant}

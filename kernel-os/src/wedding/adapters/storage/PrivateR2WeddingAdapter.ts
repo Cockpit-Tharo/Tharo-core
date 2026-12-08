@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import path from 'node:path';
@@ -27,6 +28,43 @@ function isR2Configured(): boolean {
 function getSafeLocalPath(key: string): string {
   const sanitized = key.replace(/\.\./g, '_').replace(/^[/\\]+/, '');
   return path.join(LOCAL_VAULT_ROOT, sanitized);
+}
+
+function getLocalVaultSigningSecret(): string {
+  return (
+    process.env.WEDDING_JWT_SECRET ||
+    process.env.JWT_SECRET ||
+    'wedding_local_vault_dev_signing_secret'
+  );
+}
+
+export function signLocalVaultToken(
+  op: 'upload' | 'download',
+  key: string,
+  expiresAtSec: number
+): string {
+  return crypto
+    .createHmac('sha256', getLocalVaultSigningSecret())
+    .update(`${op}:${key}:${expiresAtSec}`)
+    .digest('hex');
+}
+
+export function verifyLocalVaultToken(
+  op: 'upload' | 'download',
+  key: string,
+  expRaw: string,
+  sigRaw: string
+): boolean {
+  if (!key || !expRaw || !sigRaw) return false;
+  const expiresAtSec = Number(expRaw);
+  if (!Number.isFinite(expiresAtSec) || expiresAtSec < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+  const expected = signLocalVaultToken(op, key, expiresAtSec);
+  const a = Buffer.from(sigRaw, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 /**
@@ -61,7 +99,12 @@ export class PrivateR2WeddingAdapter implements IWeddingStorageAdapter {
       });
       return getSignedUrl(this.getClient(), cmd, { expiresIn: expiresInSeconds });
     }
-    return `/api/wedding/storage/local-upload?key=${encodeURIComponent(key)}`;
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Private R2 storage credentials must be configured in production.');
+    }
+    const exp = Math.floor(Date.now() / 1000) + Math.max(30, expiresInSeconds);
+    const sig = signLocalVaultToken('upload', key, exp);
+    return `/api/wedding/storage/local-upload?key=${encodeURIComponent(key)}&exp=${exp}&sig=${sig}`;
   }
 
   async createPresignedDownloadUrl(
@@ -79,7 +122,15 @@ export class PrivateR2WeddingAdapter implements IWeddingStorageAdapter {
       });
       return getSignedUrl(this.getClient(), cmd, { expiresIn: expiresInSeconds });
     }
-    return `/api/wedding/storage/local-download?key=${encodeURIComponent(key)}`;
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Private R2 storage credentials must be configured in production.');
+    }
+    const exp = Math.floor(Date.now() / 1000) + Math.max(30, expiresInSeconds);
+    const sig = signLocalVaultToken('download', key, exp);
+    const nameParam = downloadFileName
+      ? `&filename=${encodeURIComponent(downloadFileName.replace(/"/g, ''))}`
+      : '';
+    return `/api/wedding/storage/local-download?key=${encodeURIComponent(key)}&exp=${exp}&sig=${sig}${nameParam}`;
   }
 
   async putBuffer(key: string, buffer: Buffer, mimeType: string): Promise<void> {

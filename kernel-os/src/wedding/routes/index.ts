@@ -11,12 +11,17 @@ import { requireInternalHmacSignature } from '../middleware/hmacInternalAuth';
 import { applyInternalEntitlementUpdate } from '../services/entitlementService';
 import {
   buildFirstPartyCookieOptions,
+  getWeddingSessionCookieName,
+  HOST_COOKIE_NAME,
+  PLANNER_COOKIE_NAME,
   resolveGuestSessionFromRequest,
   resolvePlannerSessionFromRequest,
 } from '../middleware/weddingAuth';
+import getGuestSessionModel from '../models/GuestSession';
 import {
   assertValidWeddingSlug,
   buildRbacRoutesForRole,
+  claimHouseholdMemberSlot,
   requestUnifiedSlugOtp,
   verifyUnifiedSlugOtp,
 } from '../services/authService';
@@ -61,6 +66,24 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
       }
     }
 
+    // Security guard: Zero-OTP decline is strictly allowed ONLY while RSVP is still `pending`,
+    // preventing someone with a forwarded `/g/<accessToken>` link from silently declining a confirmed family.
+    if (household.rsvpStatus !== 'pending') {
+      const scopedSession = await resolveGuestSessionFromRequest(
+        req,
+        String(wedding._id),
+        String(household._id)
+      );
+      const planner = await resolvePlannerSessionFromRequest(req);
+      const isPlannerOwner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+      if (!scopedSession && !isPlannerOwner) {
+        return res.status(401).json({
+          error: 'This family has already responded to the invitation. Please verify via OTP to update RSVP.',
+          code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+        });
+      }
+    }
+
     const updated = await submitGuestRsvp({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
@@ -84,6 +107,7 @@ weddingRouter.use('/', webhookRoutes);
 const UnifiedSlugOtpRequestSchema = z.object({
   identifier: z.string().min(3),
   identifierType: z.enum(['phone', 'email']),
+  accessToken: z.string().min(4).max(80).optional(),
   familyInviteCode: z.string().min(3).max(32).optional(),
   momentsViewerCode: z.string().min(4).max(32).optional(),
   memberName: z.string().min(2).max(100).optional(),
@@ -116,6 +140,11 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
           }
         : null;
 
+    const publicCeremonyCount = await getCeremonyModel().countDocuments({
+      weddingId: wedding._id,
+      isPrivate: { $ne: true },
+    });
+
     return res.json({
       weddingId: String(wedding._id),
       slug: wedding.subdomainSlug,
@@ -129,6 +158,8 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
       tonePackKey: wedding.tonePackKey,
       status: wedding.status,
       isDemoPlannerPreview,
+      publicCeremonyCount,
+      hasWeddingGuide: Array.isArray(wedding.weddingGuideItems) && wedding.weddingGuideItems.length > 0,
       allowMomentsViewerSharing: Boolean(wedding.rsvpConfig?.allowMomentsViewerSharing),
       coverMedia: publishedCoverMedia,
       baseThemeTokens: wedding.baseThemeTokens,
@@ -170,6 +201,7 @@ weddingRouter.post('/:slug/auth/otp/request', async (req: Request, res: Response
       slug: String(req.params.slug),
       identifier: parsed.data.identifier,
       identifierType: parsed.data.identifierType,
+      accessToken: parsed.data.accessToken,
       familyInviteCode: parsed.data.familyInviteCode,
       momentsViewerCode: parsed.data.momentsViewerCode,
       memberName: parsed.data.memberName,
@@ -177,7 +209,12 @@ weddingRouter.post('/:slug/auth/otp/request', async (req: Request, res: Response
     });
     return res.json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+    return res.status(err.status || 400).json({
+      error: err.message,
+      code: err.code,
+      ...(err.canUseMomentsViewer !== undefined ? { canUseMomentsViewer: err.canUseMomentsViewer } : {}),
+      ...(err.needsMemberName !== undefined ? { needsMemberName: err.needsMemberName } : {}),
+    });
   }
 });
 
@@ -204,6 +241,67 @@ weddingRouter.post('/:slug/auth/otp/verify', async (req: Request, res: Response)
       code: parsed.data.code,
       userAgent: req.headers['user-agent'],
     });
+    if ((out as any).requiresSlotClaim) {
+      const slotOut = out as any;
+      return res.json({
+        verified: true,
+        requiresSlotClaim: true,
+        claimToken: slotOut.claimToken,
+        weddingId: slotOut.weddingId,
+        slug: slotOut.slug,
+        householdId: slotOut.householdId,
+        householdName: slotOut.householdName,
+        claimableMembers: slotOut.claimableMembers,
+      });
+    }
+    const sessionOut = out as any;
+    res.cookie(sessionOut.cookieName, sessionOut.cookieToken, buildFirstPartyCookieOptions(sessionOut.expiresAt));
+    return res.json({
+      verified: true,
+      requiresSlotClaim: false,
+      role: sessionOut.role,
+      weddingId: sessionOut.weddingId,
+      slug: sessionOut.slug,
+      cookieName: sessionOut.cookieName,
+      defaultRoute: sessionOut.defaultRoute,
+      allowedRoutes: sessionOut.allowedRoutes,
+      linkedHouseholdId: sessionOut.linkedHouseholdId,
+      memberId: sessionOut.memberId || null,
+      joinedViaInviteCode: Boolean(sessionOut.joinedViaInviteCode),
+      joinedViaSlotClaim: Boolean(sessionOut.joinedViaSlotClaim),
+      joinedAsMomentsViewer: Boolean(sessionOut.joinedAsMomentsViewer),
+      expiresAt: sessionOut.expiresAt,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 401).json({
+      error: err.message,
+      code: err.code,
+      ...(err.canUseMomentsViewer !== undefined ? { canUseMomentsViewer: err.canUseMomentsViewer } : {}),
+    });
+  }
+});
+
+const ClaimSlotSchema = z.object({
+  claimToken: z.string().min(10),
+  memberId: z.string().min(12),
+});
+
+/**
+ * Post-OTP Atomic Family Slot Claim (`POST /api/wedding/:slug/auth/claim-slot`):
+ * Links a verified phone/email to a pre-listed unclaimed family member slot without typing any invite code.
+ */
+weddingRouter.post('/:slug/auth/claim-slot', async (req: Request, res: Response) => {
+  const parsed = ClaimSlotSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  }
+  try {
+    const out = await claimHouseholdMemberSlot({
+      slug: String(req.params.slug),
+      claimToken: parsed.data.claimToken,
+      memberId: parsed.data.memberId,
+      userAgent: req.headers['user-agent'],
+    });
     res.cookie(out.cookieName, out.cookieToken, buildFirstPartyCookieOptions(out.expiresAt));
     return res.json({
       verified: true,
@@ -214,12 +312,46 @@ weddingRouter.post('/:slug/auth/otp/verify', async (req: Request, res: Response)
       defaultRoute: out.defaultRoute,
       allowedRoutes: out.allowedRoutes,
       linkedHouseholdId: out.linkedHouseholdId,
-      joinedViaInviteCode: Boolean((out as any).joinedViaInviteCode),
-      joinedAsMomentsViewer: Boolean((out as any).joinedAsMomentsViewer),
+      memberId: out.memberId,
+      memberName: out.memberName,
+      joinedViaSlotClaim: true,
       expiresAt: out.expiresAt,
     });
   } catch (err: any) {
-    return res.status(err.status || 401).json({ error: err.message, code: err.code });
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Guest / Host Per-Wedding Logout (`POST /api/wedding/:slug/session/logout`):
+ * Revokes the active `GuestSession` in MongoDB and clears `wed_sid_<weddingId>` + `wed_host_sid`
+ * with matching first-party cookie flags (and optionally `wed_planner_sid` if `clearPlanner=true`).
+ */
+weddingRouter.post('/:slug/session/logout', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).select('_id').lean();
+    const clearOpts = buildFirstPartyCookieOptions(new Date(0));
+
+    if (wedding) {
+      const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
+      if (scoped?.sessionId) {
+        await getGuestSessionModel().updateOne(
+          { _id: scoped.sessionId, revokedAt: null },
+          { $set: { revokedAt: new Date() } }
+        );
+      }
+      res.clearCookie(getWeddingSessionCookieName(String(wedding._id)), clearOpts);
+    }
+
+    res.clearCookie(HOST_COOKIE_NAME, clearOpts);
+    if (req.body?.clearPlanner === true || req.query.clearPlanner === '1') {
+      res.clearCookie(PLANNER_COOKIE_NAME, clearOpts);
+    }
+
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
 });
 
@@ -233,27 +365,11 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
     const planner = await resolvePlannerSessionFromRequest(req);
-    const isDemoPlannerPreview = Boolean(
-      wedding.isDemo && planner && planner.agencyId === String(wedding.agencyId)
-    );
+    const isAgencyPlanner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+    const isDemoPlannerPreview = Boolean(wedding.isDemo && isAgencyPlanner);
 
     if (wedding.isDemo && !isDemoPlannerPreview) {
       return res.status(404).json({ error: 'Wedding not found.' });
-    }
-
-    if (planner && planner.agencyId === String(wedding.agencyId)) {
-      const sampleHh = wedding.isDemo
-        ? await getHouseholdModel().findOne({ weddingId: wedding._id }).select('_id accessToken').lean()
-        : null;
-      return res.json({
-        authenticated: true,
-        role: 'PLANNER',
-        isDemoPlannerPreview,
-        weddingId: String(wedding._id),
-        slug: wedding.subdomainSlug,
-        ...buildRbacRoutesForRole(wedding.subdomainSlug, 'PLANNER'),
-        sampleGuestToken: sampleHh?.accessToken || null,
-      });
     }
 
     const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
@@ -262,10 +378,27 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
         authenticated: true,
         role: scoped.role,
         isDemoPlannerPreview: false,
+        hasPlannerAccess: isAgencyPlanner,
         weddingId: String(wedding._id),
         slug: wedding.subdomainSlug,
         linkedHouseholdId: scoped.householdId || null,
         ...buildRbacRoutesForRole(wedding.subdomainSlug, scoped.role),
+      });
+    }
+
+    if (isAgencyPlanner) {
+      const sampleHh = wedding.isDemo
+        ? await getHouseholdModel().findOne({ weddingId: wedding._id }).select('_id accessToken').lean()
+        : null;
+      return res.json({
+        authenticated: true,
+        role: 'PLANNER',
+        isDemoPlannerPreview,
+        hasPlannerAccess: true,
+        weddingId: String(wedding._id),
+        slug: wedding.subdomainSlug,
+        ...buildRbacRoutesForRole(wedding.subdomainSlug, 'PLANNER'),
+        sampleGuestToken: sampleHh?.accessToken || null,
       });
     }
 
