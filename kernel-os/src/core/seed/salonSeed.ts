@@ -9,6 +9,11 @@ import SalonPayroll from '../../models/salon/SalonPayroll';
 import { ensureStaffStatutoryFields } from '../salon/salonStaffPayrollEngine';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
+import SalonPurchaseOrder from '../../models/salon/SalonPurchaseOrder';
+import SalonStockAudit from '../../models/salon/SalonStockAudit';
+import SalonStockMovement from '../../models/salon/SalonStockMovement';
+import SalonSupplier from '../../models/salon/SalonSupplier';
+import SalonCoupon from '../../models/salon/SalonCoupon';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
@@ -61,7 +66,12 @@ export async function seedSalonDataset(
       SalonPackageTemplate.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonFormSubmission.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonFormTemplate.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
-      SalonSettings.deleteMany({ tenantId: { $in: tenantIdsToClean } })
+      SalonSettings.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonPurchaseOrder.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonStockAudit.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonStockMovement.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonSupplier.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonCoupon.deleteMany({ tenantId: { $in: tenantIdsToClean } })
     ]);
   }
 
@@ -320,9 +330,9 @@ export async function seedSalonDataset(
   // 6. Salon Clients (10 in medium, 100 in large)
   const baseClients = [
     { tenantId, branchId, name: 'Kavita Sundaram', phone: '+919820002001', email: 'kavita.sundaram@example.in', gender: 'female' as const, segment: 'Regular' as const, membershipTier: 'None' as const, loyaltyPoints: 640, walletBalance: 1200, totalVisits: 9, totalSpent: 28400, lastVisit: now, preferredStylist: 'Zoya Khan', colorFormulaNotes: "L'Oreal Majirel 7.1 + 20 Vol", tags: ['salon', 'balayage'], treatmentHistory: [{ date: slotTime(-25, 11, 0), serviceName: 'French Balayage & Gloss Toner', stylistName: 'Zoya Khan', price: 4500, colorFormula: 'Majirel 7.1 + 20 Vol' }] },
-    { tenantId, branchId, name: 'Ananya Sharma', phone: '+919820002002', email: 'ananya.sharma@example.in', gender: 'female' as const, segment: 'VIP' as const, membershipTier: 'Gold' as const, loyaltyPoints: 1420, walletBalance: 3500, totalVisits: 14, totalSpent: 46200, lastVisit: slotTime(-4, 12, 0), preferredStylist: 'Priya Nair', colorFormulaNotes: 'Facial & cryo serum rituals only', tags: ['salon', 'vip', 'facial'], packages: [{ name: 'Aroma Luxe Spa Series', totalSessions: 4, remainingSessions: 2, discountPercentage: 20, purchasedAt: slotTime(-30, 10, 0), expiryDate: slotTime(60, 10, 0), isActive: true }] },
+    { tenantId, branchId, name: 'Ananya Sharma', phone: '+919820002002', email: 'ananya.sharma@example.in', gender: 'female' as const, segment: 'VIP' as const, membershipTier: 'Gold' as const, loyaltyPoints: 1420, walletBalance: 3500, totalVisits: 14, totalSpent: 46200, lastVisit: slotTime(-4, 12, 0), preferredStylist: 'Priya Nair', colorFormulaNotes: 'Facial & cryo serum rituals only', tags: ['salon', 'vip', 'facial'], packages: [{ name: 'Glow Facial Quarterly Membership', totalSessions: 4, remainingSessions: 2, discountPercentage: 20, purchasedAt: slotTime(-55, 10, 0), expiryDate: slotTime(5, 10, 0), isActive: true }] },
     { tenantId, branchId, name: 'Rohan Deshmukh', phone: '+919820002003', email: 'rohan.d@example.in', gender: 'male' as const, segment: 'Regular' as const, membershipTier: 'Silver' as const, loyaltyPoints: 480, walletBalance: 500, totalVisits: 6, totalSpent: 9400, lastVisit: slotTime(-10, 15, 0), preferredStylist: 'Rahul Verma', patchTestAlert: 'Mild scalp sensitivity to ammonia dyes', tags: ['salon', 'grooming'] },
-    { tenantId, branchId, name: 'Deepika Patel', phone: '+919820002004', email: 'deepika.p@example.in', gender: 'female' as const, segment: 'VIP' as const, membershipTier: 'Platinum' as const, loyaltyPoints: 3250, walletBalance: 8500, totalVisits: 18, totalSpent: 94500, lastVisit: slotTime(-2, 14, 0), preferredStylist: 'Zoya Khan', tags: ['salon', 'bridal', 'platinum'], packages: [{ name: 'Bridal Radiance Ritual', totalSessions: 5, remainingSessions: 4, discountPercentage: 25, purchasedAt: slotTime(-12, 10, 0), expiryDate: slotTime(168, 10, 0), isActive: true }] },
+    { tenantId, branchId, name: 'Deepika Patel', phone: '+919820002004', email: 'deepika.p@example.in', gender: 'female' as const, segment: 'VIP' as const, membershipTier: 'Platinum' as const, loyaltyPoints: 3250, walletBalance: 8500, totalVisits: 18, totalSpent: 94500, lastVisit: slotTime(-2, 14, 0), preferredStylist: 'Zoya Khan', tags: ['salon', 'bridal', 'platinum'], packages: [{ name: 'Bridal Radiance & Wellness Ritual', totalSessions: 5, remainingSessions: 3, discountPercentage: 25, purchasedAt: slotTime(-78, 10, 0), expiryDate: slotTime(11, 10, 0), isActive: true }] },
     { tenantId, branchId, name: 'Vikram Malhotra', phone: '+919820002005', email: 'vikram.m@example.in', gender: 'male' as const, segment: 'New' as const, membershipTier: 'None' as const, loyaltyPoints: 120, walletBalance: 0, totalVisits: 1, totalSpent: 1500, preferredStylist: 'Rahul Verma', tags: ['salon', 'new'] },
     { tenantId, branchId, name: 'Meenakshi Iyer', phone: '+919820002006', email: 'meenakshi.i@example.in', gender: 'female' as const, segment: 'At-Risk' as const, membershipTier: 'Silver' as const, loyaltyPoints: 390, walletBalance: 400, totalVisits: 4, totalSpent: 15200, lastVisit: slotTime(-62, 11, 0), preferredStylist: 'Meera Thomas', tags: ['salon', 'keratin', 'at_risk'] },
     { tenantId, branchId, name: 'Shruti Kulkarni', phone: '+919820002007', email: 'shruti.k@example.in', gender: 'other' as const, segment: 'Inactive' as const, membershipTier: 'None' as const, loyaltyPoints: 80, walletBalance: 0, totalVisits: 2, totalSpent: 3900, lastVisit: slotTime(-120, 14, 0), preferredStylist: 'Ananya Sengupta', tags: ['salon', 'nails'] },
@@ -359,11 +369,11 @@ export async function seedSalonDataset(
   // 7. Salon Products (10 in medium, 100 in large; Professional_Supply backbar STRICTLY commissionRate: 0)
   const baseProducts = [
     { tenantId, branchId, name: 'MoroccanOil Treatment Original (100ml)', sku: 'MOR-TRT-100', category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Moroccanoil', volume: '100ml', stockLevel: 18, lowStockThreshold: 4, price: 3600, costPrice: 2400, commissionRate: 10, stockHistory: [{ date: now, type: 'restock' as const, delta: 18, previousStock: 0, newStock: 18, reason: 'Initial studio stock' }], isActive: true },
-    { tenantId, branchId, name: "L'Oreal Majirel 20 Vol Oxydant Developer (1000ml)", sku: 'OXY-DEV-020', category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: "L'Oreal Professional", volume: '1000ml', stockLevel: 3, lowStockThreshold: 5, price: 1200, costPrice: 780, commissionRate: 0, isActive: true },
-    { tenantId, branchId, name: 'Olaplex No. 4 Bond Maintenance Shampoo (250ml)', sku: 'OLA-NO4-250', category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '250ml', stockLevel: 2, lowStockThreshold: 5, price: 2950, costPrice: 1850, commissionRate: 12, autoRestockEnabled: true, autoRestockQuantity: 12, autoRestockInterval: 'biweekly' as const, isActive: true },
-    { tenantId, branchId, name: 'Wella Blondor Multi-Blonde Lightening Powder (800g)', sku: 'WEL-BLN-800', category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: 'Wella Professionals', volume: '800g', stockLevel: 2, lowStockThreshold: 4, price: 4200, costPrice: 2900, commissionRate: 0, autoRestockEnabled: true, autoRestockQuantity: 6, autoRestockInterval: 'monthly' as const, isActive: true },
+    { tenantId, branchId, name: "L'Oreal Majirel 20 Vol Oxydant Developer (1000ml)", sku: 'OXY-DEV-020', category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: "L'Oreal Professional", volume: '1000ml', stockLevel: 3, lowStockThreshold: 5, price: 1200, costPrice: 780, commissionRate: 0, expiryDate: slotTime(14, 0, 0), isActive: true },
+    { tenantId, branchId, name: 'Olaplex No. 4 Bond Maintenance Shampoo (250ml)', sku: 'OLA-NO4-250', category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '250ml', stockLevel: 2, lowStockThreshold: 5, price: 2950, costPrice: 1850, commissionRate: 12, autoRestockEnabled: true, autoRestockQuantity: 12, autoRestockInterval: 'biweekly' as const, expiryDate: slotTime(180, 0, 0), isActive: true },
+    { tenantId, branchId, name: 'Wella Blondor Multi-Blonde Lightening Powder (800g)', sku: 'WEL-BLN-800', category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: 'Wella Professionals', volume: '800g', stockLevel: 2, lowStockThreshold: 4, price: 4200, costPrice: 2900, commissionRate: 0, autoRestockEnabled: true, autoRestockQuantity: 6, autoRestockInterval: 'monthly' as const, expiryDate: slotTime(22, 0, 0), isActive: true },
     { tenantId, branchId, name: 'Dyson Supersonic Wide-Tooth Comb Attachment', sku: 'DYS-ATT-001', category: 'Retail' as const, subCategory: 'Sanitization & Tools', brand: 'Dyson Pro', volume: '1 Unit', stockLevel: 0, lowStockThreshold: 3, price: 1800, costPrice: 1100, commissionRate: 8, autoRestockEnabled: true, autoRestockQuantity: 10, autoRestockInterval: 'weekly' as const, isActive: true },
-    { tenantId, branchId, name: 'O3+ Seaweed Cryo Facial Peel Kit (500ml)', sku: 'O3-SWD-500', category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml', stockLevel: 9, lowStockThreshold: 3, price: 3800, costPrice: 2300, commissionRate: 0, isActive: true },
+    { tenantId, branchId, name: 'O3+ Seaweed Cryo Facial Peel Kit (500ml)', sku: 'O3-SWD-500', category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml', stockLevel: 9, lowStockThreshold: 3, price: 3800, costPrice: 2300, commissionRate: 0, expiryDate: slotTime(9, 0, 0), isActive: true },
     { tenantId, branchId, name: 'Rica White Chocolate Liposoluble Wax (800ml)', sku: 'RIC-WAX-012', category: 'Professional_Supply' as const, subCategory: 'Wax & Depilatory', brand: 'Rica Italy', volume: '800ml', stockLevel: 14, lowStockThreshold: 4, price: 1450, costPrice: 920, commissionRate: 0, isActive: true },
     { tenantId, branchId, name: 'The Man Company Beard Sculpt Matte Wax (50g)', sku: 'BRD-WAX-050', category: 'Retail' as const, subCategory: "Men's Grooming", brand: 'The Man Company', volume: '50g', stockLevel: 16, lowStockThreshold: 4, price: 750, costPrice: 320, commissionRate: 15, stockHistory: [{ date: now, type: 'pos_sale' as const, delta: -2, previousStock: 18, newStock: 16, reason: 'POS Checkout INV-SLN-1002' }], isActive: true }
   ];
@@ -397,15 +407,15 @@ export async function seedSalonDataset(
   const svc0 = insertedServices[0];
   const st0 = insertedStaff[0];
   const baseAppts = [
-    { tenantId, branchId, clientName: 'Kavita Sundaram', clientPhone: '+919820002001', serviceId: String(svc0._id), serviceName: svc0.name, stylistId: String(st0._id), stylistName: st0.name, chairNumber: st0.chairNumber, scheduledTime: slotTime(0, 11, 0), durationMinutes: 45, price: 950, status: 'confirmed' as const },
+    { tenantId, branchId, clientName: 'Kavita Sundaram', clientPhone: '+919820002001', serviceId: String(svc0._id), serviceName: svc0.name, stylistId: String(st0._id), stylistName: st0.name, chairNumber: st0.chairNumber, scheduledTime: slotTime(0, 11, 0), durationMinutes: 45, price: 950, status: 'confirmed' as const, clientConfirmedAt: slotTime(-1, 18, 0), clientConfirmedVia: 'whatsapp_button' },
     { tenantId, branchId, clientName: 'Kavita Sundaram', clientPhone: '+919820002001', serviceId: String(insertedServices[1]?._id || svc0._id), serviceName: 'Classic Scissor Cut & Texture Beard Trim', stylistId: String(insertedStaff[1]?._id || st0._id), stylistName: insertedStaff[1]?.name || 'Rahul Verma', chairNumber: 'Station 2', scheduledTime: slotTime(1, 15, 0), durationMinutes: 40, price: 750, status: 'pending' as const },
-    { tenantId, branchId, clientName: 'Ananya Sharma', clientPhone: '+919820002002', serviceId: String(insertedServices[6]?._id || svc0._id), serviceName: 'Hydra-Oxygen Glow Facial', stylistId: String(insertedStaff[2]?._id || st0._id), stylistName: insertedStaff[2]?.name || 'Priya Nair', chairNumber: 'Spa Suite 1', scheduledTime: slotTime(0, 12, 30), durationMinutes: 75, price: 2800, status: 'checked_in' as const, notes: 'Consent signed on smartphone' },
-    { tenantId, branchId, clientName: 'Deepika Patel', clientPhone: '+919820002004', serviceId: String(insertedServices[2]?._id || svc0._id), serviceName: 'French Balayage & Gloss Toner', stylistId: String(st0._id), stylistName: 'Zoya Khan', chairNumber: 'Station 1', scheduledTime: slotTime(0, 13, 0), durationMinutes: 120, price: 4500, status: 'in_chair' as const },
-    { tenantId, branchId, clientName: 'Rohan Deshmukh', clientPhone: '+919820002003', serviceId: String(insertedServices[1]?._id || svc0._id), serviceName: 'Classic Scissor Cut & Texture Beard Trim', stylistId: String(insertedStaff[1]?._id || st0._id), stylistName: 'Rahul Verma', chairNumber: 'Station 2', scheduledTime: slotTime(-1, 16, 0), durationMinutes: 40, price: 750, status: 'completed' as const, completionProcessed: true },
+    { tenantId, branchId, clientName: 'Ananya Sharma', clientPhone: '+919820002002', serviceId: String(insertedServices[6]?._id || svc0._id), serviceName: 'Hydra-Oxygen Glow Facial', stylistId: String(insertedStaff[2]?._id || st0._id), stylistName: insertedStaff[2]?.name || 'Priya Nair', chairNumber: 'Spa Suite 1', scheduledTime: slotTime(0, 12, 30), durationMinutes: 75, price: 2800, status: 'checked_in' as const, clientConfirmedAt: slotTime(-1, 19, 0), clientConfirmedVia: 'whatsapp_reply', notes: 'Consent signed on smartphone' },
+    { tenantId, branchId, clientName: 'Deepika Patel', clientPhone: '+919820002004', serviceId: String(insertedServices[2]?._id || svc0._id), serviceName: 'French Balayage & Gloss Toner', stylistId: String(st0._id), stylistName: 'Zoya Khan', chairNumber: 'Station 1', scheduledTime: slotTime(0, 13, 0), durationMinutes: 120, price: 4500, status: 'in_chair' as const, clientConfirmedAt: slotTime(-1, 20, 0), clientConfirmedVia: 'whatsapp_button' },
+    { tenantId, branchId, clientName: 'Rohan Deshmukh', clientPhone: '+919820002003', serviceId: String(insertedServices[1]?._id || svc0._id), serviceName: 'Classic Scissor Cut & Texture Beard Trim', stylistId: String(insertedStaff[1]?._id || st0._id), stylistName: 'Rahul Verma', chairNumber: 'Station 2', scheduledTime: slotTime(0, 10, 0), durationMinutes: 40, price: 750, status: 'completed' as const, completionProcessed: true, crmRecordedByInvoice: false },
     { tenantId, branchId, clientName: 'Meenakshi Iyer', clientPhone: '+919820002006', serviceId: String(insertedServices[4]?._id || svc0._id), serviceName: 'Hydra-Gloss Keratin Spa & Smoothing', stylistId: String(insertedStaff[3]?._id || st0._id), stylistName: 'Meera Thomas', chairNumber: 'Station 3', scheduledTime: slotTime(2, 11, 30), durationMinutes: 90, price: 3800, status: 'cancelled' as const, notes: 'Client rescheduled for next week' },
     { tenantId, branchId, clientName: 'Shruti Kulkarni', clientPhone: '+919820002007', serviceId: String(insertedServices[5]?._id || svc0._id), serviceName: 'Moroccan Oil Hydrating Hair Spa', stylistId: String(st0._id), stylistName: 'Zoya Khan', chairNumber: 'Station 1', scheduledTime: slotTime(-2, 14, 0), durationMinutes: 60, price: 1800, status: 'no_show' as const },
     { tenantId, branchId, clientName: 'Vikram Malhotra', clientPhone: '+919820002005', serviceId: String(insertedServices[1]?._id || svc0._id), serviceName: 'Classic Scissor Cut & Texture Beard Trim', stylistId: String(insertedStaff[1]?._id || st0._id), stylistName: 'Rahul Verma', chairNumber: 'Station 2', scheduledTime: slotTime(0, 16, 0), durationMinutes: 40, price: 750, status: 'confirmed' as const },
-    { tenantId, branchId, clientName: 'Neha Singhania', clientPhone: '+919820002008', serviceId: String(insertedServices[3]?._id || svc0._id), serviceName: 'Express Root Touch-Up & Color Lock', stylistId: String(insertedStaff[3]?._id || st0._id), stylistName: 'Meera Thomas', chairNumber: 'Station 3', scheduledTime: slotTime(-1, 12, 0), durationMinutes: 45, price: 1650, status: 'completed' as const, completionProcessed: true },
+    { tenantId, branchId, clientName: 'Neha Singhania', clientPhone: '+919820002008', serviceId: String(insertedServices[3]?._id || svc0._id), serviceName: 'Express Root Touch-Up & Color Lock', stylistId: String(insertedStaff[3]?._id || st0._id), stylistName: 'Meera Thomas', chairNumber: 'Station 3', scheduledTime: slotTime(0, 10, 30), durationMinutes: 45, price: 1650, status: 'completed' as const, completionProcessed: true, crmRecordedByInvoice: false },
     { tenantId, branchId, clientName: 'Ananya Sharma', clientPhone: '+919820002002', serviceId: String(insertedServices[7]?._id || svc0._id), serviceName: 'Bridal HD Airbrush Makeup & Royal Hairdo', stylistId: String(st0._id), stylistName: 'Zoya Khan', chairNumber: 'Station 1', scheduledTime: slotTime(3, 10, 0), durationMinutes: 150, price: 14500, status: 'confirmed' as const }
   ];
   const salonApptStatuses = ['pending', 'confirmed', 'checked_in', 'in_chair', 'completed', 'cancelled', 'no_show'] as const;
@@ -610,6 +620,129 @@ export async function seedSalonDataset(
     });
   }
   await SalonFormSubmission.insertMany(subsToSeed);
+
+  // 14b. Suppliers, Purchase Orders (including overdue) & Stock Audit (for live Inventory Blind-Spot Radar)
+  const seededSuppliers = await SalonSupplier.insertMany([
+    {
+      tenantId,
+      branchId,
+      name: 'Luxe Pro Beauty Distributors',
+      contactPerson: 'Vikrant Joshi',
+      phone: '+919820112233',
+      email: 'orders@luxepro.example.in',
+      categories: ['Color & Developer', 'Hair Care'],
+      paymentTerms: 'net_15',
+      leadTimeDays: 3,
+      isActive: true
+    },
+    {
+      tenantId,
+      branchId,
+      name: 'DermaCare Salon Supplies',
+      contactPerson: 'Sneha Rao',
+      phone: '+919820445566',
+      email: 'supply@dermacare.example.in',
+      categories: ['Skin & Facial', 'Sanitization & Tools'],
+      paymentTerms: 'net_7',
+      leadTimeDays: 2,
+      isActive: true
+    }
+  ]);
+
+  const lowProdA = insertedProducts[1] || insertedProducts[0];
+  const lowProdB = insertedProducts[2] || insertedProducts[0];
+  const lowProdC = insertedProducts[4] || insertedProducts[0];
+  const poSuffix = String(Date.now()).slice(-4);
+
+  await SalonPurchaseOrder.insertMany([
+    {
+      tenantId,
+      branchId,
+      poNumber: `PO-SLN-${poSuffix}-01`,
+      supplierId: String(seededSuppliers[0]._id),
+      supplierName: seededSuppliers[0].name,
+      status: 'ordered',
+      expectedDeliveryDate: slotTime(-3, 12, 0),
+      orderedAt: slotTime(-7, 10, 0),
+      items: [
+        {
+          productId: String(lowProdA._id),
+          sku: lowProdA.sku || 'OXY-DEV-020',
+          productName: lowProdA.name,
+          category: lowProdA.category,
+          orderedQty: 10,
+          receivedQty: 0,
+          damagedQty: 0,
+          unitCost: Number(lowProdA.costPrice || 780),
+          gstRate: 18,
+          lineTotal: Number(lowProdA.costPrice || 780) * 10
+        }
+      ],
+      subtotal: Number(lowProdA.costPrice || 780) * 10,
+      taxAmount: Math.round(Number(lowProdA.costPrice || 780) * 10 * 0.18),
+      totalAmount: Math.round(Number(lowProdA.costPrice || 780) * 10 * 1.18),
+      paymentMethod: 'bank_transfer',
+      paymentStatus: 'pending',
+      notes: 'Backbar restock overdue from vendor'
+    },
+    {
+      tenantId,
+      branchId,
+      poNumber: `PO-SLN-${poSuffix}-02`,
+      supplierId: String(seededSuppliers[1]._id),
+      supplierName: seededSuppliers[1].name,
+      status: 'partially_received',
+      expectedDeliveryDate: slotTime(-1, 15, 0),
+      orderedAt: slotTime(-5, 11, 0),
+      items: [
+        {
+          productId: String(lowProdB._id),
+          sku: lowProdB.sku || 'OLA-NO4-250',
+          productName: lowProdB.name,
+          category: lowProdB.category,
+          orderedQty: 8,
+          receivedQty: 4,
+          damagedQty: 0,
+          unitCost: Number(lowProdB.costPrice || 1850),
+          gstRate: 18,
+          lineTotal: Number(lowProdB.costPrice || 1850) * 8
+        }
+      ],
+      subtotal: Number(lowProdB.costPrice || 1850) * 8,
+      taxAmount: Math.round(Number(lowProdB.costPrice || 1850) * 8 * 0.18),
+      totalAmount: Math.round(Number(lowProdB.costPrice || 1850) * 8 * 1.18),
+      paymentMethod: 'upi',
+      paymentStatus: 'pending',
+      notes: 'Remaining 4 units pending courier dispatch'
+    }
+  ]);
+
+  await SalonStockAudit.create({
+    tenantId,
+    branchId,
+    auditCode: `AUD-SLN-${poSuffix}-01`,
+    scope: 'Professional_Supply',
+    status: 'in_progress',
+    performedBy: insertedStaff[0]?.name || 'Floor Manager',
+    entries: [
+      {
+        productId: String(lowProdC._id),
+        sku: lowProdC.sku || 'DYS-ATT-001',
+        productName: lowProdC.name,
+        category: lowProdC.category,
+        unitCost: Number(lowProdC.costPrice || 1100),
+        systemQty: 2,
+        countedQty: 0,
+        varianceQty: -2,
+        varianceValue: -2 * Number(lowProdC.costPrice || 1100),
+        reason: 'Shelf recount in progress'
+      }
+    ],
+    totalSkusCounted: 1,
+    totalVarianceUnits: -2,
+    totalVarianceValue: -2 * Number(lowProdC.costPrice || 1100),
+    notes: 'Weekly backbar shrinkage check'
+  });
 
   // 15. Secondary catalog branches (Kochi & Bangalore) isolated baseline data
   await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_kochi', size);

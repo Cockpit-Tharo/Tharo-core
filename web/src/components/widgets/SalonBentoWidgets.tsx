@@ -13,6 +13,7 @@ import {
   DonutSliceDatum,
   DotBucketDatum,
   DualCurveBenchmarkSpline,
+  FinancialWaterfallChart,
   FiveStarDistributionBars,
   FocusedCapsuleBarChart,
   FunnelStageDatum,
@@ -20,13 +21,18 @@ import {
   HeroMultiSegmentRing,
   HorizontalRankedBars,
   HorizontalRankedItem,
+  PrecisionDualRingGauge,
   ProportionalPillTrack,
   resolveAdaptiveToneColor,
   SalonChartTone,
+  SegmentedCashSplitBar,
   SegmentedSpeedometerGauge,
   SpotlightChartPoint,
   SpotlightInteractiveBars,
-  StarDistDatum
+  StarDistDatum,
+  UrgencyRunwayChart,
+  VerticalHealthPillarChart,
+  WaterfallStep
 } from './SalonBentoCharts';
 import bentoStyles from './SalonBento.module.css';
 import glassStyles from './WidgetGlass.module.css';
@@ -89,6 +95,15 @@ export function getSalonWidgetSurfaceClass(
     return `${bentoStyles.salonBentoSurface} ${resolveSpotlightThemeClass(firstTheme)}`;
   }
 
+  // Subtle editorial stone surface for actionable blind-spot radar cards (distinct from Hero's charcoal/pastel)
+  if (
+    widgetId === 'salon_unbilled_pending_dues' ||
+    widgetId === 'salon_retail_product_depletion' ||
+    widgetId === 'salon_consultation_alerts'
+  ) {
+    return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.bentoStoneDark : bentoStyles.bentoStoneLight}`;
+  }
+
   return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.matteDark : bentoStyles.matteLight}`;
 }
 
@@ -98,9 +113,12 @@ const PillToggle: React.FC<{
   value: string;
   onChange: (id: string) => void;
   isDarkMode?: boolean;
-}> = ({ options, value, onChange, isDarkMode = false }) => (
+  disabled?: boolean;
+}> = ({ options, value, onChange, isDarkMode = false, disabled = false }) => (
   <div
-    onClick={(e) => e.stopPropagation()}
+    onClick={(e) => {
+      if (!disabled) e.stopPropagation();
+    }}
     className={`inline-flex items-center p-[2px] rounded-full text-[10px] font-medium shrink-0 ${
       isDarkMode
         ? 'bg-white/[0.07] border border-white/10'
@@ -109,6 +127,22 @@ const PillToggle: React.FC<{
   >
     {options.map((opt) => {
       const active = opt.id === value;
+      const cls = `tahoe-touch-target relative ${glassStyles.widgetTouchPill} px-2 py-[2px] rounded-full transition-colors whitespace-nowrap ${
+        disabled ? 'cursor-default' : 'cursor-pointer'
+      } ${
+        active
+          ? isDarkMode
+            ? 'bg-[#95F29B] text-[#141514] font-semibold'
+            : 'bg-[#1E1F1E] text-white font-semibold'
+          : 'text-[#6B7280] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
+      }`;
+      if (disabled) {
+        return (
+          <span key={opt.id} className={cls}>
+            {opt.label}
+          </span>
+        );
+      }
       return (
         <button
           key={opt.id}
@@ -117,13 +151,7 @@ const PillToggle: React.FC<{
             e.stopPropagation();
             onChange(opt.id);
           }}
-          className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} px-2 py-[2px] rounded-full transition-colors cursor-pointer whitespace-nowrap ${
-            active
-              ? isDarkMode
-                ? 'bg-[#95F29B] text-[#141514] font-semibold'
-                : 'bg-[#1E1F1E] text-white font-semibold'
-              : 'text-[#6B7280] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
-          }`}
+          className={cls}
         >
           {opt.label}
         </button>
@@ -151,7 +179,7 @@ const BentoHeader: React.FC<{
   right?: React.ReactNode;
 }> = ({ title, right }) => (
   <div className="relative z-10 flex items-center justify-between gap-2 min-w-0 shrink-0 pr-2">
-    <h4 className="text-[12.5px] sm:text-[13px] font-semibold tracking-[-0.015em] text-[#141514] dark:text-zinc-100 leading-tight truncate">
+    <h4 className="text-[13.5px] sm:text-[14px] font-semibold tracking-[-0.02em] text-[#141514] dark:text-zinc-100 leading-snug whitespace-normal break-words">
       {title}
     </h4>
     {right && <div className="shrink-0 flex items-center gap-1.5">{right}</div>}
@@ -169,6 +197,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   const [mode, setMode] = useState<string>('primary');
   const [spotlightIdx, setSpotlightIdx] = useState<number>(0);
   const [queueFilter, setQueueFilter] = useState<string>('all');
+  const [inventoryFilter, setInventoryFilter] = useState<string>('all');
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const d = (data && typeof data === 'object' ? data : {}) as AnyRecord;
@@ -176,6 +205,154 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   const isSm = size === 'sm';
   const isMd = size === 'md';
   const isXl = size === 'xl';
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 0. UNBILLED VISITS & PENDING DUES (Revenue Leakage Blind-Spot Radar)
+  // ───────────────────────────────────────────────────────────────────────────
+  if (definition.id === 'salon_unbilled_pending_dues') {
+    const totalAtRisk = Number(d.totalAtRiskAmount || 0);
+    const unbilledCount = Number(d.unbilledCount || 0);
+    const unbilledAmt = Number(d.unbilledAmount || 0);
+    const pendingInvCount = Number(d.pendingInvoiceCount || 0);
+    const pendingInvAmt = Number(d.pendingInvoiceAmount || 0);
+    const items: Array<{
+      id: string;
+      type: 'unbilled_visit' | 'pending_invoice';
+      clientName: string;
+      detail: string;
+      stylistName?: string;
+      amount: number;
+      dateLabel?: string;
+    }> = Array.isArray(d.items) ? d.items : [];
+    const totalCount = unbilledCount + pendingInvCount;
+
+    if (isSm) {
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
+          <BentoHeader
+            title="Unbilled & Dues"
+            right={
+              <DeltaChip
+                text={totalCount > 0 ? `${totalCount} open` : 'Clear'}
+                dotTone={totalCount > 0 ? 'coral' : 'emerald'}
+                isDarkMode={isDarkMode}
+              />
+            }
+          />
+          <div>
+            <div className="text-[26px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
+              {fmtCompactInr(totalAtRisk)}
+            </div>
+            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1 tabular-nums">
+              {unbilledCount} unbilled · {pendingInvCount} pending bill{pendingInvCount === 1 ? '' : 's'}
+            </div>
+          </div>
+          <SegmentedCashSplitBar
+            isDarkMode={isDarkMode}
+            emptyLabel="Zero unbilled visits or pending dues"
+            segments={[
+              {
+                id: 'unbilled',
+                label: 'Unbilled',
+                amount: unbilledAmt,
+                amountLabel: fmtCompactInr(unbilledAmt),
+                countLabel: `${unbilledCount} visits`,
+                color: '#EF4444',
+                striped: true
+              },
+              {
+                id: 'pending',
+                label: 'Pending',
+                amount: pendingInvAmt,
+                amountLabel: fmtCompactInr(pendingInvAmt),
+                countLabel: `${pendingInvCount} bills`,
+                color: '#6366F1'
+              }
+            ]}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
+        <BentoHeader
+          title="Unbilled Visits & Pending Dues"
+          right={
+            <DeltaChip
+              text={totalAtRisk > 0 ? `${fmtCompactInr(totalAtRisk)} at risk` : 'All settled'}
+              dotTone={totalAtRisk > 0 ? 'coral' : 'emerald'}
+              isDarkMode={isDarkMode}
+            />
+          }
+        />
+
+        <SegmentedCashSplitBar
+          isDarkMode={isDarkMode}
+          showScaleTicks
+          emptyLabel="₹0 leaked · all completed visits billed & paid"
+          segments={[
+            {
+              id: 'unbilled',
+              label: 'Unbilled Visits',
+              amount: unbilledAmt,
+              amountLabel: fmtCompactInr(unbilledAmt),
+              countLabel: `${unbilledCount}`,
+              color: '#EF4444',
+              striped: true
+            },
+            {
+              id: 'pending',
+              label: 'Pending Invoices',
+              amount: pendingInvAmt,
+              amountLabel: fmtCompactInr(pendingInvAmt),
+              countLabel: `${pendingInvCount}`,
+              color: '#6366F1'
+            }
+          ]}
+        />
+
+        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto [scrollbar-width:none]">
+          {items.slice(0, isMd ? 2 : 5).map((it) => (
+            <div
+              key={`${it.type}-${it.id}`}
+              onClick={(e) => {
+                if (isPreview) return;
+                e.stopPropagation();
+                handlers?.onNavigateSubTab?.(it.type === 'unbilled_visit' ? 'pos' : 'invoices');
+              }}
+              className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 cursor-pointer transition-colors hover:border-[#D4D8D0] dark:hover:border-white/20 ${innerTile}`}
+            >
+              <div className="min-w-0">
+                <div className="font-semibold text-[#141514] dark:text-white leading-snug break-words">
+                  {it.clientName}
+                </div>
+                <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-snug break-words">
+                  {it.type === 'unbilled_visit' ? 'Unbilled Visit' : 'Pending Bill'} · {it.detail}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`font-bold tabular-nums ${
+                    it.type === 'unbilled_visit' ? 'text-[#EF4444] dark:text-rose-400' : 'text-[#4F46E5] dark:text-indigo-400'
+                  }`}
+                >
+                  {fmtCompactInr(it.amount)}
+                </span>
+                <ArrowUpRight className="w-3 h-3 text-[#6B7280] dark:text-zinc-400" />
+              </div>
+            </div>
+          ))}
+          {items.length === 0 && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] text-[11px] font-medium">
+              <span>Zero unbilled completed visits or unpaid bills</span>
+              <span className="tabular-nums font-semibold">₹0</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // ───────────────────────────────────────────────────────────────────────────
   // 1. OPERATIONAL SPOTLIGHT (4 Live MongoDB Slides — Real Per-Slide Charts!)
@@ -310,21 +487,30 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
           )}
 
           <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
-            {slides.map((sl, i) => (
-              <button
-                key={sl.id}
-                type="button"
-                onClick={() => setSpotlightIdx(i)}
-                className={`tahoe-touch-target ${glassStyles.stackDotBtn} p-0 flex items-center justify-center cursor-pointer`}
-                aria-label={sl.tag}
-              >
+            {slides.map((sl, i) => {
+              const bar = (
                 <span
                   className={`block h-[3px] rounded-full transition-all ${
                     i === safeIdx ? 'w-5 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
                   }`}
                 />
-              </button>
-            ))}
+              );
+              return isPreview ? (
+                <span key={sl.id} className="inline-flex items-center justify-center px-0.5 py-1">
+                  {bar}
+                </span>
+              ) : (
+                <button
+                  key={sl.id}
+                  type="button"
+                  onClick={() => setSpotlightIdx(i)}
+                  className={`tahoe-touch-target ${glassStyles.stackDotBtn} p-0 flex items-center justify-center cursor-pointer`}
+                  aria-label={sl.tag}
+                >
+                  {bar}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -354,17 +540,40 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
             title="Gross Earnings"
-            right={d.change ? <DeltaChip text={String(d.change)} dotTone={growthPct < 0 ? 'coral' : 'blue'} /> : null}
+            right={
+              d.change ? (
+                <DeltaChip
+                  text={String(d.change)}
+                  dotTone={growthPct < 0 ? 'coral' : 'emerald'}
+                  isDarkMode={isDarkMode}
+                />
+              ) : null
+            }
           />
           <div className="mt-1">
-            <div className="text-[24px] font-bold tabular-nums tracking-[-0.025em] text-slate-950 dark:text-white leading-none">
+            <div
+              className={`text-[24px] font-bold tabular-nums tracking-[-0.025em] leading-none ${
+                amount > 0 ? 'text-[#047857] dark:text-[#34D399]' : 'text-slate-950 dark:text-white'
+              }`}
+            >
               {fmtCompactInr(amount)}
             </div>
             <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1 truncate tabular-nums">
-              {pendingAmt > 0 ? `${fmtCompactInr(pendingAmt)} pending (${pendingCnt})` : `Avg ticket ${fmtCompactInr(Number(d.avgTicket || 0))}`}
+              {pendingAmt > 0 ? (
+                <span className="text-[#DC2626] dark:text-[#F87171] font-medium">
+                  {fmtCompactInr(pendingAmt)} pending ({pendingCnt})
+                </span>
+              ) : (
+                `Avg ticket ${fmtCompactInr(Number(d.avgTicket || 0))}`
+              )}
             </div>
           </div>
-          <DualCurveBenchmarkSpline data={splineData} primaryTone="blue" compact isDarkMode={isDarkMode} />
+          <DualCurveBenchmarkSpline
+            data={splineData}
+            primaryTone={amount > 0 ? 'emerald' : 'charcoal'}
+            compact
+            isDarkMode={isDarkMode}
+          />
         </div>
       );
     }
@@ -374,15 +583,31 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
           <BentoHeader
             title="Gross Earnings"
-            right={<DeltaChip text={String(d.change || `${fmtCompactInr(Number(d.avgTicket || 0))} avg`)} dotTone={growthPct < 0 ? 'coral' : 'blue'} />}
+            right={
+              <DeltaChip
+                text={String(d.change || `${fmtCompactInr(Number(d.avgTicket || 0))} avg`)}
+                dotTone={growthPct < 0 ? 'coral' : 'emerald'}
+                isDarkMode={isDarkMode}
+              />
+            }
           />
           <div className={`px-3 py-2.5 rounded-[14px] space-y-2 ${innerTile}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-[22px] font-bold tabular-nums tracking-[-0.025em] text-slate-950 dark:text-white leading-none">
+              <span
+                className={`text-[22px] font-bold tabular-nums tracking-[-0.025em] leading-none ${
+                  amount > 0 ? 'text-[#047857] dark:text-[#34D399]' : 'text-slate-950 dark:text-white'
+                }`}
+              >
                 {fmtCompactInr(amount)}
               </span>
               <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                {pendingAmt > 0 ? `${fmtCompactInr(pendingAmt)} unpaid` : `Avg ${fmtCompactInr(Number(d.avgTicket || 0))}`}
+                {pendingAmt > 0 ? (
+                  <span className="text-[#DC2626] dark:text-[#F87171] font-medium">
+                    {fmtCompactInr(pendingAmt)} unpaid
+                  </span>
+                ) : (
+                  `Avg ${fmtCompactInr(Number(d.avgTicket || 0))}`
+                )}
               </span>
             </div>
             <ProportionalPillTrack
@@ -390,7 +615,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               showLegendRows={false}
               isDarkMode={isDarkMode}
               segments={[
-                { label: 'Services', valueLabel: fmtCompactInr(serviceAmt), pct: (serviceAmt / totalMix) * 100, tone: 'blue' },
+                { label: 'Services', valueLabel: fmtCompactInr(serviceAmt), pct: (serviceAmt / totalMix) * 100, tone: 'emerald' },
                 { label: 'Retail', valueLabel: fmtCompactInr(retailAmt), pct: (retailAmt / totalMix) * 100, tone: 'sky' },
                 { label: 'Packages', valueLabel: fmtCompactInr(pkgAmt), pct: (pkgAmt / totalMix) * 100, tone: 'purple' }
               ]}
@@ -409,23 +634,45 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Gross Earnings"
-          right={<DeltaChip text={String(d.change || 'Settled')} dotTone={growthPct < 0 ? 'coral' : 'blue'} />}
+          right={
+            <DeltaChip
+              text={String(d.change || 'Settled')}
+              dotTone={growthPct < 0 ? 'coral' : 'emerald'}
+              isDarkMode={isDarkMode}
+            />
+          }
         />
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+          <div
+            className={`text-[28px] font-bold tabular-nums tracking-[-0.03em] leading-none ${
+              amount > 0 ? 'text-[#047857] dark:text-[#34D399]' : 'text-slate-950 dark:text-white'
+            }`}
+          >
             {fmtCompactInr(amount)}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-            Avg {fmtCompactInr(Number(d.avgTicket || 0))} · {pendingAmt > 0 ? `${fmtCompactInr(pendingAmt)} due` : 'All settled'}
+            Avg {fmtCompactInr(Number(d.avgTicket || 0))} ·{' '}
+            {pendingAmt > 0 ? (
+              <span className="text-[#DC2626] dark:text-[#F87171] font-medium">
+                {fmtCompactInr(pendingAmt)} due
+              </span>
+            ) : (
+              'All settled'
+            )}
           </div>
         </div>
-        <DualCurveBenchmarkSpline data={splineData} primaryLabel="Gross" primaryTone="blue" isDarkMode={isDarkMode} />
+        <DualCurveBenchmarkSpline
+          data={splineData}
+          primaryLabel="Gross"
+          primaryTone={amount > 0 ? 'emerald' : 'charcoal'}
+          isDarkMode={isDarkMode}
+        />
         <ProportionalPillTrack
           compact
           showLegendRows={false}
           isDarkMode={isDarkMode}
           segments={[
-            { label: 'Services', valueLabel: fmtCompactInr(serviceAmt), pct: (serviceAmt / totalMix) * 100, tone: 'blue' },
+            { label: 'Services', valueLabel: fmtCompactInr(serviceAmt), pct: (serviceAmt / totalMix) * 100, tone: 'emerald' },
             { label: 'Retail', valueLabel: fmtCompactInr(retailAmt), pct: (retailAmt / totalMix) * 100, tone: 'sky' },
             { label: 'Packages', valueLabel: fmtCompactInr(pkgAmt), pct: (pkgAmt / totalMix) * 100, tone: 'purple' }
           ]}
@@ -449,7 +696,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 3. NET PROFIT & LEAKAGE (Speedometer Gauge — Blue→Purple Profit / Coral Deficit)
+  // 3. NET PROFIT & LEAKAGE (P&L Waterfall Bridge + Health Index — Green Positive / Red Negative)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_net_profit') {
     const netAmt = Number(d.amount || 0);
@@ -457,24 +704,65 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const healthScore = Number(d.healthScore ?? d.percentage ?? (isDeficit ? 22 : 76));
     const marginText = String(d.margin || (isDeficit ? 'Net deficit' : `${Number(d.marginNum || 0)}% margin`));
     const totalLeakage = Number(d.totalLeakage || 0);
+    const ptsArr = Array.isArray(d.points) ? d.points : [];
+    const grossAmt = Number(
+      d.grossAmount ??
+        (ptsArr.length > 0
+          ? ptsArr.reduce((s: number, p: AnyRecord) => s + Number(p.revenue || 0), 0)
+          : Math.max(0, netAmt))
+    );
+    const expensesAmt = Number(
+      d.expensesAmount ??
+        (ptsArr.length > 0
+          ? ptsArr.reduce((s: number, p: AnyRecord) => s + Number(p.expenses || 0), 0)
+          : Math.max(0, grossAmt - netAmt))
+    );
     const leakageItems: Array<{ id: string; label: string; amount: number; count: number; pct: number }> =
       Array.isArray(d.leakageItems) ? d.leakageItems : [];
-    const leakTones: SalonChartTone[] = ['amber', 'indigo', 'sky', 'slate'];
+    const leakTones: SalonChartTone[] = ['coral', 'amber', 'indigo', 'slate'];
+
+    const waterfallSteps: WaterfallStep[] =
+      totalLeakage > 0
+        ? [
+            { id: 'pipeline', label: 'Booked', delta: grossAmt + totalLeakage, kind: 'subtotal' },
+            { id: 'leakage', label: 'Leakage', delta: -totalLeakage, kind: 'negative' },
+            { id: 'spend', label: 'Spend', delta: -expensesAmt, kind: 'negative' },
+            { id: 'net', label: isDeficit ? 'Deficit' : 'Net', delta: netAmt, kind: 'net' }
+          ]
+        : [
+            { id: 'gross', label: 'Settled', delta: grossAmt, kind: 'positive' },
+            { id: 'spend', label: 'Spend', delta: -expensesAmt, kind: 'negative' },
+            { id: 'net', label: isDeficit ? 'Deficit' : 'Net', delta: netAmt, kind: 'net' }
+          ];
+
+    const netColorCls =
+      netAmt > 0
+        ? 'text-[#047857] dark:text-[#34D399]'
+        : netAmt < 0
+        ? 'text-[#DC2626] dark:text-[#F87171]'
+        : 'text-slate-950 dark:text-white';
+    const netDotTone: SalonChartTone = isDeficit ? 'coral' : netAmt > 0 ? 'emerald' : 'slate';
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
             title="Net Margin"
-            right={<DeltaChip text={marginText} dotTone={isDeficit ? 'coral' : 'blue'} />}
+            right={<DeltaChip text={marginText} dotTone={netDotTone} isDarkMode={isDarkMode} />}
           />
           <div className="flex items-end justify-between gap-2 my-auto">
             <div className="min-w-0">
-              <div className="text-[22px] font-bold tabular-nums tracking-[-0.025em] text-slate-950 dark:text-white leading-none truncate">
+              <div className={`text-[22px] font-bold tabular-nums tracking-[-0.025em] leading-none truncate ${netColorCls}`}>
                 {fmtCompactInr(netAmt)}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 truncate">
-                {totalLeakage > 0 ? `${fmtCompactInr(totalLeakage)} leaked` : 'Zero leakage'}
+                {totalLeakage > 0 ? (
+                  <span className="text-[#DC2626] dark:text-[#F87171] font-medium">
+                    {fmtCompactInr(totalLeakage)} leaked
+                  </span>
+                ) : (
+                  'Zero leakage'
+                )}
               </div>
             </div>
             <SegmentedSpeedometerGauge score={healthScore} sizePx={96} isDarkMode={isDarkMode} />
@@ -485,32 +773,55 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
 
     if (isMd) {
       return (
-        <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
+        <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-1.5">
           <BentoHeader
-            title="Net Profit & Health"
-            right={<DeltaChip text={marginText} dotTone={isDeficit ? 'coral' : 'blue'} />}
+            title="Net Profit & P&L"
+            right={
+              <PillToggle
+                value={mode}
+                onChange={setMode}
+                isDarkMode={isDarkMode}
+                disabled={isPreview}
+                options={[
+                  { id: 'primary', label: 'Waterfall' },
+                  { id: 'health', label: 'Health' }
+                ]}
+              />
+            }
           />
-          <div className="flex flex-col @[360px]:flex-row @[360px]:items-center justify-between gap-3 @[360px]:gap-4 my-auto">
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="text-[26px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-                {fmtCompactInr(netAmt)}
+          {mode === 'health' ? (
+            <div className="flex flex-col @[360px]:flex-row @[360px]:items-center justify-between gap-3 @[360px]:gap-4 my-auto">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className={`text-[26px] font-bold tabular-nums tracking-[-0.03em] leading-none ${netColorCls}`}>
+                  {fmtCompactInr(netAmt)}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  {totalLeakage > 0
+                    ? `${fmtCompactInr(totalLeakage)} silent leakage (${Number(d.leakagePct || 0)}%)`
+                    : 'Healthy margin with zero leakage'}
+                </div>
+                <div className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                  Health Index: <strong className="text-slate-900 dark:text-white">{healthScore}/100</strong>
+                </div>
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                {totalLeakage > 0
-                  ? `${fmtCompactInr(totalLeakage)} silent leakage (${Number(d.leakagePct || 0)}%)`
-                  : 'Healthy margin with zero leakage'}
-              </div>
-              <div className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
-                Health Index: <strong className="text-slate-900 dark:text-white">{healthScore}/100</strong>
-              </div>
+              <SegmentedSpeedometerGauge
+                score={healthScore}
+                label={isDeficit ? 'Expense Cover' : 'Margin Index'}
+                sizePx={148}
+                isDarkMode={isDarkMode}
+              />
             </div>
-            <SegmentedSpeedometerGauge
-              score={healthScore}
-              label={isDeficit ? 'Expense Cover' : 'Margin Index'}
-              sizePx={148}
-              isDarkMode={isDarkMode}
-            />
-          </div>
+          ) : (
+            <div className="flex flex-col gap-1 flex-1 min-h-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className={`text-[20px] font-bold tabular-nums tracking-[-0.025em] leading-none ${netColorCls}`}>
+                  {fmtCompactInr(netAmt)}
+                </span>
+                <DeltaChip text={marginText} dotTone={netDotTone} isDarkMode={isDarkMode} />
+              </div>
+              <FinancialWaterfallChart steps={waterfallSteps} isDarkMode={isDarkMode} heightPx={110} />
+            </div>
+          )}
         </div>
       );
     }
@@ -518,27 +829,71 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
-          title="Profitability & Leakage Audit"
-          right={<DeltaChip text={marginText} dotTone={isDeficit ? 'coral' : 'blue'} />}
+          title="Profitability & P&L Waterfall"
+          right={
+            !isXl ? (
+              <PillToggle
+                value={mode}
+                onChange={setMode}
+                isDarkMode={isDarkMode}
+                disabled={isPreview}
+                options={[
+                  { id: 'primary', label: 'Waterfall' },
+                  { id: 'health', label: 'Leakage' }
+                ]}
+              />
+            ) : (
+              <DeltaChip text={marginText} dotTone={netDotTone} isDarkMode={isDarkMode} />
+            )
+          }
         />
-        <div className="flex flex-col @[380px]:flex-row @[380px]:items-center justify-between gap-3 @[380px]:gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="space-y-1 min-w-0">
-            <div className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+            <div className={`text-[28px] font-bold tabular-nums tracking-[-0.03em] leading-none ${netColorCls}`}>
               {fmtCompactInr(netAmt)}
             </div>
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-              {totalLeakage > 0
-                ? `${fmtCompactInr(totalLeakage)} leaked across cancels, discounts & dues`
-                : 'No revenue leakage recorded'}
+              {totalLeakage > 0 ? (
+                <>
+                  <span className="text-[#DC2626] dark:text-[#F87171] font-medium">
+                    {fmtCompactInr(totalLeakage)} leaked
+                  </span>{' '}
+                  across cancels, discounts & dues
+                </>
+              ) : (
+                'No revenue leakage recorded'
+              )}
             </div>
           </div>
-          <SegmentedSpeedometerGauge
-            score={healthScore}
-            label={`Score ${healthScore}/100`}
-            sizePx={164}
-            isDarkMode={isDarkMode}
-          />
+          {!isXl && <DeltaChip text={marginText} dotTone={netDotTone} isDarkMode={isDarkMode} />}
         </div>
+
+        {isXl ? (
+          <div className="grid grid-cols-1 @[420px]:grid-cols-12 gap-4 items-center">
+            <div className="col-span-1 @[420px]:col-span-8 min-w-0">
+              <FinancialWaterfallChart steps={waterfallSteps} isDarkMode={isDarkMode} heightPx={152} />
+            </div>
+            <div className="col-span-1 @[420px]:col-span-4 flex flex-col items-center justify-center">
+              <SegmentedSpeedometerGauge
+                score={healthScore}
+                label={`Score ${healthScore}/100`}
+                sizePx={154}
+                isDarkMode={isDarkMode}
+              />
+            </div>
+          </div>
+        ) : mode === 'health' ? (
+          <div className="flex flex-col @[360px]:flex-row @[360px]:items-center justify-between gap-3 my-auto">
+            <SegmentedSpeedometerGauge
+              score={healthScore}
+              label={`Score ${healthScore}/100`}
+              sizePx={156}
+              isDarkMode={isDarkMode}
+            />
+          </div>
+        ) : (
+          <FinancialWaterfallChart steps={waterfallSteps} isDarkMode={isDarkMode} heightPx={148} />
+        )}
 
         <div className={`p-3 rounded-[15px] ${innerTile}`}>
           <ProportionalPillTrack
@@ -551,7 +906,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                     pct: it.pct || 25,
                     tone: leakTones[idx % leakTones.length]
                   }))
-                : [{ label: 'Clean Billing', valueLabel: '₹0 leaked', pct: 100, tone: 'blue' }]
+                : [{ label: 'Clean Billing', valueLabel: '₹0 leaked', pct: 100, tone: 'emerald' }]
             }
           />
         </div>
@@ -987,6 +1342,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 value={mode}
                 onChange={setMode}
                 isDarkMode={isDarkMode}
+                disabled={isPreview}
                 options={[
                   { id: 'primary', label: 'Rings' },
                   { id: 'chairs', label: 'Chairs' },
@@ -1055,8 +1411,9 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             data={hourlyBarData}
             primaryLabel="Occupancy"
             primaryTone="charcoal"
-            benchmarkPct={Math.min(85, Math.max(25, occPct))}
-            benchmarkLabel={`${occPct}% live`}
+            valueUnit="percent"
+            benchmarkValue={occPct > 0 ? occPct : undefined}
+            benchmarkLabel={occPct > 0 ? `${occPct}% live` : undefined}
             insightText={`Peak: ${String(d.peakWindowLabel || '5–7 PM')} · Open: ${String(d.idleWindowLabel || '1–3 PM')}`}
             isDarkMode={isDarkMode}
           />
@@ -1166,6 +1523,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               value={mode}
               onChange={setMode}
               isDarkMode={isDarkMode}
+              disabled={isPreview}
               options={[
                 { id: 'primary', label: 'Revenue' },
                 { id: 'yield', label: '₹ / Min' }
@@ -1221,12 +1579,13 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 10. REVENUE VS EXPENSE VELOCITY (#1E1F1E Revenue vs #A799FF Expenses + Nice Y-Axis)
+  // 10. REVENUE VS EXPENSE VELOCITY (Green Revenue vs Red Expenses — Monetary Clarity)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_revenue_expense_trend') {
     const points = Array.isArray(d.points) ? d.points : [];
     const totalRev = Number(d.totalBilled || 0);
     const totalExp = Number(d.totalCollected || 0);
+    const netDiff = totalRev - totalExp;
     const splineData = points.map((p: AnyRecord) => ({
       label: String(p.label || ''),
       value: Number(p.revenue || 0),
@@ -1238,7 +1597,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       secondary: Number(p.expenses || 0),
       primaryText: fmtCompactInr(Number(p.revenue || 0)),
       secondaryText: fmtCompactInr(Number(p.expenses || 0)),
-      badge: fmtCompactInr(Number(p.revenue || 0))
+      badge: fmtCompactInr(Number(p.revenue || 0) - Number(p.expenses || 0))
     }));
 
     if (isMd) {
@@ -1246,12 +1605,28 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-1">
           <BentoHeader
             title="Revenue vs Expenses"
-            right={<DeltaChip text={fmtCompactInr(totalRev)} dotTone="charcoal" isDarkMode={isDarkMode} />}
+            right={
+              <DeltaChip
+                text={`Net ${fmtCompactInr(netDiff)}`}
+                dotTone={netDiff < 0 ? 'coral' : netDiff > 0 ? 'emerald' : 'slate'}
+                isDarkMode={isDarkMode}
+              />
+            }
           />
-          <DualCurveBenchmarkSpline data={splineData} primaryTone="charcoal" secondaryTone="lavender" compact isDarkMode={isDarkMode} />
+          <DualCurveBenchmarkSpline
+            data={splineData}
+            primaryTone="emerald"
+            secondaryTone="coral"
+            compact
+            isDarkMode={isDarkMode}
+          />
           <div className="flex items-center justify-between text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
-            <span>Rev <strong className="text-[#141514] dark:text-white">{fmtCompactInr(totalRev)}</strong></span>
-            <span>Exp <strong className="text-[#6D5BD0] dark:text-[#A799FF]">{fmtCompactInr(totalExp)}</strong></span>
+            <span>
+              Rev <strong className="text-[#047857] dark:text-[#34D399]">{fmtCompactInr(totalRev)}</strong>
+            </span>
+            <span>
+              Exp <strong className="text-[#DC2626] dark:text-[#F87171]">{fmtCompactInr(totalExp)}</strong>
+            </span>
           </div>
         </div>
       );
@@ -1267,13 +1642,18 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 value={mode}
                 onChange={setMode}
                 isDarkMode={isDarkMode}
+                disabled={isPreview}
                 options={[
                   { id: 'primary', label: 'Curves' },
                   { id: 'bars', label: 'Columns' }
                 ]}
               />
             ) : (
-              <DeltaChip text={`Peak: ${String(d.peakLabel || 'Active')}`} dotTone="charcoal" isDarkMode={isDarkMode} />
+              <DeltaChip
+                text={`Net ${fmtCompactInr(netDiff)}`}
+                dotTone={netDiff < 0 ? 'coral' : netDiff > 0 ? 'emerald' : 'slate'}
+                isDarkMode={isDarkMode}
+              />
             )
           }
         />
@@ -1281,12 +1661,12 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="flex items-center gap-1.5 text-[#4B5563] dark:text-zinc-300">
-              <span className="w-2 h-2 rounded-full bg-[#1E1F1E] dark:bg-[#E8EAE6]" />
-              Revenue <strong className="text-[#141514] dark:text-white">{fmtCompactInr(totalRev)}</strong>
+              <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+              Revenue <strong className="text-[#047857] dark:text-[#34D399]">{fmtCompactInr(totalRev)}</strong>
             </span>
             <span className="flex items-center gap-1.5 text-[#4B5563] dark:text-zinc-300">
-              <span className="w-2 h-2 rounded-full bg-[#A799FF]" />
-              Expenses <strong className="text-[#141514] dark:text-white">{fmtCompactInr(totalExp)}</strong>
+              <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
+              Expenses <strong className="text-[#DC2626] dark:text-[#F87171]">{fmtCompactInr(totalExp)}</strong>
             </span>
           </div>
         </div>
@@ -1298,8 +1678,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 data={splineData}
                 primaryLabel="Revenue"
                 secondaryLabel="Expenses"
-                primaryTone="charcoal"
-                secondaryTone="lavender"
+                primaryTone="emerald"
+                secondaryTone="coral"
                 isDarkMode={isDarkMode}
               />
             </div>
@@ -1308,9 +1688,10 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 data={capsuleData}
                 primaryLabel="Revenue"
                 secondaryLabel="Expenses"
-                primaryTone="charcoal"
-                secondaryTone="lavender"
-                insightText={`Net: ${fmtCompactInr(totalRev - totalExp)} across period`}
+                primaryTone="emerald"
+                secondaryTone="coral"
+                valueUnit="currency"
+                insightText={`Net: ${fmtCompactInr(netDiff)} across period`}
                 isDarkMode={isDarkMode}
               />
             </div>
@@ -1320,8 +1701,9 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             data={capsuleData}
             primaryLabel="Revenue"
             secondaryLabel="Expenses"
-            primaryTone="charcoal"
-            secondaryTone="lavender"
+            primaryTone="emerald"
+            secondaryTone="coral"
+            valueUnit="currency"
             insightText={`Peak interval: ${String(d.peakLabel || 'Active')}`}
             isDarkMode={isDarkMode}
           />
@@ -1330,8 +1712,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             data={splineData}
             primaryLabel="Revenue"
             secondaryLabel="Expenses"
-            primaryTone="charcoal"
-            secondaryTone="lavender"
+            primaryTone="emerald"
+            secondaryTone="coral"
             isDarkMode={isDarkMode}
           />
         )}
@@ -1340,33 +1722,66 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 11. RETENTION & AT-RISK VIPs (Multi-Cohort Bars — Zero "undefined%" + VIP Recovery List)
+  // 11. RETENTION & AT-RISK VIPs (Exact Stacked Visit Counts + Weighted Repeat % + VIP Recovery)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_rebook_retention_prompt') {
-    const rawRepeat = Number(d.recallPct ?? d.sameDayRebookPct ?? 0);
-    const repeatPct = Number.isFinite(rawRepeat) ? rawRepeat : 0;
+    const allTimeRepeatPct = Number(d.allTimeRepeatPct ?? d.recallPct ?? 0);
+    const scopedTotalVisits = Number(d.scopedTotalVisits || 0);
+    const scopedRepeatPct =
+      scopedTotalVisits > 0
+        ? Number(d.scopedRepeatPct ?? 0)
+        : allTimeRepeatPct;
+    const headlineRepeatPct = Number.isFinite(scopedRepeatPct) ? scopedRepeatPct : 0;
     const atRiskCount = Number(d.atRiskCount || 0);
     const atRiskSpend = Number(d.atRiskSpendTotal || 0);
     const seg = (d.segmentCounts || {}) as AnyRecord;
-    const series: Array<{ label: string; pct?: number; repeatPct?: number; repeatCount?: number; newCount?: number }> =
-      Array.isArray(d.retentionSeries) ? d.retentionSeries : [];
+    const series: Array<{
+      label: string;
+      totalCount?: number;
+      pct?: number | null;
+      repeatPct?: number;
+      repeatCount?: number;
+      newCount?: number;
+    }> = Array.isArray(d.retentionSeries) ? d.retentionSeries : [];
     const atRiskClients: Array<{ name: string; phone?: string; daysSince?: number; daysSinceVisit?: number; totalSpent: number; segment: string }> =
       Array.isArray(d.atRiskClients) ? d.atRiskClients : [];
 
-    const barData: CapsuleBarDatum[] = series.map((s) => {
+    // Strict unit separation: Visits chart plots exact integer counts; Rate % plots exact 0-100%
+    const visitsBarData: CapsuleBarDatum[] = series.map((s) => {
       const repCnt = Number(s.repeatCount || 0);
       const newCnt = Number(s.newCount || 0);
-      const computedPct = Number(s.pct ?? s.repeatPct ?? (repCnt + newCnt > 0 ? Math.round((repCnt / (repCnt + newCnt)) * 100) : repeatPct));
-      const safePct = Number.isFinite(computedPct) ? computedPct : 0;
+      const tot = repCnt + newCnt;
+      const pctText = tot > 0 ? `${Math.round((repCnt / tot) * 100)}% repeat` : '0 visits';
       return {
         label: String(s.label || '—'),
-        primary: repCnt > 0 || newCnt > 0 ? repCnt : safePct,
-        secondary: repCnt > 0 || newCnt > 0 ? newCnt : undefined,
-        primaryText: repCnt > 0 || newCnt > 0 ? `${repCnt} repeat (${safePct}%)` : `${safePct}% retention`,
+        primary: repCnt,
+        secondary: newCnt,
+        empty: tot <= 0,
+        primaryText: `${repCnt} repeat (${pctText})`,
         secondaryText: `${newCnt} new`,
-        badge: `${safePct}%`
+        badge: tot > 0 ? `${tot} visit${tot === 1 ? '' : 's'} (${repCnt} rep)` : '0 visits'
       };
     });
+
+    const pctBarData: CapsuleBarDatum[] = series.map((s) => {
+      const repCnt = Number(s.repeatCount || 0);
+      const newCnt = Number(s.newCount || 0);
+      const tot = repCnt + newCnt;
+      const slotPct = tot > 0 ? Number(s.pct ?? Math.round((repCnt / tot) * 100)) : 0;
+      return {
+        label: String(s.label || '—'),
+        primary: slotPct,
+        empty: tot <= 0,
+        primaryText: tot > 0 ? `${slotPct}% (${repCnt}/${tot})` : 'No visits',
+        badge: tot > 0 ? `${slotPct}% (${repCnt}/${tot})` : '0%'
+      };
+    });
+
+    const activeVisitBuckets = visitsBarData.filter((b) => !b.empty);
+    const avgVisitsPerActiveSlot =
+      activeVisitBuckets.length > 0
+        ? Math.round((scopedTotalVisits / activeVisitBuckets.length) * 10) / 10
+        : 0;
 
     if (isSm) {
       return (
@@ -1377,7 +1792,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
           />
           <div>
             <div className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-              {repeatPct}%
+              {headlineRepeatPct}%
             </div>
             <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1">
               {fmtCompactInr(atRiskSpend)} overdue 45d+
@@ -1408,19 +1823,21 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
           <div className="flex flex-col @[340px]:flex-row @[340px]:items-center justify-between gap-3 @[340px]:gap-4 my-auto">
             <div className="shrink-0">
               <div className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-                {repeatPct}%
+                {headlineRepeatPct}%
               </div>
               <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1">
-                {fmtCompactInr(atRiskSpend)} at stake
+                {scopedTotalVisits > 0 ? `${scopedTotalVisits} visits in window` : `${fmtCompactInr(atRiskSpend)} at stake`}
               </div>
             </div>
             <div className="flex-1 min-w-0">
               <FocusedCapsuleBarChart
-                data={barData}
+                data={visitsBarData}
                 primaryLabel="Repeat"
                 secondaryLabel="New"
                 primaryTone="charcoal"
                 secondaryTone="lavender"
+                stacked
+                valueUnit="count"
                 compact
                 isDarkMode={isDarkMode}
               />
@@ -1430,24 +1847,28 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
       );
     }
 
+    const retentionMode = mode === 'risk' || mode === 'rate' ? mode : 'primary';
+
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
         <BentoHeader
           title="Retention & At-Risk VIPs"
           right={
             <PillToggle
-              value={mode}
+              value={retentionMode}
               onChange={setMode}
               isDarkMode={isDarkMode}
+              disabled={isPreview}
               options={[
-                { id: 'primary', label: 'Cohorts' },
+                { id: 'primary', label: 'Visits' },
+                { id: 'rate', label: 'Repeat %' },
                 { id: 'risk', label: `At-Risk (${atRiskCount})` }
               ]}
             />
           }
         />
 
-        {mode === 'risk' ? (
+        {retentionMode === 'risk' ? (
           <div className="flex-1 min-h-0 space-y-1.5 overflow-y-auto [scrollbar-width:none]">
             {atRiskClients.slice(0, 5).map((cl) => {
               const daysAgo = Number(cl.daysSinceVisit ?? cl.daysSince ?? 0);
@@ -1459,7 +1880,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                       {getInitials(cl.name)}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-semibold text-[#141514] dark:text-white truncate">{cl.name}</div>
+                      <div className="font-semibold text-[#141514] dark:text-white leading-snug break-words">{cl.name}</div>
                       <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
                         {safeDays}d since last visit
                       </div>
@@ -1486,7 +1907,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               );
             })}
             {atRiskClients.length === 0 && (
-              <p className="text-[11px] text-[#6B7280] py-8 text-center">No overdue VIP clients right now.</p>
+              <p className="text-[11px] text-[#6B7280] py-8 text-center">No overdue VIP clients detected.</p>
             )}
           </div>
         ) : (
@@ -1494,28 +1915,68 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-baseline gap-2">
                 <span className="text-[28px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-                  {repeatPct}%
+                  {headlineRepeatPct}%
                 </span>
-                <span className="text-[11px] text-[#6B7280] dark:text-zinc-400">repeat clients</span>
+                <span className="text-[11px] text-[#6B7280] dark:text-zinc-400">
+                  {scopedTotalVisits > 0
+                    ? `period repeat (${allTimeRepeatPct}% CRM)`
+                    : 'CRM repeat base'}
+                </span>
               </div>
-              <DeltaChip text={`${atRiskCount} at-risk`} dotTone={atRiskCount > 0 ? 'coral' : 'emerald'} isDarkMode={isDarkMode} />
+              <DeltaChip text={atRiskCount > 0 ? `${atRiskCount} overdue 45d+` : '0 overdue'} dotTone={atRiskCount > 0 ? 'coral' : 'emerald'} isDarkMode={isDarkMode} />
             </div>
 
-            <FocusedCapsuleBarChart
-              data={barData}
-              primaryLabel="Repeat"
-              secondaryLabel="New"
-              primaryTone="charcoal"
-              secondaryTone="lavender"
-              benchmarkPct={Math.min(84, Math.max(24, repeatPct))}
-              benchmarkLabel={`${repeatPct}% avg`}
-              insightText={
-                atRiskCount > 0
-                  ? `${atRiskCount} guests (${fmtCompactInr(atRiskSpend)} LTV) overdue 45+ days — switch to At-Risk to recover.`
-                  : 'Retention pace holding strong across all active client segments.'
-              }
-              isDarkMode={isDarkMode}
-            />
+            {retentionMode === 'rate' ? (
+              <FocusedCapsuleBarChart
+                data={pctBarData}
+                primaryLabel="Repeat Share"
+                primaryTone="charcoal"
+                valueUnit="percent"
+                benchmarkValue={scopedTotalVisits > 0 ? headlineRepeatPct : undefined}
+                benchmarkLabel={scopedTotalVisits > 0 ? `${headlineRepeatPct}% weighted` : undefined}
+                insightText={
+                  scopedTotalVisits > 0
+                    ? `${Number(d.scopedRepeatVisits || 0)} repeat out of ${scopedTotalVisits} active visit(s) in period`
+                    : 'No appointments in this window to compute repeat rate'
+                }
+                isDarkMode={isDarkMode}
+              />
+            ) : (
+              <FocusedCapsuleBarChart
+                data={visitsBarData}
+                primaryLabel="Repeat"
+                secondaryLabel="New"
+                primaryTone="charcoal"
+                secondaryTone="lavender"
+                stacked
+                valueUnit="count"
+                benchmarkValue={avgVisitsPerActiveSlot > 0 ? avgVisitsPerActiveSlot : undefined}
+                benchmarkLabel={avgVisitsPerActiveSlot > 0 ? `${avgVisitsPerActiveSlot} avg/slot` : undefined}
+                insightText={
+                  atRiskCount > 0
+                    ? `${atRiskCount} VIPs (${fmtCompactInr(atRiskSpend)} LTV) overdue 45+ days`
+                    : scopedTotalVisits > 0
+                    ? `${scopedTotalVisits} active visit(s) logged across ${activeVisitBuckets.length} time bucket(s)`
+                    : 'No appointments scheduled in this window'
+                }
+                isDarkMode={isDarkMode}
+              />
+            )}
+
+            {atRiskClients.length > 0 && (
+              <div className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[10.5px] ${innerTile}`}>
+                <div className="min-w-0">
+                  <span className="text-[#6B7280] dark:text-zinc-400">Top overdue: </span>
+                  <strong className="text-[#141514] dark:text-white">{atRiskClients[0].name}</strong>
+                  <span className="text-[#6B7280] dark:text-zinc-400 tabular-nums">
+                    {' '}· {Number(atRiskClients[0].daysSinceVisit ?? atRiskClients[0].daysSince ?? 0)}d ago
+                  </span>
+                </div>
+                <span className="font-bold tabular-nums text-[#EF4444] dark:text-rose-400 shrink-0">
+                  {fmtCompactInr(atRiskClients[0].totalSpent)}
+                </span>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1575,6 +2036,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               value={mode}
               onChange={setMode}
               isDarkMode={isDarkMode}
+              disabled={isPreview}
               options={[
                 { id: 'primary', label: 'Revenue' },
                 { id: 'yield', label: '₹ / Hr' },
@@ -1626,52 +2088,52 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 13. PAYROLL & STATUTORY PULSE (100% Component Bar + Exact KYC Ratio Progress Bar)
+  // 13. PAYROLL, EXPENSES & STAFF GAPS (Segmented Disbursement + 3-Tile Gap Matrix)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_payroll_statutory_pulse') {
     const netPool = Number(d.totalNetPool || 0);
+    const paidAmt = Number(d.paidAmount || 0);
     const unpaid = Number(d.unpaidAmount || 0);
     const disbursedPct = Number(d.disbursedPct || 0);
-    const fixedBase = Number(d.fixedBase || 0);
-    const comms = Number(d.commissionsTotal || 0);
-    const otPay = Number(d.overtimePay || 0);
-    const stat = Number(d.statutoryBurden || 0);
-    const poolSum = fixedBase + comms + otPay + stat;
-    const poolDenom = Math.max(poolSum, 1);
     const kycVerified = Number(d.kycVerifiedCount || 0);
     const totalStaff = Number(d.totalStaff || 0);
     const kycPending = Number(d.kycPendingCount || 0);
-    const kycPct = totalStaff > 0 ? Math.round((kycVerified / totalStaff) * 100) : 100;
+    const unmarkedAtt = Number(d.unmarkedAttendanceCount || 0);
+    const pendingExpCount = Number(d.pendingExpensesCount || 0);
+    const pendingExpAmt = Number(d.pendingExpensesAmount || 0);
     const otHrs = Number(d.totalOvertimeHours || 0);
+    const totalGapAlerts = (unpaid > 0 ? 1 : 0) + (kycPending > 0 ? 1 : 0) + (unmarkedAtt > 0 ? 1 : 0) + (pendingExpCount > 0 ? 1 : 0);
     const dailyIntensity: CalendarDayDatum[] = Array.isArray(d.dailyIntensity) ? d.dailyIntensity : [];
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
-            title="Payroll Pool"
-            right={<DeltaChip text={`${disbursedPct}% paid`} dotTone={unpaid > 0 ? 'amber' : 'emerald'} isDarkMode={isDarkMode} />}
+            title="Payroll & Gaps"
+            right={
+              <DeltaChip
+                text={totalGapAlerts > 0 ? `${totalGapAlerts} gaps` : 'Clear'}
+                dotTone={totalGapAlerts > 0 ? 'amber' : 'emerald'}
+                isDarkMode={isDarkMode}
+              />
+            }
           />
           <div>
-            <div className="text-[23px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
+            <div className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
               {fmtCompactInr(netPool)}
             </div>
-            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1 truncate">
-              {unpaid > 0 ? `${fmtCompactInr(unpaid)} pending payout` : 'All salaries settled'}
+            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1 tabular-nums">
+              {unpaid > 0 ? `${fmtCompactInr(unpaid)} unpaid` : `${disbursedPct}% paid`} · {kycPending} KYC due
             </div>
           </div>
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[9.5px] tabular-nums text-[#6B7280] dark:text-zinc-400">
-              <span>KYC verified</span>
-              <strong className="text-[#141514] dark:text-white">{kycVerified}/{totalStaff} KYC</strong>
-            </div>
-            <div className="w-full h-[6px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] overflow-hidden">
-              <div
-                style={{ width: `${kycPct}%`, backgroundColor: kycPending > 0 ? '#F59E0B' : '#10B981' }}
-                className="h-full rounded-full"
-              />
-            </div>
-          </div>
+          <SegmentedCashSplitBar
+            isDarkMode={isDarkMode}
+            emptyLabel="No payroll cycle generated yet"
+            segments={[
+              { id: 'paid', label: 'Paid', amount: paidAmt, amountLabel: fmtCompactInr(paidAmt), color: '#10B981' },
+              { id: 'due', label: 'Unpaid', amount: unpaid, amountLabel: fmtCompactInr(unpaid), color: '#F59E0B', striped: true }
+            ]}
+          />
         </div>
       );
     }
@@ -1679,55 +2141,87 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Payroll & Statutory Pulse"
+          title="Payroll, Expenses & Staff Gaps"
           right={
             <DeltaChip
-              text={otHrs > 0 ? `${otHrs}h OT · ${kycPending} KYC` : `${disbursedPct}% disbursed`}
-              dotTone={otHrs > 0 || kycPending > 0 ? 'amber' : 'emerald'}
+              text={unpaid > 0 ? `${fmtCompactInr(unpaid)} unpaid` : totalStaff > 0 ? `${disbursedPct}% paid` : '0 staff'}
+              dotTone={unpaid > 0 || kycPending > 0 || unmarkedAtt > 0 ? 'amber' : 'emerald'}
               isDarkMode={isDarkMode}
             />
           }
         />
 
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-            {fmtCompactInr(netPool)}
-          </span>
-          <span className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
-            {unpaid > 0 ? `${fmtCompactInr(unpaid)} due` : '100% paid'}
-          </span>
-        </div>
-
-        <ProportionalPillTrack
-          compact={isMd}
-          showLegendRows={!isMd}
+        <SegmentedCashSplitBar
           isDarkMode={isDarkMode}
-          segments={
-            poolSum > 0
-              ? [
-                  { label: 'Fixed Base', valueLabel: fmtCompactInr(fixedBase), pct: (fixedBase / poolDenom) * 100, tone: 'charcoal' },
-                  { label: 'Commissions', valueLabel: fmtCompactInr(comms), pct: (comms / poolDenom) * 100, tone: 'mint' },
-                  { label: 'Overtime Pay', valueLabel: fmtCompactInr(otPay), pct: (otPay / poolDenom) * 100, tone: 'lavender' },
-                  { label: 'Statutory (EPF/ESIC)', valueLabel: fmtCompactInr(stat), pct: (stat / poolDenom) * 100, tone: 'coral' }
-                ]
-              : [{ label: 'Payroll Ready', valueLabel: '₹0', pct: 0, tone: 'charcoal' }]
-          }
+          emptyLabel={totalStaff > 0 ? '₹0 payroll run this month' : 'No staff or payroll data yet'}
+          segments={[
+            { id: 'paid', label: 'Disbursed', amount: paidAmt, amountLabel: fmtCompactInr(paidAmt), color: '#0D9488' },
+            { id: 'unpaid', label: 'Unpaid Pool', amount: unpaid, amountLabel: fmtCompactInr(unpaid), color: '#F59E0B', striped: true }
+          ]}
         />
 
-        {isMd ? (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
-              <span>KYC verified: <strong className="text-[#141514] dark:text-white">{kycVerified}/{totalStaff} KYC</strong></span>
-              <span>Overtime: <strong className="text-[#141514] dark:text-white">{otHrs}h</strong></span>
+        <div className="grid grid-cols-3 gap-2">
+          <div
+            onClick={(e) => {
+              if (isPreview) return;
+              e.stopPropagation();
+              handlers?.onNavigateSubTab?.('expenses');
+            }}
+            className={`px-2.5 py-2 rounded-[12px] cursor-pointer transition-colors ${innerTile}`}
+          >
+            <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-tight">Pending Bills</div>
+            <div className="text-[13px] font-bold tabular-nums text-[#141514] dark:text-white mt-0.5">
+              {pendingExpCount > 0 ? fmtCompactInr(pendingExpAmt) : '₹0'}
             </div>
-            <div className="w-full h-[5px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] overflow-hidden">
-              <div
-                style={{ width: `${kycPct}%`, backgroundColor: kycPending > 0 ? '#F59E0B' : '#10B981' }}
-                className="h-full rounded-full transition-all duration-200"
-              />
+            <div className="text-[9px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+              {pendingExpCount} expense{pendingExpCount === 1 ? '' : 's'}
             </div>
           </div>
-        ) : (
+
+          <div
+            onClick={(e) => {
+              if (isPreview) return;
+              e.stopPropagation();
+              handlers?.onNavigateSubTab?.('staff');
+            }}
+            className={`px-2.5 py-2 rounded-[12px] cursor-pointer transition-colors ${innerTile}`}
+          >
+            <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-tight">Missing KYC</div>
+            <div
+              className={`text-[13px] font-bold tabular-nums mt-0.5 ${
+                kycPending > 0 ? 'text-[#D97706] dark:text-amber-400' : 'text-[#141514] dark:text-white'
+              }`}
+            >
+              {kycPending}
+            </div>
+            <div className="text-[9px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+              {kycVerified}/{totalStaff} verified
+            </div>
+          </div>
+
+          <div
+            onClick={(e) => {
+              if (isPreview) return;
+              e.stopPropagation();
+              handlers?.onNavigateSubTab?.('staff');
+            }}
+            className={`px-2.5 py-2 rounded-[12px] cursor-pointer transition-colors ${innerTile}`}
+          >
+            <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-tight">Unmarked Att.</div>
+            <div
+              className={`text-[13px] font-bold tabular-nums mt-0.5 ${
+                unmarkedAtt > 0 ? 'text-[#EF4444] dark:text-rose-400' : 'text-[#141514] dark:text-white'
+              }`}
+            >
+              {unmarkedAtt}
+            </div>
+            <div className="text-[9px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+              {otHrs > 0 ? `${otHrs}h OT` : 'Today'}
+            </div>
+          </div>
+        </div>
+
+        {!isMd && (
           <div className={`p-2.5 rounded-[14px] flex-1 min-h-0 flex flex-col ${innerTile}`}>
             <CalendarIntensityHeatmap days={dailyIntensity} tone="teal" isDarkMode={isDarkMode} />
           </div>
@@ -1764,6 +2258,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 value={queueFilter}
                 onChange={setQueueFilter}
                 isDarkMode={isDarkMode}
+                disabled={isPreview}
                 options={[
                   { id: 'all', label: 'All' },
                   { id: 'in_chair', label: 'Chair' },
@@ -1945,93 +2440,153 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 16. RETAIL & BACKBAR STOCK ALERTS (Segmented Ratio Bar: Out of Stock vs Low vs Healthy)
+  // 16. INVENTORY, EXPIRY & PO RADAR (4-Pillar Health Chart + Urgent Alerts)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_retail_product_depletion') {
     const lowCount = Number(d.lowStockCount || 0);
     const outCount = Number(d.outOfStockCount || 0);
     const backbarLow = Number(d.backbarLowCount || 0);
     const retailLow = Number(d.retailLowCount || 0);
+    const expiringSoon = Number(d.expiringSoonCount || 0);
+    const expiredCount = Number(d.expiredCount || 0);
+    const expiringTotal = expiringSoon + expiredCount;
+    const overduePoCount = Number(d.overduePoCount || 0);
+    const openAuditCount = Number(d.openAuditCount || 0);
     const lowOnly = Math.max(0, lowCount - outCount);
-    const totalProds = Math.max(Number(d.totalProducts || lowCount), lowCount, 1);
-    const healthyCount = Math.max(0, Number(d.healthyCount ?? (totalProds - lowCount)));
+    const totalAlerts = outCount + lowOnly + expiringTotal + overduePoCount;
     const items: Array<{ name: string; category?: string; inStock?: number; threshold?: number }> =
       Array.isArray(d.items) ? d.items : [];
-    const statusTone: SalonChartTone = outCount > 0 ? 'coral' : lowCount > 0 ? 'amber' : 'emerald';
+    const overduePos: Array<{ id: string; poNumber: string; supplierName: string; totalAmount: number; daysOverdue: number }> =
+      Array.isArray(d.overduePos) ? d.overduePos : [];
+    const expiringItems: Array<{ name: string; category?: string; inStock?: number; daysLeft: number; status: string }> =
+      Array.isArray(d.expiringItems) ? d.expiringItems : [];
+    const statusTone: SalonChartTone = outCount > 0 || expiredCount > 0 || overduePoCount > 0 ? 'coral' : totalAlerts > 0 ? 'amber' : 'emerald';
+
+    const pillars = [
+      { id: 'out', label: 'Out', count: outCount, color: '#EF4444', hint: `${outCount} SKU(s) at 0 units` },
+      { id: 'low', label: 'Low', count: lowOnly, color: '#F59E0B', hint: `${backbarLow} backbar · ${retailLow} retail low` },
+      { id: 'exp', label: '≤30d Exp', count: expiringTotal, color: '#8B5CF6', hint: `${expiredCount} expired · ${expiringSoon} expiring soon` },
+      { id: 'po', label: 'Late POs', count: overduePoCount, color: '#0EA5E9', hint: `${overduePoCount} overdue PO(s) · ${openAuditCount} open audit` }
+    ];
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
-            title="Stock Alerts"
-            right={<DeltaChip text={outCount > 0 ? `${outCount} out` : lowCount > 0 ? `${lowCount} low` : 'Healthy'} dotTone={statusTone} isDarkMode={isDarkMode} />}
+            title="Inventory Radar"
+            right={
+              <DeltaChip
+                text={totalAlerts > 0 ? `${totalAlerts} alerts` : 'Healthy'}
+                dotTone={statusTone}
+                isDarkMode={isDarkMode}
+              />
+            }
           />
           <div>
             <div className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-              {lowCount === 0 ? 'All Clear' : `${lowCount} SKUs`}
+              {totalAlerts === 0 ? 'All Clear' : `${totalAlerts} Risks`}
             </div>
-            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1">
-              {backbarLow} backbar · {retailLow} retail
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <ProportionalPillTrack
-              compact
-              showLegendRows={false}
-              isDarkMode={isDarkMode}
-              segments={[
-                { label: 'Out of Stock', valueLabel: `${outCount}`, pct: (outCount / totalProds) * 100, tone: 'coral' },
-                { label: 'Low Stock', valueLabel: `${lowOnly}`, pct: (lowOnly / totalProds) * 100, tone: 'amber' },
-                { label: 'Healthy', valueLabel: `${healthyCount}`, pct: (healthyCount / totalProds) * 100, tone: 'emerald' }
-              ]}
-            />
-            <div className="flex items-center justify-between text-[9.5px] tabular-nums text-[#6B7280] dark:text-zinc-400">
-              <span className={outCount > 0 ? 'text-[#EF4444] font-semibold' : ''}>{outCount} out</span>
-              <span>{lowOnly} low · {healthyCount} ok</span>
+            <div className="text-[10px] text-[#6B7280] dark:text-zinc-400 mt-1 tabular-nums">
+              {outCount} out · {expiringTotal} exp · {overduePoCount} POs
             </div>
           </div>
+          <VerticalHealthPillarChart pillars={pillars} isDarkMode={isDarkMode} />
         </div>
       );
     }
 
+    const urgentRows: Array<{ id: string; kind: 'po' | 'exp' | 'stock'; title: string; subtitle: string; badge: string; badgeClass: string }> = [
+      ...overduePos.slice(0, 2).map((po) => ({
+        id: `po-${po.id}`,
+        kind: 'po' as const,
+        title: `${po.poNumber} · ${po.supplierName}`,
+        subtitle: `Overdue PO · ${fmtCompactInr(po.totalAmount)}`,
+        badge: `${po.daysOverdue}d late`,
+        badgeClass: 'text-[#0284C7] dark:text-sky-400'
+      })),
+      ...expiringItems.slice(0, 2).map((ex, i) => ({
+        id: `exp-${i}`,
+        kind: 'exp' as const,
+        title: ex.name,
+        subtitle: `${ex.category || 'Batch'} · ${ex.inStock ?? 0} units`,
+        badge: ex.status,
+        badgeClass: ex.daysLeft < 0 ? 'text-[#EF4444]' : 'text-[#7C3AED] dark:text-violet-400'
+      })),
+      ...items.slice(0, 4).map((it, i) => ({
+        id: `low-${i}`,
+        kind: 'stock' as const,
+        title: it.name,
+        subtitle: it.category || 'Supply',
+        badge: `${it.inStock ?? 0} left`,
+        badgeClass: (it.inStock || 0) === 0 ? 'text-[#EF4444]' : 'text-[#D97706]'
+      }))
+    ];
+
+    const filteredInventoryRows =
+      inventoryFilter === 'all'
+        ? urgentRows
+        : urgentRows.filter((r) => r.kind === inventoryFilter);
+
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Backbar & Retail Stock"
-          right={<DeltaChip text={`${backbarLow} backbar · ${retailLow} retail`} dotTone={statusTone} isDarkMode={isDarkMode} />}
+          title="Inventory, Expiry & PO Radar"
+          right={
+            <PillToggle
+              value={inventoryFilter}
+              onChange={setInventoryFilter}
+              isDarkMode={isDarkMode}
+              disabled={isPreview}
+              options={[
+                { id: 'all', label: `All (${urgentRows.length})` },
+                { id: 'stock', label: 'Stock' },
+                { id: 'exp', label: 'Exp' },
+                { id: 'po', label: 'POs' }
+              ]}
+            />
+          }
         />
-        <ProportionalPillTrack
-          compact
-          showLegendRows={false}
-          isDarkMode={isDarkMode}
-          segments={[
-            { label: 'Out of Stock', valueLabel: `${outCount}`, pct: (outCount / totalProds) * 100, tone: 'coral' },
-            { label: 'Low Stock', valueLabel: `${lowOnly}`, pct: (lowOnly / totalProds) * 100, tone: 'amber' },
-            { label: 'Healthy', valueLabel: `${healthyCount}`, pct: (healthyCount / totalProds) * 100, tone: 'emerald' }
-          ]}
-        />
-        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto [scrollbar-width:none]">
-          {items.slice(0, isMd ? 2 : 5).map((it, idx) => (
-            <div key={`${it.name}-${idx}`} className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 ${innerTile}`}>
-              <div className="min-w-0">
-                <div className="font-semibold text-[#141514] dark:text-white truncate">{it.name}</div>
-                <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 truncate">{it.category || 'Supply'}</div>
+
+        <div className={`grid grid-cols-1 ${isMd ? '@[360px]:grid-cols-12' : ''} gap-3 flex-1 min-h-0 items-center`}>
+          <div className={isMd ? '@[360px]:col-span-6 min-w-0' : 'min-w-0'}>
+            <VerticalHealthPillarChart pillars={pillars} isDarkMode={isDarkMode} />
+          </div>
+
+          <div className={`${isMd ? '@[360px]:col-span-6' : ''} space-y-1.5 min-w-0 overflow-y-auto [scrollbar-width:none] max-h-full`}>
+            {filteredInventoryRows.slice(0, isMd ? 2 : 5).map((row) => (
+              <div
+                key={row.id}
+                onClick={(e) => {
+                  if (isPreview) return;
+                  e.stopPropagation();
+                  handlers?.onNavigateSubTab?.('inventory');
+                }}
+                className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 cursor-pointer ${innerTile}`}
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#141514] dark:text-white leading-snug break-words">{row.title}</div>
+                  <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-snug">{row.subtitle}</div>
+                </div>
+                <span className={`font-bold tabular-nums shrink-0 text-[10.5px] ${row.badgeClass}`}>
+                  {row.badge}
+                </span>
               </div>
-              <span className={`font-bold tabular-nums shrink-0 ${(it.inStock || 0) === 0 ? 'text-[#EF4444]' : 'text-[#F59E0B]'}`}>
-                {it.inStock ?? 0} left
-              </span>
-            </div>
-          ))}
-          {items.length === 0 && (
-            <p className="text-[11px] text-[#6B7280] text-center py-4">Every SKU is above reorder threshold.</p>
-          )}
+            ))}
+            {filteredInventoryRows.length === 0 && (
+              <div className="px-3 py-2.5 rounded-[12px] bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] text-[11px] font-medium">
+                {inventoryFilter === 'all'
+                  ? 'No low stock, expiring batches, or overdue POs.'
+                  : 'Zero alerts in this filter.'}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 17. EXPIRING PREPAID PACKAGES (Real dueCount + 3d/7d/15d Urgency Buckets or Clean Badge)
+  // 17. EXPIRING PREPAID PACKAGES (3-Tier Urgency Runway + Real Package Value)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_loyalty_expiries') {
     const expCount = Number(d.dueCount ?? d.expiringCount ?? 0);
@@ -2043,7 +2598,8 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const u3 = Number(buckets.urgent3d || 0);
     const u7 = Number(buckets.soon7d || 0);
     const u15 = Number(buckets.upcoming15d || 0);
-    const items: Array<{ client: string; package: string; remaining: string; expires: string }> =
+    const walletLiability = Number(d.totalWalletLiability || 0);
+    const items: Array<{ client: string; package: string; remaining: string; expires: string; sessionsValue?: number }> =
       Array.isArray(d.items) ? d.items : [];
 
     if (isSm) {
@@ -2057,34 +2613,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             <div className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
               {String(d.totalBalanceAtRisk || '₹0')}
             </div>
-            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1">
-              {expCount > 0 ? `${expCount} pass${expCount === 1 ? '' : 'es'} expiring soon` : '0 passes expiring in 15d'}
+            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1 tabular-nums">
+              {expCount > 0 ? `${expCount} expiring ≤15d` : '0 passes expiring'}
             </div>
           </div>
-          {expCount === 0 ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] text-[10px] font-semibold bg-[#10B981]/12 text-[#047857] dark:text-[#34D399] truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
-              <span className="truncate">All passes active · 0 expiring</span>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <ProportionalPillTrack
-                compact
-                showLegendRows={false}
-                isDarkMode={isDarkMode}
-                segments={[
-                  { label: '≤3d', valueLabel: `${u3}`, pct: u3, tone: 'coral' },
-                  { label: '≤7d', valueLabel: `${u7}`, pct: u7, tone: 'amber' },
-                  { label: '≤15d', valueLabel: `${u15}`, pct: u15, tone: 'lavender' }
-                ]}
-              />
-              <div className="flex items-center justify-between text-[9.5px] tabular-nums text-[#6B7280] dark:text-zinc-400">
-                <span>≤3d: {u3}</span>
-                <span>≤7d: {u7}</span>
-                <span>≤15d: {u15}</span>
-              </div>
-            </div>
-          )}
+          <UrgencyRunwayChart urgent3d={u3} soon7d={u7} upcoming15d={u15} isDarkMode={isDarkMode} />
         </div>
       );
     }
@@ -2092,23 +2625,34 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Prepaid Package Renewals"
-          right={<DeltaChip text={`${expCount} expiring · ${String(d.totalBalanceAtRisk || '₹0')}`} dotTone={expCount > 0 ? 'amber' : 'emerald'} isDarkMode={isDarkMode} />}
+          title="Expiring Passes & Credits"
+          right={
+            <DeltaChip
+              text={expCount > 0 ? `${expCount} due · ${String(d.totalBalanceAtRisk || '₹0')}` : `${fmtCompactInr(walletLiability)} wallet`}
+              dotTone={expCount > 0 ? 'amber' : 'emerald'}
+              isDarkMode={isDarkMode}
+            />
+          }
         />
-        <div className="space-y-1.5 my-auto">
-          {items.slice(0, 2).map((it, idx) => (
-            <div key={`${it.client}-${idx}`} className={`px-2.5 py-2 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 ${innerTile}`}>
+
+        <UrgencyRunwayChart urgent3d={u3} soon7d={u7} upcoming15d={u15} isDarkMode={isDarkMode} />
+
+        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto [scrollbar-width:none]">
+          {items.slice(0, isMd ? 1 : 4).map((it, idx) => (
+            <div key={`${it.client}-${idx}`} className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 ${innerTile}`}>
               <div className="min-w-0">
-                <div className="font-semibold text-[#141514] dark:text-white truncate">{it.client}</div>
-                <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 truncate">{it.package} · {it.remaining}</div>
+                <div className="font-semibold text-[#141514] dark:text-white leading-snug break-words">{it.client}</div>
+                <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-snug break-words">
+                  {it.package} · {it.remaining}
+                </div>
               </div>
-              <span className="font-semibold tabular-nums text-[#F59E0B] shrink-0">{it.expires}</span>
+              <span className="font-semibold tabular-nums text-[#D97706] dark:text-amber-400 shrink-0">{it.expires}</span>
             </div>
           ))}
           {items.length === 0 && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-[12px] bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] text-[11px] font-semibold">
-              <span>All passes active · 0 expiring in 15d</span>
-              <span className="tabular-nums opacity-80">{fmtCompactInr(Number(d.totalWalletLiability || 0))} wallet</span>
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] text-[11px] font-medium">
+              <span>No active passes expiring in next 15 days</span>
+              <span className="tabular-nums font-semibold">{fmtCompactInr(walletLiability)} wallet</span>
             </div>
           )}
         </div>
@@ -2117,69 +2661,130 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 18. PATCH TEST & CONSENT ALERTS (Fixed dueCount + Horizontal Compliance Bar)
+  // 18. CONSENT, ALLERGIES & 48H CONFIRMATIONS (Dual Precision SVG Rings + Alerts)
   // ───────────────────────────────────────────────────────────────────────────
   if (definition.id === 'salon_consultation_alerts') {
     const pendingCount = Number(d.dueCount ?? d.pendingCount ?? 0);
+    const totalForms = Number(d.totalForms || 0);
     const allergyCount = Number(d.allergyCount || 0);
-    const compliancePct = Number(d.compliancePct ?? 100);
-    const items: Array<{ client: string; alert: string; service?: string; time?: string }> = Array.isArray(d.items) ? d.items : [];
+    const compliancePct = Number(d.compliancePct ?? 0);
+    const unconfirmedCount = Number(d.unconfirmedCount || 0);
+    const upcomingTotal = Number(d.upcomingTotalCount || 0);
+    const confirmationPct = Number(d.confirmationPct ?? 0);
+    const items: Array<{ client: string; alert: string; service?: string; time?: string; hasAllergies?: boolean }> =
+      Array.isArray(d.items) ? d.items : [];
+    const unconfirmedItems: Array<{ id: string; client: string; service: string; time: string }> =
+      Array.isArray(d.unconfirmedItems) ? d.unconfirmedItems : [];
+    const totalRisks = pendingCount + allergyCount + unconfirmedCount;
 
     if (isSm) {
       return (
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
-            title="Consent & Safety"
-            right={<DeltaChip text={`${compliancePct}%`} dotTone={allergyCount > 0 ? 'coral' : 'emerald'} isDarkMode={isDarkMode} />}
+            title="Safety & 48h"
+            right={
+              <DeltaChip
+                text={totalRisks > 0 ? `${totalRisks} open` : 'Cleared'}
+                dotTone={allergyCount > 0 ? 'coral' : totalRisks > 0 ? 'amber' : 'emerald'}
+                isDarkMode={isDarkMode}
+              />
+            }
           />
           <div>
             <div className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] dark:text-white leading-none">
-              {pendingCount} Pending
+              {pendingCount + unconfirmedCount} Due
             </div>
-            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1">
-              {allergyCount} allergy flag{allergyCount === 1 ? '' : 's'}
+            <div className="text-[10.5px] text-[#6B7280] dark:text-zinc-400 mt-1 tabular-nums">
+              {allergyCount} allergy · {unconfirmedCount} unconfirmed
             </div>
           </div>
-          <div className="space-y-1">
-            <div className="w-full h-[6px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] overflow-hidden">
-              <div
-                style={{
-                  width: `${Math.max(0, Math.min(100, compliancePct))}%`,
-                  backgroundColor: allergyCount > 0 ? '#EF4444' : '#10B981'
-                }}
-                className="h-full rounded-full"
-              />
-            </div>
-            <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
-              {compliancePct}% waivers signed
-            </div>
+          <div className="text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+            Waivers {totalForms > 0 ? `${compliancePct}%` : '0%'} · Confirmed {upcomingTotal > 0 ? `${confirmationPct}%` : '0%'}
           </div>
         </div>
       );
     }
 
+    const combinedAlerts = [
+      ...items.slice(0, 2).map((it, idx) => ({
+        id: `form-${idx}`,
+        client: it.client,
+        meta: it.service || 'Consent Waiver',
+        tag: it.alert,
+        isDanger: Boolean(it.hasAllergies),
+        target: 'forms'
+      })),
+      ...unconfirmedItems.slice(0, 2).map((u) => ({
+        id: `unc-${u.id}`,
+        client: u.client,
+        meta: `${u.service} · ${u.time}`,
+        tag: 'Unconfirmed',
+        isDanger: false,
+        target: 'schedule'
+      }))
+    ];
+
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Pre-Chemical Consent & Allergies"
-          right={<DeltaChip text={`${compliancePct}% signed · ${allergyCount} flags`} dotTone={allergyCount > 0 ? 'coral' : 'emerald'} isDarkMode={isDarkMode} />}
+          title="Consent, Allergies & Confirmations"
+          right={
+            <DeltaChip
+              text={allergyCount > 0 ? `${allergyCount} allergy · ${unconfirmedCount} unconf.` : unconfirmedCount > 0 ? `${unconfirmedCount} unconfirmed` : 'Cleared'}
+              dotTone={allergyCount > 0 ? 'coral' : unconfirmedCount > 0 || pendingCount > 0 ? 'amber' : 'emerald'}
+              isDarkMode={isDarkMode}
+            />
+          }
         />
-        <div className="space-y-1.5 my-auto">
-          {items.slice(0, 2).map((it, idx) => (
-            <div key={`${it.client}-${idx}`} className={`px-2.5 py-2 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 ${innerTile}`}>
+
+        <PrecisionDualRingGauge
+          isDarkMode={isDarkMode}
+          left={{
+            id: 'waivers',
+            label: 'Waivers Signed',
+            pct: compliancePct,
+            total: totalForms,
+            subtext: totalForms > 0 ? `${pendingCount} unsigned · ${allergyCount} flags` : 'No forms logged',
+            color: allergyCount > 0 ? '#EF4444' : '#0D9488'
+          }}
+          right={{
+            id: 'confirmed',
+            label: '48h Confirmed',
+            pct: confirmationPct,
+            total: upcomingTotal,
+            subtext: upcomingTotal > 0 ? `${unconfirmedCount} of ${upcomingTotal} pending` : 'No upcoming slots',
+            color: unconfirmedCount > 0 ? '#F59E0B' : '#10B981'
+          }}
+        />
+
+        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto [scrollbar-width:none]">
+          {combinedAlerts.slice(0, isMd ? 1 : 4).map((al) => (
+            <div
+              key={al.id}
+              onClick={(e) => {
+                if (isPreview) return;
+                e.stopPropagation();
+                handlers?.onNavigateSubTab?.(al.target);
+              }}
+              className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 cursor-pointer ${innerTile}`}
+            >
               <div className="min-w-0">
-                <div className="font-semibold text-[#141514] dark:text-white truncate">{it.client}</div>
-                <div className="text-[9.5px] text-[#EF4444] truncate">{it.alert}</div>
+                <div className="font-semibold text-[#141514] dark:text-white leading-snug break-words">{al.client}</div>
+                <div className="text-[9.5px] text-[#6B7280] dark:text-zinc-400 leading-snug break-words">{al.meta}</div>
               </div>
-              <span className="text-[10px] text-[#6B7280] dark:text-zinc-400 truncate max-w-[42%] shrink-0">
-                {it.service || it.time || 'Pending'}
+              <span
+                className={`text-[10px] font-semibold shrink-0 ${
+                  al.isDanger ? 'text-[#EF4444]' : 'text-[#D97706] dark:text-amber-400'
+                }`}
+              >
+                {al.tag}
               </span>
             </div>
           ))}
-          {items.length === 0 && (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-[12px] bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] text-[11px] font-semibold">
-              <span>All upcoming waivers cleared</span>
-              <span className="tabular-nums">{compliancePct}%</span>
+          {combinedAlerts.length === 0 && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-[#10B981]/10 text-[#047857] dark:text-[#34D399] text-[11px] font-medium">
+              <span>No pending waivers or unconfirmed 48h slots</span>
+              <span className="tabular-nums font-semibold">Clear</span>
             </div>
           )}
         </div>

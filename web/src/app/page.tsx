@@ -1566,6 +1566,11 @@ function HomeContent() {
         onAddWidget={widgetEngine.addWidget}
         onRemoveWidget={widgetEngine.removeWidget}
         onSetWidgetSize={widgetEngine.setWidgetSize}
+        onAddToStack={widgetEngine.addToStack}
+        onRemoveFromStack={widgetEngine.removeFromStack}
+        onMoveRenderUnit={widgetEngine.moveRenderUnit}
+        onApplySmartStackPreset={widgetEngine.applySmartStackPreset}
+        onApplyLayoutPreset={widgetEngine.applyLayoutPreset}
         onResetDefaults={widgetEngine.resetToDefaults}
         isSuperAdmin={isSuperAdmin}
         isMultiBranch={isMultiBranch}

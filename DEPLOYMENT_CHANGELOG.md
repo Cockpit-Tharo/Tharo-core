@@ -4524,6 +4524,29 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### Salon OS Dashboard Overhaul, Financial Waterfall Charts, Editable Hero Stacks & Pipo Salon Context Fixes
+* **Author / Contributor**: Himank Lalani
+* **Date**: 08 December 2026
+* **What was added / modified**:
+  * **Live Salon Dashboard Telemetry & Zero/Medium/Large Demo Parity (`kernel-os/src/core/salon/salonRouter.ts`, `kernel-os/src/core/seed/salonSeed.ts`, `web/src/hooks/useDashboardWidgets.ts`)**:
+    * Connected Salon OS Dashboard widgets to real `/api/salon/widgets-telemetry` calculations respecting `selectedDate`, `SalonPurchaseOrder`, `SalonStockAudit`, `SalonPackageTemplate.sessionsCount` (fixing expiring pass `₹0`), weighted `scopedRepeatPct`, `salon_unbilled_pending_dues`, `unconfirmedCount`, and `unmarkedAttendanceCount`, removing synthetic defaults/clamps.
+    * Updated `salonSeed.ts` reset cleanup (`no_data` wipes `SalonPurchaseOrder`, `SalonStockAudit`, `SalonStockMovement`, `SalonSupplier`, `SalonCoupon`) and seeded matching blind-spot data for `medium` and `large` demo modes.
+  * **Editable Hero Layout, Smart Stack, Chart Precision & Monetary Green/Red Semantics (`web/src/hooks/useSalonHeroLayout.ts`, `web/src/components/widgets/SalonDashboardHero.tsx`, `SalonBentoCharts.tsx`, `SalonBentoWidgets.tsx`, `EditWidgetsModal.tsx`, `WidgetRegistry.ts`, `SalonBento.module.css`)**:
+    * Added Hero-only editable size (`half` | `full`) and Smart Stack layout (`useSalonHeroLayout.ts`) with hover-only `...` trigger, portal menu, and bottom-rim stack scroller.
+    * Fixed nested `<button>` hydration error in `EditWidgetsModal.tsx` / `SalonBentoWidgets.tsx` and added `ScaledWidgetPreviewStage` (`ResizeObserver`) for overflow-free widget library previews.
+    * Removed the random centered lavender circle from `TactileSemiArcGauge`, replaced the hardcoded Lavender sparkline with slide-aware interactive `TactileMiniSparkline` (hoverable buckets, no fixed `0.62` dot), added `FinancialWaterfallChart` (`Booked → Leakage → Spend → Net`) inside `salon_net_profit`, and enforced Green (`#10B981` / `#047857`) for positive and Red (`#EF4444` / `#DC2626`) for negative monetary visuals.
+  * **Pipo AI Salon Context & Tooling Audit (`kernel-os/src/core/pipo/v2/salonDomainRouter.ts`, `salonCatalogInventoryTools.ts`, `salonScheduleWaitlistTools.ts`, `salonWhatsappTools.ts`, `testPipoSalonV2.ts`, `web/src/components/pipo/PipoAIDrawer.tsx`, `web/src/app/page.tsx`, `web/src/components/salon/SalonHubView.tsx`)**:
+    * Audited and tightened Salon-context routing, tool execution, and UI integration for Pipo AI.
+* **Verification**:
+  * `cd kernel-os && npm run build` -> **TypeScript compilation passed (`exit code 0`)**.
+  * `cd web && npx tsc --noEmit && npx eslint src/components/widgets/SalonBentoCharts.tsx src/components/widgets/SalonDashboardHero.tsx src/components/widgets/SalonBentoWidgets.tsx && npm run build` -> **0 TypeScript errors, 0 ESLint errors/warnings, Next.js build passed (`exit code 0`)**.
+* **Why it was added**:
+  * Replaces hardcoded dashboard placeholders with live backend telemetry, eliminates misleading chart artifacts and hydration errors, gives admins an executive P&L waterfall and consistent positive/negative monetary color coding, and ensures Pipo AI operates reliably in Salon context.
+* **Decision Rationale**:
+  * Keeping Hero layout state isolated in `useSalonHeroLayout.ts` preserves Bento grid stability while enabling Hero resizing/stacking; using `FinancialWaterfallChart` for `salon_net_profit` communicates accounting bridges clearly without duplicating generic bar charts.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

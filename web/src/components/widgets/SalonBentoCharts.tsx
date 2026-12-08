@@ -701,13 +701,13 @@ const ConcentricRadialRingsInner: React.FC<{
     <div
       className={`${
         showLeaderLines
-          ? 'w-full h-full flex-col-reverse @[360px]:flex-row justify-between'
+          ? 'w-full h-full flex-row items-center justify-between'
           : 'w-auto shrink-0 justify-center'
-      } flex items-center gap-3 min-w-0 select-none`}
+      } flex items-center gap-3 min-w-0 select-none overflow-hidden`}
       onMouseLeave={() => setHoveredIdx(null)}
     >
       {showLeaderLines && (
-        <div className="flex flex-col justify-end gap-2.5 self-stretch @[360px]:self-end pb-1 min-w-0 flex-1 w-full @[360px]:w-auto">
+        <div className="flex flex-col justify-center gap-2 min-w-0 flex-1">
           {safe.map((ring, idx) => {
             const dotColor = resolveAdaptiveToneColor(ring.tone, isDarkMode);
             const isAct = hoveredIdx === idx;
@@ -719,14 +719,14 @@ const ConcentricRadialRingsInner: React.FC<{
               >
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
                 <span
-                  className={`text-[11px] truncate transition-colors ${
+                  className={`text-[10.5px] truncate transition-colors ${
                     isAct ? 'font-semibold text-slate-950 dark:text-white' : 'text-slate-500 dark:text-zinc-400'
                   }`}
                 >
                   {ring.label}
                 </span>
-                <span className="flex-1 h-[1px] bg-slate-200/80 dark:bg-white/[0.1] min-w-[10px]" />
-                <span className="text-[11px] font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                <span className="flex-1 h-[1px] bg-slate-200/80 dark:bg-white/[0.1] min-w-[8px]" />
+                <span className="text-[10.5px] font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
                   {ring.pct}%
                 </span>
               </div>
@@ -736,10 +736,12 @@ const ConcentricRadialRingsInner: React.FC<{
       )}
 
       <div
-        className={`relative shrink-0 flex items-center justify-center ${bentoStyles.bentoRingBox}`}
-        style={{ '--bento-ring-size': `${sizePx}px` } as React.CSSProperties}
+        className={`relative shrink-0 flex items-center justify-center overflow-hidden ${bentoStyles.bentoRingBox}`}
+        style={{
+          '--bento-ring-size': `${showLeaderLines ? Math.min(sizePx, 114) : sizePx}px`
+        } as React.CSSProperties}
       >
-        <svg viewBox="0 0 148 148" className="w-full h-full overflow-visible">
+        <svg viewBox="0 0 148 148" className="w-full h-full">
           <defs>
             {safe.map((ring, idx) => {
               const c = resolveAdaptiveToneColor(ring.tone, isDarkMode);
@@ -757,7 +759,8 @@ const ConcentricRadialRingsInner: React.FC<{
               const r = radii[idx];
               const c = 2 * Math.PI * r;
               const trackLen = c * arcSpan;
-              const fillLen = Math.max(4, (Math.max(0, Math.min(100, ring.pct)) / 100) * trackLen);
+              const pctVal = Math.max(0, Math.min(100, Number(ring.pct || 0)));
+              const fillLen = pctVal > 0 ? Math.max(4, (pctVal / 100) * trackLen) : 0;
               const isAct = hoveredIdx === idx;
               return (
                 <g key={ring.label} className="cursor-pointer" onMouseEnter={() => setHoveredIdx(idx)}>
@@ -771,20 +774,22 @@ const ConcentricRadialRingsInner: React.FC<{
                     strokeLinecap="round"
                     strokeDasharray={`${trackLen} ${c}`}
                   />
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={r}
-                    fill="transparent"
-                    stroke={`url(#cr-${uid}-${idx})`}
-                    strokeWidth={isAct ? strokeW + 2.5 : strokeW}
-                    strokeLinecap="round"
-                    strokeDasharray={`${fillLen} ${c}`}
-                    style={{
-                      opacity: hoveredIdx !== null && !isAct ? 0.45 : 1,
-                      transition: 'stroke-width 140ms ease, opacity 140ms ease, stroke-dasharray 300ms ease'
-                    }}
-                  />
+                  {fillLen > 0 && (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={r}
+                      fill="transparent"
+                      stroke={`url(#cr-${uid}-${idx})`}
+                      strokeWidth={isAct ? strokeW + 2.5 : strokeW}
+                      strokeLinecap="round"
+                      strokeDasharray={`${fillLen} ${c}`}
+                      style={{
+                        opacity: hoveredIdx !== null && !isAct ? 0.45 : 1,
+                        transition: 'stroke-width 140ms ease, opacity 140ms ease, stroke-dasharray 300ms ease'
+                      }}
+                    />
+                  )}
                 </g>
               );
             })}
@@ -793,7 +798,7 @@ const ConcentricRadialRingsInner: React.FC<{
 
         {hoveredIdx !== null && safe[hoveredIdx] && (
           <div
-            className={`pointer-events-none absolute -top-1 right-0 z-20 px-2 py-0.5 rounded-full text-[9.5px] font-semibold tabular-nums whitespace-nowrap ${
+            className={`pointer-events-none absolute top-0.5 right-0.5 z-20 px-2 py-0.5 rounded-full text-[9.5px] font-semibold tabular-nums whitespace-nowrap ${
               isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
             }`}
           >
@@ -931,6 +936,30 @@ export interface CapsuleBarDatum {
   primaryText?: string;
   secondaryText?: string;
   badge?: string;
+  empty?: boolean;
+}
+
+function computeNiceAxisMax(rawMax: number): number {
+  if (rawMax <= 0) return 10;
+  const pow = Math.pow(10, Math.floor(Math.log10(rawMax)));
+  const norm = rawMax / pow;
+  let step = 10;
+  if (norm <= 1) step = 1;
+  else if (norm <= 2) step = 2;
+  else if (norm <= 4) step = 4;
+  else if (norm <= 5) step = 5;
+  else if (norm <= 8) step = 8;
+  return step * pow;
+}
+
+function formatAxisTick(val: number, unit: 'count' | 'percent' | 'currency'): string {
+  if (unit === 'percent') return `${Math.round(val)}%`;
+  if (unit === 'currency') {
+    if (val >= 100000) return `₹${(val / 100000).toFixed(1)}L`;
+    if (val >= 1000) return `₹${Math.round(val / 1000)}k`;
+    return `₹${Math.round(val)}`;
+  }
+  return Number.isInteger(val) ? `${val}` : val.toFixed(1);
 }
 
 const FocusedCapsuleBarChartInner: React.FC<{
@@ -939,6 +968,11 @@ const FocusedCapsuleBarChartInner: React.FC<{
   secondaryLabel?: string;
   primaryTone?: SalonChartTone;
   secondaryTone?: SalonChartTone;
+  valueUnit?: 'count' | 'percent' | 'currency';
+  yAxisMax?: number;
+  stacked?: boolean;
+  benchmarkValue?: number;
+  /** @deprecated use benchmarkValue in the exact Y-axis unit */
   benchmarkPct?: number;
   benchmarkLabel?: string;
   insightText?: string;
@@ -950,6 +984,10 @@ const FocusedCapsuleBarChartInner: React.FC<{
   secondaryLabel = 'Secondary',
   primaryTone = 'pink',
   secondaryTone = 'purple',
+  valueUnit = 'count',
+  yAxisMax,
+  stacked = false,
+  benchmarkValue,
   benchmarkPct,
   benchmarkLabel,
   insightText,
@@ -957,15 +995,35 @@ const FocusedCapsuleBarChartInner: React.FC<{
   isDarkMode = false
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const { safe, hasSec, isAllZero, maxVal, peakIdx } = useMemo(() => {
+  const rawBenchmark = benchmarkValue !== undefined ? benchmarkValue : benchmarkPct;
+
+  const { safe, hasSec, isAllZero, scaleMax, peakIdx } = useMemo(() => {
     const s = data.slice(0, compact ? 6 : 8);
     const sec = s.some((d) => typeof d.secondary === 'number');
-    const allNums = s.flatMap((d) => [Number(d.primary || 0), ...(sec ? [Number(d.secondary || 0)] : [])]);
-    const rawMx = Math.max(...allNums, 0);
-    const mx = Math.max(rawMx, 1);
-    const pk = s.reduce((best, item, idx) => (Number(item.primary || 0) > Number(s[best]?.primary || 0) ? idx : best), 0);
-    return { safe: s, hasSec: sec, isAllZero: rawMx <= 0, maxVal: mx, peakIdx: pk };
-  }, [data, compact]);
+    const barTotals = s.map((d) => {
+      const p = Math.max(0, Number(d.primary || 0));
+      const sc = sec ? Math.max(0, Number(d.secondary || 0)) : 0;
+      return stacked ? p + sc : Math.max(p, sc);
+    });
+    const rawMx = Math.max(...barTotals, 0);
+    const zero = rawMx <= 0;
+    const bench = typeof rawBenchmark === 'number' && Number.isFinite(rawBenchmark) ? Math.max(0, rawBenchmark) : 0;
+    const computedMax =
+      typeof yAxisMax === 'number' && yAxisMax > 0
+        ? yAxisMax
+        : valueUnit === 'percent'
+        ? 100
+        : zero
+        ? 10
+        : computeNiceAxisMax(Math.max(rawMx, bench));
+    const pk = s.reduce((best, item, idx) => {
+      const curr = stacked ? Number(item.primary || 0) + Number(item.secondary || 0) : Number(item.primary || 0);
+      const bestVal = stacked ? Number(s[best]?.primary || 0) + Number(s[best]?.secondary || 0) : Number(s[best]?.primary || 0);
+      return curr > bestVal ? idx : best;
+    }, 0);
+    return { safe: s, hasSec: sec, isAllZero: zero, scaleMax: computedMax, peakIdx: pk };
+  }, [data, compact, stacked, yAxisMax, valueUnit, rawBenchmark]);
+
   const activeIdx = hoveredIdx !== null ? hoveredIdx : !isAllZero ? peakIdx : -1;
   const activeItem = activeIdx >= 0 ? safe[activeIdx] : safe[0];
   const pSolid = resolveAdaptiveToneColor(primaryTone, isDarkMode);
@@ -974,94 +1032,166 @@ const FocusedCapsuleBarChartInner: React.FC<{
   const safeBadgeText = (d: CapsuleBarDatum): string => {
     if (d.badge && !d.badge.includes('undefined') && !d.badge.includes('NaN')) return d.badge;
     if (d.primaryText && !d.primaryText.includes('undefined') && !d.primaryText.includes('NaN')) return d.primaryText;
-    return Number(d.primary || 0).toLocaleString('en-IN');
+    return formatAxisTick(Number(d.primary || 0), valueUnit);
   };
+
+  const benchmarkBottomPct =
+    typeof rawBenchmark === 'number' && Number.isFinite(rawBenchmark) && rawBenchmark > 0 && !isAllZero
+      ? Math.max(0, Math.min(100, (rawBenchmark / scaleMax) * 100))
+      : null;
 
   return (
     <div
       className="flex flex-col flex-1 min-h-0 justify-between gap-2 select-none"
       onMouseLeave={() => setHoveredIdx(null)}
     >
-      <div className={`relative flex-1 ${compact ? 'min-h-[76px]' : 'min-h-[140px]'} flex items-end justify-between gap-1.5 px-1 pt-7 pb-1`}>
-        {typeof benchmarkPct === 'number' && Number.isFinite(benchmarkPct) && !compact && (
-          <div
-            style={{ bottom: `${Math.max(20, Math.min(76, benchmarkPct * 0.82))}%` }}
-            className="pointer-events-none absolute inset-x-1 border-t border-dashed border-[#D4D8D0] dark:border-white/20 z-20"
-          >
-            {benchmarkLabel && !benchmarkLabel.includes('undefined') && !benchmarkLabel.includes('NaN') && (
-              <span
-                className="absolute -top-3 right-0 px-2 py-[1px] rounded-full text-[9px] font-semibold tabular-nums bg-[#FFFFFF] dark:bg-[#17181B] text-[#141514] dark:text-zinc-200 border border-[#D4D8D0] dark:border-[#3A3E47] shadow-2xs"
-              >
-                {benchmarkLabel}
-              </span>
-            )}
+      <div className={`relative flex-1 ${compact ? 'min-h-[76px]' : 'min-h-[144px]'} flex items-stretch gap-1.5 pt-6 pb-1`}>
+        {/* Exact Tabular Y-Axis Ticks (non-compact mode) */}
+        {!compact && (
+          <div className="w-8 shrink-0 flex flex-col justify-between items-end pr-1 text-[9px] tabular-nums text-[#9CA3AF] dark:text-zinc-500 pb-5">
+            <span>{formatAxisTick(scaleMax, valueUnit)}</span>
+            <span>{formatAxisTick(scaleMax / 2, valueUnit)}</span>
+            <span>{formatAxisTick(0, valueUnit)}</span>
           </div>
         )}
 
-        {safe.map((d, idx) => {
-          const pVal = Number(d.primary || 0);
-          const sVal = Number(d.secondary || 0);
-          const barCap = typeof benchmarkPct === 'number' && !compact ? 84 : 100;
-          const pH = isAllZero ? 8 : Math.max(pVal > 0 ? 10 : 6, Math.round((pVal / maxVal) * barCap));
-          const sH = hasSec ? (isAllZero ? 6 : Math.max(sVal > 0 ? 8 : 5, Math.round((sVal / maxVal) * barCap))) : 0;
-          const isFocus = activeIdx === idx;
-          return (
-            <div
-              key={`${d.label}-${idx}`}
-              onMouseEnter={() => setHoveredIdx(idx)}
-              className={`relative z-10 flex-1 h-full flex flex-col items-center justify-end gap-1.5 rounded-[12px] px-1 pt-1 pb-1 transition-colors duration-150 cursor-pointer ${
-                isFocus
-                  ? isDarkMode
-                    ? 'bg-white/[0.05] ring-1 ring-white/15'
-                    : 'bg-[#F5F6F3] ring-1 ring-[#E2E4DF]'
-                  : 'hover:bg-[#F5F6F3]/60 dark:hover:bg-white/[0.03]'
-              }`}
-            >
-              {isFocus && (
+        {/* Plot Canvas with Exact Proportional Coordinates */}
+        <div className="relative flex-1 flex items-end justify-between gap-1 min-w-0">
+          {/* Horizontal Reference Gridlines (50% & 100%) */}
+          {!compact && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 bottom-5 z-0">
+              <div className="absolute inset-x-0 top-0 border-t border-dashed border-[#E6E8E4]/80 dark:border-white/[0.06]" />
+              <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#E6E8E4]/80 dark:border-white/[0.06]" />
+              <div className="absolute inset-x-0 bottom-0 border-t border-[#E6E8E4] dark:border-white/[0.09]" />
+
+              {/* Exact Mathematical Benchmark Line (same unit as Y-axis, zero clamping!) */}
+              {benchmarkBottomPct !== null && (
                 <div
-                  className={`pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-20 px-2 py-[1.5px] rounded-full text-[9px] font-semibold tabular-nums whitespace-nowrap ${
-                    isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
-                  }`}
+                  style={{ bottom: `${benchmarkBottomPct}%` }}
+                  className="absolute inset-x-0 border-t border-dashed border-[#9CA3AF] dark:border-white/30 z-20"
                 >
-                  {safeBadgeText(d)}
+                  {benchmarkLabel && !benchmarkLabel.includes('undefined') && !benchmarkLabel.includes('NaN') && (
+                    <span
+                      className="absolute -top-3 right-0 px-2 py-[1px] rounded-full text-[9px] font-semibold tabular-nums bg-[#FFFFFF] dark:bg-[#17181B] text-[#141514] dark:text-zinc-200 border border-[#D4D8D0] dark:border-[#3A3E47] shadow-2xs"
+                    >
+                      {benchmarkLabel}
+                    </span>
+                  )}
                 </div>
               )}
+            </div>
+          )}
 
-              <div className="w-full flex-1 flex items-end justify-center gap-1 min-h-[42px]">
-                <div
-                  style={{
-                    height: `${pH}%`,
-                    backgroundColor: pVal > 0 ? pSolid : isDarkMode ? 'rgba(255,255,255,0.12)' : '#E5E7EB',
-                    transition: 'height 240ms ease-out, opacity 150ms ease-out'
-                  }}
-                  className={`${
-                    hasSec ? 'w-[42%] max-w-[16px]' : 'w-[56%] max-w-[24px]'
-                  } rounded-t-[8px] rounded-b-[4px] ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
-                />
-                {hasSec && (
-                  <div
-                    style={{
-                      height: `${sH}%`,
-                      backgroundColor: sVal > 0 ? sSolid : isDarkMode ? 'rgba(255,255,255,0.08)' : '#EEF0EC',
-                      transition: 'height 240ms ease-out, opacity 150ms ease-out'
-                    }}
-                    className={`w-[42%] max-w-[16px] rounded-t-[8px] rounded-b-[4px] ${
-                      hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'
-                    }`}
-                  />
-                )}
-              </div>
-
-              <span
-                className={`text-[9.5px] tabular-nums truncate max-w-full leading-none ${
-                  isFocus ? 'font-semibold text-[#141514] dark:text-white' : 'text-[#6B7280] dark:text-zinc-500'
-                }`}
-              >
-                {d.label.slice(0, 5)}
+          {isAllZero && !compact && (
+            <div className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1.5 z-20">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#F5F6F3] dark:bg-[#202226] text-[#6B7280] dark:text-zinc-400 border border-[#E6E8E4] dark:border-[#2E3036]">
+                No activity in this period
               </span>
             </div>
-          );
-        })}
+          )}
+
+          {safe.map((d, idx) => {
+            const pVal = Math.max(0, Number(d.primary || 0));
+            const sVal = hasSec ? Math.max(0, Number(d.secondary || 0)) : 0;
+            const totalBarVal = stacked ? pVal + sVal : Math.max(pVal, sVal);
+            const isZeroBar = Boolean(d.empty) || totalBarVal <= 0;
+            const pH = isAllZero || pVal <= 0 ? 0 : Math.max(3, (pVal / scaleMax) * 100);
+            const sH = hasSec && !isAllZero && sVal > 0 ? Math.max(3, (sVal / scaleMax) * 100) : 0;
+            const isFocus = activeIdx === idx;
+
+            return (
+              <div
+                key={`${d.label}-${idx}`}
+                onMouseEnter={() => !isAllZero && setHoveredIdx(idx)}
+                className={`relative z-10 flex-1 h-full flex flex-col items-center justify-end gap-1.5 rounded-[10px] px-0.5 pb-0.5 transition-colors duration-150 ${
+                  isAllZero
+                    ? 'cursor-default'
+                    : isFocus
+                    ? isDarkMode
+                      ? 'bg-white/[0.05] ring-1 ring-white/15 cursor-pointer'
+                      : 'bg-[#F5F6F3] ring-1 ring-[#E2E4DF] cursor-pointer'
+                    : 'hover:bg-[#F5F6F3]/60 dark:hover:bg-white/[0.03] cursor-pointer'
+                }`}
+              >
+                {isFocus && !isAllZero && !isZeroBar && (
+                  <div
+                    className={`pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-30 px-2 py-[1.5px] rounded-full text-[9px] font-semibold tabular-nums whitespace-nowrap ${
+                      isDarkMode ? bentoStyles.floatingCalloutDark : bentoStyles.floatingCalloutLight
+                    }`}
+                  >
+                    {safeBadgeText(d)}
+                  </div>
+                )}
+
+                <div className="w-full flex-1 flex items-end justify-center gap-1 min-h-[42px]">
+                  {isZeroBar ? (
+                    <div
+                      className={`w-[56%] max-w-[24px] h-[2px] rounded-full ${
+                        isDarkMode ? 'bg-white/15' : 'bg-[#D5D8D3]'
+                      }`}
+                    />
+                  ) : stacked && hasSec ? (
+                    <div className="w-[56%] max-w-[24px] h-full flex flex-col-reverse items-stretch justify-start gap-[2px]">
+                      {pH > 0 && (
+                        <div
+                          style={{
+                            height: `${pH}%`,
+                            backgroundColor: pSolid,
+                            transition: 'height 240ms ease-out, opacity 150ms ease-out'
+                          }}
+                          className={`w-full rounded-[6px] ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
+                        />
+                      )}
+                      {sH > 0 && (
+                        <div
+                          style={{
+                            height: `${sH}%`,
+                            backgroundColor: sSolid,
+                            transition: 'height 240ms ease-out, opacity 150ms ease-out'
+                          }}
+                          className={`w-full rounded-[6px] ${hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'}`}
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          height: `${pH}%`,
+                          backgroundColor: pVal > 0 ? pSolid : 'transparent',
+                          transition: 'height 240ms ease-out, opacity 150ms ease-out'
+                        }}
+                        className={`${
+                          hasSec ? 'w-[42%] max-w-[16px]' : 'w-[56%] max-w-[24px]'
+                        } rounded-t-[7px] rounded-b-[3px] ${hoveredIdx !== null && !isFocus ? 'opacity-45' : 'opacity-100'}`}
+                      />
+                      {hasSec && sH > 0 && (
+                        <div
+                          style={{
+                            height: `${sH}%`,
+                            backgroundColor: sSolid,
+                            transition: 'height 240ms ease-out, opacity 150ms ease-out'
+                          }}
+                          className={`w-[42%] max-w-[16px] rounded-t-[7px] rounded-b-[3px] ${
+                            hoveredIdx !== null && !isFocus ? 'opacity-40' : 'opacity-95'
+                          }`}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <span
+                  className={`text-[9.5px] tabular-nums truncate max-w-full leading-none ${
+                    isFocus ? 'font-semibold text-[#141514] dark:text-white' : 'text-[#6B7280] dark:text-zinc-500'
+                  }`}
+                >
+                  {d.label.slice(0, 5)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {(insightText || (activeItem && !compact)) && (
@@ -2013,9 +2143,12 @@ const TactileSemiArcGaugeInner: React.FC<{
   pct: number;
   heroValue: string;
   heroCaption?: string;
-}> = ({ pct, heroValue, heroCaption }) => {
+  tone?: 'positive' | 'negative' | 'neutral';
+}> = ({ pct, heroValue, heroCaption, tone = 'neutral' }) => {
   const uid = useId().replace(/:/g, '');
   const clamped = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
+  const arcStroke = tone === 'negative' ? '#DC2626' : '#1E1F1E';
+  const hatchStroke = tone === 'negative' ? '#B91C1C' : '#1E1F1E';
   const cx = 130;
   const cy = 114;
   const r = 82;
@@ -2065,7 +2198,7 @@ const TactileSemiArcGaugeInner: React.FC<{
             patternUnits="userSpaceOnUse"
             patternTransform="rotate(45)"
           >
-            <line x1="0" y1="0" x2="0" y2="5.5" stroke="#1E1F1E" strokeWidth="1.2" strokeOpacity="0.65" />
+            <line x1="0" y1="0" x2="0" y2="5.5" stroke={hatchStroke} strokeWidth="1.2" strokeOpacity="0.65" />
           </pattern>
         </defs>
 
@@ -2073,7 +2206,7 @@ const TactileSemiArcGaugeInner: React.FC<{
           <path
             d={hatchPath}
             fill={`url(#semi-hatch-${uid})`}
-            stroke="#1E1F1E"
+            stroke={hatchStroke}
             strokeWidth="1.4"
             strokeLinejoin="round"
           />
@@ -2083,23 +2216,28 @@ const TactileSemiArcGaugeInner: React.FC<{
           <path
             d={solidPath}
             fill="none"
-            stroke="#1E1F1E"
+            stroke={arcStroke}
             strokeWidth={sw}
             strokeLinecap="round"
           />
         )}
-
-        {/* Small Lavender Center Indicator Dot */}
-        <circle cx={cx} cy={cy - 36} r="5.5" fill="#A799FF" stroke="#141514" strokeWidth="1.6" />
       </svg>
 
       {/* Large Hero Figure Centered Beneath Arch */}
       <div className="absolute inset-x-0 bottom-0.5 flex flex-col items-center text-center pointer-events-none px-2">
-        <span className="text-[24px] sm:text-[27px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none">
+        <span
+          className={`text-[24px] sm:text-[27px] font-bold tabular-nums tracking-[-0.03em] leading-none ${
+            tone === 'negative' ? 'text-[#B91C1C]' : 'text-[#141514]'
+          }`}
+        >
           {heroValue}
         </span>
         {heroCaption && (
-          <span className="text-[10px] font-medium text-[#141514]/75 mt-1 truncate max-w-full">
+          <span
+            className={`text-[10px] font-medium mt-1 truncate max-w-full ${
+              tone === 'negative' ? 'text-[#991B1B]/85' : 'text-[#141514]/75'
+            }`}
+          >
             {heroCaption}
           </span>
         )}
@@ -2187,52 +2325,203 @@ const TactileHatchedProgressPillInner: React.FC<{
 
 export const TactileHatchedProgressPill = memo(TactileHatchedProgressPillInner);
 
+export interface SparklinePoint {
+  label: string;
+  value: number;
+  valueLabel?: string;
+}
+
 /**
- * 12D. Lavender Card Recovery Trend Sparkline Over Vertical Bands + Mint Node Dot
+ * 12D. Slide-Aware Interactive Trend Sparkline Over Vertical Bands
+ * Plots actual slide-specific data (Revenue, Leakage, Occupancy, Readiness)
+ * with semantic Green (positive) / Red (negative) markers and interactive band hover.
  * (Hero Card #4 — Bottom Lavender Card)
  */
 const TactileMiniSparklineInner: React.FC<{
-  values: number[];
-}> = ({ values }) => {
-  const w = 220;
-  const h = 58;
-  const { pathD, areaD, focusPt, bandCount } = useMemo(() => {
-    const raw = values.length >= 2 ? values.slice(0, 8) : [12, 18, 22, 34, 32, 44, 52];
-    const allZero = raw.every((v) => Number(v || 0) <= 0);
-    const safe = allZero ? [18, 22, 26, 38, 36, 42, 48] : raw.map((v) => Number(v || 0));
-    const mx = Math.max(...safe, 1);
-    const mn = Math.min(...safe, 0);
+  values?: number[];
+  items?: SparklinePoint[];
+  tone?: 'positive' | 'negative' | 'neutral';
+}> = ({ values = [], items, tone = 'neutral' }) => {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const w = 240;
+  const h = 62;
+
+  const { isEmpty, pts, pathD, areaD, defaultFocusIdx, bandCount } = useMemo(() => {
+    const normalized: SparklinePoint[] =
+      Array.isArray(items) && items.length >= 2
+        ? items.slice(0, 8).map((it, idx) => ({
+            label: String(it.label || `Slot ${idx + 1}`),
+            value: Number(it.value || 0),
+            valueLabel: it.valueLabel
+          }))
+        : values.length >= 2
+        ? values.slice(0, 8).map((v, idx) => ({
+            label: `B${idx + 1}`,
+            value: Number(v || 0)
+          }))
+        : [];
+
+    const allZero = normalized.length < 2 || normalized.every((p) => p.value === 0);
+    const cols = Math.max(normalized.length, 6);
+    if (allZero) {
+      return {
+        isEmpty: true,
+        pts: normalized.map((p, i) => ({
+          ...p,
+          x: 6 + (i / Math.max(normalized.length - 1, 1)) * (w - 12),
+          y: h - 11
+        })),
+        pathD: `M 6 ${h - 11} L ${w - 6} ${h - 11}`,
+        areaD: '',
+        defaultFocusIdx: -1,
+        bandCount: cols
+      };
+    }
+
+    const rawVals = normalized.map((p) => p.value);
+    const mx = Math.max(...rawVals, 1);
+    const mn = Math.min(...rawVals, 0);
     const sp = Math.max(mx - mn, 1);
-    const pts = safe.map((v, i) => ({
-      x: 4 + (i / Math.max(safe.length - 1, 1)) * (w - 8),
-      y: 12 + (h - 20) - ((v - mn) / sp) * (h - 20)
+    const mappedPts = normalized.map((p, i) => ({
+      ...p,
+      x: 6 + (i / Math.max(normalized.length - 1, 1)) * (w - 12),
+      y: 14 + (h - 24) - ((p.value - mn) / sp) * (h - 24)
     }));
-    const d = buildSmoothBezier(pts);
-    const a = `${d} L ${pts[pts.length - 1].x} ${h} L ${pts[0].x} ${h} Z`;
-    const focusIdx = Math.min(pts.length - 1, Math.max(1, Math.floor(pts.length * 0.62)));
-    return { pathD: d, areaD: a, focusPt: pts[focusIdx], bandCount: 9 };
-  }, [values]);
+
+    const d = buildSmoothBezier(mappedPts, { minY: 10, maxY: h - 10 });
+    const a = `${d} L ${mappedPts[mappedPts.length - 1].x} ${h - 2} L ${mappedPts[0].x} ${h - 2} Z`;
+
+    // Focus the actual peak / highest magnitude active data point (never a random index on 0)
+    let bestIdx = mappedPts.length - 1;
+    let bestMag = -1;
+    mappedPts.forEach((p, idx) => {
+      const mag = Math.abs(p.value);
+      if (mag > bestMag) {
+        bestMag = mag;
+        bestIdx = idx;
+      }
+    });
+
+    return {
+      isEmpty: false,
+      pts: mappedPts,
+      pathD: d,
+      areaD: a,
+      defaultFocusIdx: bestIdx,
+      bandCount: normalized.length
+    };
+  }, [items, values]);
+
+  const activeIdx =
+    hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < pts.length
+      ? hoveredIdx
+      : defaultFocusIdx;
+  const activePt = !isEmpty && activeIdx >= 0 ? pts[activeIdx] : null;
+  const dotFill =
+    tone === 'positive' ? '#10B981' : tone === 'negative' ? '#EF4444' : '#FFFFFF';
+  const areaFill =
+    tone === 'positive'
+      ? 'rgba(16, 185, 129, 0.16)'
+      : tone === 'negative'
+      ? 'rgba(239, 68, 68, 0.16)'
+      : 'rgba(20, 21, 20, 0.08)';
+  const gap = 4;
+  const bandW = Math.max(8, (w - gap * (bandCount - 1)) / bandCount);
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full h-[54px] block overflow-visible select-none">
-      {/* Subtle Vertical Background Bands */}
-      {Array.from({ length: bandCount }).map((_, idx) => (
-        <rect
-          key={idx}
-          x={(idx / bandCount) * w}
-          y={0}
-          width={w / bandCount - 4}
-          height={h}
-          rx={3}
-          fill={idx % 2 === 0 ? 'rgba(20,21,20,0.065)' : 'rgba(20,21,20,0.025)'}
-        />
-      ))}
-      <path d={areaD} fill="rgba(20,21,20,0.06)" />
-      <path d={pathD} fill="none" stroke="#141514" strokeWidth="1.75" strokeLinecap="round" />
-      {focusPt && (
-        <circle cx={focusPt.x} cy={focusPt.y} r="5" fill="#95F29B" stroke="#141514" strokeWidth="1.75" />
+    <div
+      className="relative w-full select-none"
+      onMouseLeave={() => setHoveredIdx(null)}
+    >
+      {activePt && (
+        <div className="flex items-center justify-between gap-2 text-[10px] font-semibold tabular-nums mb-1 px-0.5 text-[#141514]">
+          <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <span
+              className="w-[6px] h-[6px] rounded-full shrink-0 border border-[#141514]/40"
+              style={{ backgroundColor: dotFill }}
+            />
+            <span className="truncate">{activePt.label}</span>
+          </span>
+          <span className="px-1.5 py-[1px] rounded-full bg-[#141514] text-white shrink-0 leading-tight">
+            {activePt.valueLabel || fmtCompactInr(activePt.value)}
+          </span>
+        </div>
       )}
-    </svg>
+
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="none"
+        className="w-full h-[54px] block overflow-visible"
+      >
+        {Array.from({ length: bandCount }).map((_, idx) => {
+          const isActive = idx === activeIdx;
+          const bx = idx * (bandW + gap);
+          return (
+            <g key={idx}>
+              <rect
+                x={bx}
+                y={0}
+                width={bandW}
+                height={h}
+                rx={4}
+                fill={
+                  isActive
+                    ? 'rgba(20,21,20,0.12)'
+                    : idx % 2 === 0
+                    ? 'rgba(20,21,20,0.065)'
+                    : 'rgba(20,21,20,0.03)'
+                }
+              />
+              {!isEmpty && idx < pts.length && (
+                <rect
+                  x={bx}
+                  y={0}
+                  width={bandW}
+                  height={h}
+                  fill="transparent"
+                  className="cursor-pointer"
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                />
+              )}
+            </g>
+          );
+        })}
+
+        {!isEmpty && areaD && <path d={areaD} fill={areaFill} className="pointer-events-none" />}
+        <path
+          d={pathD}
+          fill="none"
+          stroke="#141514"
+          strokeWidth={isEmpty ? '1.25' : '1.85'}
+          strokeDasharray={isEmpty ? '4 4' : undefined}
+          strokeOpacity={isEmpty ? 0.35 : 1}
+          strokeLinecap="round"
+          className="pointer-events-none"
+        />
+        {!isEmpty && activePt && (
+          <g className="pointer-events-none">
+            <line
+              x1={activePt.x}
+              y1={activePt.y}
+              x2={activePt.x}
+              y2={h - 2}
+              stroke="#141514"
+              strokeWidth="1"
+              strokeOpacity="0.28"
+              strokeDasharray="2 2"
+            />
+            <circle
+              cx={activePt.x}
+              cy={activePt.y}
+              r="4.75"
+              fill={dotFill}
+              stroke="#141514"
+              strokeWidth="1.75"
+            />
+          </g>
+        )}
+      </svg>
+    </div>
   );
 };
 
@@ -2407,3 +2696,612 @@ const FiveStarDistributionBarsInner: React.FC<{
 };
 
 export const FiveStarDistributionBars = memo(FiveStarDistributionBarsInner);
+
+/**
+ * 13A. Precision Segmented Cash Split Meter (Unbilled Visits vs Pending Dues / Payroll Disbursement)
+ * Distinct Stripe/Linear-grade horizontal split meter with hover callout & honest zero-baseline empty track.
+ */
+export interface CashSplitSegment {
+  id: string;
+  label: string;
+  amount: number;
+  amountLabel: string;
+  countLabel?: string;
+  color: string;
+  striped?: boolean;
+}
+
+const SegmentedCashSplitBarInner: React.FC<{
+  segments: CashSplitSegment[];
+  emptyLabel?: string;
+  showScaleTicks?: boolean;
+  isDarkMode?: boolean;
+}> = ({ segments, emptyLabel = '₹0 pending — all clear', showScaleTicks = false, isDarkMode = false }) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const total = useMemo(
+    () => segments.reduce((sum, s) => sum + Math.max(0, Number(s.amount || 0)), 0),
+    [segments]
+  );
+  const activeSeg = segments.find((s) => s.id === hoveredId) || null;
+
+  if (total <= 0) {
+    return (
+      <div className="space-y-1.5 select-none">
+        <div
+          className={`w-full h-[10px] rounded-full border border-dashed flex items-center justify-center ${
+            isDarkMode ? 'border-white/15 bg-white/[0.03]' : 'border-[#D4D8D0] bg-[#F3F4F1]/70'
+          }`}
+        />
+        <div className="flex items-center justify-between text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums">
+          <span>{emptyLabel}</span>
+          <span>0%</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2 select-none" onMouseLeave={() => setHoveredId(null)}>
+      <div className="w-full h-[11px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] p-[1.5px] flex items-center gap-[2px] overflow-hidden">
+        {segments
+          .filter((s) => Number(s.amount || 0) > 0)
+          .map((seg) => {
+            const pct = Math.max(8, Math.round((seg.amount / total) * 100));
+            const isHov = hoveredId === seg.id;
+            const isDim = hoveredId !== null && !isHov;
+            return (
+              <div
+                key={seg.id}
+                onMouseEnter={() => setHoveredId(seg.id)}
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: seg.color,
+                  transition: 'width 240ms ease-out, opacity 150ms ease-out'
+                }}
+                className={`h-full rounded-full relative overflow-hidden cursor-pointer ${
+                  isDim ? 'opacity-40' : 'opacity-100'
+                }`}
+              >
+                {seg.striped && (
+                  <div className={`absolute inset-0 ${bentoStyles.hatchedBarOverlay}`} />
+                )}
+              </div>
+            );
+          })}
+      </div>
+
+      {showScaleTicks && (
+        <div className="flex items-center justify-between text-[9px] tabular-nums text-[#9CA3AF] dark:text-zinc-500">
+          <span>₹0</span>
+          <span>{formatAxisTick(total / 2, 'currency')}</span>
+          <span>{formatAxisTick(total, 'currency')}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px] tabular-nums">
+        {activeSeg ? (
+          <div className="flex items-center gap-1.5 text-[#141514] dark:text-white font-medium">
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: activeSeg.color }} />
+            <span>{activeSeg.label}:</span>
+            <strong>{activeSeg.amountLabel}</strong>
+            {activeSeg.countLabel && (
+              <span className="text-[#6B7280] dark:text-zinc-400">({activeSeg.countLabel})</span>
+            )}
+          </div>
+        ) : (
+          segments.map((seg) => (
+            <div
+              key={seg.id}
+              onMouseEnter={() => setHoveredId(seg.id)}
+              className="inline-flex items-center gap-1.5 cursor-pointer text-[#4B5563] dark:text-zinc-300"
+            >
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
+              <span>{seg.label}</span>
+              <strong className="text-[#141514] dark:text-white">{seg.amountLabel}</strong>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const SegmentedCashSplitBar = memo(SegmentedCashSplitBarInner);
+
+/**
+ * 13B. Interactive 4-Pillar Vertical Health Chart (Inventory Stockouts, Low, Expiring <=30d, Overdue POs)
+ */
+export interface HealthPillarDatum {
+  id: string;
+  label: string;
+  count: number;
+  color: string;
+  hint: string;
+}
+
+const VerticalHealthPillarChartInner: React.FC<{
+  pillars: HealthPillarDatum[];
+  isDarkMode?: boolean;
+}> = ({ pillars, isDarkMode = false }) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const maxCount = useMemo(() => Math.max(...pillars.map((p) => Number(p.count || 0)), 0), [pillars]);
+  const allZero = maxCount <= 0;
+  const active = pillars.find((p) => p.id === hoveredId) || null;
+
+  return (
+    <div className="flex flex-col justify-between gap-1.5 select-none" onMouseLeave={() => setHoveredId(null)}>
+      <div className="grid grid-cols-4 gap-2 items-end h-[74px] pt-2">
+        {pillars.map((p) => {
+          const val = Number(p.count || 0);
+          const heightPct = allZero ? 0 : val > 0 ? Math.max(22, Math.round((val / maxCount) * 100)) : 0;
+          const isHov = hoveredId === p.id;
+          return (
+            <div
+              key={p.id}
+              onMouseEnter={() => setHoveredId(p.id)}
+              className="h-full flex flex-col items-center justify-end gap-1 cursor-pointer group"
+            >
+              <span
+                className={`text-[11px] font-bold tabular-nums leading-none transition-colors ${
+                  val > 0
+                    ? 'text-[#141514] dark:text-white'
+                    : 'text-[#9CA3AF] dark:text-zinc-500'
+                }`}
+              >
+                {val}
+              </span>
+              <div
+                className={`w-full max-w-[30px] flex-1 flex items-end justify-center rounded-[8px] p-[2px] transition-colors ${
+                  isHov
+                    ? isDarkMode
+                      ? 'bg-white/[0.08]'
+                      : 'bg-[#E9ECE6]'
+                    : isDarkMode
+                    ? 'bg-white/[0.03]'
+                    : 'bg-[#ECEEE9]/70'
+                }`}
+              >
+                {val > 0 ? (
+                  <div
+                    style={{
+                      height: `${heightPct}%`,
+                      backgroundColor: p.color,
+                      transition: 'height 220ms ease-out'
+                    }}
+                    className="w-full rounded-[6px]"
+                  />
+                ) : (
+                  <div
+                    className={`w-full h-[2px] rounded-full ${
+                      isDarkMode ? 'bg-white/15' : 'bg-[#D1D5DB]'
+                    }`}
+                  />
+                )}
+              </div>
+              <span className="text-[9.5px] font-medium text-[#6B7280] dark:text-zinc-400 leading-none text-center">
+                {p.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums min-h-[14px]">
+        {active ? (
+          <span>
+            <strong className="text-[#141514] dark:text-white">{active.label}:</strong> {active.hint}
+          </span>
+        ) : allZero ? (
+          <span>Zero stockouts, expiring batches, or overdue POs</span>
+        ) : (
+          <span>Hover any pillar to inspect inventory risk breakdown</span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const VerticalHealthPillarChart = memo(VerticalHealthPillarChartInner);
+
+/**
+ * 13C. Precision Dual SVG Ring Gauge (Consent Waivers Signed % + 48h Bookings Confirmed %)
+ */
+export interface DualRingMetric {
+  id: string;
+  label: string;
+  pct: number;
+  total: number;
+  subtext: string;
+  color: string;
+}
+
+const PrecisionDualRingGaugeInner: React.FC<{
+  left: DualRingMetric;
+  right: DualRingMetric;
+  isDarkMode?: boolean;
+}> = ({ left, right, isDarkMode = false }) => {
+  const renderRing = (m: DualRingMetric) => {
+    const size = 56;
+    const stroke = 5;
+    const r = (size - stroke) / 2;
+    const circ = 2 * Math.PI * r;
+    const hasData = m.total > 0;
+    const clamped = hasData ? Math.max(0, Math.min(100, Math.round(m.pct))) : 0;
+    const dashOffset = circ - (clamped / 100) * circ;
+
+    return (
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="relative w-[56px] h-[56px] shrink-0">
+          <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90 block">
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={isDarkMode ? 'rgba(255,255,255,0.1)' : '#E5E7EB'}
+              strokeWidth={stroke}
+              strokeDasharray={hasData ? undefined : '3 3'}
+            />
+            {hasData && clamped > 0 && (
+              <circle
+                cx={size / 2}
+                cy={size / 2}
+                r={r}
+                fill="none"
+                stroke={m.color}
+                strokeWidth={stroke}
+                strokeLinecap="round"
+                strokeDasharray={circ}
+                strokeDashoffset={dashOffset}
+                style={{ transition: 'stroke-dashoffset 320ms ease-out' }}
+              />
+            )}
+          </svg>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="text-[12px] font-bold tabular-nums text-[#141514] dark:text-white">
+              {hasData ? `${clamped}%` : '0%'}
+            </span>
+          </div>
+        </div>
+        <div className="min-w-0">
+          <div className="text-[11.5px] font-semibold text-[#141514] dark:text-zinc-100 leading-tight">
+            {m.label}
+          </div>
+          <div className="text-[10px] text-[#6B7280] dark:text-zinc-400 tabular-nums mt-0.5 leading-snug">
+            {m.subtext}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="grid grid-cols-2 gap-3 items-center select-none">
+      {renderRing(left)}
+      {renderRing(right)}
+    </div>
+  );
+};
+
+export const PrecisionDualRingGauge = memo(PrecisionDualRingGaugeInner);
+
+/**
+ * 13D. 3-Tier Urgency Runway Chart (Prepaid Package Expiry <=3d / <=7d / <=15d)
+ */
+const UrgencyRunwayChartInner: React.FC<{
+  urgent3d: number;
+  soon7d: number;
+  upcoming15d: number;
+  isDarkMode?: boolean;
+}> = ({ urgent3d, soon7d, upcoming15d, isDarkMode = false }) => {
+  const total = urgent3d + soon7d + upcoming15d;
+  const tiers = [
+    { id: 'u3', label: '≤ 3 days', count: urgent3d, color: '#EF4444' },
+    { id: 'u7', label: '4–7 days', count: soon7d, color: '#F59E0B' },
+    { id: 'u15', label: '8–15 days', count: upcoming15d, color: '#6366F1' }
+  ];
+
+  return (
+    <div className="grid grid-cols-3 gap-2 select-none">
+      {tiers.map((t) => {
+        const pct = total > 0 ? Math.round((t.count / total) * 100) : 0;
+        return (
+          <div
+            key={t.id}
+            className={`px-2.5 py-2 rounded-[12px] border flex flex-col gap-1.5 ${
+              isDarkMode
+                ? 'bg-white/[0.03] border-white/[0.08]'
+                : 'bg-[#F8F9F7] border-[#E6E8E4]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
+              <span className="text-[#6B7280] dark:text-zinc-400 font-medium">{t.label}</span>
+              <span
+                className="font-bold text-[12px]"
+                style={{ color: t.count > 0 ? t.color : isDarkMode ? '#71717A' : '#9CA3AF' }}
+              >
+                {t.count}
+              </span>
+            </div>
+            <div className="w-full h-[5px] rounded-full bg-[#ECEEE9] dark:bg-white/[0.08] overflow-hidden">
+              {t.count > 0 ? (
+                <div
+                  style={{ width: `${Math.max(16, pct)}%`, backgroundColor: t.color }}
+                  className="h-full rounded-full transition-all duration-200"
+                />
+              ) : (
+                <div className="w-full h-full border-t border-dashed border-[#D1D5DB] dark:border-white/15" />
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+export const UrgencyRunwayChart = memo(UrgencyRunwayChartInner);
+
+/**
+ * 13E. Monetary P&L Waterfall Chart (Running Cumulative Accounting Bridge)
+ * Strictly enforces Green = positive inflows/surpluses, Red = negative deductions/deficits.
+ */
+export interface WaterfallStep {
+  id: string;
+  label: string;
+  delta: number;
+  kind: 'subtotal' | 'positive' | 'negative' | 'net';
+  hint?: string;
+}
+
+const FinancialWaterfallChartInner: React.FC<{
+  steps: WaterfallStep[];
+  isDarkMode?: boolean;
+  heightPx?: number;
+}> = ({ steps, isDarkMode = false, heightPx = 148 }) => {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const { ref, w, h } = useContainerSize(320, heightPx);
+
+  const padL = 44;
+  const padR = 10;
+  const padT = 22;
+  const padB = 22;
+
+  const {
+    bars,
+    isAllZero,
+    yTicks,
+    zeroY,
+    plotW
+  } = useMemo(() => {
+    const safe = steps.length > 0 ? steps : [];
+    const rawBars: Array<WaterfallStep & { startVal: number; endVal: number; displayDelta: number }> = [];
+    let running = 0;
+    for (const step of safe) {
+      if (step.kind === 'subtotal' || step.kind === 'net') {
+        const val = Number(step.delta || 0);
+        running = val;
+        rawBars.push({
+          ...step,
+          startVal: 0,
+          endVal: val,
+          displayDelta: val
+        });
+      } else {
+        const delta = Number(step.delta || 0);
+        const startVal = running;
+        const endVal = running + delta;
+        running = endVal;
+        rawBars.push({
+          ...step,
+          startVal,
+          endVal,
+          displayDelta: delta
+        });
+      }
+    }
+
+    const extrema = rawBars.flatMap((b) => [b.startVal, b.endVal, 0]);
+    const rawMax = Math.max(...extrema, 0);
+    const rawMin = Math.min(...extrema, 0);
+    const zeroState = rawMax === 0 && rawMin === 0;
+    const maxMag = Math.max(Math.abs(rawMax), Math.abs(rawMin), zeroState ? 1000 : 100);
+    const { maxVal: nicePos } = computeNiceAxisDomain(Math.max(rawMax, zeroState ? 1000 : maxMag * 0.25), true);
+    const niceNeg = rawMin < 0 ? -computeNiceAxisDomain(Math.abs(rawMin), true).maxVal : 0;
+    const topDomain = Math.max(nicePos, 100);
+    const bottomDomain = Math.min(niceNeg, 0);
+    const span = Math.max(topDomain - bottomDomain, 1);
+
+    const pW = Math.max(40, w - padL - padR);
+    const pH = Math.max(24, h - padT - padB);
+    const valToY = (val: number) => padT + ((topDomain - val) / span) * pH;
+    const zY = valToY(0);
+
+    const slotW = pW / Math.max(rawBars.length, 1);
+    const barW = Math.min(34, Math.max(14, slotW * 0.56));
+
+    const positioned = rawBars.map((b, idx) => {
+      const y1 = valToY(b.startVal);
+      const y2 = valToY(b.endVal);
+      const topY = Math.min(y1, y2);
+      const barH = Math.max(zeroState ? 2 : 3, Math.abs(y2 - y1));
+      const x = padL + idx * slotW + (slotW - barW) / 2;
+      const isPositive = b.kind === 'net' ? b.endVal >= 0 : b.kind === 'subtotal' ? true : b.displayDelta >= 0;
+      return {
+        ...b,
+        x,
+        barW,
+        topY,
+        barH,
+        endY: y2,
+        isPositive
+      };
+    });
+
+    const ticks = bottomDomain < 0 ? [bottomDomain, 0, topDomain] : [0, topDomain / 2, topDomain];
+    return {
+      bars: positioned,
+      isAllZero: zeroState,
+      yTicks: ticks.map((v) => ({ val: v, y: valToY(v) })),
+      zeroY: zY,
+      plotW: pW
+    };
+  }, [steps, w, h, padL, padR, padT, padB]);
+
+  const activeBar = hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < bars.length ? bars[hoveredIdx] : null;
+  const posFill = isDarkMode ? '#34D399' : '#10B981';
+  const negFill = isDarkMode ? '#F87171' : '#EF4444';
+  const subtotalFill = isDarkMode ? 'rgba(148, 163, 184, 0.34)' : 'rgba(100, 116, 139, 0.24)';
+
+  return (
+    <div ref={ref} style={{ height: heightPx }} className="relative w-full select-none" onMouseLeave={() => setHoveredIdx(null)}>
+      {activeBar && !isAllZero && (
+        <div
+          className={`pointer-events-none absolute top-0 right-0 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums border ${
+            isDarkMode
+              ? 'bg-[#181A1F] border-white/15 text-white'
+              : 'bg-[#141514] border-[#141514] text-white'
+          }`}
+        >
+          <span
+            className="w-1.5 h-1.5 rounded-full"
+            style={{ backgroundColor: activeBar.isPositive ? posFill : negFill }}
+          />
+          <span>
+            {activeBar.label}:{' '}
+            {activeBar.kind === 'negative' && activeBar.displayDelta < 0
+              ? fmtCompactInr(activeBar.displayDelta)
+              : activeBar.kind === 'positive' && activeBar.displayDelta > 0
+              ? `+${fmtCompactInr(activeBar.displayDelta)}`
+              : fmtCompactInr(activeBar.endVal)}
+          </span>
+        </div>
+      )}
+
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block overflow-visible">
+        {yTicks.map((tk, i) => (
+          <g key={i}>
+            <line
+              x1={padL}
+              y1={tk.y}
+              x2={padL + plotW}
+              y2={tk.y}
+              stroke={tk.val === 0 ? (isDarkMode ? 'rgba(255,255,255,0.2)' : 'rgba(20,21,20,0.2)') : isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(20,21,20,0.07)'}
+              strokeDasharray={tk.val === 0 && isAllZero ? '4 4' : tk.val === 0 ? undefined : '3 3'}
+            />
+            <text
+              x={padL - 6}
+              y={tk.y + 3}
+              textAnchor="end"
+              fill={isDarkMode ? '#A1A1AA' : '#6B7280'}
+              fontSize="9"
+              fontWeight="500"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              {fmtCompactInr(tk.val)}
+            </text>
+          </g>
+        ))}
+
+        {/* Running balance waterfall connectors */}
+        {!isAllZero &&
+          bars.map((b, idx) => {
+            if (idx >= bars.length - 1) return null;
+            const next = bars[idx + 1];
+            return (
+              <line
+                key={`conn-${b.id}`}
+                x1={b.x + b.barW}
+                y1={b.endY}
+                x2={next.x}
+                y2={b.endY}
+                stroke={isDarkMode ? 'rgba(255,255,255,0.22)' : 'rgba(20,21,20,0.22)'}
+                strokeWidth="1"
+                strokeDasharray="2 2"
+              />
+            );
+          })}
+
+        {bars.map((b, idx) => {
+          const isHovered = hoveredIdx === idx;
+          const barColor =
+            b.kind === 'subtotal'
+              ? subtotalFill
+              : b.isPositive
+              ? posFill
+              : negFill;
+
+          return (
+            <g
+              key={b.id}
+              onMouseEnter={() => setHoveredIdx(idx)}
+              className="cursor-pointer"
+            >
+              {isAllZero ? (
+                <rect
+                  x={b.x}
+                  y={zeroY - 2}
+                  width={b.barW}
+                  height={2}
+                  rx={1}
+                  fill={isDarkMode ? 'rgba(255,255,255,0.16)' : 'rgba(20,21,20,0.16)'}
+                />
+              ) : (
+                <>
+                  <rect
+                    x={b.x}
+                    y={b.topY}
+                    width={b.barW}
+                    height={b.barH}
+                    rx={4}
+                    fill={barColor}
+                    fillOpacity={hoveredIdx !== null && !isHovered ? 0.65 : 1}
+                    stroke={isHovered ? (isDarkMode ? '#FFFFFF' : '#141514') : 'none'}
+                    strokeWidth={isHovered ? 1.25 : 0}
+                  />
+                  <text
+                    x={b.x + b.barW / 2}
+                    y={Math.max(10, b.topY - 5)}
+                    textAnchor="middle"
+                    fill={
+                      b.kind === 'subtotal'
+                        ? isDarkMode
+                          ? '#D4D4D8'
+                          : '#374151'
+                        : b.isPositive
+                        ? isDarkMode
+                          ? '#34D399'
+                          : '#047857'
+                        : isDarkMode
+                        ? '#F87171'
+                        : '#DC2626'
+                    }
+                    fontSize="9"
+                    fontWeight="700"
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {b.kind === 'negative' && b.displayDelta < 0
+                      ? fmtCompactInr(b.displayDelta)
+                      : fmtCompactInr(b.kind === 'subtotal' || b.kind === 'net' ? b.endVal : b.displayDelta)}
+                  </text>
+                </>
+              )}
+              <text
+                x={b.x + b.barW / 2}
+                y={h - 5}
+                textAnchor="middle"
+                fill={isHovered ? (isDarkMode ? '#FFFFFF' : '#141514') : isDarkMode ? '#A1A1AA' : '#6B7280'}
+                fontSize="9"
+                fontWeight={isHovered ? '700' : '500'}
+              >
+                {b.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+export const FinancialWaterfallChart = memo(FinancialWaterfallChartInner);

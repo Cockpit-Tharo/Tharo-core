@@ -24,10 +24,19 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
     handbookHint: '{}',
     inputSchema: z.object({}),
     execute: async (_args, ctx) => {
-      const tenantFilter = mongoose.Types.ObjectId.isValid(ctx.tenantId)
-        ? { tenantId: new mongoose.Types.ObjectId(ctx.tenantId) }
-        : {};
-      const list = await MetaTemplate.find({ ...tenantFilter, status: 'APPROVED' })
+      if (!ctx.tenantId || !mongoose.Types.ObjectId.isValid(ctx.tenantId)) {
+        return {
+          success: true,
+          summary: 'No APPROVED Meta WhatsApp templates found for this salon workspace.',
+          deepLinkTab: 'clients',
+          data: { templates: [] },
+          cards: []
+        };
+      }
+      const list = await MetaTemplate.find({
+        tenantId: new mongoose.Types.ObjectId(ctx.tenantId),
+        status: 'APPROVED'
+      })
         .select('name category language')
         .limit(20)
         .lean();

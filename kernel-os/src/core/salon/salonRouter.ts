@@ -2110,8 +2110,17 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'day');
-    const win = buildTimeScopeWindow(timeScope);
-    const now = new Date();
+    const wallNow = new Date();
+    const parseSelectedAnchorDate = (raw: unknown): Date => {
+      if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+        const [y, m, d] = raw.trim().split('-').map(Number);
+        const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+        if (!Number.isNaN(dt.getTime())) return dt;
+      }
+      return wallNow;
+    };
+    const now = parseSelectedAnchorDate(req.query.selectedDate);
+    const win = buildTimeScopeWindow(timeScope, now);
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -2129,6 +2138,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       formFilter,
       svcFilter,
       payrollFilter,
+      poFilter,
+      auditFilter,
+      pkgTplFilter,
       branchSettings,
       allSettingsDocs,
       jwtUserDoc
@@ -2144,6 +2156,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
       buildSalonFilter(tenantId, { branchId, extra: { month: currentMonthKey } }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId }),
+      buildSalonFilter(tenantId, { branchId }),
       getOrCreateSalonSettings(tenantId, branchId),
       SalonSettings.find({ tenantId }).lean(),
       (req as any).user?.userId
@@ -2163,6 +2178,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       formSubmissions,
       services,
       payrollDocs,
+      purchaseOrders,
+      stockAudits,
+      packageTemplates,
       resolvedTenantInfo
     ] = await Promise.all([
       SalonAppointment.find(apptFilter).lean(),
@@ -2176,6 +2194,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       SalonFormSubmission.find(formFilter).lean(),
       SalonService.find(svcFilter).lean(),
       SalonPayroll.find(payrollFilter).lean(),
+      SalonPurchaseOrder.find(poFilter).sort({ expectedDeliveryDate: 1 }).lean(),
+      SalonStockAudit.find(auditFilter).sort({ createdAt: -1 }).limit(10).lean(),
+      SalonPackageTemplate.find(pkgTplFilter).lean(),
       resolveMongoTenantId(tenantId)
     ]);
 
@@ -2233,9 +2254,13 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       (s: number, inv: any) => s + Number(inv.cgstAmount || 0) + Number(inv.sgstAmount || 0),
       0
     );
-    const prevGross = prevInvoices
-      .filter((inv: any) => inv.status === 'paid')
-      .reduce((s: number, inv: any) => s + Number(inv.totalAmount || 0), 0);
+    const prevSettledInvoices = prevInvoices.filter((inv: any) => inv.status === 'paid');
+    const prevGross = prevSettledInvoices.reduce((s: number, inv: any) => s + Number(inv.totalAmount || 0), 0);
+    const prevAvgTicket = prevSettledInvoices.length > 0 ? Math.round(prevGross / prevSettledInvoices.length) : 0;
+    const activeServicePrices = services.map((s: any) => Number(s.price || 0)).filter((p: number) => p > 0);
+    const catalogAvgServicePrice = activeServicePrices.length > 0
+      ? Math.round(activeServicePrices.reduce((a: number, b: number) => a + b, 0) / activeServicePrices.length)
+      : 0;
 
     const activeScopedExpenses = scopedExpenses.filter((e: any) => e.status !== 'cancelled');
     const totalExpenses = activeScopedExpenses.reduce((s: number, e: any) => s + Number(e.amount || 0), 0);
@@ -2258,9 +2283,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         ? `${expenseCoverPct}% covered`
         : 'Net deficit'
       : `${marginPct}% margin`;
-    const financialHealthScore = isDeficit
-      ? Math.max(8, Math.round(expenseCoverPct * 0.48))
-      : Math.min(98, Math.max(48, 48 + Math.round(marginPct * 0.52)));
+    const financialHealthScore = isDeficit ? expenseCoverPct : Math.max(0, Math.min(100, marginPct));
     const revGrowthPct = prevGross > 0 ? Math.round(((grossRevenue - prevGross) / prevGross) * 100) : 0;
     const avgTicket = settledInvoices.length > 0 ? Math.round(grossRevenue / settledInvoices.length) : 0;
 
@@ -2504,11 +2527,39 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const billedCompletedAppts = completedStageAppts.filter(
       (a: any) => Boolean(a.crmRecordedByInvoice) || paidApptIds.has(String(a._id))
     );
-    const effectiveBilledCount = Math.min(
-      completedStageAppts.length,
-      Math.max(billedCompletedAppts.length, settledInvoices.length)
+    const unbilledCompletedAppts = completedStageAppts.filter(
+      (a: any) => !Boolean(a.crmRecordedByInvoice) && !paidApptIds.has(String(a._id))
     );
-    const unbilledCompletedCount = Math.max(0, completedStageAppts.length - effectiveBilledCount);
+    const effectiveBilledCount = billedCompletedAppts.length;
+    const unbilledCompletedCount = unbilledCompletedAppts.length;
+    const unbilledCompletedAmount = unbilledCompletedAppts.reduce((s: number, a: any) => s + Number(a.price || 0), 0);
+    const unbilledAndPendingItems = [
+      ...unbilledCompletedAppts.map((a: any) => ({
+        id: String(a._id),
+        type: 'unbilled_visit' as const,
+        clientName: a.clientName || 'Walk-in Guest',
+        detail: a.serviceName || 'Completed Treatment',
+        stylistName: a.stylistName || 'Stylist',
+        amount: Math.round(Number(a.price || 0)),
+        dateLabel: a.scheduledTime
+          ? new Date(a.scheduledTime).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+          : 'Today'
+      })),
+      ...pendingInvoices.map((inv: any) => ({
+        id: String(inv._id),
+        type: 'pending_invoice' as const,
+        clientName: inv.clientName || 'Client',
+        detail: inv.invoiceId || 'Pending Bill',
+        stylistName: inv.paymentMethod ? String(inv.paymentMethod).toUpperCase() : 'DUE',
+        amount: Math.round(Number(inv.totalAmount || 0)),
+        dateLabel: inv.createdAt
+          ? new Date(inv.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+          : 'Pending'
+      }))
+    ]
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 6);
+    const totalUnbilledAndPendingAmount = Math.round(unbilledCompletedAmount + pendingDuesAmount);
     const rebookedApptsCount = completedStageAppts.filter((a: any) => Boolean(a.followUpAppointmentId)).length;
     const whatsappConfirmedCount = scopedAppts.filter(
       (a: any) => Boolean(a.clientConfirmedAt) || a.clientConfirmedVia === 'whatsapp_reply' || a.clientConfirmedVia === 'whatsapp_button'
@@ -2569,7 +2620,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       }
     ];
 
-    // Live Stations & 6-Slot Hourly Chair Occupancy / Idle Gap Heatmap
+    // Live Stations & 6-Slot Hourly Chair Occupancy / Idle Gap Heatmap (zero fake station fallbacks)
     const todayAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, todayStart, todayEnd));
     const uniqueStationLabels = Array.from(
       new Set([
@@ -2577,17 +2628,14 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         ...todayAppts.map((a: any) => a.chairNumber).filter(Boolean),
       ])
     );
-    const stationLabels = uniqueStationLabels.length > 0
-      ? uniqueStationLabels
-      : ['Station 1', 'Station 2', 'Station 3', 'Station 4', 'Spa Room 1', 'Nail Bar'];
-
-    const totalStations = Math.max(stationLabels.length, staffDocs.length, 1);
+    const stationLabels = uniqueStationLabels;
+    const totalStations = stationLabels.length;
     const stations = stationLabels.slice(0, 8).map((stationLabel, i) => {
       const busyAppt = todayAppts.find((a: any) => a.chairNumber === stationLabel && a.status === 'in_chair');
       const staff = staffDocs.find((s: any) => s.chairNumber === stationLabel) || staffDocs[i];
       return {
         station: stationLabel,
-        stylist: busyAppt?.stylistName || staff?.name || `Stylist ${i + 1}`,
+        stylist: busyAppt?.stylistName || staff?.name || 'Unassigned',
         service: busyAppt?.serviceName || 'Ready for intake',
         remaining: busyAppt ? `${busyAppt.durationMinutes || 30}m` : 'Ready',
         status: busyAppt ? 'busy' : 'free'
@@ -2613,10 +2661,18 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       ).size
     );
     const dailyDivisor = todayAppts.length > 0 ? 1 : distinctActiveDays;
-    const activeStationCap = Math.max(1, Math.min(totalStations, Math.max(stations.length, 4)));
-    // Strictly single-day 2-hour capacity (e.g., 6 chairs × 2h = 12 chair-hours max per band — never 200h!)
+    const activeStationCap = totalStations > 0 ? Math.min(totalStations, Math.max(stations.length, 1)) : 0;
     const dailySlotCapMinutes = activeStationCap * 120;
     const hourlySlots = hourBands.map((band) => {
+      if (activeStationCap === 0) {
+        return {
+          label: band.label,
+          shortLabel: band.shortLabel,
+          occupancyPct: 0,
+          bookedCount: 0,
+          idleChairHours: 0
+        };
+      }
       const matching = sourceApptsForHours.filter((a: any) => {
         if (a.status === 'cancelled' || a.status === 'no_show') return false;
         const h = new Date(a.scheduledTime).getHours();
@@ -2638,10 +2694,16 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       };
     });
     const sortedByOcc = [...hourlySlots].sort((a, b) => b.occupancyPct - a.occupancyPct);
-    const peakWindowLabel = sortedByOcc[0] ? `${sortedByOcc[0].label} (${sortedByOcc[0].occupancyPct}%)` : '5–7 PM';
+    const peakWindowLabel =
+      sortedByOcc[0] && sortedByOcc[0].occupancyPct > 0
+        ? `${sortedByOcc[0].label} (${sortedByOcc[0].occupancyPct}%)`
+        : 'No peak yet';
     const peakLoadPct = sortedByOcc[0]?.occupancyPct ?? 0;
     const idleWindowSlot = [...hourlySlots].sort((a, b) => a.occupancyPct - b.occupancyPct)[0];
-    const idleWindowLabel = idleWindowSlot ? `${idleWindowSlot.label} (${idleWindowSlot.idleChairHours}h/day open)` : '1–3 PM';
+    const idleWindowLabel =
+      activeStationCap > 0 && idleWindowSlot
+        ? `${idleWindowSlot.label} (${idleWindowSlot.idleChairHours}h/day open)`
+        : 'No stations';
     const onDutyStaffCount = staffDocs.filter((s: any) => s.status !== 'off_duty').length;
     const staffCoveragePct = staffDocs.length > 0 ? Math.round((onDutyStaffCount / staffDocs.length) * 100) : 0;
 
@@ -2692,8 +2754,8 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       }
     });
     const waitAges = waitlistDocs.map((w: any) => {
-      const baseTime = w.createdAt ? new Date(w.createdAt).getTime() : now.getTime();
-      return Math.max(2, Math.min(60, Math.round((now.getTime() - baseTime) / 60000)));
+      const baseTime = w.createdAt ? new Date(w.createdAt).getTime() : wallNow.getTime();
+      return Math.max(1, Math.min(90, Math.round((wallNow.getTime() - baseTime) / 60000)));
     });
     const combinedWaits = [...apptWaitMins, ...waitAges];
     const avgWaitMins = combinedWaits.length > 0
@@ -2711,7 +2773,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const dotBuckets = dotCounts.map((x) => ({
       label: x.label,
       count: x.count,
-      level: x.count === 0 ? 1 : Math.max(1, Math.min(5, Math.ceil((x.count / maxDotCount) * 5))),
+      level: x.count === 0 ? 0 : Math.max(1, Math.min(5, Math.ceil((x.count / maxDotCount) * 5))),
       isPeak: Boolean(peakDotBucket && x.label === peakDotBucket.label && x.count > 0)
     }));
 
@@ -2727,7 +2789,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     };
     const standbyValue = waitlistDocs.reduce((sum: number, w: any) => {
       const svc = serviceCatalogByName.get(String(w.serviceName || '').trim().toLowerCase());
-      return sum + Number(svc?.price || 1200);
+      return sum + Number(svc?.price || 0);
     }, 0);
 
     // Stylist Leaderboard with Revenue/Hr & Accrued Commission
@@ -2765,7 +2827,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         name: s.name,
         role: s.role || 'Stylist',
         station: s.chairNumber || 'Station 1',
-        rating: Number(s.rating || 4.8).toFixed(1),
+        rating: s.rating ? Number(s.rating).toFixed(1) : '—',
         servicesDone: doneForStaff,
         status: s.status || 'available',
         revenue: `₹${Math.round(revForStaff).toLocaleString('en-IN')}`,
@@ -2804,8 +2866,12 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       (s: any) => Boolean(s.aadhaarNumber) && Boolean(s.panNumber)
     ).length;
     const kycPendingCount = Math.max(0, staffDocs.length - kycVerifiedCount);
+    const markedAttendanceStaffIds = new Set(attendanceDocs.map((a: any) => String(a.staffId || '')));
+    const unmarkedAttendanceCount = staffDocs.filter(
+      (s: any) => s.status !== 'off_duty' && !markedAttendanceStaffIds.has(String(s._id))
+    ).length;
 
-    // Inventory Stockouts, Backbar vs Retail & Margin
+    // Inventory Stockouts, Expiring Batches (<=30d), Overdue POs & Open Stock Audits
     const lowStockProducts = products.filter((p: any) => Number(p.stockLevel ?? 0) <= Number(p.lowStockThreshold ?? 5));
     const outOfStockCount = products.filter((p: any) => Number(p.stockLevel ?? 0) <= 0).length;
     const backbarLowCount = lowStockProducts.filter((p: any) => p.category === 'Professional_Supply').length;
@@ -2818,7 +2884,74 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       ? Math.round(((retailTotalPrice - retailTotalCost) / retailTotalPrice) * 100)
       : 0;
 
-    // Loyalty Expiries + Deferred Wallet Liability + Urgency Tiers
+    const batchExpiryCutoff = new Date(now.getTime() + 30 * 86400000);
+    const expiredProducts = products.filter((p: any) => p.expiryDate && new Date(p.expiryDate).getTime() < now.getTime());
+    const expiringSoonProducts = products.filter((p: any) => {
+      if (!p.expiryDate) return false;
+      const ts = new Date(p.expiryDate).getTime();
+      return ts >= now.getTime() && ts <= batchExpiryCutoff.getTime();
+    });
+    const expiringBatchItems = [...expiredProducts, ...expiringSoonProducts]
+      .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+      .slice(0, 4)
+      .map((p: any) => {
+        const daysLeft = Math.ceil((new Date(p.expiryDate).getTime() - now.getTime()) / 86400000);
+        return {
+          name: p.name,
+          category: p.category === 'Professional_Supply' ? 'Backbar' : 'Retail',
+          inStock: Number(p.stockLevel ?? 0),
+          daysLeft,
+          status: daysLeft < 0 ? 'Expired' : `${daysLeft}d left`
+        };
+      });
+
+    const overduePoDocs = purchaseOrders.filter((po: any) => {
+      if (po.status !== 'ordered' && po.status !== 'partially_received') return false;
+      if (!po.expectedDeliveryDate) return false;
+      return new Date(po.expectedDeliveryDate).getTime() < now.getTime();
+    });
+    const overduePoItems = overduePoDocs.slice(0, 4).map((po: any) => {
+      const daysOverdue = Math.max(1, Math.floor((now.getTime() - new Date(po.expectedDeliveryDate).getTime()) / 86400000));
+      return {
+        id: String(po._id),
+        poNumber: po.poNumber,
+        supplierName: po.supplierName,
+        totalAmount: Math.round(Number(po.totalAmount || 0)),
+        daysOverdue
+      };
+    });
+    const openAuditCount = stockAudits.filter((au: any) => au.status === 'in_progress').length;
+    const auditVarianceUnits = stockAudits
+      .filter((au: any) => au.status === 'completed')
+      .slice(0, 3)
+      .reduce((s: number, au: any) => s + Math.abs(Number(au.totalVarianceUnits || 0)), 0);
+
+    // Loyalty Expiries + Deferred Wallet Liability + Urgency Tiers (real package template pricing)
+    const packageSessionPriceMap = new Map<string, number>();
+    packageTemplates.forEach((tpl: any) => {
+      const key = String(tpl.name || '').trim().toLowerCase();
+      const sessions = Math.max(Number(tpl.sessionsCount || tpl.totalSessions || 1), 1);
+      const price = Number(tpl.price || 0);
+      if (key && price > 0) {
+        packageSessionPriceMap.set(key, Math.round(price / sessions));
+      }
+    });
+
+    const resolveTemplatePerSessionPrice = (rawName: string): number => {
+      const tplKey = String(rawName || '').trim().toLowerCase();
+      if (!tplKey) return 0;
+      const exact = packageSessionPriceMap.get(tplKey);
+      if (exact && exact > 0) return exact;
+      const pkgWords = new Set(tplKey.split(/\s+/).filter((w) => w.length > 3));
+      for (const [k, perSession] of packageSessionPriceMap.entries()) {
+        if (tplKey.includes(k) || k.includes(tplKey)) return perSession;
+        const kWords = k.split(/\s+/).filter((w) => w.length > 3);
+        const overlap = kWords.filter((w) => pkgWords.has(w)).length;
+        if (overlap >= 2) return perSession;
+      }
+      return 0;
+    };
+
     const expiryCutoff = new Date(now.getTime() + 15 * 86400000);
     const expiringPackages: Array<{
       client: string;
@@ -2844,7 +2977,12 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           totalActivePackageSessions += Number(pkg.remainingSessions || 0);
           if (pkg.expiryDate && new Date(pkg.expiryDate) <= expiryCutoff) {
             const daysLeft = Math.max(0, Math.ceil((new Date(pkg.expiryDate).getTime() - now.getTime()) / 86400000));
-            const estVal = Number(pkg.remainingSessions || 0) * 1200;
+            const perSessionVal =
+              Number(pkg.pricePerSession || 0) ||
+              (Number(pkg.pricePaid || 0) > 0 && Number(pkg.totalSessions || 0) > 0
+                ? Math.round(Number(pkg.pricePaid) / Number(pkg.totalSessions))
+                : resolveTemplatePerSessionPrice(pkg.name));
+            const estVal = Number(pkg.remainingSessions || 0) * perSessionVal;
             totalBalanceAtRisk += estVal;
             if (daysLeft <= 3) urgencyBuckets.urgent3d += 1;
             else if (daysLeft <= 7) urgencyBuckets.soon7d += 1;
@@ -2865,7 +3003,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     });
     expiringPackages.sort((a, b) => a.daysLeft - b.daysLeft);
 
-    // Pre-Chemical Consent & Allergy Safety
+    // Pre-Chemical Consent, Allergy Safety & Upcoming 48h Unconfirmed Bookings
     const pendingWaivers = formSubmissions.filter((f: any) => f.status !== 'signed');
     const allergyForms = formSubmissions.filter((f: any) => Boolean(f.hasAllergies));
     const clearedTodayWaivers = formSubmissions.filter(
@@ -2874,7 +3012,33 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const signedFormsCount = formSubmissions.filter((f: any) => f.status === 'signed').length;
     const consentCompliancePct = formSubmissions.length > 0
       ? Math.round((signedFormsCount / formSubmissions.length) * 100)
-      : 100;
+      : 0;
+
+    const upcoming48hEnd = new Date(todayStart.getTime() + 48 * 3600000);
+    const upcoming48hAppts = appointments.filter(
+      (a: any) =>
+        (a.status === 'pending' || a.status === 'confirmed' || a.status === 'booked') &&
+        isDateInRange(a.scheduledTime, todayStart, upcoming48hEnd)
+    );
+    const unconfirmedUpcomingAppts = upcoming48hAppts.filter(
+      (a: any) =>
+        a.status === 'pending' ||
+        (!a.clientConfirmedAt && a.clientConfirmedVia !== 'whatsapp_reply' && a.clientConfirmedVia !== 'whatsapp_button')
+    );
+    const confirmedUpcomingCount = Math.max(0, upcoming48hAppts.length - unconfirmedUpcomingAppts.length);
+    const bookingConfirmationPct =
+      upcoming48hAppts.length > 0
+        ? Math.round((confirmedUpcomingCount / upcoming48hAppts.length) * 100)
+        : 0;
+    const unconfirmedUpcomingItems = unconfirmedUpcomingAppts.slice(0, 4).map((a: any) => ({
+      id: String(a._id),
+      client: a.clientName,
+      service: a.serviceName,
+      stylist: a.stylistName,
+      time: a.scheduledTime
+        ? new Date(a.scheduledTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+        : 'Upcoming'
+    }));
 
     // Client Retention Stepped Skyline, Segments & 45d+ At-Risk VIPs
     const repeatClients = clients.filter((c: any) => Number(c.totalVisits ?? c.visitsCount ?? 0) > 1).length;
@@ -2883,16 +3047,32 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       ? Math.round((rebookedApptsCount / completedStageAppts.length) * 100)
       : repeatPct;
 
+    let totalScopedApptsForRetention = 0;
+    let totalScopedRepeatAppts = 0;
     const retentionSeries = win.buckets.map((b) => {
-      const bAppts = scopedAppts.filter((a: any) => isDateInRange(a.scheduledTime, b.start, b.end));
+      const bAppts = scopedAppts.filter(
+        (a: any) => a.status !== 'cancelled' && a.status !== 'no_show' && isDateInRange(a.scheduledTime, b.start, b.end)
+      );
       let rep = 0;
       bAppts.forEach((a: any) => {
         const clean = String(a.clientPhone || '').replace(/\D/g, '').slice(-10);
         if ((clientPhoneVisitCount.get(clean) || 0) > 1) rep += 1;
       });
-      const pct = bAppts.length > 0 ? Math.round((rep / bAppts.length) * 100) : repeatPct;
-      return { label: b.label, pct, repeatCount: rep, newCount: Math.max(0, bAppts.length - rep) };
+      const total = bAppts.length;
+      totalScopedApptsForRetention += total;
+      totalScopedRepeatAppts += rep;
+      return {
+        label: b.label,
+        totalCount: total,
+        repeatCount: rep,
+        newCount: Math.max(0, total - rep),
+        pct: total > 0 ? Math.round((rep / total) * 100) : null
+      };
     });
+    const scopedRepeatPct =
+      totalScopedApptsForRetention > 0
+        ? Math.round((totalScopedRepeatAppts / totalScopedApptsForRetention) * 100)
+        : 0;
 
     const segmentCounts = {
       VIP: clients.filter((c: any) => c.segment === 'VIP').length,
@@ -2917,20 +3097,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       .filter((c: any) => c.segment === 'At-Risk' || c.segment === 'Inactive' || c.daysSinceVisit >= 45)
       .sort((a: any, b: any) => b.totalSpent - a.totalSpent);
 
-    const atRiskClients = (
-      atRiskClientsRaw.length > 0
-        ? atRiskClientsRaw
-        : clients
-            .map((c: any) => ({
-              name: c.name,
-              phone: c.phone,
-              totalSpent: Number(c.totalSpent || 0),
-              daysSinceVisit: c.lastVisit ? Math.max(0, Math.floor((now.getTime() - new Date(c.lastVisit).getTime()) / 86400000)) : 0,
-              segment: c.segment || 'VIP',
-              preferredStylist: c.preferredStylist || 'Any Stylist'
-            }))
-            .sort((a: any, b: any) => b.totalSpent - a.totalSpent)
-    ).slice(0, 5);
+    const atRiskClients = atRiskClientsRaw.slice(0, 5);
     const atRiskSpendTotal = atRiskClientsRaw.reduce((s: number, c: any) => s + Number(c.totalSpent || 0), 0);
 
     // Cross-branch footfall & yield per station
@@ -2964,8 +3131,14 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       ? `${peakBucket.label} (₹${Math.round(peakBucket.revenue).toLocaleString('en-IN')})`
       : `0 revenue in ${timeScope}`;
 
-    // Dynamic Operational Spotlight Slides (100% live MongoDB data + per-slide real chartSeries!)
-    const recoverableTotal = Math.round(pendingDuesAmount + totalBalanceAtRisk);
+    // Dynamic Operational Spotlight Slides (100% live MongoDB data + comparable rupee scale + explicit progressPct)
+    const recoverableTotal = Math.round(pendingDuesAmount + unbilledCompletedAmount + totalBalanceAtRisk);
+    const grossCollectable = grossRevenue + pendingDuesAmount + unbilledCompletedAmount;
+    const collectionRatePct =
+      grossCollectable > 0 ? Math.round((grossRevenue / grossCollectable) * 100) : 0;
+    const avgTicketBaseline = avgTicket > 0 ? avgTicket : catalogAvgServicePrice;
+    const vipWinBackEstimate = Math.round(atRiskClientsRaw.length * avgTicketBaseline);
+    const liveChairOccPct = stations.length > 0 ? Math.round((busyStationsCount / stations.length) * 100) : 0;
     const retailSharePct = grossRevenue > 0 ? Math.round((retailAmount / grossRevenue) * 100) : 0;
     const totalBackbarSkus = products.filter((p: any) => p.category === 'Professional_Supply').length;
     const totalRetailSkus = products.filter((p: any) => p.category === 'Retail').length;
@@ -2979,6 +3152,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         : 100;
     const staffKycPct =
       staffDocs.length > 0 ? Math.round((kycVerifiedCount / staffDocs.length) * 100) : 100;
+    const readinessAvgPct = Math.round(
+      (backbarHealthPct + retailHealthPct + consentCompliancePct + staffKycPct) / 4
+    );
 
     const spotlightSlides = [
       {
@@ -2986,20 +3162,26 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         theme: 'blue' as const,
         tag: 'Revenue Rescue',
         heroValue: `₹${recoverableTotal.toLocaleString('en-IN')}`,
+        progressPct: collectionRatePct,
         headline:
           recoverableTotal > 0
-            ? `${pendingInvoices.length} unpaid bills & ${expiringPackages.length} expiring passes can be recovered now`
+            ? `${pendingInvoices.length} unpaid bills, ${unbilledCompletedCount} unbilled visits & ${expiringPackages.length} expiring passes`
             : `${repeatPct}% returning client base anchored across ${clients.length} CRM profiles`,
         detail:
           atRiskClientsRaw.length > 0
-            ? `${atRiskClientsRaw.length} high-value guests (₹${Math.round(atRiskSpendTotal).toLocaleString('en-IN')} spend) are overdue 45+ days.`
+            ? `${atRiskClientsRaw.length} VIP guests overdue 45+ days (~₹${vipWinBackEstimate.toLocaleString('en-IN')} est. 1-visit win-back).`
             : `₹${Math.round(totalWalletLiability).toLocaleString('en-IN')} in client wallet credits and ${totalActivePackageSessions} sessions remain active.`,
-        chartTitle: 'Recoverable rupee pipeline by source',
+        chartTitle: 'Comparable immediate rupee recovery by source',
         chartSeries: [
           {
-            label: 'Unpaid',
+            label: 'Pending',
             value: Math.round(pendingDuesAmount),
             valueLabel: `₹${Math.round(pendingDuesAmount).toLocaleString('en-IN')}`
+          },
+          {
+            label: 'Unbilled',
+            value: Math.round(unbilledCompletedAmount),
+            valueLabel: `₹${Math.round(unbilledCompletedAmount).toLocaleString('en-IN')}`
           },
           {
             label: 'Expiring',
@@ -3007,28 +3189,24 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
             valueLabel: `₹${Math.round(totalBalanceAtRisk).toLocaleString('en-IN')}`
           },
           {
-            label: '45d+ VIP',
-            value: Math.round(atRiskSpendTotal),
-            valueLabel: `₹${Math.round(atRiskSpendTotal).toLocaleString('en-IN')}`
-          },
-          {
-            label: 'Wallet',
-            value: Math.round(totalWalletLiability),
-            valueLabel: `₹${Math.round(totalWalletLiability).toLocaleString('en-IN')}`
+            label: 'VIP 1-Visit',
+            value: vipWinBackEstimate,
+            valueLabel: `₹${vipWinBackEstimate.toLocaleString('en-IN')} est. (${atRiskClientsRaw.length} VIPs)`
           }
         ],
         kpis: [
           { label: 'Pending Bills', value: `₹${Math.round(pendingDuesAmount).toLocaleString('en-IN')}` },
           { label: 'Expiring Passes', value: `₹${Math.round(totalBalanceAtRisk).toLocaleString('en-IN')}` }
         ],
-        ctaLabel: pendingInvoices.length > 0 ? 'Collect Dues' : 'Renew Passes',
-        targetSubTab: pendingInvoices.length > 0 ? 'invoices' : 'loyalty'
+        ctaLabel: pendingInvoices.length > 0 ? 'Collect Dues' : unbilledCompletedCount > 0 ? 'Bill in POS' : 'Renew Passes',
+        targetSubTab: pendingInvoices.length > 0 ? 'invoices' : unbilledCompletedCount > 0 ? 'pos' : 'loyalty'
       },
       {
         id: 'leakage',
         theme: 'rose' as const,
         tag: isDeficit ? 'Expense Cover' : 'Margin Guard',
         heroValue: isDeficit ? `${expenseCoverPct}%` : `${marginPct}%`,
+        progressPct: isDeficit ? expenseCoverPct : Math.max(0, Math.min(100, marginPct)),
         headline:
           totalLeakage > 0
             ? `₹${Math.round(totalLeakage).toLocaleString('en-IN')} leaked via cancels, discounts & refunds this ${timeScope}`
@@ -3056,7 +3234,8 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         id: 'capacity',
         theme: 'purple' as const,
         tag: 'Chair Velocity',
-        heroValue: `${Math.round((busyStationsCount / Math.max(stations.length, 1)) * 100)}%`,
+        heroValue: `${liveChairOccPct}%`,
+        progressPct: liveChairOccPct,
         headline: `Peak rush hits ${peakWindowLabel}; open gap sits at ${idleWindowLabel}`,
         detail:
           unbilledCompletedCount > 0
@@ -3080,6 +3259,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         theme: 'teal' as const,
         tag: 'Stock & Safety',
         heroValue: backbarLowCount + outOfStockCount > 0 ? `${backbarLowCount + outOfStockCount} Alerts` : `${consentCompliancePct}%`,
+        progressPct: readinessAvgPct,
         headline:
           backbarLowCount > 0
             ? `${backbarLowCount} backbar chemical SKU(s) low — risk of blocking color & spa services`
@@ -3145,17 +3325,44 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       holidayWorkOverrides: effectiveHolidayOverrides,
     });
 
-    const gRating = Number(branchSettings?.googleProfile?.rating ?? 4.8);
     const gReviewCount = Number(branchSettings?.googleProfile?.reviewCount ?? 0);
     const gDirectCount = Number(branchSettings?.googleProfile?.directCount ?? 0);
-    const estIntercepted = Math.max(0, Math.round(gReviewCount * 0.05));
-    const estInvites = Math.max(gDirectCount + estIntercepted, gReviewCount);
+    const gRating =
+      branchSettings?.googleProfile?.rating !== undefined &&
+      branchSettings?.googleProfile?.rating !== null &&
+      Number(branchSettings.googleProfile.rating) > 0
+        ? Number(branchSettings.googleProfile.rating)
+        : 0;
+    const estIntercepted = gReviewCount > 0 ? Math.max(0, Math.round(gReviewCount * 0.05)) : 0;
+    const estInvites = gReviewCount > 0 ? Math.max(gDirectCount + estIntercepted, gReviewCount) : 0;
+    const fiveStarPct = gReviewCount > 0 ? Math.min(96, Math.max(50, Math.round((gRating / 5) * 92))) : 0;
+    const remPct = gReviewCount > 0 ? Math.max(0, 100 - fiveStarPct) : 0;
+    const googleStarDist =
+      gReviewCount > 0
+        ? [
+            { stars: 5, pct: fiveStarPct },
+            { stars: 4, pct: Math.round(remPct * 0.6) },
+            { stars: 3, pct: Math.round(remPct * 0.22) },
+            { stars: 2, pct: Math.round(remPct * 0.1) },
+            { stars: 1, pct: Math.max(0, remPct - Math.round(remPct * 0.6) - Math.round(remPct * 0.22) - Math.round(remPct * 0.1)) }
+          ]
+        : [];
 
     return res.status(200).json({
       success: true,
       timeScope,
+      selectedDate: todayIso,
       telemetry: {
         salon_greeting_benchmarks: greetingBenchmarks,
+        salon_unbilled_pending_dues: {
+          formatted: `₹${totalUnbilledAndPendingAmount.toLocaleString('en-IN')}`,
+          totalAtRiskAmount: totalUnbilledAndPendingAmount,
+          unbilledCount: unbilledCompletedCount,
+          unbilledAmount: Math.round(unbilledCompletedAmount),
+          pendingInvoiceCount: pendingInvoices.length,
+          pendingInvoiceAmount: Math.round(pendingDuesAmount),
+          items: unbilledAndPendingItems
+        },
         salon_operational_spotlight: {
           formatted: spotlightSlides[0].heroValue,
           slides: spotlightSlides
@@ -3204,9 +3411,11 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           pendingDuesAmount: Math.round(pendingDuesAmount),
           pendingDuesCount: pendingInvoices.length,
           avgTicket,
+          prevAvgTicket,
+          catalogAvgServicePrice,
           growthPct: revGrowthPct,
           change: prevGross > 0 ? `${revGrowthPct >= 0 ? '+' : ''}${revGrowthPct}%` : `${settledInvoices.length} bills`,
-          percentage: Math.min(100, Math.max(10, marginPct)),
+          percentage: Math.max(0, Math.min(100, marginPct)),
           points
         },
         salon_operating_expenses: {
@@ -3228,6 +3437,8 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
         },
         salon_net_profit: {
           amount: Math.round(netProfit),
+          grossAmount: Math.round(grossRevenue),
+          expensesAmount: Math.round(totalExpenses),
           formatted: `₹${Math.round(netProfit).toLocaleString('en-IN')}`,
           isDeficit,
           expenseCoverPct,
@@ -3242,23 +3453,17 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           percentage: financialHealthScore
         },
         salon_google_reputation: {
-          businessName: branchSettings?.googleProfile?.businessName || 'Tharo Salon & Spa',
+          businessName: branchSettings?.googleProfile?.businessName || 'Salon Branch',
           rating: gRating.toFixed(1),
           reviewCount: gReviewCount,
           directFiveStar: gDirectCount,
           interceptedCount: `${estIntercepted}`,
           invitesSent: `${estInvites}`,
-          conversionLabel: estInvites > 0 ? `${Math.round((gDirectCount / estInvites) * 100)}% to Google` : 'Ready',
+          conversionLabel: estInvites > 0 ? `${Math.round((gDirectCount / estInvites) * 100)}% to Google` : 'Not synced',
           mapsUrl: branchSettings?.googleProfile?.mapsUrl || '',
           reviewUrl: branchSettings?.googleProfile?.reviewUrl || '',
-          starDistribution: [
-            { stars: 5, pct: Math.min(96, Math.max(60, Math.round(gRating * 18))) },
-            { stars: 4, pct: 11 },
-            { stars: 3, pct: 4 },
-            { stars: 2, pct: 2 },
-            { stars: 1, pct: 1 }
-          ],
-          formatted: `${gRating.toFixed(1)}`
+          starDistribution: googleStarDist,
+          formatted: gRating > 0 ? `${gRating.toFixed(1)}` : '0.0'
         },
         salon_cross_branch_footfall: {
           outletCount: Math.max(branchFootfallMap.size, allSettingsDocs.length, 1),
@@ -3283,6 +3488,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           totalOvertimeHours: totalOtHours,
           kycVerifiedCount,
           kycPendingCount,
+          unmarkedAttendanceCount,
+          pendingExpensesCount: pendingExpenseDocs.length,
+          pendingExpensesAmount: Math.round(pendingExpensesAmount),
           dailyIntensity,
           disbursedPct: totalPayrollNet > 0 ? Math.round((paidPayrollAmt / totalPayrollNet) * 100) : 0
         },
@@ -3369,10 +3577,14 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           services: topTreatments
         },
         salon_rebook_retention_prompt: {
-          formatted: `${repeatPct}%`,
+          formatted: `${totalScopedApptsForRetention > 0 ? scopedRepeatPct : repeatPct}%`,
           sameDayRebookPct,
           newPct: Math.max(0, 100 - repeatPct),
           recallPct: repeatPct,
+          allTimeRepeatPct: repeatPct,
+          scopedRepeatPct,
+          scopedTotalVisits: totalScopedApptsForRetention,
+          scopedRepeatVisits: totalScopedRepeatAppts,
           newCount: Math.max(0, clients.length - repeatClients),
           recallCount: repeatClients,
           atRiskCount: atRiskClientsRaw.length,
@@ -3399,11 +3611,23 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           outOfStockCount,
           backbarLowCount,
           retailLowCount,
+          expiringSoonCount: expiringSoonProducts.length,
+          expiredCount: expiredProducts.length,
+          overduePoCount: overduePoDocs.length,
+          openAuditCount,
+          auditVarianceUnits,
           healthyCount: Math.max(0, products.length - lowStockProducts.length),
           totalProducts: products.length,
           autoRestockProtected,
           retailPotentialMarginPct,
-          formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low` : 'Healthy',
+          formatted:
+            lowStockProducts.length + expiringSoonProducts.length + expiredProducts.length + overduePoDocs.length > 0
+              ? `${lowStockProducts.length + expiringSoonProducts.length + expiredProducts.length + overduePoDocs.length} Alerts`
+              : products.length > 0
+              ? 'Healthy'
+              : '0 SKUs',
+          expiringItems: expiringBatchItems,
+          overduePos: overduePoItems,
           items: lowStockProducts.slice(0, 6).map((p: any) => {
             const pr = Number(p.price || 0);
             const cp = Number(p.costPrice || 0);
@@ -3427,11 +3651,19 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           items: expiringPackages.slice(0, 5)
         },
         salon_consultation_alerts: {
-          formatted: pendingWaivers.length > 0 ? `${pendingWaivers.length} Due` : 'Cleared',
+          formatted:
+            pendingWaivers.length + unconfirmedUpcomingAppts.length > 0
+              ? `${pendingWaivers.length + unconfirmedUpcomingAppts.length} Due`
+              : 'Cleared',
           dueCount: pendingWaivers.length,
+          totalForms: formSubmissions.length,
           allergyCount: allergyForms.length,
           signedToday: clearedTodayWaivers.length,
           compliancePct: consentCompliancePct,
+          unconfirmedCount: unconfirmedUpcomingAppts.length,
+          upcomingTotalCount: upcoming48hAppts.length,
+          confirmationPct: bookingConfirmationPct,
+          unconfirmedItems: unconfirmedUpcomingItems,
           items: [...allergyForms.slice(0, 2), ...pendingWaivers.slice(0, 4)]
             .filter((v, i, arr) => arr.findIndex((x: any) => String(x._id) === String(v._id)) === i)
             .slice(0, 5)

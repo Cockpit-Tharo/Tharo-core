@@ -1,34 +1,82 @@
 'use client';
 
-import React, { memo, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import {
   Activity,
   Armchair,
   ArrowDownRight,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  ArrowDown,
   ArrowUpRight,
   CalendarClock,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  EyeOff,
+  Layers,
+  MoreHorizontal,
   MoreVertical,
+  RotateCcw,
   Sparkles,
   TrendingUp,
-  Users
+  Unlink,
+  Users,
+  X
 } from 'lucide-react';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
 import {
   FunnelStageDatum,
+  SparklinePoint,
   TactileHatchedFunnel,
   TactileHatchedProgressPill,
   TactileMiniSparkline,
   TactileSemiArcGauge
 } from './SalonBentoCharts';
+import {
+  HERO_CARD_REGISTRY,
+  MAX_HERO_STACK_CARDS,
+  SalonHeroCardConfig,
+  SalonHeroCardId,
+  SalonHeroCardSize,
+  useSalonHeroLayout
+} from '@/hooks/useSalonHeroLayout';
 import bentoStyles from './SalonBento.module.css';
+import glassStyles from './WidgetGlass.module.css';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>;
 const EMPTY_REC: AnyRecord = {};
+
+const HERO_DECK_SPRING = {
+  type: 'spring' as const,
+  stiffness: 420,
+  damping: 34,
+  mass: 0.8
+};
+
+const heroDeckSlideVariants = {
+  enter: (direction: number) => ({
+    y: direction > 0 ? 30 : -30,
+    scale: 0.96,
+    opacity: 0
+  }),
+  center: {
+    y: 0,
+    scale: 1,
+    opacity: 1
+  },
+  exit: (direction: number) => ({
+    y: direction > 0 ? -24 : 24,
+    scale: 0.95,
+    opacity: 0
+  })
+};
 
 interface SalonDashboardHeroProps {
   liveData: Record<string, unknown>;
@@ -68,12 +116,497 @@ function formatScopeLabel(scope: string): string {
   return "Today's";
 }
 
+interface HeroSlotUnitProps {
+  unit: {
+    type: 'single' | 'stack';
+    id: string;
+    size: SalonHeroCardSize;
+    items: SalonHeroCardConfig[];
+  };
+  unitIndex: number;
+  totalUnits: number;
+  allVisibleUnits: Array<{
+    type: 'single' | 'stack';
+    id: string;
+    size: SalonHeroCardSize;
+    items: SalonHeroCardConfig[];
+  }>;
+  visibleCardsCount: number;
+  isSuperAdmin: boolean;
+  isDarkMode: boolean;
+  renderCard: (cardId: SalonHeroCardId) => React.ReactNode;
+  onSetSize: (cardId: SalonHeroCardId, size: SalonHeroCardSize) => void;
+  onStackWith: (sourceId: SalonHeroCardId, targetId: SalonHeroCardId) => void;
+  onUnstack: (cardId: SalonHeroCardId) => void;
+  onMoveUnit: (unitId: string, dir: 'up' | 'down') => void;
+  onToggleVisibility: (cardId: SalonHeroCardId) => void;
+  onResetDefaults: () => void;
+}
+
+const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
+  unit,
+  unitIndex,
+  totalUnits,
+  allVisibleUnits,
+  visibleCardsCount,
+  isSuperAdmin,
+  isDarkMode,
+  renderCard,
+  onSetSize,
+  onStackWith,
+  onUnstack,
+  onMoveUnit,
+  onToggleVisibility,
+  onResetDefaults
+}) => {
+  const isStack = unit.type === 'stack' && unit.items.length > 1;
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showStackTargets, setShowStackTargets] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const lastWheelRef = useRef<number>(0);
+  const touchStartYRef = useRef<number | null>(null);
+
+  const safeIndex = activeIndex < unit.items.length ? activeIndex : 0;
+  const activeCard = unit.items[safeIndex] || unit.items[0];
+  const activeCardId = activeCard.id;
+  const activeMeta = HERO_CARD_REGISTRY[activeCardId];
+  const activeCardTitle =
+    (!isSuperAdmin && activeMeta.staffTitle) ||
+    (isSuperAdmin && activeMeta.adminTitle) ||
+    activeMeta.title;
+
+  useEffect(() => {
+    if (!isStack || isHovered || isMenuOpen) return;
+    const timer = setInterval(() => {
+      setDirection(1);
+      setActiveIndex((p) => (p + 1) % unit.items.length);
+    }, 5200);
+    return () => clearInterval(timer);
+  }, [isStack, isHovered, isMenuOpen, unit.items.length]);
+
+  const computeMenuPosition = useCallback(() => {
+    if (!triggerRef.current || typeof window === 'undefined') return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const menuW = 208;
+    const estimatedH = 300;
+    let left = rect.right - menuW;
+    let top = rect.bottom + 6;
+    if (left < 12) left = 12;
+    if (left + menuW > window.innerWidth - 12) left = window.innerWidth - menuW - 12;
+    if (top + estimatedH > window.innerHeight - 12) {
+      top = Math.max(12, rect.top - estimatedH - 6);
+    }
+    setMenuPosition({ top, left });
+  }, []);
+
+  const toggleMenu = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (isMenuOpen) {
+        setIsMenuOpen(false);
+      } else {
+        computeMenuPosition();
+        setShowStackTargets(false);
+        setIsMenuOpen(true);
+      }
+    },
+    [isMenuOpen, computeMenuPosition]
+  );
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(target)
+      ) {
+        setIsMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMenuOpen(false);
+    };
+    const onResize = () => setIsMenuOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [isMenuOpen]);
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (!isStack || !isHovered) return;
+    if (Math.abs(e.deltaY) < 18) return;
+    const now = Date.now();
+    if (now - lastWheelRef.current < 320) return;
+    lastWheelRef.current = now;
+    setDirection(e.deltaY > 0 ? 1 : -1);
+    setActiveIndex((p) =>
+      e.deltaY > 0 ? (p + 1) % unit.items.length : (p - 1 + unit.items.length) % unit.items.length
+    );
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!isStack || touchStartYRef.current === null) return;
+    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
+    const diff = touchStartYRef.current - endY;
+    touchStartYRef.current = null;
+    if (Math.abs(diff) > 32) {
+      setDirection(diff > 0 ? 1 : -1);
+      setActiveIndex((p) =>
+        diff > 0 ? (p + 1) % unit.items.length : (p - 1 + unit.items.length) % unit.items.length
+      );
+    }
+  };
+
+  // Strict Hero-only stack targets (no general dashboard widgets allowed!)
+  const stackableHeroTargets = allVisibleUnits.filter(
+    (other) => other.id !== unit.id && other.items.length < MAX_HERO_STACK_CARDS
+  );
+
+  const popoverCls = isDarkMode ? glassStyles.popoverGlassDark : glassStyles.popoverGlassLight;
+  const pillCls = isDarkMode ? glassStyles.pillGlassDark : glassStyles.pillGlassLight;
+  const stackLipCls = isDarkMode ? glassStyles.stackDeckLipDark : glassStyles.stackDeckLipLight;
+  const segTrackCls = isDarkMode ? glassStyles.segmentedTrackDark : glassStyles.segmentedTrackLight;
+
+  const spanClass = unit.size === 'full' ? 'lg:col-span-12' : 'lg:col-span-6';
+
+  return (
+    <div
+      className={`${spanClass} min-w-0 relative flex flex-col ${glassStyles.widgetHost} ${
+        isStack ? glassStyles.stackDeckHost : ''
+      }`}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onDoubleClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
+        computeMenuPosition();
+        setShowStackTargets(false);
+        setIsMenuOpen(true);
+      }}
+      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      {/* Stationary Top-Right Corner Options Trigger (Identical Hover-Only Liquid Glass Pill to Lower Grid) */}
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={toggleMenu}
+        aria-label={`Options for ${activeCardTitle}`}
+        aria-expanded={isMenuOpen}
+        title={isMenuOpen ? undefined : 'Hero card options'}
+        className={`tahoe-touch-target ${glassStyles.cornerOptionBtn} ${glassStyles.cornerHoverOnly} ${
+          isMenuOpen ? glassStyles.cornerHoverOpen : ''
+        } w-7 h-7 sm:w-6 sm:h-6 rounded-full flex items-center justify-center cursor-pointer ${
+          isMenuOpen
+            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
+            : isDarkMode
+            ? `${glassStyles.pillGlassDark} text-white/80 hover:text-white`
+            : `${glassStyles.pillGlassLight} text-slate-600 hover:text-slate-950`
+        }`}
+      >
+        <MoreHorizontal className="w-3.5 h-3.5" />
+      </button>
+
+      {/* Main Hero Card or Animated Hero Smart Stack */}
+      <div className="flex-1 flex flex-col min-w-0 relative">
+        {isStack ? (
+          <MotionConfig reducedMotion="user">
+            <AnimatePresence initial={false} mode="wait" custom={direction}>
+              <motion.div
+                key={activeCardId}
+                custom={direction}
+                variants={heroDeckSlideVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={HERO_DECK_SPRING}
+                className="flex-1 flex flex-col min-w-0"
+              >
+                {renderCard(activeCardId)}
+              </motion.div>
+            </AnimatePresence>
+          </MotionConfig>
+        ) : (
+          renderCard(activeCardId)
+        )}
+
+        {/* Physical Layered Bottom Lip for Stacked Hero Cards */}
+        {isStack && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none inset-x-4 -bottom-1.5 h-3 rounded-b-[18px] -z-10 ${stackLipCls}`}
+          />
+        )}
+
+        {/* Edge-Docked Hover-Only Bottom Rim Scroller Capsule (Matches WidgetStackDeck 1:1) */}
+        {isStack && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-full select-none ${
+              glassStyles.stackPillHoverOnly
+            } ${isMenuOpen ? glassStyles.stackPillVisible : ''} ${pillCls}`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setDirection(-1);
+                setActiveIndex((p) => (p - 1 + unit.items.length) % unit.items.length);
+              }}
+              className={`tahoe-touch-target ${glassStyles.stackArrowBtn} p-0.5 cursor-pointer hover:text-[#008069] dark:hover:text-emerald-400 flex items-center justify-center`}
+              aria-label="Previous Hero card in stack"
+            >
+              <ChevronUp className="w-3 h-3" />
+            </button>
+            <div className="flex items-center gap-1">
+              {unit.items.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (idx === safeIndex) return;
+                    setDirection(idx > safeIndex ? 1 : -1);
+                    setActiveIndex(idx);
+                  }}
+                  aria-label={`Show ${HERO_CARD_REGISTRY[item.id].title}`}
+                  className={`tahoe-touch-target ${glassStyles.stackDotBtn} p-0 flex items-center justify-center cursor-pointer`}
+                >
+                  <span
+                    className={`block h-1.5 rounded-full transition-all ${
+                      idx === safeIndex
+                        ? 'w-3.5 bg-[#008069] dark:bg-emerald-400'
+                        : 'w-1.5 bg-slate-300 dark:bg-zinc-600'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300 px-0.5">
+              {safeIndex + 1}/{unit.items.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setDirection(1);
+                setActiveIndex((p) => (p + 1) % unit.items.length);
+              }}
+              className={`tahoe-touch-target ${glassStyles.stackArrowBtn} p-0.5 cursor-pointer hover:text-[#008069] dark:hover:text-emerald-400 flex items-center justify-center`}
+              aria-label="Next Hero card in stack"
+            >
+              <ChevronDown className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Portal-Anchored Liquid Glass Context Menu (Matches WidgetWrapper 1:1) */}
+      {isMenuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={`${activeCardTitle} options`}
+            data-tahoe-popover-child="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{ position: 'fixed', top: menuPosition.top, left: menuPosition.left, zIndex: 120 }}
+            className={`${glassStyles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[196px] rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${popoverCls}`}
+          >
+            <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1">
+              <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                {activeCardTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen(false)}
+                className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} w-7 h-7 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0`}
+                aria-label="Close menu"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="mb-1.5">
+              <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 px-1 mb-1">
+                Size
+              </div>
+              <div className={`grid grid-cols-2 gap-0.5 p-0.5 rounded-[10px] ${segTrackCls}`}>
+                {(['half', 'full'] as const).map((sz) => {
+                  const active = unit.size === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        onSetSize(activeCardId, sz);
+                        setIsMenuOpen(false);
+                      }}
+                      className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <span>{sz === 'half' ? 'Half' : 'Full'}</span>
+                      {active && <Check className="w-2.5 h-2.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-0.5 text-[11.5px]">
+              {stackableHeroTargets.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowStackTargets((v) => !v)}
+                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center justify-between gap-1.5 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors text-left cursor-pointer`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span className="truncate">Smart Stack</span>
+                    </span>
+                    <ChevronRight className={`w-3 h-3 text-slate-400 transition-transform ${showStackTargets ? 'rotate-90' : ''}`} />
+                  </button>
+                  {showStackTargets && (
+                    <div className="space-y-0.5 pl-3 pr-1 py-1">
+                      {stackableHeroTargets.map((target) => {
+                        const tId = target.items[0].id;
+                        const tMeta = HERO_CARD_REGISTRY[tId];
+                        const tName =
+                          (!isSuperAdmin && tMeta.staffTitle) ||
+                          (isSuperAdmin && tMeta.adminTitle) ||
+                          tMeta.title;
+                        return (
+                          <button
+                            key={target.id}
+                            type="button"
+                            onClick={() => {
+                              onStackWith(activeCardId, tId);
+                              setIsMenuOpen(false);
+                            }}
+                            className="w-full text-left px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#008069] hover:text-white transition-colors truncate cursor-pointer"
+                          >
+                            {target.type === 'stack' ? `Stack: ${tName}` : tName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isStack && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUnstack(activeCardId);
+                    setIsMenuOpen(false);
+                  }}
+                  className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
+                >
+                  <Unlink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>Unstack Card</span>
+                </button>
+              )}
+
+              <div className="flex items-center gap-1 pt-0.5">
+                <button
+                  type="button"
+                  disabled={unitIndex === 0}
+                  onClick={() => {
+                    onMoveUnit(unit.id, 'up');
+                    setIsMenuOpen(false);
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 disabled:opacity-35 text-[11px] font-medium cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                  <span>Earlier</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={unitIndex === totalUnits - 1}
+                  onClick={() => {
+                    onMoveUnit(unit.id, 'down');
+                    setIsMenuOpen(false);
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 disabled:opacity-35 text-[11px] font-medium cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                  <span>Later</span>
+                </button>
+              </div>
+
+              <div className="pt-1 mt-1 border-t border-slate-200/70 dark:border-white/10 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetDefaults();
+                    setIsMenuOpen(false);
+                  }}
+                  className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                  <span>Reset Hero</span>
+                </button>
+
+                {visibleCardsCount > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleVisibility(activeCardId);
+                      setIsMenuOpen(false);
+                    }}
+                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 font-medium transition-colors cursor-pointer text-left`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                    <span>Hide Hero Card</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};
+
 const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
   liveData,
   handlers,
   isSuperAdmin,
-  timeScope
+  timeScope,
+  isDarkMode = false
 }) => {
+  const {
+    heroRenderUnits,
+    setHeroCardSize,
+    stackHeroCards,
+    unstackHeroCard,
+    toggleHeroCardVisibility,
+    moveHeroUnit,
+    resetHeroDefaults
+  } = useSalonHeroLayout();
+
   const [financeSlideIdx, setFinanceSlideIdx] = useState(0);
   const [queueFilter, setQueueFilter] = useState<'all' | 'in_chair' | 'checked_in'>('all');
   const [ticketCursor, setTicketCursor] = useState(0);
@@ -130,10 +663,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
           title: 'Chair Load & Shift Pulse',
           modeLabel: 'Occupied Now',
           heroValue: `${occPct}%`,
-          heroCaption: `${String(chairUtil.formatted || '0/6')} stations busy`,
+          heroCaption: `${String(chairUtil.formatted || '0/0')} stations busy`,
           gaugePct: occPct,
           badgePct: `${peakPct}%`,
-          metaLine: `Peak: ${String(chairUtil.peakWindowLabel || '5–7 PM')} · Open: ${String(chairUtil.idleWindowLabel || '1–3 PM')}`,
+          metaLine: `Peak: ${String(chairUtil.peakWindowLabel || 'No peak yet')} · Open: ${String(chairUtil.idleWindowLabel || 'No stations')}`,
           targetSubTab: 'schedule'
         },
         {
@@ -141,10 +674,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
           title: 'Chair Load & Shift Pulse',
           modeLabel: 'Peak Window',
           heroValue: `${peakPct}%`,
-          heroCaption: String(chairUtil.peakWindowLabel || '5–7 PM'),
+          heroCaption: String(chairUtil.peakWindowLabel || 'No peak yet'),
           gaugePct: peakPct,
           badgePct: `${occPct}%`,
-          metaLine: `Live stations ${String(chairUtil.formatted || '0/6')} · Staff coverage ${covPct}%`,
+          metaLine: `Live stations ${String(chairUtil.formatted || '0/0')} · Staff coverage ${covPct}%`,
           targetSubTab: 'schedule'
         },
         {
@@ -155,7 +688,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
           heroCaption: 'On-duty stylists',
           gaugePct: covPct,
           badgePct: `${occPct}%`,
-          metaLine: `Open capacity: ${String(chairUtil.idleWindowLabel || '1–3 PM')}`,
+          metaLine: `Open capacity: ${String(chairUtil.idleWindowLabel || 'No stations')}`,
           targetSubTab: 'staff'
         }
       ];
@@ -164,13 +697,33 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
     const grossAmt = Number(gross.amount || 0);
     const netAmt = Number(net.amount || 0);
     const avgTicket = Number(gross.avgTicket || 0);
+    const prevAvgTicket = Number(gross.prevAvgTicket || 0);
+    const catalogAvg = Number(gross.catalogAvgServicePrice || 0);
     const marginNum = Number(net.marginNum ?? gross.percentage ?? 0);
-    const healthScore = Number(net.healthScore ?? marginNum ?? 0);
+    const expenseCoverPct = Number(net.expenseCoverPct ?? 0);
+    const healthScore = Number(net.healthScore ?? Math.max(0, Math.min(100, marginNum)));
     const totalLeakage = Number(net.totalLeakage || 0);
     const billsLabel = typeof gross.change === 'string' && gross.change.includes('bill')
       ? gross.change
       : `${Number(bookings.breakdown?.done || 0)} bills`;
     const leakageLabel = totalLeakage > 0 ? `${fmtCompactInr(totalLeakage)} leaked` : 'Zero leakage';
+
+    // Exact un-clamped gauge math:
+    // - Gross slide shows net margin % (or expense coverage % when expenses exceed gross)
+    // - Avg ticket compares against prior-period ticket or studio catalog average service price
+    const grossGaugePct =
+      grossAmt <= 0
+        ? 0
+        : marginNum > 0
+        ? Math.min(100, marginNum)
+        : Math.max(0, Math.min(100, expenseCoverPct));
+    const ticketBaseline = prevAvgTicket > 0 ? prevAvgTicket : catalogAvg;
+    const ticketGaugePct =
+      avgTicket > 0 && ticketBaseline > 0
+        ? Math.min(100, Math.round((avgTicket / (ticketBaseline * 1.5)) * 100))
+        : avgTicket > 0
+        ? 50
+        : 0;
 
     return [
       {
@@ -179,18 +732,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         modeLabel: 'Gross Earnings',
         heroValue: fmtCompactInr(grossAmt),
         heroCaption: 'Settled revenue',
-        gaugePct:
-          grossAmt > 0
-            ? Math.max(
-                22,
-                Math.min(
-                  94,
-                  marginNum > 0
-                    ? marginNum
-                    : Number(net.healthScore || 28)
-                )
-              )
-            : 0,
+        gaugePct: grossGaugePct,
         badgePct: `${marginNum}%`,
         isNegative: marginNum < 0,
         metaLine: `Avg ticket: ${fmtCompactInr(avgTicket)} · ${billsLabel} · ${leakageLabel}`,
@@ -214,7 +756,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         modeLabel: 'Avg Ticket',
         heroValue: fmtCompactInr(avgTicket),
         heroCaption: 'Per settled bill',
-        gaugePct: avgTicket > 0 ? Math.min(100, Math.max(18, Math.round((avgTicket / 2500) * 100))) : 0,
+        gaugePct: ticketGaugePct,
         badgePct: String(gross.change || `${marginNum}%`),
         isNegative: String(gross.change || '').trim().startsWith('-'),
         metaLine: `Services ${fmtCompactInr(Number(gross.serviceAmount || 0))} · Retail ${fmtCompactInr(Number(gross.retailAmount || 0))}`,
@@ -270,11 +812,12 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
     return unique.slice(0, 3);
   }, [floorItems, waitlistItems]);
 
-  // ── Card 4 Data: Revenue Rescue & Retention Pipeline (4 Live MongoDB Slides Preserved!) ──
+  // ── Card 4 Data: Revenue Rescue & Retention Pipeline ──
   const slides: Array<{
     id: string;
     tag: string;
     heroValue: string;
+    progressPct?: number;
     headline: string;
     detail: string;
     chartTitle?: string;
@@ -291,14 +834,15 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         id: 'recovery',
         tag: 'Revenue Rescue',
         heroValue: '₹0',
+        progressPct: 0,
         headline: `${Number(retention.recallPct || 0)}% returning client base`,
         detail: 'Pipeline synced in real time across billing, passes & CRM.',
-        chartTitle: 'Recoverable pipeline',
+        chartTitle: 'Comparable recovery pipeline',
         chartSeries: [
-          { label: 'Unpaid', value: 0, valueLabel: '₹0' },
+          { label: 'Pending', value: 0, valueLabel: '₹0' },
+          { label: 'Unbilled', value: 0, valueLabel: '₹0' },
           { label: 'Expiring', value: 0, valueLabel: '₹0' },
-          { label: '45d+ VIP', value: Number(retention.atRiskSpendTotal || 0), valueLabel: fmtCompactInr(Number(retention.atRiskSpendTotal || 0)) },
-          { label: 'Wallet', value: 0, valueLabel: '₹0' }
+          { label: 'VIP 1-Visit', value: 0, valueLabel: '₹0' }
         ],
         kpis: [
           { label: 'Pending Bills', value: '₹0' },
@@ -308,7 +852,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         targetSubTab: 'loyalty'
       }
     ];
-  }, [spotlight.slides, retention.recallPct, retention.atRiskSpendTotal]);
+  }, [spotlight.slides, retention.recallPct]);
 
   const safeRescueIdx = rescueSlideIdx % slides.length;
   const activeSlide = slides[safeRescueIdx];
@@ -316,10 +860,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
     const raw = Array.isArray(activeSlide.chartSeries) ? activeSlide.chartSeries.slice(0, 4) : [];
     if (raw.length > 0) return raw;
     return [
-      { label: 'Unpaid', value: 0, valueLabel: '₹0' },
+      { label: 'Pending', value: 0, valueLabel: '₹0' },
+      { label: 'Unbilled', value: 0, valueLabel: '₹0' },
       { label: 'Expiring', value: 0, valueLabel: '₹0' },
-      { label: '45d+ VIP', value: 0, valueLabel: '₹0' },
-      { label: 'Wallet', value: 0, valueLabel: '₹0' }
+      { label: 'VIP 1-Visit', value: 0, valueLabel: '₹0' }
     ];
   }, [activeSlide.chartSeries]);
 
@@ -341,354 +885,457 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
   const atRiskSpendTotal = Number(retention.atRiskSpendTotal || 0);
 
   const pipelineProgressPct = useMemo(() => {
-    if (safeRescueIdx === 0) {
-      return repeatPct > 0 ? Math.min(95, Math.max(12, repeatPct)) : 54;
+    if (typeof activeSlide.progressPct === 'number' && Number.isFinite(activeSlide.progressPct)) {
+      return Math.max(0, Math.min(100, Math.round(activeSlide.progressPct)));
     }
-    const vals = timelineBuckets.map((b) => Number(b.value || 0));
-    const avg = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 50;
-    return Math.min(95, Math.max(14, Math.round(avg > 100 ? 64 : avg)));
-  }, [safeRescueIdx, repeatPct, timelineBuckets]);
+    return 0;
+  }, [activeSlide.progressPct]);
 
-  const sparkValues = useMemo(() => {
+  const sparkSeries = useMemo<{ items: SparklinePoint[]; tone: 'positive' | 'negative' | 'neutral' }>(() => {
     const pts = Array.isArray(trend.points) ? trend.points : [];
-    const revSeries = pts.map((p: AnyRecord) => Number(p.revenue || 0));
-    if (revSeries.some((v: number) => v > 0)) return revSeries;
-    const bucketVals = timelineBuckets.map((b) => Number(b.value || 0));
-    if (bucketVals.some((v) => v > 0)) return bucketVals;
-    return [18, 22, 26, 38, 36, 42, 48];
-  }, [trend.points, timelineBuckets]);
+    const slideId = String(activeSlide.id || 'recovery');
+    const slidePoints = Array.isArray(activeSlide.chartSeries) ? activeSlide.chartSeries : [];
 
-  const kpiPair = Array.isArray(activeSlide.kpis) && activeSlide.kpis.length >= 2
-    ? activeSlide.kpis.slice(0, 2)
-    : [
-        { label: 'Pending Bills', value: '₹0' },
-        { label: 'Expiring Passes', value: '₹0' }
-      ];
+    if (slideId === 'leakage') {
+      const leakPts: SparklinePoint[] = pts
+        .slice(0, 8)
+        .map((p: AnyRecord) => ({
+          label: String(p.label || ''),
+          value: Number(p.leakage || 0),
+          valueLabel: `Leak ${fmtCompactInr(Number(p.leakage || 0))}`
+        }));
+      if (leakPts.some((p) => p.value > 0)) {
+        return { items: leakPts, tone: 'negative' };
+      }
+      if (slidePoints.length >= 2) {
+        const mapped = slidePoints.slice(0, 8).map((b) => ({
+          label: String(b.label || ''),
+          value: Number(b.value || 0),
+          valueLabel: b.valueLabel
+        }));
+        const hasVal = mapped.some((m) => m.value > 0);
+        return { items: mapped, tone: hasVal ? 'negative' : 'neutral' };
+      }
+      return { items: [], tone: 'neutral' };
+    }
 
-  return (
-    <section
-      aria-label="Salon Operations Command Spotlight"
-      className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0"
-    >
-      {/* ═════════════════════════════════════════════════════════════════════
-          LEFT COLUMN (lg:col-span-6): Card 1 (Charcoal Funnel) + Card 2 (Mint Arc Gauge)
-         ═════════════════════════════════════════════════════════════════════ */}
-      <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
-        {/* 1. TOP-LEFT — BOOKING-TO-BILL CONVERSION (Matte Charcoal #1E1F1E) */}
-        <article
-          onClick={() => handlers?.onNavigateSubTab?.('schedule')}
-          className={`${bentoStyles.heroCharcoal} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer min-w-0 flex-1`}
-        >
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3 min-w-0">
-            <div className="min-w-0">
-              <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-[-0.02em] text-white leading-tight truncate">
-                Booking-to-Bill Conversion
-              </h2>
-              <p className="text-[12px] text-white/55 mt-0.5 truncate">
-                {formatScopeLabel(timeScope)} funnel · live sync
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 bg-white/[0.08] border border-white/15 text-white">
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: unbilledCount > 0 ? '#F59E0B' : '#95F29B' }}
-              />
-              <span>{unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}</span>
-            </span>
-          </div>
+    if (slideId === 'capacity') {
+      if (slidePoints.length >= 2) {
+        const mapped = slidePoints.slice(0, 8).map((b) => ({
+          label: String(b.label || ''),
+          value: Number(b.value || 0),
+          valueLabel: b.valueLabel || `${Number(b.value || 0)}%`
+        }));
+        return {
+          items: mapped,
+          tone: mapped.some((m) => m.value > 0) ? 'positive' : 'neutral'
+        };
+      }
+    }
 
-          {/* Body: Left Anchor Metric + Right 5-Stage Hatched Funnel */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end flex-1 min-w-0">
-            <div className="sm:col-span-4 flex flex-col justify-end gap-2.5 min-w-0">
-              <div className="flex items-center gap-2 text-[11.5px] text-white/65 font-medium">
-                <span>{heroConversionCaption}</span>
-                <span className="w-6 h-6 rounded-full bg-[#95F29B] text-[#141514] inline-flex items-center justify-center shrink-0">
-                  <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.25]" />
-                </span>
-              </div>
-              <div className="text-[34px] sm:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white leading-none">
-                {heroConversionDisplay}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-white/55 tabular-nums pt-1 border-t border-white/10">
-                <span>WhatsApp: <strong className="text-white/90">{Number(bookings.whatsappConfirmedCount || 0)}</strong></span>
-                <span>Online: <strong className="text-white/90">{Number(bookings.onlineBookedCount || 0)}</strong></span>
-                <span>Cancel loss: <strong className="text-white/90">{fmtCompactInr(Number(bookings.lostCancelValue || 0))}</strong></span>
-              </div>
-            </div>
+    if (slideId === 'compliance') {
+      if (slidePoints.length >= 2) {
+        const mapped = slidePoints.slice(0, 8).map((b) => ({
+          label: String(b.label || ''),
+          value: Number(b.value || 0),
+          valueLabel: b.valueLabel || `${Number(b.value || 0)}%`
+        }));
+        const hasRisk = mapped.some((m) => m.value > 0 && m.value < 60);
+        return {
+          items: mapped,
+          tone: hasRisk ? 'negative' : mapped.some((m) => m.value > 0) ? 'positive' : 'neutral'
+        };
+      }
+    }
 
-            <div className="sm:col-span-8 min-w-0 h-full flex flex-col justify-end">
-              <TactileHatchedFunnel stages={funnelStages} />
-            </div>
-          </div>
-        </article>
+    // Default / Recovery slide: plot period net/revenue points, or recovery pipeline buckets
+    const netPts: SparklinePoint[] = pts.slice(0, 8).map((p: AnyRecord) => {
+      const val = Number(p.revenue || 0);
+      return {
+        label: String(p.label || ''),
+        value: val,
+        valueLabel: fmtCompactInr(val)
+      };
+    });
+    if (netPts.some((p) => p.value > 0)) {
+      const netVal = Number(net.amount || 0);
+      return {
+        items: netPts,
+        tone: netVal < 0 ? 'negative' : 'positive'
+      };
+    }
 
-        {/* 2. BOTTOM-LEFT — GROSS EARNINGS & MARGIN (Alabaster Shell + Opaque Pastel Mint Arc Panel) */}
-        <article
-          onClick={() => handlers?.onNavigateSubTab?.(activeFinance.targetSubTab)}
-          className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer min-w-0`}
-        >
-          {/* Outer Alabaster Header */}
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="min-w-0">
-              <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-[-0.02em] leading-tight truncate">
-                {activeFinance.title}
-              </h2>
-              <p className="text-[11px] text-[#5A5E5A] dark:text-zinc-400 truncate mt-0.5">
-                {activeFinance.modeLabel}
-              </p>
-            </div>
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="flex items-center gap-1.5 shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => setFinanceSlideIdx((p) => (p - 1 + financeCards.length) % financeCards.length)}
-                className={`tahoe-touch-target relative ${bentoStyles.heroArrowBtn}`}
-                aria-label="Previous financial metric"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setFinanceSlideIdx((p) => (p + 1) % financeCards.length)}
-                className={`tahoe-touch-target relative ${bentoStyles.heroArrowBtn}`}
-                aria-label="Next financial metric"
-              >
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+    const bucketPts: SparklinePoint[] = timelineBuckets.map((b) => ({
+      label: String(b.label || ''),
+      value: Number(b.value || 0),
+      valueLabel: b.valueLabel
+    }));
+    if (bucketPts.some((b) => b.value > 0)) {
+      return { items: bucketPts, tone: 'negative' };
+    }
+    return { items: [], tone: 'neutral' };
+  }, [trend.points, activeSlide.id, activeSlide.chartSeries, timelineBuckets, net.amount]);
 
-          {/* Inner Opaque Pastel Mint Card (#95F29B / #82E489) */}
-          <div className={`${bentoStyles.heroMintPanel} p-[20px] sm:p-[22px] flex flex-col sm:flex-row sm:items-stretch justify-between gap-4 min-w-0`}>
-            <div className="flex flex-col justify-between gap-4 sm:max-w-[44%] min-w-0">
-              <div className="flex items-center gap-2.5">
-                <span className="w-[38px] h-[38px] rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
-                  {isSuperAdmin ? (
-                    <TrendingUp className="w-[18px] h-[18px] stroke-[2.1]" />
-                  ) : (
-                    <Armchair className="w-[18px] h-[18px] stroke-[2.1]" />
-                  )}
-                </span>
-                <span className="text-[11px] font-semibold text-[#141514]/80 uppercase tracking-[0.04em]">
-                  {activeFinance.modeLabel}
-                </span>
-              </div>
+  const kpiPair = useMemo(
+    () =>
+      Array.isArray(activeSlide.kpis) && activeSlide.kpis.length >= 2
+        ? activeSlide.kpis.slice(0, 2)
+        : [
+            { label: 'Pending Bills', value: '₹0' },
+            { label: 'Expiring Passes', value: '₹0' }
+          ],
+    [activeSlide.kpis]
+  );
 
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5">
-                  <span className="text-[20px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none">
-                    {activeFinance.badgePct}
-                  </span>
-                  <span className="w-5 h-5 rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
-                    {'isNegative' in activeFinance && activeFinance.isNegative ? (
-                      <ArrowDownRight className="w-3 h-3 stroke-[2.4]" />
-                    ) : (
-                      <ArrowUpRight className="w-3 h-3 stroke-[2.4]" />
-                    )}
-                  </span>
-                </div>
-                <p className="text-[11px] font-medium text-[#141514]/80 leading-snug tabular-nums">
-                  {activeFinance.metaLine}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex-1 flex items-center justify-center min-w-0">
-              <TactileSemiArcGauge
-                pct={activeFinance.gaugePct}
-                heroValue={activeFinance.heroValue}
-                heroCaption={activeFinance.heroCaption}
-              />
-            </div>
-          </div>
-        </article>
-      </div>
-
-      {/* ═════════════════════════════════════════════════════════════════════
-          RIGHT COLUMN (lg:col-span-6): Card 3 (Compact Live Floor) + Card 4 (Split Revenue Rescue)
-         ═════════════════════════════════════════════════════════════════════ */}
-      <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
-        {/* 3. TOP-RIGHT — LIVE FLOOR & WALK-IN QUEUE (Compact Warm Alabaster #F3F4F1) */}
-        <article
-          onClick={() => handlers?.onNavigateSubTab?.('schedule')}
-          className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer min-w-0 relative`}
-        >
-          {/* Header Row */}
-          <div className="flex items-center justify-between gap-3 min-w-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-[40px] h-[40px] rounded-full bg-[#1E1F1E] dark:bg-[#F3F4F1] text-white dark:text-[#141514] inline-flex items-center justify-center shrink-0">
-                <CalendarClock className="w-[18px] h-[18px]" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] leading-tight truncate">
-                  Live Floor &amp; Queue
-                </h2>
-                <p className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 tabular-nums truncate mt-0.5">
-                  {waitingCount} waiting · {avgWaitMins}m avg wait · {String(floor.formatted || '0 In Chair')}
-                </p>
-              </div>
-            </div>
-
-            {/* Overlapping Client / Stylist Avatars */}
-            <div className="flex items-center -space-x-2 shrink-0">
-              {avatarPeople.length > 0 ? (
-                avatarPeople.map((person, idx) => (
-                  <span
-                    key={`${person}-${idx}`}
-                    title={person}
-                    className={`w-9 h-9 rounded-full ring-2 ring-[#F3F4F1] dark:ring-[#222428] text-[11px] font-bold inline-flex items-center justify-center ${
-                      idx === 0
-                        ? 'bg-[#95F29B] text-[#141514]'
-                        : idx === 1
-                        ? 'bg-[#A799FF] text-[#141514]'
-                        : 'bg-[#1E1F1E] text-white dark:bg-[#E8EAE6] dark:text-[#141514]'
-                    }`}
-                  >
-                    {getInitials(person)}
-                  </span>
-                ))
-              ) : (
-                <span className="w-9 h-9 rounded-full bg-[#E6E8E3] dark:bg-[#2B2E34] text-[#5A5E5A] dark:text-zinc-300 inline-flex items-center justify-center">
-                  <Users className="w-4 h-4" />
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Inset Rounded Status Strip */}
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`${bentoStyles.heroInsetStrip} px-3 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 min-w-0`}
+  const renderHeroCard = useCallback(
+    (cardId: SalonHeroCardId): React.ReactNode => {
+      if (cardId === 'hero_booking_funnel') {
+        return (
+          <article
+            onClick={() => handlers?.onNavigateSubTab?.('schedule')}
+            className={`${bentoStyles.heroCharcoal} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer min-w-0 flex-1 h-full`}
           >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <span className="w-2 h-2 rounded-full shrink-0 bg-[#10B981]" />
-              {activeTicket ? (
-                <div className="min-w-0 text-[12px] text-[#141514] dark:text-zinc-100 truncate tabular-nums">
-                  <strong className="font-semibold">{activeTicket.clientName}</strong>
-                  <span className="text-[#5A5E5A] dark:text-zinc-400">
-                    {' · '}{activeTicket.service}{' · '}{fmtCompactInr(activeTicket.price)}{' · '}{activeTicket.time}
-                  </span>
-                </div>
-              ) : (
-                <span className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 truncate">
-                  Floor is clear for this filter — tap to open live schedule
-                </span>
-              )}
+            <div className="flex items-start justify-between gap-3 min-w-0">
+              <div className="min-w-0">
+                <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-[-0.02em] text-white leading-tight truncate">
+                  Booking-to-Bill Conversion
+                </h2>
+                <p className="text-[12px] text-white/55 mt-0.5 truncate">
+                  {formatScopeLabel(timeScope)} funnel · live sync
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 bg-white/[0.08] border border-white/15 text-white">
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: unbilledCount > 0 ? '#F59E0B' : '#95F29B' }}
+                />
+                <span>{unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}</span>
+              </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Crisp All / Chair / Lobby Switcher */}
-              <div className="inline-flex items-center p-[2px] rounded-full bg-white/80 dark:bg-[#17181B] border border-[#D8DCD4] dark:border-[#3A3E47] text-[10px] font-semibold">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'in_chair', label: 'Chair' },
-                    { id: 'checked_in', label: 'Lobby' }
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setQueueFilter(tab.id);
-                      setTicketCursor(0);
-                    }}
-                    className={`tahoe-touch-target relative px-2 py-[2px] rounded-full transition-colors cursor-pointer ${
-                      queueFilter === tab.id
-                        ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
-                        : 'text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end flex-1 min-w-0">
+              <div className="sm:col-span-4 flex flex-col justify-end gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 text-[11.5px] text-white/65 font-medium">
+                  <span>{heroConversionCaption}</span>
+                  <span className="w-6 h-6 rounded-full bg-[#95F29B] text-[#141514] inline-flex items-center justify-center shrink-0">
+                    <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.25]" />
+                  </span>
+                </div>
+                <div className="text-[34px] sm:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white leading-none">
+                  {heroConversionDisplay}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-white/55 tabular-nums pt-1 border-t border-white/10">
+                  <span>WhatsApp: <strong className="text-white/90">{Number(bookings.whatsappConfirmedCount || 0)}</strong></span>
+                  <span>Online: <strong className="text-white/90">{Number(bookings.onlineBookedCount || 0)}</strong></span>
+                  <span>Cancel loss: <strong className="text-white/90">{fmtCompactInr(Number(bookings.lostCancelValue || 0))}</strong></span>
+                </div>
               </div>
 
-              {activeTicket && (activeTicket.status === 'in_chair' || activeTicket.isUnbilled) && handlers?.onNavigateSubTab && (
-                <button
-                  type="button"
-                  onClick={() => handlers.onNavigateSubTab?.('pos')}
-                  className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer"
-                >
-                  POS
-                </button>
-              )}
+              <div className="sm:col-span-8 min-w-0 h-full flex flex-col justify-end">
+                <TactileHatchedFunnel stages={funnelStages} />
+              </div>
+            </div>
+          </article>
+        );
+      }
 
-              {activeTicket && (activeTicket.status === 'checked_in' || activeTicket.status === 'confirmed') && handlers?.onUpdateSalonApptStatus && (
+      if (cardId === 'hero_earnings_margin') {
+        return (
+          <article
+            onClick={() => handlers?.onNavigateSubTab?.(activeFinance.targetSubTab)}
+            className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer min-w-0 flex-1 h-full`}
+          >
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="min-w-0">
+                <h2 className="text-[17px] sm:text-[18px] font-semibold tracking-[-0.02em] leading-tight truncate">
+                  {activeFinance.title}
+                </h2>
+                <p className="text-[11px] text-[#5A5E5A] dark:text-zinc-400 truncate mt-0.5">
+                  {activeFinance.modeLabel}
+                </p>
+              </div>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1.5 shrink-0"
+              >
                 <button
                   type="button"
-                  onClick={() => handlers.onUpdateSalonApptStatus?.(activeTicket.id, 'in_chair')}
-                  className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#95F29B] hover:bg-[#82E489] text-[#141514] transition-colors cursor-pointer"
+                  onClick={() => setFinanceSlideIdx((p) => (p - 1 + financeCards.length) % financeCards.length)}
+                  className={`tahoe-touch-target relative ${bentoStyles.heroArrowBtn}`}
+                  aria-label="Previous financial metric"
                 >
-                  Seat
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setFinanceSlideIdx((p) => (p + 1) % financeCards.length)}
+                  className={`tahoe-touch-target relative ${bentoStyles.heroArrowBtn}`}
+                  aria-label="Next financial metric"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (filteredFloorTickets.length > 1) {
-                      setTicketCursor((c) => (c + 1) % filteredFloorTickets.length);
-                    } else {
-                      setShowFloorMenu((v) => !v);
-                    }
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setShowFloorMenu((v) => !v);
-                  }}
-                  aria-label="Next ticket or floor options"
-                  className="tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-[#141514] dark:text-zinc-200 cursor-pointer transition-colors"
-                >
-                  <MoreVertical className="w-3.5 h-3.5" />
-                </button>
-                {showFloorMenu && (
-                  <div className="absolute right-0 top-8 z-30 w-40 rounded-[14px] p-1.5 bg-white dark:bg-[#1E2024] border border-[#E2E4DF] dark:border-[#34373F] shadow-lg text-[11.5px]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowFloorMenu(false);
-                        handlers?.onNavigateSubTab?.('schedule');
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+            <div className={`${bentoStyles.heroMintPanel} p-[20px] sm:p-[22px] flex flex-col sm:flex-row sm:items-stretch justify-between gap-4 min-w-0 flex-1`}>
+              <div className="flex flex-col justify-between gap-4 sm:max-w-[44%] min-w-0">
+                {(() => {
+                  const isNeg = isSuperAdmin && 'isNegative' in activeFinance && Boolean(activeFinance.isNegative);
+                  const numericPositive = Number(gross.amount || 0) > 0 && !isNeg;
+                  const gaugeTone: 'positive' | 'negative' | 'neutral' = isNeg
+                    ? 'negative'
+                    : numericPositive
+                    ? 'positive'
+                    : 'neutral';
+                  return (
+                    <>
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-[38px] h-[38px] rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
+                          {isSuperAdmin ? (
+                            <TrendingUp className="w-[18px] h-[18px] stroke-[2.1]" />
+                          ) : (
+                            <Armchair className="w-[18px] h-[18px] stroke-[2.1]" />
+                          )}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#141514]/80 uppercase tracking-[0.04em]">
+                          {activeFinance.modeLabel}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`text-[20px] font-bold tabular-nums tracking-[-0.03em] leading-none ${
+                              gaugeTone === 'negative'
+                                ? 'text-[#B91C1C]'
+                                : gaugeTone === 'positive'
+                                ? 'text-[#065F46]'
+                                : 'text-[#141514]'
+                            }`}
+                          >
+                            {activeFinance.badgePct}
+                          </span>
+                          <span
+                            className={`w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${
+                              gaugeTone === 'negative'
+                                ? 'bg-[#DC2626] text-white'
+                                : gaugeTone === 'positive'
+                                ? 'bg-[#059669] text-white'
+                                : 'bg-white text-[#141514]'
+                            }`}
+                          >
+                            {isNeg ? (
+                              <ArrowDownRight className="w-3 h-3 stroke-[2.4]" />
+                            ) : (
+                              <ArrowUpRight className="w-3 h-3 stroke-[2.4]" />
+                            )}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-medium text-[#141514]/80 leading-snug tabular-nums">
+                          {activeFinance.metaLine}
+                        </p>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+
+              <div className="flex-1 flex items-center justify-center min-w-0">
+                <TactileSemiArcGauge
+                  pct={activeFinance.gaugePct}
+                  heroValue={activeFinance.heroValue}
+                  heroCaption={activeFinance.heroCaption}
+                  tone={
+                    isSuperAdmin && 'isNegative' in activeFinance && Boolean(activeFinance.isNegative)
+                      ? 'negative'
+                      : Number(gross.amount || 0) > 0
+                      ? 'positive'
+                      : 'neutral'
+                  }
+                />
+              </div>
+            </div>
+          </article>
+        );
+      }
+
+      if (cardId === 'hero_live_floor') {
+        return (
+          <article
+            onClick={() => handlers?.onNavigateSubTab?.('schedule')}
+            className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-pointer min-w-0 relative flex-1 h-full`}
+          >
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-[40px] h-[40px] rounded-full bg-[#1E1F1E] dark:bg-[#F3F4F1] text-white dark:text-[#141514] inline-flex items-center justify-center shrink-0">
+                  <CalendarClock className="w-[18px] h-[18px]" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] leading-tight truncate">
+                    Live Floor &amp; Queue
+                  </h2>
+                  <p className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 tabular-nums truncate mt-0.5">
+                    {waitingCount} waiting · {avgWaitMins}m avg wait · {String(floor.formatted || '0 In Chair')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center -space-x-2 shrink-0">
+                {avatarPeople.length > 0 ? (
+                  avatarPeople.map((person, idx) => (
+                    <span
+                      key={`${person}-${idx}`}
+                      title={person}
+                      className={`w-9 h-9 rounded-full ring-2 ring-[#F3F4F1] dark:ring-[#222428] text-[11px] font-bold inline-flex items-center justify-center ${
+                        idx === 0
+                          ? 'bg-[#95F29B] text-[#141514]'
+                          : idx === 1
+                          ? 'bg-[#A799FF] text-[#141514]'
+                          : 'bg-[#1E1F1E] text-white dark:bg-[#E8EAE6] dark:text-[#141514]'
+                      }`}
                     >
-                      Open Schedule
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowFloorMenu(false);
-                        handlers?.onNavigateSubTab?.('waitlist');
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
-                    >
-                      Open Waitlist
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowFloorMenu(false);
-                        handlers?.onNavigateSubTab?.('pos');
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
-                    >
-                      Open POS
-                    </button>
-                  </div>
+                      {getInitials(person)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="w-9 h-9 rounded-full bg-[#E6E8E3] dark:bg-[#2B2E34] text-[#5A5E5A] dark:text-zinc-300 inline-flex items-center justify-center">
+                    <Users className="w-4 h-4" />
+                  </span>
                 )}
               </div>
             </div>
-          </div>
-        </article>
 
-        {/* 4. BOTTOM-RIGHT — REVENUE RESCUE & RETENTION PIPELINE (White/Alabaster Split Bento) */}
-        <article className={`${bentoStyles.heroWhiteSplit} p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0`}>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`${bentoStyles.heroInsetStrip} px-3 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 min-w-0`}
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="w-2 h-2 rounded-full shrink-0 bg-[#10B981]" />
+                {activeTicket ? (
+                  <div className="min-w-0 text-[12px] text-[#141514] dark:text-zinc-100 truncate tabular-nums">
+                    <strong className="font-semibold">{activeTicket.clientName}</strong>
+                    <span className="text-[#5A5E5A] dark:text-zinc-400">
+                      {' · '}{activeTicket.service}{' · '}{fmtCompactInr(activeTicket.price)}{' · '}{activeTicket.time}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 truncate">
+                    Floor is clear for this filter — tap to open live schedule
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="inline-flex items-center p-[2px] rounded-full bg-white/80 dark:bg-[#17181B] border border-[#D8DCD4] dark:border-[#3A3E47] text-[10px] font-semibold">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'in_chair', label: 'Chair' },
+                      { id: 'checked_in', label: 'Lobby' }
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setQueueFilter(tab.id);
+                        setTicketCursor(0);
+                      }}
+                      className={`tahoe-touch-target relative px-2 py-[2px] rounded-full transition-colors cursor-pointer ${
+                        queueFilter === tab.id
+                          ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
+                          : 'text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {activeTicket && (activeTicket.status === 'in_chair' || activeTicket.isUnbilled) && handlers?.onNavigateSubTab && (
+                  <button
+                    type="button"
+                    onClick={() => handlers.onNavigateSubTab?.('pos')}
+                    className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer"
+                  >
+                    POS
+                  </button>
+                )}
+
+                {activeTicket && (activeTicket.status === 'checked_in' || activeTicket.status === 'confirmed') && handlers?.onUpdateSalonApptStatus && (
+                  <button
+                    type="button"
+                    onClick={() => handlers.onUpdateSalonApptStatus?.(activeTicket.id, 'in_chair')}
+                    className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#95F29B] hover:bg-[#82E489] text-[#141514] transition-colors cursor-pointer"
+                  >
+                    Seat
+                  </button>
+                )}
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (filteredFloorTickets.length > 1) {
+                        setTicketCursor((c) => (c + 1) % filteredFloorTickets.length);
+                      } else {
+                        setShowFloorMenu((v) => !v);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setShowFloorMenu((v) => !v);
+                    }}
+                    aria-label="Next ticket or floor options"
+                    className="tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-[#141514] dark:text-zinc-200 cursor-pointer transition-colors"
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
+                  </button>
+                  {showFloorMenu && (
+                    <div className="absolute right-0 top-8 z-30 w-40 rounded-[14px] p-1.5 bg-white dark:bg-[#1E2024] border border-[#E2E4DF] dark:border-[#34373F] shadow-lg text-[11.5px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowFloorMenu(false);
+                          handlers?.onNavigateSubTab?.('schedule');
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+                      >
+                        Open Schedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowFloorMenu(false);
+                          handlers?.onNavigateSubTab?.('waitlist');
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+                      >
+                        Open Waitlist
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowFloorMenu(false);
+                          handlers?.onNavigateSubTab?.('pos');
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
+                      >
+                        Open POS
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </article>
+        );
+      }
+
+      // Default: 'hero_revenue_rescue'
+      return (
+        <article className={`${bentoStyles.heroWhiteSplit} p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0 h-full`}>
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 flex-1 min-w-0">
-            {/* Left Column (~42%): Vertical Timeline + 4-Slide Switcher */}
             <div className="sm:col-span-5 flex flex-col justify-between gap-3 min-w-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-[40px] h-[40px] rounded-full bg-[#95F29B] dark:bg-[#82E489] text-[#141514] inline-flex items-center justify-center shrink-0">
@@ -708,7 +1355,6 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 </div>
               </div>
 
-              {/* Continuous 1.5px Vertical Node-and-Line Timeline */}
               <div className="relative pl-5 py-1 space-y-3 flex-1 flex flex-col justify-center">
                 <span
                   aria-hidden="true"
@@ -720,7 +1366,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   const isVipHighlight =
                     safeRescueIdx === 0 && bucket.label.toLowerCase().includes('vip') && atRiskCount > 0;
                   const subText = isVipHighlight
-                    ? `${atRiskCount} guests · ${fmtCompactInr(atRiskSpendTotal)} LTV`
+                    ? bucket.valueLabel || `${atRiskCount} guests · ${fmtCompactInr(atRiskSpendTotal)} LTV`
                     : bucket.valueLabel || fmtCompactInr(valNum);
 
                   return (
@@ -755,7 +1401,6 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 })}
               </div>
 
-              {/* Clean Footer Pager Controls (Prevents Title Truncation) */}
               {slides.length > 1 && (
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ECEEE9] dark:border-white/[0.07]">
                   <div className="flex items-center gap-1">
@@ -808,9 +1453,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               )}
             </div>
 
-            {/* Right Column (~58%): Two Stacked 20px-Radius Opaque Pastel Cards */}
             <div className="sm:col-span-7 flex flex-col gap-3 min-w-0">
-              {/* Top Card — Opaque Pastel Mint (#95F29B / #82E489) */}
               <div
                 onClick={() => activeSlide.targetSubTab && handlers?.onNavigateSubTab?.(activeSlide.targetSubTab)}
                 className={`${bentoStyles.heroMintPanel} p-4 flex flex-col justify-between gap-3 cursor-pointer flex-1 min-w-0`}
@@ -842,7 +1485,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 <div className="space-y-2">
                   <div className="text-[11px] font-semibold text-[#141514]/85 truncate">
                     {safeRescueIdx === 0
-                      ? `${repeatPct}% returning client base`
+                      ? `${pipelineProgressPct}% settled vs dues (${repeatPct}% CRM repeat)`
                       : activeSlide.headline}
                   </div>
                   <TactileHatchedProgressPill
@@ -852,35 +1495,107 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 </div>
               </div>
 
-              {/* Bottom Card — Opaque Soft Lavender (#A799FF / #9D8FFF) */}
               <div
                 onClick={() => handlers?.onNavigateSubTab?.(safeRescueIdx === 0 ? 'invoices' : activeSlide.targetSubTab || 'schedule')}
                 className={`${bentoStyles.heroLavenderPanel} p-4 flex flex-col justify-between gap-2 cursor-pointer flex-1 min-w-0`}
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
                   <div className="grid grid-cols-2 gap-3 flex-1 min-w-0">
-                    {kpiPair.map((kpi) => (
-                      <div key={kpi.label} className="min-w-0">
-                        <div className="text-[10.5px] font-semibold text-[#141514]/75 truncate">
-                          {kpi.label}
+                    {kpiPair.map((kpi) => {
+                      const isLossMetric = /loss|discount|pending|expiring|unbilled|low|allergy/i.test(kpi.label);
+                      const isZeroVal = /^₹?0(\s|$)/.test(String(kpi.value || '').trim());
+                      return (
+                        <div key={kpi.label} className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#141514]/80 truncate">
+                            {!isZeroVal && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: isLossMetric ? '#DC2626' : '#059669' }}
+                              />
+                            )}
+                            <span className="truncate">{kpi.label}</span>
+                          </div>
+                          <div className="text-[20px] sm:text-[22px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-tight mt-0.5 truncate">
+                            {kpi.value}
+                          </div>
                         </div>
-                        <div className="text-[20px] sm:text-[22px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-tight mt-0.5 truncate">
-                          {kpi.value}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <span className="w-6 h-6 rounded-full bg-[#141514]/10 text-[#141514] inline-flex items-center justify-center shrink-0">
                     <ArrowUpRight className="w-3.5 h-3.5" />
                   </span>
                 </div>
 
-                <TactileMiniSparkline values={sparkValues} />
+                <TactileMiniSparkline items={sparkSeries.items} tone={sparkSeries.tone} />
               </div>
             </div>
           </div>
         </article>
-      </div>
+      );
+    },
+    [
+      handlers,
+      timeScope,
+      unbilledCount,
+      conversionPct,
+      heroConversionCaption,
+      heroConversionDisplay,
+      bookings,
+      funnelStages,
+      activeFinance,
+      financeCards.length,
+      isSuperAdmin,
+      waitingCount,
+      avgWaitMins,
+      floor.formatted,
+      avatarPeople,
+      activeTicket,
+      queueFilter,
+      filteredFloorTickets.length,
+      showFloorMenu,
+      safeRescueIdx,
+      activeSlide,
+      slides,
+      timelineBuckets,
+      focusedTimelineIdx,
+      highestBucketIdx,
+      atRiskCount,
+      atRiskSpendTotal,
+      repeatPct,
+      pipelineProgressPct,
+      kpiPair,
+      sparkSeries,
+      gross.amount
+    ]
+  );
+
+  const visibleCardsCount = heroRenderUnits.reduce((sum, u) => sum + u.items.length, 0);
+
+  return (
+    <section
+      aria-label="Salon Operations Command Spotlight"
+      className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0 items-stretch"
+    >
+      {heroRenderUnits.map((unit, idx) => (
+        <HeroSlotUnit
+          key={unit.id}
+          unit={unit}
+          unitIndex={idx}
+          totalUnits={heroRenderUnits.length}
+          allVisibleUnits={heroRenderUnits}
+          visibleCardsCount={visibleCardsCount}
+          isSuperAdmin={isSuperAdmin}
+          isDarkMode={isDarkMode}
+          renderCard={renderHeroCard}
+          onSetSize={setHeroCardSize}
+          onStackWith={stackHeroCards}
+          onUnstack={unstackHeroCard}
+          onMoveUnit={moveHeroUnit}
+          onToggleVisibility={toggleHeroCardVisibility}
+          onResetDefaults={resetHeroDefaults}
+        />
+      ))}
     </section>
   );
 };

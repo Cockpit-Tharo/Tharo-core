@@ -472,6 +472,25 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   // ─────────────────────────────────────────────────────────────────────────────
   // 2. SALON OS (SALON, SPA & WELLNESS)
   // ─────────────────────────────────────────────────────────────────────────────
+  salon_unbilled_pending_dues: {
+    id: 'salon_unbilled_pending_dues',
+    title: 'Unbilled Visits & Pending Dues',
+    sublabel: 'Completed visits & unpaid bills',
+    category: 'financials',
+    vertical: 'salon',
+    iconName: 'Receipt',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'pos',
+    description: 'Catch silent revenue leakage from completed chair visits missing a POS invoice and unsettled pending bills.',
+    sizeSummaries: {
+      sm: 'Total rupees at risk across unbilled completed visits and pending invoices',
+      md: 'Split cash-at-risk meter alongside top unbilled visits & unpaid invoices with 1-click jump',
+      lg: 'Full actionable recovery ledger separating unbilled chair visits from pending invoice links'
+    }
+  },
   salon_operational_spotlight: {
     id: 'salon_operational_spotlight',
     title: 'Operational Spotlight',
@@ -681,8 +700,8 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
   salon_payroll_statutory_pulse: {
     id: 'salon_payroll_statutory_pulse',
-    title: 'Payroll & Statutory Pulse',
-    sublabel: 'Net pool, overtime & KYC',
+    title: 'Payroll, Expenses & Staff Gaps',
+    sublabel: 'Unpaid pool, KYC & attendance',
     category: 'financials',
     vertical: 'salon',
     iconName: 'Briefcase',
@@ -691,11 +710,11 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'payroll',
-    description: 'Monitor monthly net payroll disbursement, stylist commissions, >9h/48h overtime exposure, statutory EPF/ESIC/PT/TDS, and KYC gaps.',
+    description: 'Spot unpaid draft payroll, pending expense approvals, missing Aadhaar/PAN KYC, and unmarked daily staff attendance.',
     sizeSummaries: {
-      sm: 'Monthly net payroll pool, disbursement % ring, and unpaid payout count',
-      md: 'Disbursed vs pending payroll bars alongside Base, Commissions, Overtime, and Statutory deductions',
-      lg: 'Full payroll & statutory ledger tracking overtime hours, EPF/ESIC/PT/TDS pool, and staff KYC compliance'
+      sm: 'Monthly net payroll pool, disbursement % bar, and compliance gap count',
+      md: 'Segmented disbursement meter beside Pending Expenses, KYC Missing, and Attendance Unmarked tiles',
+      lg: 'Complete payroll, overtime, statutory EPF/ESIC/PT/TDS breakdown, and operational staff compliance gaps'
     }
   },
   salon_top_treatments: {
@@ -757,21 +776,21 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
   salon_retail_product_depletion: {
     id: 'salon_retail_product_depletion',
-    title: 'Retail & Backbar Stock',
-    sublabel: 'Stockouts & margin watch',
+    title: 'Inventory, Expiry & PO Radar',
+    sublabel: 'Stockouts, batches & overdue POs',
     category: 'compliance',
     vertical: 'salon',
     iconName: 'Package',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'sm',
+    defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'inventory',
-    description: 'Monitor out-of-stock and low backbar dyes, keratin supplies, and retail shelf items with margin telemetry.',
+    description: 'Catch out-of-stock backbar supplies, batches expiring within 30 days, overdue supplier POs, and open stock audits.',
     sizeSummaries: {
-      sm: 'Low & out-of-stock SKU count split by Backbar vs Retail shelf',
-      md: 'Stock health split with top depleted SKUs, remaining units, and threshold bars',
-      lg: 'Detailed critical stock watchlist showing out-of-stock flags, retail margin %, and auto-restock coverage'
+      sm: 'Total inventory alerts across stockouts, expiring batches, and overdue POs',
+      md: '4-pillar health bar chart (Out, Low, Expiring ≤30d, Overdue POs) with top urgent SKUs & POs',
+      lg: 'Expanded stockout, batch expiry, overdue PO, and stock audit watchlist'
     }
   },
   salon_google_reputation: {
@@ -794,38 +813,40 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
   salon_loyalty_expiries: {
     id: 'salon_loyalty_expiries',
-    title: 'Expiring Prepaid Packages',
-    sublabel: 'Renewal & liability queue',
+    title: 'Expiring Passes & Credits',
+    sublabel: 'Renewals & deferred liability',
     category: 'compliance',
     vertical: 'salon',
     iconName: 'Ticket',
-    supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
-    isStaffDefault: false,
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'loyalty',
-    description: 'Surface prepaid bridal passes and wallet memberships nearing expiry with session utilization progress dots.',
+    description: 'Surface prepaid packages expiring within 15 days (valued at real package pricing) and unused wallet credits.',
     sizeSummaries: {
-      sm: 'Prepaid balance at risk, unused sessions, and utilization step dots',
-      md: 'Top renewing client passes with remaining sessions and expiry countdown'
+      sm: 'Prepaid balance at risk and ≤3d / ≤7d / ≤15d expiry urgency counts',
+      md: 'Urgency runway timeline bar beside top expiring client passes & session counts',
+      lg: 'Complete expiring pass renewal queue with real session value and wallet liability'
     }
   },
   salon_consultation_alerts: {
     id: 'salon_consultation_alerts',
-    title: 'Patch Test & Consent Alerts',
-    sublabel: 'Pre-chemical safety checks',
+    title: 'Consent, Allergies & Confirmations',
+    sublabel: 'Waivers & 48h no-show guard',
     category: 'compliance',
     vertical: 'salon',
     iconName: 'ClipboardCheck',
-    supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
-    isStaffDefault: false,
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'forms',
-    description: 'Ensure chemical color, keratin, and peel clients complete pre-service allergy waivers and patch tests.',
+    description: 'Catch flagged client allergies, unsigned pre-chemical waivers, and upcoming 48h bookings still unconfirmed.',
     sizeSummaries: {
-      sm: 'Pending waiver checks, allergy flag count, and compliance ring percentage',
-      md: 'Compliance progress alongside upcoming chemical clients awaiting digital sign-off'
+      sm: 'Pending waivers, allergy flags, and unconfirmed 48h bookings summary',
+      md: 'Dual precision SVG compliance rings (Waivers Signed % & Bookings Confirmed %) + urgent alerts',
+      lg: 'Full pre-chemical allergy watchlist paired with unconfirmed upcoming bookings'
     }
   },
   salon_cross_branch_footfall: {
@@ -1491,38 +1512,112 @@ const DENTAL_DEFAULT_WIDGET_IDS = new Set([
   'clinic_production_trend'
 ]);
 
+// Lean, zero-redundancy Blind-Spot Admin Layout (Exact 4×4 flush Bento rectangle + 1 Smart Stack)
 const SALON_ADMIN_DEFAULT_LAYOUT: UserWidgetConfig[] = [
-  // Row 1–2 (4×2): Velocity Trend + Lounge Wait SLA + Tender Mix
-  { id: 'salon_revenue_expense_trend', size: 'lg' },
-  { id: 'salon_avg_waiting_time', size: 'md' },
-  { id: 'salon_payment_tender', size: 'md' },
-  // Row 3–4 (4×2): Retention & At-Risk VIPs + Station Utilization + Treatment Mix
+  // Row 1 (4×1): Cash Leakage (Unbilled Visits & Pending Dues) + Inventory, Expiry & PO Radar
+  { id: 'salon_unbilled_pending_dues', size: 'md' },
+  { id: 'salon_retail_product_depletion', size: 'md' },
+  // Row 2–3 (4×2): Retention & At-Risk VIPs (2×2 left) + Consent/Allergies/Confirmations & Expiring Passes (right)
   { id: 'salon_rebook_retention_prompt', size: 'lg' },
-  { id: 'salon_chair_utilization', size: 'md' },
-  { id: 'salon_top_treatments', size: 'md' },
-  // Row 5–6 (4×2): Stylist Chair Yield Leaderboard + Row A Ops (Payroll, Spend, Stock)
-  { id: 'salon_stylist_leaderboard', size: 'lg' },
+  { id: 'salon_consultation_alerts', size: 'md' },
+  { id: 'salon_loyalty_expiries', size: 'md' },
+  // Row 4 (4×1): Payroll/Expense/KYC Gaps (left) + Curated Smart Stack: Tender / Stylist Yield / Top Treatments (right)
   { id: 'salon_payroll_statutory_pulse', size: 'md' },
-  { id: 'salon_operating_expenses', size: 'sm' },
-  { id: 'salon_retail_product_depletion', size: 'sm' },
-  // Row 7 (4×1): Row B Ops (Expiring Passes, Google Reputation, Walk-In Queue)
-  { id: 'salon_loyalty_expiries', size: 'sm' },
-  { id: 'salon_google_reputation', size: 'sm' },
-  { id: 'salon_walkin_waitlist', size: 'md' }
+  { id: 'salon_payment_tender', size: 'md', stackId: 'stack_salon_daily_yield', stackOrder: 0 },
+  { id: 'salon_stylist_leaderboard', size: 'md', stackId: 'stack_salon_daily_yield', stackOrder: 1 },
+  { id: 'salon_top_treatments', size: 'md', stackId: 'stack_salon_daily_yield', stackOrder: 2 }
 ];
 
+// Lean Staff Blind-Spot Layout (Exact 4×3 flush Bento rectangle)
 const SALON_STAFF_DEFAULT_LAYOUT: UserWidgetConfig[] = [
-  // Row 1 (4×1): Lounge Wait SLA + Station Utilization
-  { id: 'salon_avg_waiting_time', size: 'md' },
-  { id: 'salon_chair_utilization', size: 'md' },
-  // Row 2–3 (4×2): Stylist Leaderboard + Walk-In Queue + Stock Alerts + Consent Alerts
-  { id: 'salon_stylist_leaderboard', size: 'lg' },
-  { id: 'salon_walkin_waitlist', size: 'md' },
-  { id: 'salon_retail_product_depletion', size: 'sm' },
-  { id: 'salon_consultation_alerts', size: 'sm' },
-  // Row 4 (4×1): Retention + Expiring Passes
-  { id: 'salon_rebook_retention_prompt', size: 'md' },
-  { id: 'salon_loyalty_expiries', size: 'md' }
+  // Row 1 (4×1): Consent/Allergies/Confirmations + Backbar Stock & Expiry
+  { id: 'salon_consultation_alerts', size: 'md' },
+  { id: 'salon_retail_product_depletion', size: 'md' },
+  // Row 2–3 (4×2): Retention & At-Risk VIPs (left) + Expiring Passes & Stylist Yield (right)
+  { id: 'salon_rebook_retention_prompt', size: 'lg' },
+  { id: 'salon_loyalty_expiries', size: 'md' },
+  { id: 'salon_stylist_leaderboard', size: 'md' }
+];
+
+export interface SmartStackPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  size: WidgetSize;
+  widgetIds: string[];
+  adminOnly?: boolean;
+}
+
+export const SALON_SMART_STACK_PRESETS: SmartStackPreset[] = [
+  {
+    id: 'stack_cash_guard',
+    title: 'Cash & Leakage Guard',
+    subtitle: 'Unbilled Visits · Payment Tender · Operating Expenses',
+    size: 'md',
+    widgetIds: ['salon_unbilled_pending_dues', 'salon_payment_tender', 'salon_operating_expenses'],
+    adminOnly: true
+  },
+  {
+    id: 'stack_inventory_safety',
+    title: 'Inventory & Safety Shield',
+    subtitle: 'Stock/Expiry/POs · Consent/Allergies · Expiring Passes',
+    size: 'md',
+    widgetIds: ['salon_retail_product_depletion', 'salon_consultation_alerts', 'salon_loyalty_expiries']
+  },
+  {
+    id: 'stack_growth_yield',
+    title: 'Growth & Chair Yield',
+    subtitle: 'Retention Radar · Stylist Yield · Revenue vs Expense',
+    size: 'lg',
+    widgetIds: ['salon_rebook_retention_prompt', 'salon_stylist_leaderboard', 'salon_revenue_expense_trend'],
+    adminOnly: true
+  }
+];
+
+export interface DashboardLayoutPreset {
+  id: string;
+  label: string;
+  description: string;
+  adminOnly?: boolean;
+  widgets: UserWidgetConfig[];
+}
+
+export const SALON_LAYOUT_PRESETS: DashboardLayoutPreset[] = [
+  {
+    id: 'blind_spots',
+    label: 'Blind-Spot Radar',
+    description: 'Lean 6-card operational radar + Yield Smart Stack (Default)',
+    widgets: SALON_ADMIN_DEFAULT_LAYOUT
+  },
+  {
+    id: 'executive_finance',
+    label: 'Executive Finance',
+    description: 'P&L trend, unbilled dues, tender mix, payroll & retention',
+    adminOnly: true,
+    widgets: [
+      { id: 'salon_revenue_expense_trend', size: 'lg' },
+      { id: 'salon_unbilled_pending_dues', size: 'md' },
+      { id: 'salon_payment_tender', size: 'md' },
+      { id: 'salon_payroll_statutory_pulse', size: 'md' },
+      { id: 'salon_operating_expenses', size: 'md', stackId: 'stack_exec_ops', stackOrder: 0 },
+      { id: 'salon_top_treatments', size: 'md', stackId: 'stack_exec_ops', stackOrder: 1 },
+      { id: 'salon_rebook_retention_prompt', size: 'lg' },
+      { id: 'salon_retail_product_depletion', size: 'md' },
+      { id: 'salon_loyalty_expiries', size: 'md' }
+    ]
+  },
+  {
+    id: 'floor_ops',
+    label: 'Floor Operations',
+    description: 'Safety waivers, stock/POs, chair load, waitlist & stylist yield',
+    widgets: [
+      { id: 'salon_consultation_alerts', size: 'md' },
+      { id: 'salon_retail_product_depletion', size: 'md' },
+      { id: 'salon_stylist_leaderboard', size: 'lg' },
+      { id: 'salon_chair_utilization', size: 'md' },
+      { id: 'salon_walkin_waitlist', size: 'md' }
+    ]
+  }
 ];
 
 export function getDefaultWidgetsForVertical(

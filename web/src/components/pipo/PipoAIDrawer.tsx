@@ -334,6 +334,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
       if (vertical) headers['x-vertical'] = vertical;
       if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
+      if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
       const res = await apiClient<PipoQuotaState>('/api/pipo/quota', { headers });
       if (res?.pipoCredits) {
         setQuota(res);
@@ -498,8 +499,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         formData.append('durationSeconds', String(durationSeconds));
       }
       if (vertical) formData.append('vertical', vertical);
-      const branchId = getActiveBranchId();
-      if (branchId) formData.append('branchId', branchId);
+      formData.append('branchId', effectiveBranchId);
       formData.append('sessionId', activeThread.id);
       if (activeSubTab) formData.append('activeSubTab', activeSubTab);
 
@@ -635,7 +635,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     };
 
     try {
-      const branchId = getActiveBranchId();
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -643,7 +642,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           transcript: trimmed,
           sessionId: activeThread.id,
           ...(vertical ? { vertical } : {}),
-          ...(branchId ? { branchId } : {}),
+          branchId: effectiveBranchId,
           ...(activeSubTab ? { activeSubTab } : {})
         })
       });
@@ -730,6 +729,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const headers: Record<string, string> = {};
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
       if (vertical) headers['x-vertical'] = vertical;
+      if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
       const res = await apiClient('/api/pipo/confirm-staged', {
         method: 'POST',
         headers,
@@ -765,6 +765,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const headers: Record<string, string> = {};
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
       if (vertical) headers['x-vertical'] = vertical;
+      if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
       const res = await apiClient<PipoQuotaState & { success?: boolean }>('/api/pipo/topup', {
         method: 'POST',
         headers,
@@ -789,6 +790,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const headers: Record<string, string> = {};
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
       if (vertical) headers['x-vertical'] = vertical;
+      if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
       const res = await apiClient('/api/pipo/undo', {
         method: 'POST',
         headers,
@@ -979,7 +981,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (!msg.v2Disambiguation || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const branchId = getActiveBranchId();
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -987,7 +988,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           transcript: candidate.label,
           sessionId: activeThread.id,
           ...(vertical ? { vertical } : {}),
-          ...(branchId ? { branchId } : {}),
+          branchId: effectiveBranchId,
           ...(activeSubTab ? { activeSubTab } : {}),
           disambiguationPick: {
             stepId: msg.v2Disambiguation.stepId,
@@ -1048,7 +1049,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     if (!msg.v2Clarification || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const branchId = getActiveBranchId();
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1056,7 +1056,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           transcript: option.label,
           sessionId: activeThread.id,
           ...(vertical ? { vertical } : {}),
-          ...(branchId ? { branchId } : {}),
+          branchId: effectiveBranchId,
           ...(activeSubTab ? { activeSubTab } : {}),
           clarificationReply: option
         })

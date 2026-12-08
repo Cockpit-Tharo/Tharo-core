@@ -139,6 +139,17 @@ export function deterministicClassifySalonDomains(transcript: string): SalonDoma
   if (/\b(whatsapp|template|reminder|broadcast|campaign)\b/i.test(t)) {
     matched.add('SALON_WHATSAPP_GROWTH');
   }
+  if (
+    /^\s*(open|go to|navigate(?: to)?|take me to|switch to)\b/i.test(t) &&
+    !/\b(book|create|add|log|record|update|mark|send)\b/i.test(t)
+  ) {
+    return {
+      isOffTopic: false,
+      domains: ['SALON_NAVIGATION'],
+      isMultiStep: false,
+      confidence: 0.92
+    };
+  }
   if (/\b(open|go to|navigate|take me to|switch to)\b/i.test(t) && matched.size === 0) {
     matched.add('SALON_NAVIGATION');
   }
@@ -347,6 +358,60 @@ function deterministicFallbackSalonPlan(
       planSummary: 'Fetch today’s salon bookings, revenue, waitlist, and stock snapshot.',
       confidence: 0.85,
       steps: [{ stepId: 'step_1', toolName: 'salon.cockpit.get_briefing', argsJson: '{}', dependsOnStepIds: [], rationale: 'Fetch salon daily briefing' }]
+    };
+  }
+  if (domains.includes('SALON_NAVIGATION')) {
+    const subTabMatch = t.match(
+      /\b(dashboard|schedule|appointments|calendar|waitlist|clients|customers|loyalty|packages|forms|consent|services|treatments|menu|pos|checkout|invoices|billing|expenses|staff|stylists|payroll|salary|inventory|stock|products)\b/i
+    );
+    return {
+      intentType: 'TOOL_PLAN',
+      planTitle: 'Open Salon Workspace Tab',
+      planSummary: 'Navigate directly to the requested Salon OS module.',
+      confidence: 0.85,
+      steps: [
+        {
+          stepId: 'step_1',
+          toolName: 'salon.navigate',
+          argsJson: JSON.stringify({ subTab: subTabMatch ? subTabMatch[1].toLowerCase() : 'dashboard' }),
+          dependsOnStepIds: [],
+          rationale: 'Open requested Salon tab'
+        }
+      ]
+    };
+  }
+  if (domains.includes('SALON_SERVICES')) {
+    return {
+      intentType: 'TOOL_PLAN',
+      planTitle: 'Salon Service Menu',
+      planSummary: 'Search active salon treatments & pricing.',
+      confidence: 0.8,
+      steps: [{ stepId: 'step_1', toolName: 'salon.services.search', argsJson: '{}', dependsOnStepIds: [], rationale: 'List salon services' }]
+    };
+  }
+  if (domains.includes('SALON_LOYALTY_FORMS')) {
+    const isForms = /\b(form|consent|allergy|consultation|flagged|pending)\b/i.test(t);
+    const isPackages = /\b(package|pass)\b/i.test(t);
+    const toolName = isForms
+      ? 'salon.forms.list_submissions'
+      : isPackages
+      ? 'salon.packages.list'
+      : 'salon.loyalty.summary';
+    return {
+      intentType: 'TOOL_PLAN',
+      planTitle: isForms ? 'Digital Consent Forms' : isPackages ? 'Prepaid Packages' : 'Loyalty Summary',
+      planSummary: 'Fetch grounded salon loyalty & consent records.',
+      confidence: 0.8,
+      steps: [{ stepId: 'step_1', toolName, argsJson: '{}', dependsOnStepIds: [], rationale: 'Fetch salon loyalty or form data' }]
+    };
+  }
+  if (domains.includes('SALON_WHATSAPP_GROWTH')) {
+    return {
+      intentType: 'TOOL_PLAN',
+      planTitle: 'Approved WhatsApp Templates',
+      planSummary: 'List Meta-approved WhatsApp templates for Salon OS.',
+      confidence: 0.8,
+      steps: [{ stepId: 'step_1', toolName: 'salon.whatsapp.list_approved_templates', argsJson: '{}', dependsOnStepIds: [], rationale: 'List approved templates' }]
     };
   }
   if (domains.includes('SALON_INVENTORY')) {

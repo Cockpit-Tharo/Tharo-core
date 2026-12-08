@@ -3,6 +3,7 @@ import SalonService from '../../../../../models/salon/SalonService';
 import SalonProduct from '../../../../../models/salon/SalonProduct';
 import { escapeRegex } from '../../../../real_estate/realEstateSecurity';
 import { buildSalonFilter, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
+import { recordSalonStockMovement } from '../../../../salon/salonInventoryRoutes';
 import { BrokerToolDefinition } from '../../types';
 import { formatINR } from '../../formatters';
 import { resolveSalonProduct, resolveSalonService } from '../../salonEntityResolver';
@@ -300,6 +301,9 @@ export const salonCatalogInventoryTools: BrokerToolDefinition[] = [
       };
 
       prod.stockLevel = newStock;
+      if (args.mode === 'restock') {
+        prod.lastRestockedAt = new Date();
+      }
       prod.stockHistory = [
         ...(Array.isArray(prod.stockHistory) ? prod.stockHistory : []),
         {
@@ -310,8 +314,20 @@ export const salonCatalogInventoryTools: BrokerToolDefinition[] = [
           newStock,
           reason: args.reason || `Adjusted via Pipo AI (${args.mode})`
         }
-      ];
+      ].slice(-25);
       await prod.save();
+
+      await recordSalonStockMovement({
+        tenantId: ctx.tenantId,
+        branchId: prod.branchId || normalizeSalonBranchId(ctx.branchId),
+        product: prod,
+        type: args.mode === 'restock' ? 'manual_add' : 'manual_deduct',
+        delta: newStock - prevStock,
+        previousStock: prevStock,
+        newStock,
+        reason: args.reason || `Adjusted via Pipo AI (${args.mode})`,
+        performedBy: 'Pipo AI',
+      }).catch(() => {});
 
       return {
         success: true,

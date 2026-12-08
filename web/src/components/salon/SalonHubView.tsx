@@ -461,6 +461,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         return;
       }
 
+      if (detail.widgetId === 'salon_unbilled_pending_dues') {
+        onSubTabChange?.(detail.targetSubTab || 'pos');
+        return;
+      }
+
       if (detail.targetSubTab) {
         onSubTabChange?.(detail.targetSubTab);
       }
@@ -946,131 +951,169 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     resolvedIdentity.staffId,
     resolvedIdentity.fullName,
     resolvedIdentity.email,
+    activeDemoSize,
   ]);
 
   const isDemoTenant = tenant?.id === 'tharo-demo';
 
+  // Pure live MongoDB telemetry — zero hardcoded demo fallback arrays so no_data renders honest empty charts
   const salonLiveData = useMemo(() => {
-    const fallbackBookings = isDemoTenant ? currentScopeData.bookingsRaw : 0;
-    const dbBookings = Number((liveSalonWidgets?.salon_total_bookings as { total?: number } | undefined)?.total ?? 0);
-    const dbRevenue = Number((liveSalonWidgets?.salon_gross_earnings as { amount?: number } | undefined)?.amount ?? 0);
-    const dbExpenses = Number((liveSalonWidgets?.salon_operating_expenses as { amount?: number } | undefined)?.amount ?? 0);
-    const hasBackendTelemetry = Boolean(liveSalonWidgets);
-    const useDbSeries = !isDemoTenant || dbBookings > 0 || dbRevenue > 0;
+    const emptyFloor = {
+      formatted: '0 In Chair',
+      occupancyLabel: '0% Load',
+      unbilledCompletedCount: 0,
+      breakdown: { done: 0, inChair: 0, pending: 0, cancelled: 0 },
+      items: []
+    };
+    const emptyWaitlist = {
+      formatted: `${activeWaitlist.length} Waiting`,
+      currentlyWaiting: activeWaitlist.length,
+      fillRatePct: 0,
+      standbyValue: 0,
+      aging: { safe: 0, watch: 0, risk: 0 },
+      items: activeWaitlist
+    };
+    const fallbackStock = {
+      lowStockCount: lowStockProducts.length,
+      outOfStockCount: lowStockProducts.filter((item) => item.stockLevel <= 0).length,
+      backbarLowCount: lowStockProducts.filter((item) => item.category === 'Professional_Supply').length,
+      retailLowCount: lowStockProducts.filter((item) => item.category !== 'Professional_Supply').length,
+      expiringSoonCount: 0,
+      expiredCount: 0,
+      overduePoCount: 0,
+      openAuditCount: 0,
+      auditVarianceUnits: 0,
+      healthyCount: 0,
+      totalProducts: lowStockProducts.length,
+      formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low` : '0 SKUs',
+      expiringItems: [],
+      overduePos: [],
+      items: lowStockProducts.map((item) => ({
+        name: item.name,
+        category: item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product',
+        inStock: item.stockLevel,
+        threshold: item.lowStockThreshold || 5,
+        status: item.stockLevel === 0 ? 'Out of Stock' : undefined
+      }))
+    };
+
+    const backendStock = liveSalonWidgets?.salon_retail_product_depletion as
+      | Record<string, unknown>
+      | undefined;
 
     return {
       ...(liveSalonWidgets || {}),
-      salon_total_bookings: (hasBackendTelemetry && liveSalonWidgets?.salon_total_bookings) || (useDbSeries ? undefined : {
-        total: fallbackBookings,
-        formatted: currentScopeData.bookings,
-        onTimeRate: currentScopeData.bookingsFulfillment,
-        breakdown: {
-          done: Math.round(fallbackBookings * 0.72),
-          inChair: Math.min(6, Math.max(1, Math.round(fallbackBookings * 0.14))),
-          pending: Math.max(1, Math.round(fallbackBookings * 0.12)),
-          cancelled: Math.max(0, Math.round(fallbackBookings * 0.02))
-        },
-        points: currentScopeData.points
-      }),
+      salon_unbilled_pending_dues: liveSalonWidgets?.salon_unbilled_pending_dues || {
+        formatted: '₹0',
+        totalAtRiskAmount: 0,
+        unbilledCount: 0,
+        unbilledAmount: 0,
+        pendingInvoiceCount: 0,
+        pendingInvoiceAmount: 0,
+        items: []
+      },
+      salon_total_bookings: liveSalonWidgets?.salon_total_bookings || {
+        total: 0,
+        formatted: '0',
+        onTimeRate: '0% fulfilled',
+        conversionPct: 0,
+        whatsappConfirmedCount: 0,
+        onlineBookedCount: 0,
+        unbilledCompletedCount: 0,
+        lostCancelValue: 0,
+        cancelledCount: 0,
+        noShowCount: 0,
+        breakdown: { done: 0, inChair: 0, pending: 0, cancelled: 0 },
+        funnelStages: [],
+        dailyIntensity: [],
+        points: []
+      },
       salon_avg_waiting_time: liveSalonWidgets?.salon_avg_waiting_time || {
-        avgMinutes: isDemoTenant ? parseInt(currentScopeData.avgWaitMins, 10) || 14 : 0,
-        formatted: isDemoTenant ? currentScopeData.avgWaitMins : '0 Mins',
+        avgMinutes: 0,
+        formatted: '0m',
         currentlyWaiting: activeWaitlist.length,
-        seatingTarget: currentScopeData.avgWaitStatus,
-        percentage: isDemoTenant ? 78 : 100
+        slaBreachCount: 0,
+        seatingTarget: '15m SLA',
+        peakSlotLabel: 'None',
+        vsPrevDelta: '0',
+        dotBuckets: [],
+        percentage: 0
       },
-      salon_gross_earnings: (hasBackendTelemetry && liveSalonWidgets?.salon_gross_earnings) || {
-        amount: isDemoTenant ? currentScopeData.revenueRaw : 0,
-        formatted: isDemoTenant ? currentScopeData.revenue : '₹ 0',
-        serviceAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.8) : 0,
-        retailAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.2) : 0,
-        change: isDemoTenant ? currentScopeData.revGrowth : 'No activity yet',
-        percentage: isDemoTenant ? (parseInt(currentScopeData.marginPct, 10) || 77) : 0,
-        points: isDemoTenant ? currentScopeData.points : []
+      salon_gross_earnings: liveSalonWidgets?.salon_gross_earnings || {
+        amount: 0,
+        formatted: '₹0',
+        serviceAmount: 0,
+        retailAmount: 0,
+        packageAmount: 0,
+        pendingDuesAmount: 0,
+        pendingDuesCount: 0,
+        avgTicket: 0,
+        growthPct: 0,
+        change: '0 bills',
+        percentage: 0,
+        points: []
       },
-      salon_operating_expenses: (hasBackendTelemetry && liveSalonWidgets?.salon_operating_expenses) || {
-        amount: isDemoTenant ? currentScopeData.expensesRaw : dbExpenses,
-        formatted: isDemoTenant ? currentScopeData.expenses : `₹ ${dbExpenses.toLocaleString('en-IN')}`,
-        percentOfGross: isDemoTenant ? currentScopeData.expenseRatio : '0%',
-        percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.expenseRatio) || 23) : 0
+      salon_operating_expenses: liveSalonWidgets?.salon_operating_expenses || {
+        amount: 0,
+        formatted: '₹0',
+        percentOfGross: '0%',
+        backbarBurnPct: 0,
+        pendingExpensesAmount: 0,
+        pendingExpensesCount: 0,
+        expenseGrowthPct: 0,
+        categories: [],
+        percentage: 0,
+        points: []
       },
-      salon_net_profit: (hasBackendTelemetry && liveSalonWidgets?.salon_net_profit) || {
-        amount: isDemoTenant ? currentScopeData.netProfitRaw : 0,
-        formatted: isDemoTenant ? currentScopeData.netProfit : '₹ 0',
-        margin: isDemoTenant ? currentScopeData.marginPct : '0%',
-        rating: isDemoTenant ? currentScopeData.marginBadge : 'Optimal',
-        percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.marginPct) || 77) : 0
+      salon_net_profit: liveSalonWidgets?.salon_net_profit || {
+        amount: 0,
+        formatted: '₹0',
+        isDeficit: false,
+        expenseCoverPct: 0,
+        healthScore: 0,
+        margin: '0% margin',
+        marginNum: 0,
+        rating: '0% margin',
+        totalLeakage: 0,
+        leakagePct: 0,
+        leakageItems: [],
+        percentage: 0,
+        points: []
       },
-      salon_live_floor_queue:
-        liveSalonWidgets?.salon_live_floor_queue || {
-          formatted: isDemoTenant ? `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair` : '0 In Chair',
-          occupancyLabel: isDemoTenant ? '75% Floor Occupancy' : '0% Floor Occupancy',
-          breakdown: isDemoTenant
-            ? {
-              done: stationQueue.filter((q) => q.status === 'completed').length,
-              inChair: stationQueue.filter((q) => q.status === 'in_chair').length,
-              pending: stationQueue.filter((q) => q.status === 'checked_in' || q.status === 'confirmed').length,
-              cancelled: 0
-            }
-            : { done: 0, inChair: 0, pending: 0, cancelled: 0 },
-          items: isDemoTenant ? stationQueue : []
-        },
-      salon_walkin_waitlist:
-        liveSalonWidgets?.salon_walkin_waitlist || {
-          formatted: `${activeWaitlist.length} Waiting`,
-          currentlyWaiting: activeWaitlist.length,
-          items: activeWaitlist
-        },
-      salon_stylist_leaderboard:
-        liveSalonWidgets?.salon_stylist_leaderboard || {
-          formatted: isDemoTenant ? `${stylists.length} Stylists` : '0 Stylists',
-          activeCount: isDemoTenant ? stylists.length : 0,
-          stylists: isDemoTenant ? stylists : []
-        },
-      salon_retail_product_depletion: (() => {
-        const backendStock = liveSalonWidgets?.salon_retail_product_depletion as
-          | Record<string, unknown>
-          | undefined;
-        if (backendStock && (Array.isArray(backendStock.items) || typeof backendStock.lowStockCount === 'number')) {
-          return backendStock;
-        }
-        return {
-          lowStockCount: lowStockProducts.length,
-          outOfStockCount: lowStockProducts.filter((item) => item.stockLevel <= 0).length,
-          backbarLowCount: lowStockProducts.filter((item) => item.category === 'Professional_Supply').length,
-          retailLowCount: lowStockProducts.filter((item) => item.category !== 'Professional_Supply').length,
-          formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low SKUs` : 'All Healthy',
-          items: lowStockProducts.map((item) => ({
-            name: item.name,
-            category: item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product',
-            inStock: item.stockLevel,
-            threshold: item.lowStockThreshold || 5,
-            status: item.stockLevel === 0 ? 'Out of Stock' : undefined
-          }))
-        };
-      })(),
-      salon_revenue_expense_trend: (hasBackendTelemetry && liveSalonWidgets?.salon_revenue_expense_trend) || {
-        formatted: isDemoTenant ? currentScopeData.marginPct : '0%',
-        netMargin: isDemoTenant ? currentScopeData.marginPct : '0%',
-        peakLabel: isDemoTenant ? currentScopeData.recommendationTitle : 'No data yet',
-        points: isDemoTenant ? currentScopeData.points : []
+      salon_live_floor_queue: liveSalonWidgets?.salon_live_floor_queue || emptyFloor,
+      salon_walkin_waitlist: liveSalonWidgets?.salon_walkin_waitlist || emptyWaitlist,
+      salon_stylist_leaderboard: liveSalonWidgets?.salon_stylist_leaderboard || {
+        formatted: '0 Active',
+        activeCount: 0,
+        totalCommissionsDue: 0,
+        stylists: []
+      },
+      salon_retail_product_depletion:
+        backendStock && (Array.isArray(backendStock.items) || typeof backendStock.lowStockCount === 'number')
+          ? backendStock
+          : fallbackStock,
+      salon_revenue_expense_trend: liveSalonWidgets?.salon_revenue_expense_trend || {
+        formatted: '0%',
+        netMargin: '0%',
+        totalBilled: 0,
+        totalCollected: 0,
+        netProfit: 0,
+        peakLabel: 'No revenue yet',
+        points: []
       },
       salon_google_reputation: (liveSalonWidgets?.salon_google_reputation as Record<string, unknown> | undefined) || {
-        formatted: `${googleRating} / 5.0`,
+        formatted: `${googleRating}`,
         rating: googleRating,
-        reviewCount: googleReviewCount,
-        directFiveStar: directReviewsCount,
-        interceptedCount: '0 Handled',
-        invitesSent: '0 Sent'
+        reviewCount: Number(googleReviewCount) || 0,
+        directFiveStar: Number(directReviewsCount) || 0,
+        interceptedCount: '0',
+        invitesSent: '0',
+        starDistribution: []
       }
     };
   }, [
     liveSalonWidgets,
-    isDemoTenant,
-    currentScopeData,
-    stationQueue,
     activeWaitlist,
-    stylists,
     lowStockProducts,
     googleRating,
     googleReviewCount,

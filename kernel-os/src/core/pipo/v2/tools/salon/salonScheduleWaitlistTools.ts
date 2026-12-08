@@ -5,6 +5,7 @@ import SalonService from '../../../../../models/salon/SalonService';
 import SalonStaff from '../../../../../models/salon/SalonStaff';
 import SalonWaitlist from '../../../../../models/salon/SalonWaitlist';
 import { buildSalonFilter, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
+import { deductAppointmentBackbarConsumables } from '../../../../salon/salonInventoryRoutes';
 import { BrokerToolDefinition } from '../../types';
 import {
   formatINR,
@@ -473,11 +474,21 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
         chairStartedAt: existing.chairStartedAt,
         completedAt: existing.completedAt
       };
+      const prevStatus = existing.status;
       existing.status = args.status;
       if (args.status === 'checked_in' && !existing.checkedInAt) existing.checkedInAt = new Date();
       if (args.status === 'in_chair' && !existing.chairStartedAt) existing.chairStartedAt = new Date();
       if (args.status === 'completed' && !existing.completedAt) existing.completedAt = new Date();
       await existing.save();
+
+      if (args.status === 'completed' && prevStatus !== 'completed') {
+        await deductAppointmentBackbarConsumables({
+          tenantId: ctx.tenantId,
+          branchId: existing.branchId || normalizeSalonBranchId(ctx.branchId),
+          appointment: existing,
+          performedBy: 'Pipo AI',
+        }).catch(() => {});
+      }
 
       return {
         success: true,

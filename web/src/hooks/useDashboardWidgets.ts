@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { IndustryVerticalId } from '@/config/verticals/types';
+import { apiClient } from '@/lib/api';
 import {
   WIDGET_REGISTRY,
   UserWidgetConfig,
@@ -42,7 +43,7 @@ export function useDashboardWidgets({
   skipTelemetryFetch = false
 }: UseDashboardWidgetsProps) {
   const storageKey =
-    vertical === 'salon' ? 'tharo_widgets_v6_salon' : `tharo_widgets_v3_${vertical}`;
+    vertical === 'salon' ? 'tharo_widgets_v7_salon' : `tharo_widgets_v3_${vertical}`;
 
   const [widgets, setWidgets] = useState<UserWidgetConfig[]>([]);
   const [telemetry, setTelemetry] = useState<Record<string, unknown>>({});
@@ -149,11 +150,24 @@ export function useDashboardWidgets({
     [storageKey, vertical]
   );
 
-  // 2. Batch Telemetry Fetcher (loads all widgets for active vertical so Gallery previews stay live)
+  // 2. Batch Telemetry Fetcher (loads live MongoDB telemetry for Salon so Gallery & Grid match 1:1 across no_data/medium/large)
   const fetchTelemetry = useCallback(async () => {
     if (!verticalWidgetIds.length) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
+      if (vertical === 'salon') {
+        const params = new URLSearchParams();
+        params.set('timeScope', timeScope);
+        if (branchId) params.set('branchId', branchId);
+        const res = await apiClient<{ success?: boolean; telemetry?: Record<string, unknown> }>(
+          `/api/salon/widgets-telemetry?${params.toString()}`
+        );
+        if (res?.success && res.telemetry) {
+          setTelemetry(res.telemetry);
+        }
+        return;
+      }
+
       const token = typeof window !== 'undefined' ? localStorage.getItem('tharo_jwt_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('tharo_tenant_id') : null;
       const res = await fetch('/api/widgets/telemetry', {
@@ -191,6 +205,24 @@ export function useDashboardWidgets({
       void Promise.resolve().then(() => fetchTelemetry());
     }
   }, [isInitialized, skipTelemetryFetch, fetchTelemetry, timeScope]);
+
+  // Keep Gallery telemetry synced immediately when Salon data, inventory, or demo presets change
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isInitialized || skipTelemetryFetch || vertical !== 'salon') {
+      return;
+    }
+    const handleRefresh = () => {
+      void fetchTelemetry();
+    };
+    window.addEventListener('salon-data-updated', handleRefresh);
+    window.addEventListener('salon-inventory-updated', handleRefresh);
+    window.addEventListener('tharo:branch_changed', handleRefresh);
+    return () => {
+      window.removeEventListener('salon-data-updated', handleRefresh);
+      window.removeEventListener('salon-inventory-updated', handleRefresh);
+      window.removeEventListener('tharo:branch_changed', handleRefresh);
+    };
+  }, [isInitialized, skipTelemetryFetch, vertical, fetchTelemetry]);
 
   // 30-Second Heartbeat Refresh (paused automatically when tab is hidden or parent manages liveData)
   useEffect(() => {
@@ -351,6 +383,105 @@ export function useDashboardWidgets({
     persistAndBroadcast(defaults);
   }, [vertical, isSuperAdmin, persistAndBroadcast]);
 
+  // 8b. Move an active render unit (single widget or entire Smart Stack) up or down
+  const moveRenderUnit = useCallback(
+    (unitId: string, direction: 'up' | 'down') => {
+      const prev = widgetsRef.current;
+      // Group into ordered units
+      const groups: Array<{ key: string; items: UserWidgetConfig[] }> = [];
+      const seenStacks = new Set<string>();
+      prev.forEach((w) => {
+        if (w.stackId) {
+          if (!seenStacks.has(w.stackId)) {
+            seenStacks.add(w.stackId);
+            groups.push({
+              key: w.stackId,
+              items: prev.filter((x) => x.stackId === w.stackId)
+            });
+          }
+        } else {
+          groups.push({ key: w.id, items: [w] });
+        }
+      });
+
+      const idx = groups.findIndex((g) => g.key === unitId);
+      if (idx === -1) return;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= groups.length) return;
+
+      const reordered = [...groups];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(swapIdx, 0, moved);
+      persistAndBroadcast(reordered.flatMap((g) => g.items));
+    },
+    [persistAndBroadcast]
+  );
+
+  // 8c. Apply a curated Smart Stack preset (adds missing widgets & stacks them together cleanly)
+  const applySmartStackPreset = useCallback(
+    (widgetIds: string[], preferredSize: WidgetSize = 'md') => {
+      const validIds = widgetIds
+        .filter((id) => {
+          const def = WIDGET_REGISTRY[id];
+          if (!def || def.vertical !== vertical) return false;
+          if (def.isSuperAdminOnly && !isSuperAdmin) return false;
+          return true;
+        })
+        .slice(0, MAX_SMART_STACK_WIDGETS);
+      if (validIds.length < 2) return;
+
+      const commonSize = resolveCompatibleStackSize(validIds, preferredSize);
+      const newStackId = `stack_preset_${Date.now()}`;
+      const idSet = new Set(validIds);
+
+      // Remove these IDs from any existing positions/stacks, dissolving orphaned 1-item stacks
+      const remaining = widgetsRef.current.filter((w) => !idSet.has(w.id));
+      const stackCounts = new Map<string, number>();
+      remaining.forEach((w) => {
+        if (w.stackId) stackCounts.set(w.stackId, (stackCounts.get(w.stackId) || 0) + 1);
+      });
+      const cleanedRemaining = remaining.map((w) =>
+        w.stackId && (stackCounts.get(w.stackId) || 0) < 2
+          ? { ...w, stackId: undefined, stackOrder: undefined }
+          : w
+      );
+
+      const stackedMembers: UserWidgetConfig[] = validIds.map((id, idx) => ({
+        id,
+        size: commonSize,
+        stackId: newStackId,
+        stackOrder: idx
+      }));
+
+      persistAndBroadcast([...stackedMembers, ...cleanedRemaining]);
+    },
+    [vertical, isSuperAdmin, persistAndBroadcast]
+  );
+
+  // 8d. Apply a full dashboard layout preset (respects role access & valid sizes)
+  const applyLayoutPreset = useCallback(
+    (configs: UserWidgetConfig[]) => {
+      const valid = configs
+        .filter((c) => {
+          const def = WIDGET_REGISTRY[c.id];
+          if (!def || def.vertical !== vertical) return false;
+          if (def.isSuperAdminOnly && !isSuperAdmin) return false;
+          return true;
+        })
+        .map((c) => {
+          const def = WIDGET_REGISTRY[c.id];
+          return {
+            ...c,
+            size: def.supportedSizes.includes(c.size) ? c.size : def.defaultSize
+          };
+        });
+      if (valid.length > 0) {
+        persistAndBroadcast(valid);
+      }
+    },
+    [vertical, isSuperAdmin, persistAndBroadcast]
+  );
+
   // 9. Processed Render Units (Independent Widgets & Stacks)
   const renderUnits = useMemo(() => {
     const units: Array<{
@@ -402,6 +533,9 @@ export function useDashboardWidgets({
     setWidgetSize,
     addToStack,
     removeFromStack,
+    moveRenderUnit,
+    applySmartStackPreset,
+    applyLayoutPreset,
     resetToDefaults,
     refreshTelemetry: fetchTelemetry
   };

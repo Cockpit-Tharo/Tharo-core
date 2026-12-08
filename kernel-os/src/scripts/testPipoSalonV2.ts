@@ -10,6 +10,7 @@ import SalonExpense from '../models/salon/SalonExpense';
 import SalonProduct from '../models/salon/SalonProduct';
 import SalonService from '../models/salon/SalonService';
 import SalonStaff from '../models/salon/SalonStaff';
+import SalonStockMovement from '../models/salon/SalonStockMovement';
 import SalonWaitlist from '../models/salon/SalonWaitlist';
 import Tenant from '../core/tenant/Tenant';
 import PipoSession from '../core/pipo/PipoSession';
@@ -467,6 +468,40 @@ async function run() {
       vertical: 'salon'
     });
     assert(wlExec.success && (await SalonWaitlist.countDocuments({ tenantId })) === 1, 'SalonWaitlist created cleanly');
+
+    // Audit Check 1: "open inventory" prioritizes SALON_NAVIGATION rather than only listing inventory
+    const navClass = deterministicClassifySalonDomains('open inventory');
+    assert(
+      navClass.domains.length === 1 && navClass.domains[0] === 'SALON_NAVIGATION',
+      'Deterministic router prioritizes SALON_NAVIGATION for "open inventory"'
+    );
+
+    // Audit Check 2: Pipo stock adjustment logs into pulled SalonStockMovement ledger
+    const restockExec = await adjustStock.execute(
+      { productQuery: 'Moroccanoil', resolvedProductId: String(prodA._id), mode: 'restock', quantity: 5, reason: 'Pipo audit check' },
+      { tenantId, userId, userRole: 'principal', branchId, vertical: 'salon' }
+    );
+    const movementDoc = (await SalonStockMovement.findOne({ tenantId, productId: String(prodA._id) }).lean()) as any;
+    assert(
+      restockExec.success && movementDoc && movementDoc.type === 'manual_add' && movementDoc.delta === 5,
+      'salon.inventory.adjust_stock records SalonStockMovement ledger entry'
+    );
+
+    // Audit Check 3: Completing an appointment via Pipo triggers backbar recipe consumable deduction
+    await SalonService.updateOne(
+      { tenantId, name: 'French Balayage & Gloss Toner' },
+      { $set: { consumables: [{ productId: String(prodA._id), productName: prodA.name, qtyPerService: 1, unit: 'bottle' }] } }
+    );
+    const updateApptStatus = getToolForVertical('salon', 'salon.schedule.update_status')!;
+    const compExec = await updateApptStatus.execute(
+      { clientQuery: 'Riya Kapoor', appointmentId: String(apptExec.affectedId), status: 'completed' },
+      { tenantId, userId, userRole: 'principal', branchId, vertical: 'salon' }
+    );
+    const refreshedProdAfterComplete = (await SalonProduct.findById(prodA._id).lean()) as any;
+    assert(
+      compExec.success && Number(refreshedProdAfterComplete?.stockLevel) === 7,
+      'Completing appointment via Pipo triggers backbar recipe consumable deduction (8 -> 7)'
+    );
 
     console.log(`\nSalon Pipo v2 Suite Complete: ${passed} passed, ${failed} failed.\n`);
     if (failed > 0) process.exitCode = 1;
