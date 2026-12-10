@@ -5,8 +5,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import multer from 'multer';
-import { requireAuth, requireRole } from '../auth/authMiddleware';
+import { requireAuth, requireRole, requireTenantEntitlement } from '../auth/authMiddleware';
 import { enforceTenantScope, extractTenantCandidates } from '../auth/enforceTenantScope';
+import { appendPublicLinkToken, enforcePublicLinkAccess } from '../security/publicLinkToken';
+import { decryptSecret } from '../security/secretCrypto';
 import { hashPassword, signAccessToken, signRefreshToken, hashRefreshToken } from '../auth/authService';
 import User from '../auth/User';
 import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
@@ -422,6 +424,9 @@ async function computeBranchAvailability(
 // 0. GET /api/dental/media/files/:filename
 // Serves locally persisted dental media (PDF receipts, uploaded X-rays) safely
 router.get('/media/files/:filename', (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'File not found.' });
+  }
   try {
     const safeFilename = path.basename(String(req.params.filename || ''));
     if (!safeFilename || safeFilename === '.' || safeFilename === '..') {
@@ -863,6 +868,15 @@ router.get('/public/forms/:id', async (req: Request, res: Response) => {
     if (!form) {
       return res.status(404).json({ error: 'Consent form not found.' });
     }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'dental_form',
+        resourceId: String((form as any)._id),
+        tenantId: String((form as any).tenantId || ''),
+      })
+    ) {
+      return;
+    }
     const tenant = await Tenant.findById((form as any).tenantId).select('name slug').lean().catch(() => null);
     return res.status(200).json({
       success: true,
@@ -879,9 +893,25 @@ router.post('/public/forms/:id/sign', async (req: Request, res: Response) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ error: 'Consent form not found.' });
     }
+    const existing = await DentalConsentForm.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Consent form not found.' });
+    }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'dental_form',
+        resourceId: String(existing._id),
+        tenantId: String((existing as any).tenantId || ''),
+      })
+    ) {
+      return;
+    }
+    if (existing.status === 'signed') {
+      return res.status(409).json({ error: 'Consent form has already been signed and cannot be overwritten.' });
+    }
     const { signatureDataUrl } = req.body || {};
-    const updated = await DentalConsentForm.findByIdAndUpdate(
-      req.params.id,
+    const updated = await DentalConsentForm.findOneAndUpdate(
+      { _id: req.params.id, status: { $ne: 'signed' } },
       {
         $set: {
           status: 'signed',
@@ -892,7 +922,7 @@ router.post('/public/forms/:id/sign', async (req: Request, res: Response) => {
       { new: true }
     );
     if (!updated) {
-      return res.status(404).json({ error: 'Consent form not found.' });
+      return res.status(409).json({ error: 'Consent form has already been signed.' });
     }
 
     systemLogService.logInfo(
@@ -1065,6 +1095,15 @@ router.get('/public/invoices/:id', async (req: Request, res: Response) => {
     if (!invoice) {
       return res.status(404).json({ error: 'Invoice not found.' });
     }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'dental_invoice',
+        resourceId: String((invoice as any)._id),
+        tenantId: String((invoice as any).tenantId || ''),
+      })
+    ) {
+      return;
+    }
 
     const [tenant, branch] = await Promise.all([
       Tenant.findById((invoice as any).tenantId).select('name slug paymentGateways').lean().catch(() => null),
@@ -1122,12 +1161,26 @@ router.get('/public/invoices/:id', async (req: Request, res: Response) => {
 
 router.post('/public/invoices/:id/capture', async (req: Request, res: Response) => {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        error: 'Direct public invoice settlement is disabled in production. Complete payment via verified checkout gateway.'
+      });
+    }
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ error: 'Invoice not found.' });
     }
     const invoice = await DentalInvoice.findById(req.params.id);
     if (!invoice) {
       return res.status(404).json({ error: 'Invoice not found.' });
+    }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'dental_invoice',
+        resourceId: String(invoice._id),
+        tenantId: String(invoice.tenantId || ''),
+      })
+    ) {
+      return;
     }
     if (invoice.pendingDue <= 0) {
       return res.status(400).json({ error: 'Invoice is already settled in full.' });
@@ -1260,6 +1313,7 @@ router.post('/public/invoices/:id/capture', async (req: Request, res: Response) 
 // Zero-Trust Tenant Scoping & Mutation Role Guard
 router.use(requireAuth);
 router.use(enforceTenantScope);
+router.use(requireTenantEntitlement('hasCustomDomainAdapter'));
 router.use((req: Request, res: Response, next: NextFunction) => {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.user?.role === 'VIEWER') {
     return res.status(403).json({
@@ -3012,7 +3066,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
 
       // Trigger appointment_completed workflows
       if (safeObjectId(appointment.customerId)) {
-        const cust = await Customer.findById(appointment.customerId);
+        const cust = await Customer.findOne({ _id: appointment.customerId, tenantId });
         if (cust) {
           triggerWorkflowsForEvent(tenantId, 'appointment_completed', cust, {
             appointmentId: appointment._id.toString(),
@@ -3027,7 +3081,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
 
     if (status === 'no_show' && prevStatus !== 'no_show') {
       if (safeObjectId(appointment.customerId)) {
-        const cust = await Customer.findById(appointment.customerId);
+        const cust = await Customer.findOne({ _id: appointment.customerId, tenantId });
         if (cust) {
           triggerWorkflowsForEvent(tenantId, 'appointment_noshow', cust, {
             appointmentId: appointment._id.toString(),
@@ -4100,7 +4154,7 @@ router.post('/invoices/:id/payment-link', async (req: Request, res: Response) =>
 
     const tenant = await Tenant.findById(tenantId).lean();
     const rzpKeyId = tenant?.paymentGateways?.razorpay?.keyId || process.env.RAZORPAY_KEY_ID;
-    const rzpKeySecret = tenant?.paymentGateways?.razorpay?.keySecret || process.env.RAZORPAY_KEY_SECRET;
+    const rzpKeySecret = decryptSecret(tenant?.paymentGateways?.razorpay?.keySecret) || process.env.RAZORPAY_KEY_SECRET;
     const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
 
     let paymentLinkUrl = '';
@@ -4135,9 +4189,12 @@ router.post('/invoices/:id/payment-link', async (req: Request, res: Response) =>
         note: `Invoice ${invoice.invoiceNumber}`
       });
       upiUrl = upiRes.intentUrl;
-      paymentLinkUrl = `${publicAppUrl}/pay/${invoice._id.toString()}?ref=${referenceId}${
-        parsedIdx !== undefined ? `&installmentIndex=${parsedIdx}` : ''
-      }`;
+      paymentLinkUrl = appendPublicLinkToken(
+        `${publicAppUrl}/pay/${invoice._id.toString()}?ref=${referenceId}${
+          parsedIdx !== undefined ? `&installmentIndex=${parsedIdx}` : ''
+        }`,
+        { scope: 'dental_invoice', resourceId: invoice._id.toString(), tenantId: String(tenantId) }
+      );
       paymentLinkId = `demo_${referenceId}`;
       mode = 'demo';
     }
@@ -7807,7 +7864,11 @@ router.post('/forms', async (req: Request, res: Response) => {
 
     if (sendWhatsApp && patientPhone) {
       const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
-      const signUrl = `${publicAppUrl}/consent/${form._id.toString()}`;
+      const signUrl = appendPublicLinkToken(`${publicAppUrl}/consent/${form._id.toString()}`, {
+        scope: 'dental_form',
+        resourceId: form._id.toString(),
+        tenantId: String(tenantId)
+      });
       await dispatchDentalWhatsApp({
         tenantId,
         phone: patientPhone.trim(),
@@ -7849,7 +7910,11 @@ router.post('/forms/:id/send-whatsapp', async (req: Request, res: Response) => {
     }
 
     const publicAppUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
-    const signUrl = `${publicAppUrl}/consent/${form._id.toString()}`;
+    const signUrl = appendPublicLinkToken(`${publicAppUrl}/consent/${form._id.toString()}`, {
+      scope: 'dental_form',
+      resourceId: form._id.toString(),
+      tenantId: String(tenantId)
+    });
     const tenantDoc = await Tenant.findById(tenantId).select('name').lean().catch(() => null);
     const clinicName = (tenantDoc as any)?.name || 'Dental Clinic';
 

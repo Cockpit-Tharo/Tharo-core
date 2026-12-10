@@ -25,7 +25,9 @@ import {
   Settings,
   Globe,
   ChevronDown,
-  Sparkles
+  Sparkles,
+  ShieldCheck,
+  ArrowRight
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -798,6 +800,24 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                     {activeVertical === os.id && <Check className="w-3.5 h-3.5 text-emerald-500" />}
                   </button>
                 ))}
+                <div className="pt-1.5 mt-1 border-t border-slate-200/70 dark:border-white/8">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      if (typeof window !== 'undefined') {
+                        window.location.href = '/hq';
+                      }
+                    }}
+                    className="w-full flex items-center justify-between p-2 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-white/5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-slate-900 dark:text-white" />
+                      <span className="text-xs font-semibold">Owner HQ</span>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -873,50 +893,54 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               </button>
             )}
 
-            <div className="px-2.5 py-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-              <span>Demo Plan: {demoPlan}</span>
-              <div className="flex gap-1">
-                {(['BASIC', 'PRO', 'ULTRA'] as DemoPlanTier[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setDemoPlan(p)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                      demoPlan === p
-                        ? 'bg-[#008069] text-white'
-                        : 'bg-slate-100 dark:bg-white/8'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {process.env.NODE_ENV !== 'production' && (
+              <>
+                <div className="px-2.5 py-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>Demo Plan: {demoPlan}</span>
+                  <div className="flex gap-1">
+                    {(['BASIC', 'PRO', 'ULTRA'] as DemoPlanTier[]).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setDemoPlan(p)}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          demoPlan === p
+                            ? 'bg-[#008069] text-white'
+                            : 'bg-slate-100 dark:bg-white/8'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            {selectedBranchId && (
-              <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextIdx = (DEMO_PERSONAS.findIndex((x) => x.id === selectedPersona.id) + 1) % DEMO_PERSONAS.length;
-                    setSelectedPersona(DEMO_PERSONAS[nextIdx]);
-                  }}
-                  className="underline cursor-pointer"
-                >
-                  Persona: {selectedPersona.role}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void onSeedDemo();
-                    onCloseMobile();
-                  }}
-                  disabled={isLoadingDemo}
-                  className="underline text-[#008069] dark:text-emerald-400 cursor-pointer"
-                >
-                  {isLoadingDemo ? 'Seeding...' : 'Seed Demo'}
-                </button>
-              </div>
+                {selectedBranchId && (
+                  <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = (DEMO_PERSONAS.findIndex((x) => x.id === selectedPersona.id) + 1) % DEMO_PERSONAS.length;
+                        setSelectedPersona(DEMO_PERSONAS[nextIdx]);
+                      }}
+                      className="underline cursor-pointer"
+                    >
+                      Persona: {selectedPersona.role}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSeedDemo();
+                        onCloseMobile();
+                      }}
+                      disabled={isLoadingDemo}
+                      className="underline text-[#008069] dark:text-emerald-400 cursor-pointer"
+                    >
+                      {isLoadingDemo ? 'Seeding...' : 'Seed Demo'}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

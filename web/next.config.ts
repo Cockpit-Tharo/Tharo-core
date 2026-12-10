@@ -2,12 +2,15 @@ import type { NextConfig } from "next";
 
 const KERNEL_API_URL = (
   process.env.KERNEL_API_URL ||
-  process.env.RENDER_KERNEL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
   "http://localhost:5000"
 ).replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  images: {
+    unoptimized: true,
+  },
   experimental: {
     agentUpgrade: "security",
   },

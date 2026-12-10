@@ -19,7 +19,7 @@ export interface ISystemEventLog extends Document {
   timestamp: Date;
   level: LogLevel;
   category: LogCategory;
-  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate' | 'core';
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os' | 'real_estate' | 'wedding' | 'core';
   action: string;
   summary: string;
   tenantId?: mongoose.Types.ObjectId | null;
@@ -90,7 +90,7 @@ const SystemEventLogSchema = new Schema<ISystemEventLog>({
   },
   vertical: { 
     type: String, 
-    enum: ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate', 'core'],
+    enum: ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate', 'wedding', 'core'],
     default: 'core', 
     index: true 
   },
@@ -178,11 +178,13 @@ SystemEventLogSchema.index({ shardTag: 1, _id: 1 });
 // Fast Query Indexes
 SystemEventLogSchema.index({ createdAt: -1 });
 SystemEventLogSchema.index({ tenantId: 1, createdAt: -1 });
+SystemEventLogSchema.index({ tenantId: 1, level: 1, createdAt: -1 });
+SystemEventLogSchema.index({ tenantId: 1, category: 1, createdAt: -1 });
 SystemEventLogSchema.index({ level: 1, createdAt: -1 });
 SystemEventLogSchema.index({ category: 1, createdAt: -1 });
 
-// 90-Day Auto Retention TTL Index (Prevents storage growth on free clusters)
-const RETENTION_DAYS = parseInt(process.env.LOG_RETENTION_DAYS || '90', 10);
+// 30-Day Default Auto Retention TTL Index on M0 Free Tier (override via LOG_RETENTION_DAYS)
+const RETENTION_DAYS = parseInt(process.env.LOG_RETENTION_DAYS || '30', 10);
 SystemEventLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 60 * 60 });
 
 export default mongoose.model<ISystemEventLog>('SystemEventLog', SystemEventLogSchema);

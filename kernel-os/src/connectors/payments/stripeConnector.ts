@@ -77,7 +77,7 @@ export async function createStripePaymentLink(params: IStripeLinkRequest): Promi
   let resolvedEmail = customerEmail;
 
   if (customerId) {
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (customer) {
       if (!resolvedPhone) resolvedPhone = customer.phone;
       if (!resolvedName) resolvedName = customer.name;
@@ -166,19 +166,24 @@ export function verifyStripeSignature(rawBody: string | Buffer, signatureHeader:
 
   const items = signatureHeader.split(',');
   let timestamp = '';
-  let signature = '';
+  const v1Signatures: string[] = [];
 
   for (const item of items) {
-    const [key, val] = item.split('=');
+    const trimmed = item.trim();
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim();
     if (key === 't') timestamp = val;
-    if (key === 'v1') signature = val;
+    if (key === 'v1' && val) v1Signatures.push(val);
   }
 
-  if (!timestamp || !signature) return false;
+  if (!timestamp || v1Signatures.length === 0) return false;
 
   // Protect against replay attacks (5 minute threshold)
+  const tsNum = parseInt(timestamp, 10);
   const currentTime = Math.floor(Date.now() / 1000);
-  if (Math.abs(currentTime - parseInt(timestamp, 10)) > 300) {
+  if (!Number.isFinite(tsNum) || Math.abs(currentTime - tsNum) > 300) {
     return false;
   }
 
@@ -190,21 +195,20 @@ export function verifyStripeSignature(rawBody: string | Buffer, signatureHeader:
     .digest('hex');
 
   const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
-  const sigBuffer = Buffer.from(signature, 'utf8');
-
-  // Guard against timing attacks and RangeError on length mismatch
-  if (expectedBuffer.length !== sigBuffer.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(expectedBuffer, sigBuffer);
+  return v1Signatures.some((sig) => {
+    const sigBuffer = Buffer.from(sig, 'utf8');
+    return expectedBuffer.length === sigBuffer.length && crypto.timingSafeEqual(expectedBuffer, sigBuffer);
+  });
 }
 
 /**
  * 3. PROCESS INBOUND STRIPE WEBHOOK EVENT
  * Supports 'checkout.session.completed' and 'payment_intent.succeeded'
  */
-export async function processStripeWebhook(eventData: any) {
+export async function processStripeWebhook(
+  eventData: any,
+  opts?: { verifiedTenantId?: string }
+) {
   const eventType = eventData.type;
   console.log(`[Stripe Webhook] Received event: ${eventType}`);
 
@@ -214,7 +218,11 @@ export async function processStripeWebhook(eventData: any) {
 
   const session = eventData.data?.object;
   const metadata = session?.metadata || {};
-  const tenantId = metadata.tenantId;
+  if (opts?.verifiedTenantId && metadata.tenantId && String(opts.verifiedTenantId) !== String(metadata.tenantId)) {
+    console.warn('[Stripe Webhook] Verified tenant mismatch with session metadata.tenantId.');
+    return { ignored: true, reason: 'Tenant context mismatch' };
+  }
+  const tenantId = opts?.verifiedTenantId || metadata.tenantId;
   const customerId = metadata.customerId;
 
   const amountTotal = (session.amount_total || session.amount || 0) / 100;
@@ -228,7 +236,7 @@ export async function processStripeWebhook(eventData: any) {
 
   let customer = null;
   if (customerId) {
-    customer = await Customer.findById(customerId);
+    customer = await Customer.findOne({ _id: customerId, tenantId });
   } else if (session.customer_details?.phone) {
     customer = await Customer.findOne({ tenantId, phone: session.customer_details.phone });
   }

@@ -53,6 +53,7 @@ function PublicPayContent() {
   const searchParams = useSearchParams();
   const invoiceId = params?.id ? String(params.id) : '';
   const installmentIndexParam = searchParams.get('installmentIndex');
+  const tokenParam = searchParams.get('token') || '';
 
   const [fetchedKey, setFetchedKey] = useState<string | null>(null);
   const [payload, setPayload] = useState<PublicInvoicePayload | null>(null);
@@ -61,13 +62,16 @@ function PublicPayContent() {
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [receiptPdfUrl, setReceiptPdfUrl] = useState<string | null>(null);
 
-  const requestKey = `${invoiceId}:${installmentIndexParam || ''}`;
+  const requestKey = `${invoiceId}:${installmentIndexParam || ''}:${tokenParam}`;
   const loading = Boolean(invoiceId) && fetchedKey !== requestKey;
 
   useEffect(() => {
     if (!invoiceId) return;
     let active = true;
-    const qs = installmentIndexParam !== null ? `?installmentIndex=${encodeURIComponent(installmentIndexParam)}` : '';
+    const qsParams = new URLSearchParams();
+    if (installmentIndexParam !== null) qsParams.set('installmentIndex', installmentIndexParam);
+    if (tokenParam) qsParams.set('token', tokenParam);
+    const qs = qsParams.toString() ? `?${qsParams.toString()}` : '';
     fetch(`/api/dental/public/invoices/${encodeURIComponent(invoiceId)}${qs}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
@@ -89,7 +93,7 @@ function PublicPayContent() {
     return () => {
       active = false;
     };
-  }, [invoiceId, installmentIndexParam, requestKey]);
+  }, [invoiceId, installmentIndexParam, tokenParam, requestKey]);
 
   const upiUri = useMemo(() => {
     if (!payload || !payload.upiVpa || payload.payableAmount <= 0) return '';
@@ -108,11 +112,13 @@ function PublicPayContent() {
     setCapturing(true);
     setCaptureError(null);
     try {
-      const res = await fetch(`/api/dental/public/invoices/${encodeURIComponent(payload.invoice._id)}/capture`, {
+      const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+      const res = await fetch(`/api/dental/public/invoices/${encodeURIComponent(payload.invoice._id)}/capture${qs}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...(installmentIndexParam !== null ? { installmentIndex: Number(installmentIndexParam) } : {}),
+          ...(tokenParam ? { token: tokenParam } : {}),
           amount: payload.payableAmount,
           mode: 'upi'
         })
@@ -305,24 +311,30 @@ function PublicPayContent() {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={handleInstantConfirm}
-                    disabled={capturing}
-                    className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {capturing ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Recording Settlement...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="w-4 h-4" />
-                        <span>Confirm ₹{Number(payload.payableAmount || 0).toLocaleString('en-IN')} Payment</span>
-                      </>
-                    )}
-                  </button>
+                  {process.env.NODE_ENV !== 'production' ? (
+                    <button
+                      type="button"
+                      onClick={handleInstantConfirm}
+                      disabled={capturing}
+                      className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {capturing ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Recording Settlement...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="w-4 h-4" />
+                          <span>Confirm ₹{Number(payload.payableAmount || 0).toLocaleString('en-IN')} Payment</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 text-center">
+                      Payments via UPI or gateway link reconcile automatically. Contact the clinic desk if your receipt does not update within a minute.
+                    </div>
+                  )}
                 </div>
               )}
             </>

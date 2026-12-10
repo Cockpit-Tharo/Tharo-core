@@ -154,29 +154,20 @@ export function verifyPlivoWebhookSignature(req: Request, authToken?: string): b
   return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+import { safeAxiosRequest } from '../../core/security/safeHttpClient';
+
 /**
  * Validates external recording URLs cleanly against private IP ranges (SSRF guard)
  * and downloads the .mp3 recording for Soniox Async transcription.
  */
 export async function downloadPlivoRecording(recordingUrl: string): Promise<{ buffer: Buffer; extension: 'mp3' | 'wav' }> {
-  const parsed = new URL(recordingUrl);
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Invalid recording URL protocol.');
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '0.0.0.0' ||
-    host.startsWith('10.') ||
-    host.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    host === '169.254.169.254'
-  ) {
-    throw new Error('Blocked private/internal recording URL.');
-  }
-
-  const res = await axios.get(recordingUrl, { responseType: 'arraybuffer', timeout: 25000 });
+  const res = await safeAxiosRequest(recordingUrl, {
+    method: 'GET',
+    responseType: 'arraybuffer',
+    timeout: 25000,
+    maxResponseBytes: 25 * 1024 * 1024,
+    allowHttp: process.env.NODE_ENV !== 'production',
+  });
   return {
     buffer: Buffer.from(res.data),
     extension: recordingUrl.toLowerCase().endsWith('.wav') ? 'wav' : 'mp3'

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, AlertTriangle, ExternalLink, X, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
 
 export interface ClientAlertItem {
   _id: string;
@@ -36,15 +37,20 @@ export const ClientResolutionAlertBanner: React.FC<ClientResolutionAlertBannerPr
   tenantId,
   onNavigateToTab
 }) => {
+  const { isSuperAdmin } = useBranch();
   const [alerts, setAlerts] = useState<ClientAlertItem[]>([]);
   const [isDismissed, setIsDismissed] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
   useEffect(() => {
-    if (!tenantId) return;
+    if (!tenantId || !isSuperAdmin) {
+      setAlerts([]);
+      return;
+    }
 
     let isMounted = true;
     const fetchAlerts = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const res = await apiClient(`/api/admin/tenant-alerts/${tenantId}`);
         if (isMounted && res?.alerts && res.alerts.length > 0) {
@@ -55,13 +61,19 @@ export const ClientResolutionAlertBanner: React.FC<ClientResolutionAlertBannerPr
       }
     };
 
+    const handleVisibility = () => {
+      if (!document.hidden) void fetchAlerts();
+    };
+
     fetchAlerts();
     const interval = setInterval(fetchAlerts, 60000); // 1-minute background check
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       isMounted = false;
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [tenantId]);
+  }, [tenantId, isSuperAdmin]);
 
   const currentAlert = alerts[0];
   const resolution = currentAlert?.clientResolution;
@@ -69,8 +81,9 @@ export const ClientResolutionAlertBanner: React.FC<ClientResolutionAlertBannerPr
 
   const handleCtaClick = () => {
     if (!resolution) return;
-    if (resolution.actionCta?.url) {
-      window.open(resolution.actionCta.url, '_blank', 'noopener,noreferrer');
+    const rawUrl = resolution.actionCta?.url;
+    if (rawUrl && /^https?:\/\//i.test(rawUrl.trim())) {
+      window.open(rawUrl.trim(), '_blank', 'noopener,noreferrer');
     } else if (resolution.actionCta?.route && onNavigateToTab) {
       onNavigateToTab(resolution.actionCta.route);
     }

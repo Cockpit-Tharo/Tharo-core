@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { safeAxiosRequest } from '../security/safeHttpClient';
 import mongoose from 'mongoose';
 import Workflow, { IWorkflow, IWorkflowEdge, IWorkflowNode } from './Workflow';
 import WorkflowRun, { IWorkflowRun } from './WorkflowRun';
@@ -8,6 +9,7 @@ import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant, { ITenant } from '../tenant/Tenant';
 import ScheduledMessage from '../queue/ScheduledMessage';
+import { enqueueWorkflowDelayJob } from '../queue/bullmqQueues';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
@@ -37,6 +39,7 @@ import {
 } from './workflowValidator';
 
 const MAX_EXECUTION_STEPS = 40;
+const MAX_LIFETIME_STEPS = 100;
 
 export type WorkflowTriggerEvent =
   | 'ctwa_lead'
@@ -615,9 +618,14 @@ async function advanceWorkflowRun(
   let stepStartedMs = Date.now();
 
   try {
-    while (currentNode && stepsExecuted < MAX_EXECUTION_STEPS) {
+    while (
+      currentNode &&
+      stepsExecuted < MAX_EXECUTION_STEPS &&
+      (run.totalStepsCount || 0) < MAX_LIFETIME_STEPS
+    ) {
       stepStartedMs = Date.now();
       stepsExecuted += 1;
+      run.totalStepsCount = (run.totalStepsCount || 0) + 1;
       let preferredHandle: string | undefined = undefined;
       let stepDetail = `Executed ${currentNode.label}`;
 
@@ -964,7 +972,7 @@ async function advanceWorkflowRun(
             break;
           }
           const resumeAt = computeDelayDate(currentNode);
-          await ScheduledMessage.create({
+          const delayJob = await ScheduledMessage.create({
             tenantId: tenant._id,
             customerId: customer._id,
             recipientPhone: customer.phone,
@@ -977,6 +985,10 @@ async function advanceWorkflowRun(
               nextNodeId: nextEdge.target
             }
           });
+          void enqueueWorkflowDelayJob(
+            delayJob._id.toString(),
+            Math.max(0, resumeAt.getTime() - Date.now())
+          ).catch(() => {});
 
           run.steps.push({
             nodeId: currentNode.id,
@@ -1010,7 +1022,7 @@ async function advanceWorkflowRun(
           if (timeoutEdge && timeoutMins > 0) {
             const timeoutAt = new Date(Date.now() + timeoutMins * 60 * 1000);
             run.resumeAt = timeoutAt;
-            await ScheduledMessage.create({
+            const timeoutJob = await ScheduledMessage.create({
               tenantId: tenant._id,
               customerId: customer._id,
               recipientPhone: customer.phone,
@@ -1023,6 +1035,10 @@ async function advanceWorkflowRun(
                 nextNodeId: timeoutEdge.target
               }
             });
+            void enqueueWorkflowDelayJob(
+              timeoutJob._id.toString(),
+              Math.max(0, timeoutAt.getTime() - Date.now())
+            ).catch(() => {});
           }
 
           await run.save();
@@ -1421,15 +1437,14 @@ async function advanceWorkflowRun(
 
           for (let attempt = 0; attempt <= maxRetries; attempt++) {
             try {
-              response = await axios({
+              response = await safeAxiosRequest(validatedUrl.toString(), {
                 method: ['GET', 'POST', 'PUT', 'PATCH'].includes(method) ? (method as any) : 'POST',
-                url: validatedUrl.toString(),
                 headers: extraHeaders,
                 data: method === 'GET' ? undefined : requestBody,
                 timeout: 6000,
-                maxRedirects: 0,
                 maxContentLength: 256 * 1024,
-                maxBodyLength: 256 * 1024
+                maxBodyLength: 256 * 1024,
+                allowHttp: process.env.NODE_ENV !== 'production'
               });
               lastErr = null;
               break;
@@ -1684,13 +1699,24 @@ async function advanceWorkflowRun(
             if (parsed && typeof parsed === 'object') rowData = { ...rowData, ...parsed };
           } catch {}
           const webhookUrl = String((tenant as any).ecosystemConnectors?.googleSheets?.webhookUrl || '').trim();
-          if (webhookUrl && isSafeExternalWebhookUrl(webhookUrl)) {
-            await axios.post(webhookUrl, { operation, sheetName, row: rowData }, { timeout: 6000 }).catch(() => {});
+          let sheetDelivered = false;
+          if (webhookUrl) {
+            try {
+              await safeAxiosRequest(webhookUrl, {
+                method: 'POST',
+                data: { operation, sheetName, row: rowData },
+                timeout: 6000,
+                allowHttp: process.env.NODE_ENV !== 'production',
+              });
+              sheetDelivered = true;
+            } catch {
+              sheetDelivered = false;
+            }
           }
           const outKey = String(currentNode.config?.outputVar || 'sheetResult').trim() || 'sheetResult';
           run.variables = {
             ...(run.variables || {}),
-            vars: { ...(run.variables?.vars || {}), [outKey]: { ok: true, operation, sheetName, row: rowData } },
+            vars: { ...(run.variables?.vars || {}), [outKey]: { ok: sheetDelivered, operation, sheetName, row: rowData } },
           };
           run.markModified('variables');
           stepDetail = `Google Sheets (${operation}) on ${sheetName}`;
@@ -1727,6 +1753,7 @@ async function advanceWorkflowRun(
           const attrKey = String(currentNode.config?.customFieldKey || currentNode.config?.field || '').trim();
           if (attrKey && customer.customFields) {
             customer.customFields.delete(attrKey);
+            customer.markModified('customFields');
             await customer.save();
           }
           stepDetail = attrKey ? `Removed attribute "${attrKey}"` : 'No attribute key specified';
@@ -1742,7 +1769,10 @@ async function advanceWorkflowRun(
           const safeAmount = Number.isFinite(numericAmount) && numericAmount > 0 ? numericAmount : 500;
           const desc = interpolateText(String(currentNode.config?.description || 'Service Advance'), customer, run.variables);
           const notifyViaWhatsApp = currentNode.config?.notifyViaWhatsApp !== false;
-          let paymentLink = `https://tharo.in/pay/sim_${Date.now()}`;
+          let paymentLink =
+            process.env.NODE_ENV === 'production'
+              ? ''
+              : `https://tharo.in/pay/sim_${Date.now()}`;
 
           try {
             if (provider === 'razorpay') {
@@ -1786,7 +1816,12 @@ async function advanceWorkflowRun(
               });
               paymentLink = (res as any).linkUrl || (res as any).link_url || paymentLink;
             }
-          } catch {
+          } catch (payErr: any) {
+            if (process.env.NODE_ENV === 'production' || !paymentLink) {
+              throw new Error(
+                `Payment link generation failed (${provider}): ${payErr?.message || 'Gateway unavailable'}`
+              );
+            }
             if (notifyViaWhatsApp) {
               await sendWhatsAppSmartMessage({
                 tenantId: tenant._id.toString(),
@@ -1884,7 +1919,9 @@ async function advanceWorkflowRun(
             customer.lastChannelPhoneNumberId = channelId;
           }
           if (branchId) {
+            if (!customer.customFields) customer.customFields = new Map();
             customer.customFields.set('branchId', branchId);
+            customer.markModified('customFields');
             await customer.save();
           }
           preferredHandle = String(currentNode.config?.routeHandle || branchId || '').trim() || undefined;
@@ -1925,7 +1962,6 @@ async function advanceWorkflowRun(
         status: 'executed',
         detail: stepDetail,
         durationMs: Date.now() - stepStartedMs,
-        variablesSnapshot: { ...run.variables },
         timestamp: new Date()
       });
 
@@ -1943,14 +1979,15 @@ async function advanceWorkflowRun(
       currentNode = nextEdge ? workflow.nodes.find((n) => n.id === nextEdge.target) : undefined;
     }
 
-    if (currentNode && stepsExecuted >= MAX_EXECUTION_STEPS) {
+    if (currentNode && ((run.totalStepsCount || 0) >= MAX_LIFETIME_STEPS || stepsExecuted >= MAX_EXECUTION_STEPS)) {
       throw new Error(
-        `Infinite loop guard halted execution after ${MAX_EXECUTION_STEPS} steps at "${currentNode.label}".`
+        `Infinite loop guard halted execution after ${run.totalStepsCount || stepsExecuted} steps at "${currentNode.label}".`
       );
     }
 
     run.status = 'completed';
     run.currentNodeId = undefined;
+    run.activeLockKey = undefined;
     run.completedAt = new Date();
     await run.save();
 
@@ -1967,11 +2004,11 @@ async function advanceWorkflowRun(
       detail: err.message,
       errorDetail: err.stack ? String(err.stack).split('\n').slice(0, 2).join(' | ') : err.message,
       durationMs: Date.now() - stepStartedMs,
-      variablesSnapshot: { ...run.variables },
       timestamp: new Date()
     });
     run.status = 'failed';
     run.currentNodeId = currentNode?.id || run.currentNodeId;
+    run.activeLockKey = undefined;
     run.errorMessage = err.message;
     run.completedAt = new Date();
     await run.save();
@@ -2034,20 +2071,27 @@ export async function triggerWorkflowsForEvent(
 
   let resolvedCustomer: ICustomer | null = customer || null;
   if (!resolvedCustomer) {
-    resolvedCustomer = await Customer.findOne({
-      tenantId: new mongoose.Types.ObjectId(tenantId),
-      isDeleted: { $ne: true }
-    });
-  }
-  if (!resolvedCustomer) {
-    // Fallback ephemeral customer context for system-level dental events (e.g. low_stock)
-    resolvedCustomer = new Customer({
-      _id: new mongoose.Types.ObjectId(),
-      tenantId: tenant._id,
-      name: context.patientName || 'Clinic Admin',
-      phone: context.phone || '+910000000000',
-      optOut: false
-    });
+    // System-level internal events (e.g. low_stock) must NEVER hijack a random customer record.
+    // Route exclusively to configured staff/admin escalation contact or an ephemeral admin context.
+    const adminPhone = String(
+      context.phone || (tenant.settings as any)?.slaEscalationPhone || ''
+    ).trim();
+    if (adminPhone) {
+      resolvedCustomer = await Customer.findOne({
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        phone: normalizeE164Phone(adminPhone),
+        isDeleted: { $ne: true },
+      });
+    }
+    if (!resolvedCustomer) {
+      resolvedCustomer = new Customer({
+        _id: new mongoose.Types.ObjectId(),
+        tenantId: tenant._id,
+        name: context.patientName || `${tenant.name || 'Workspace'} Admin`,
+        phone: adminPhone || '+910000000000',
+        optOut: false,
+      });
+    }
   }
   if (resolvedCustomer.optOut) return 0;
 
@@ -2087,39 +2131,43 @@ export async function triggerWorkflowsForEvent(
     }
     if (matchingTriggers.length === 0) continue;
 
-    // Respect optional re-entry guard when customer already has an active run for this workflow
+    // Respect optional re-entry guard atomically via activeLockKey + partial unique index
     const preventReentry = matchingTriggers.some((t) => Boolean(t.config?.preventReentryWhileActive));
-    if (preventReentry) {
-      const existingActive = await WorkflowRun.findOne({
-        workflowId: wf._id,
-        customerId: resolvedCustomer._id,
-        status: { $in: ['running', 'waiting_reply', 'scheduled_delay'] }
-      }).lean();
-      if (existingActive) continue;
-    }
+    const activeLockKey = preventReentry
+      ? `${wf._id.toString()}:${resolvedCustomer._id.toString()}`
+      : undefined;
 
     for (const startTrigger of matchingTriggers) {
-      const run = await WorkflowRun.create({
-        tenantId: tenant._id,
-        workflowId: wf._id,
-        workflowName: wf.name,
-        customerId: resolvedCustomer._id,
-        customerName: resolvedCustomer.name,
-        customerPhone: resolvedCustomer.phone,
-        triggerEvent: eventType,
-        status: 'running',
-        currentNodeId: startTrigger.id,
-        variables: {
-          ...context,
-          incomingText: context.incomingText || '',
-          interactiveId: context.interactiveId || '',
-          campaignName: context.campaignName || '',
-          addedTags: context.addedTags || [],
-          paymentReceived: eventType === 'payment_received',
-          paymentStatus: eventType === 'payment_received' ? 'paid' : 'unpaid'
-        },
-        steps: []
-      });
+      let run: IWorkflowRun;
+      try {
+        run = await WorkflowRun.create({
+          tenantId: tenant._id,
+          workflowId: wf._id,
+          workflowName: wf.name,
+          customerId: resolvedCustomer._id,
+          customerName: resolvedCustomer.name,
+          customerPhone: resolvedCustomer.phone,
+          triggerEvent: eventType,
+          status: 'running',
+          currentNodeId: startTrigger.id,
+          ...(activeLockKey ? { activeLockKey } : {}),
+          variables: {
+            ...context,
+            incomingText: context.incomingText || '',
+            interactiveId: context.interactiveId || '',
+            campaignName: context.campaignName || '',
+            addedTags: context.addedTags || [],
+            paymentReceived: eventType === 'payment_received',
+            paymentStatus: eventType === 'payment_received' ? 'paid' : 'unpaid'
+          },
+          steps: []
+        });
+      } catch (createErr: any) {
+        if (createErr?.code === 11000 && preventReentry) {
+          continue;
+        }
+        throw createErr;
+      }
 
       await advanceWorkflowRun(wf, run, startTrigger.id, tenant, resolvedCustomer);
       triggered += 1;
@@ -2150,10 +2198,20 @@ export async function resumeWaitingWorkflows(
 
   let handledAny = false;
 
-  for (const run of waitingRuns) {
+  for (const rawRun of waitingRuns) {
+    // Atomic claim prevents concurrent inbound webhooks from double-resuming the same waiting run
+    const run = await WorkflowRun.findOneAndUpdate(
+      { _id: rawRun._id, status: 'waiting_reply' },
+      { $set: { status: 'running' } },
+      { new: true }
+    );
+    if (!run) continue;
+
     const wf = await Workflow.findById(run.workflowId);
     if (!wf || !wf.enabled || !run.currentNodeId) {
       run.status = 'cancelled';
+      run.activeLockKey = undefined;
+      run.completedAt = new Date();
       await run.save();
       continue;
     }
@@ -2178,11 +2236,11 @@ export async function resumeWaitingWorkflows(
       nextVars[saveKey] = incomingText.trim();
       if (!customer.customFields) customer.customFields = new Map();
       customer.customFields.set(saveKey, incomingText.trim());
+      customer.markModified('customFields');
       await customer.save();
     }
 
     run.variables = nextVars;
-    run.status = 'running';
 
     let branchHandle = 'replied';
     if (pausedNode.type === 'send_interactive') {
@@ -2202,6 +2260,7 @@ export async function resumeWaitingWorkflows(
     const nextEdge = findNextEdge(wf.edges, pausedNode, branchHandle);
     if (!nextEdge) {
       run.status = 'completed';
+      run.activeLockKey = undefined;
       run.completedAt = new Date();
       await run.save();
       handledAny = true;
@@ -2219,8 +2278,13 @@ export async function resumeDelayedWorkflowStep(
   workflowRunId: string,
   nextNodeId: string
 ): Promise<void> {
-  const run = await WorkflowRun.findById(workflowRunId);
-  if (!run || !['scheduled_delay', 'waiting_reply'].includes(run.status)) return;
+  // Atomic transition prevents race between cron poller and BullMQ worker
+  const run = await WorkflowRun.findOneAndUpdate(
+    { _id: workflowRunId, status: { $in: ['scheduled_delay', 'waiting_reply'] } },
+    { $set: { status: 'running' } },
+    { new: true }
+  );
+  if (!run) return;
 
   const [wf, tenant, customer] = await Promise.all([
     Workflow.findById(run.workflowId),
@@ -2230,6 +2294,7 @@ export async function resumeDelayedWorkflowStep(
 
   if (!wf || !tenant || !customer) {
     run.status = 'failed';
+    run.activeLockKey = undefined;
     run.errorMessage = 'Workflow, tenant, or customer no longer exists.';
     run.completedAt = new Date();
     await run.save();
@@ -2238,13 +2303,13 @@ export async function resumeDelayedWorkflowStep(
 
   if (!wf.enabled) {
     run.status = 'cancelled';
+    run.activeLockKey = undefined;
     run.errorMessage = 'Workflow was paused or disabled before delayed step executed.';
     run.completedAt = new Date();
     await run.save();
     return;
   }
 
-  run.status = 'running';
   await advanceWorkflowRun(wf, run, nextNodeId, tenant, customer);
 }
 
@@ -2264,42 +2329,48 @@ export async function enrollContactsInWorkflow(
 
   const startNode = wf.nodes.find((n) => n.category === 'trigger') || wf.nodes[0];
   const validIds = customerIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
-  const customers = await Customer.find({
-    _id: { $in: validIds.map((id) => new mongoose.Types.ObjectId(id)) },
-    tenantId: new mongoose.Types.ObjectId(tenantId),
-    isDeleted: { $ne: true }
-  });
 
   let enrolledCount = 0;
   let skippedCount = 0;
   const triggerEvent = options?.triggerEvent || 'manual';
+  const tenantObjId = new mongoose.Types.ObjectId(tenantId);
 
-  for (const customer of customers) {
-    if (customer.optOut) {
-      skippedCount += 1;
-      continue;
-    }
-
-    const run = await WorkflowRun.create({
-      tenantId: tenant._id,
-      workflowId: wf._id,
-      workflowName: wf.name,
-      customerId: customer._id,
-      customerName: customer.name,
-      customerPhone: customer.phone,
-      triggerEvent,
-      status: 'running',
-      currentNodeId: startNode.id,
-      variables: {
-        incomingText: triggerEvent === 'repeat_weekly' ? 'Weekly scheduled run' : 'Manual enrollment',
-        paymentStatus: 'unpaid',
-        ...(options?.variables || {}),
-      },
-      steps: []
+  // Process enrollment in bounded chunks of 500 to avoid memory spikes
+  for (let i = 0; i < validIds.length; i += 500) {
+    const chunkIds = validIds.slice(i, i + 500).map((id) => new mongoose.Types.ObjectId(id));
+    const customers = await Customer.find({
+      _id: { $in: chunkIds },
+      tenantId: tenantObjId,
+      isDeleted: { $ne: true }
     });
 
-    await advanceWorkflowRun(wf, run, startNode.id, tenant, customer);
-    enrolledCount += 1;
+    for (const customer of customers) {
+      if (customer.optOut) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const run = await WorkflowRun.create({
+        tenantId: tenant._id,
+        workflowId: wf._id,
+        workflowName: wf.name,
+        customerId: customer._id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        triggerEvent,
+        status: 'running',
+        currentNodeId: startNode.id,
+        variables: {
+          incomingText: triggerEvent === 'repeat_weekly' ? 'Weekly scheduled run' : 'Manual enrollment',
+          paymentStatus: 'unpaid',
+          ...(options?.variables || {}),
+        },
+        steps: []
+      });
+
+      await advanceWorkflowRun(wf, run, startNode.id, tenant, customer);
+      enrolledCount += 1;
+    }
   }
 
   return { enrolledCount, skippedCount };
@@ -2431,27 +2502,35 @@ export async function sweepInactiveCustomerWorkflows(): Promise<number> {
     const tenant = await Tenant.findById(wf.tenantId);
     if (!tenant) continue;
 
+    const recentRuns = await WorkflowRun.find({
+      workflowId: wf._id,
+      startedAt: { $gte: cooldownSince },
+    })
+      .select('customerId')
+      .lean();
+    const recentCustomerIds = recentRuns.map((r: any) => r.customerId).filter(Boolean);
+
     const candidateQuery: any = {
       tenantId: wf.tenantId,
       optOut: { $ne: true },
       isDeleted: { $ne: true },
-      lastInteraction: { $lt: cutoffDate }
+      lastInteraction: { $lt: cutoffDate },
+      ...(recentCustomerIds.length > 0 ? { _id: { $nin: recentCustomerIds } } : {}),
     };
+    if (requiredTag && excludeTag) {
+      candidateQuery.$and = [
+        { tags: { $regex: `^${requiredTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } },
+        { tags: { $not: { $regex: `^${excludeTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } } },
+      ];
+    } else if (requiredTag) {
+      candidateQuery.tags = { $regex: `^${requiredTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+    } else if (excludeTag) {
+      candidateQuery.tags = { $not: { $regex: `^${excludeTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } };
+    }
 
     const candidates = await Customer.find(candidateQuery).limit(15);
 
     for (const customer of candidates) {
-      const tagSet = (customer.tags || []).map(normalizeTag);
-      if (requiredTag && !tagSet.includes(requiredTag)) continue;
-      if (excludeTag && tagSet.includes(excludeTag)) continue;
-
-      const recentRun = await WorkflowRun.findOne({
-        workflowId: wf._id,
-        customerId: customer._id,
-        startedAt: { $gte: cooldownSince }
-      }).lean();
-      if (recentRun) continue;
-
       const run = await WorkflowRun.create({
         tenantId: tenant._id,
         workflowId: wf._id,

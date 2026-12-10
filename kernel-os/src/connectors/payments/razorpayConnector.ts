@@ -1,5 +1,6 @@
 import axios from 'axios';
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import Tenant from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
 import Message from '../../core/messaging/Message';
@@ -79,8 +80,8 @@ export async function createRazorpayPaymentLink(params: IRazorpayLinkRequest): P
   let resolvedName = customerName;
   let resolvedEmail = customerEmail;
 
-  if (customerId) {
-    const customer = await Customer.findById(customerId);
+  if (customerId && mongoose.Types.ObjectId.isValid(String(customerId))) {
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (customer) {
       if (!resolvedPhone) resolvedPhone = customer.phone;
       if (!resolvedName) resolvedName = customer.name;
@@ -276,7 +277,10 @@ export function verifyRazorpaySignature(rawBody: string | Buffer, signature: str
  * 3. PROCESS INBOUND RAZORPAY WEBHOOK EVENT
  * Supports 'payment_link.paid' and 'payment.captured'
  */
-export async function processRazorpayWebhook(eventData: any) {
+export async function processRazorpayWebhook(
+  eventData: any,
+  opts?: { verifiedTenantId?: string }
+) {
   const event = eventData.event;
   console.log(`[Razorpay Webhook] Received event: ${event}`);
 
@@ -289,7 +293,11 @@ export async function processRazorpayWebhook(eventData: any) {
   const paymentEntity = payload?.payment?.entity;
 
   const notes = paymentLinkEntity?.notes || paymentEntity?.notes || {};
-  let tenantId: string | undefined = notes.tenantId;
+  if (opts?.verifiedTenantId && notes.tenantId && String(opts.verifiedTenantId) !== String(notes.tenantId)) {
+    console.warn('[Razorpay Webhook] Verified tenant mismatch with payload notes.tenantId.');
+    return { ignored: true, reason: 'Tenant context mismatch' };
+  }
+  let tenantId: string | undefined = opts?.verifiedTenantId || notes.tenantId;
   const customerId = notes.customerId;
 
   const amountInRupees = (paymentLinkEntity?.amount_paid || paymentEntity?.amount || 0) / 100;
@@ -431,10 +439,10 @@ export async function processRazorpayWebhook(eventData: any) {
   }
 
   let customer = null;
-  if (customerId) {
-    customer = await Customer.findById(customerId);
-  } else if (settledDentalInvoice?.customerId) {
-    customer = await Customer.findById(settledDentalInvoice.customerId);
+  if (customerId && mongoose.Types.ObjectId.isValid(String(customerId))) {
+    customer = await Customer.findOne({ _id: customerId, tenantId });
+  } else if (settledDentalInvoice?.customerId && mongoose.Types.ObjectId.isValid(String(settledDentalInvoice.customerId))) {
+    customer = await Customer.findOne({ _id: settledDentalInvoice.customerId, tenantId });
   } else if (settledDentalInvoice?.patientPhone) {
     customer = await Customer.findOne({ tenantId, phone: settledDentalInvoice.patientPhone });
   } else if (paymentEntity?.contact) {

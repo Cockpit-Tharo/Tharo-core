@@ -94,6 +94,14 @@ export interface ITenant extends Document {
     hasVoiceTranscription: boolean;
   };
 
+  // Lightweight R2 storage & operation metering counters (COGS telemetry)
+  storageUsage?: {
+    r2StorageBytes: number;
+    r2ClassAOps: number;
+    r2ClassBOps: number;
+    lastUpdatedAt?: Date;
+  };
+
   // Multi-Number Architecture Hub
   channels: IWhatsAppChannel[];
 
@@ -398,6 +406,7 @@ export interface ITenant extends Document {
     };
   };
 
+  dbClusterUriKey?: string;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -470,6 +479,12 @@ const TenantSchema = new Schema<ITenant>({
     hasMultiBranchRouting: { type: Boolean, default: false },
     hasCustomDomainAdapter: { type: Boolean, default: true },
     hasVoiceTranscription: { type: Boolean, default: true }
+  },
+  storageUsage: {
+    r2StorageBytes: { type: Number, default: 0 },
+    r2ClassAOps: { type: Number, default: 0 },
+    r2ClassBOps: { type: Number, default: 0 },
+    lastUpdatedAt: { type: Date }
   },
   channels: [WhatsAppChannelSchema],
   wallet: {
@@ -818,6 +833,7 @@ const TenantSchema = new Schema<ITenant>({
       twilioPhoneNumber: { type: String, trim: true }
     }
   },
+  dbClusterUriKey: { type: String, trim: true },
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
@@ -828,15 +844,85 @@ export default Tenant;
 import { cacheGet, cacheSet, cacheDel } from '../resilience/redisClient';
 
 /**
+ * Strips all sensitive credentials & secrets from a Tenant plain object before
+ * storing it in Redis so cache compromise never leaks API keys or webhook secrets.
+ */
+export function sanitizeTenantForCache(rawTenant: any): any {
+  if (!rawTenant || typeof rawTenant !== 'object') return rawTenant;
+  const clone: any = JSON.parse(JSON.stringify(rawTenant));
+
+  if (Array.isArray(clone.channels)) {
+    clone.channels = clone.channels.map((ch: any) => ({
+      ...ch,
+      accessToken: '',
+    }));
+  }
+
+  if (clone.aiConfig && typeof clone.aiConfig === 'object') {
+    clone.aiConfig.customApiKey = '';
+  }
+
+  if (clone.paymentGateways && typeof clone.paymentGateways === 'object') {
+    if (clone.paymentGateways.cashfree) {
+      clone.paymentGateways.cashfree.secretKey = '';
+      clone.paymentGateways.cashfree.webhookSecret = '';
+    }
+    if (clone.paymentGateways.razorpay) {
+      clone.paymentGateways.razorpay.keySecret = '';
+      clone.paymentGateways.razorpay.webhookSecret = '';
+    }
+    if (clone.paymentGateways.stripe) {
+      clone.paymentGateways.stripe.secretKey = '';
+      clone.paymentGateways.stripe.webhookSecret = '';
+    }
+  }
+
+  if (clone.integrations && typeof clone.integrations === 'object') {
+    if (clone.integrations.telephony) {
+      clone.integrations.telephony.twilioAuthToken = '';
+      clone.integrations.telephony.plivoAuthToken = '';
+    }
+    if (clone.integrations.metaAds) {
+      clone.integrations.metaAds.accessToken = '';
+    }
+  }
+
+  if (Array.isArray(clone.webhookEndpoints)) {
+    clone.webhookEndpoints = clone.webhookEndpoints.map((ep: any) => ({
+      ...ep,
+      secret: '',
+    }));
+  }
+
+  if (clone.ecosystemConnectors && typeof clone.ecosystemConnectors === 'object') {
+    for (const connectorVal of Object.values(clone.ecosystemConnectors)) {
+      if (connectorVal && typeof connectorVal === 'object') {
+        for (const k of Object.keys(connectorVal as Record<string, any>)) {
+          if (/secret|token|key|password/i.test(k)) {
+            (connectorVal as Record<string, any>)[k] = '';
+          }
+        }
+      }
+    }
+  }
+
+  return clone;
+}
+
+/**
  * Resolves a Tenant by Meta Phone Number ID with sub-millisecond Redis caching.
  * Falls back transparently to MongoDB if Redis is offline or on cache miss.
+ * Never stores secrets in Redis cache.
  */
 export async function getTenantByPhoneNumberIdCached(phoneNumberId: string): Promise<ITenant | null> {
   const cacheKey = `cache:tenant:phone:${phoneNumberId}`;
-  
+
   // 1. Check Redis cache (<1ms)
   try {
     const cached = await cacheGet<any>(cacheKey);
+    if (cached && cached.__notFound === true) {
+      return null;
+    }
     if (cached) {
       return Tenant.hydrate(cached);
     }
@@ -844,25 +930,41 @@ export async function getTenantByPhoneNumberIdCached(phoneNumberId: string): Pro
     // Continue to MongoDB on Redis failure
   }
 
-  // 2. Query MongoDB on cache miss
-  const tenant = await Tenant.findOne({ 'channels.phoneNumberId': phoneNumberId });
+  // 2. Query MongoDB on cache miss (active tenants only)
+  const tenant = await Tenant.findOne({ 'channels.phoneNumberId': phoneNumberId, active: { $ne: false } });
   if (tenant) {
-    // Cache for 5 minutes (300 seconds)
-    await cacheSet(cacheKey, tenant.toObject(), 300);
+    // Cache strictly sanitized non-secret projection for 5 minutes (300 seconds)
+    await cacheSet(cacheKey, sanitizeTenantForCache(tenant.toObject()), 300);
+  } else {
+    // Negative-cache misses for 60s to shield MongoDB from unknown-phone webhook floods
+    await cacheSet(cacheKey, { __notFound: true }, 60);
   }
   return tenant;
 }
 
 /**
- * Invalidates the Redis cache for all phone numbers associated with a tenant.
+ * Invalidates the Redis cache for all phone numbers associated with a tenant,
+ * plus any explicitly provided extra/removed phoneNumberIds.
  */
-export async function invalidateTenantCache(tenant: ITenant): Promise<void> {
+export async function invalidateTenantCache(
+  tenant: ITenant,
+  opts?: { extraPhoneNumberIds?: string[] }
+): Promise<void> {
+  const phoneIds = new Set<string>();
   if (tenant.channels && Array.isArray(tenant.channels)) {
     for (const ch of tenant.channels) {
       if (ch.phoneNumberId) {
-        await cacheDel(`cache:tenant:phone:${ch.phoneNumberId}`);
+        phoneIds.add(ch.phoneNumberId);
       }
     }
+  }
+  if (opts?.extraPhoneNumberIds) {
+    for (const id of opts.extraPhoneNumberIds) {
+      if (id) phoneIds.add(id);
+    }
+  }
+  for (const id of phoneIds) {
+    await cacheDel(`cache:tenant:phone:${id}`);
   }
 }
 

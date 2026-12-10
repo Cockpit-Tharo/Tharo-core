@@ -347,8 +347,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
   useEffect(() => {
     if (!activeWeddingId || needsOtpLogin || typeof window === 'undefined') return;
+    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const es = new EventSource(
-      `/api/wedding/planner/weddings/${encodeURIComponent(activeWeddingId)}/events/stream`,
+      `${sseBase}/api/wedding/planner/weddings/${encodeURIComponent(activeWeddingId)}/events/stream`,
       { withCredentials: true }
     );
     const refresh = () => {

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import multer from 'multer';
 import { Types } from 'mongoose';
 import { requireWeddingPlanner } from '../middleware/weddingAuth';
@@ -995,6 +996,12 @@ router.post('/weddings/:weddingId/invite-media/publish', async (req: Request, re
   try {
     const wedding = await loadPlannerScopedWedding(req);
     if (req.body.storageKey || req.body.url) {
+      if (req.body.storageKey) {
+        assertValidWeddingStorageKey(req.body.storageKey, {
+          agencyId: String(wedding.agencyId),
+          weddingId: String(wedding._id),
+        });
+      }
       wedding.customInviteMedia = {
         url: req.body.url,
         storageKey: req.body.storageKey,

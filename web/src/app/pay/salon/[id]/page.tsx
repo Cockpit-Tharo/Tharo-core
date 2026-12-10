@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
@@ -32,7 +32,9 @@ interface PublicSalonInvoicePayload {
 function PublicSalonPayContent() {
   useMobileKeyboardViewport();
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const invoiceId = params?.id ? String(params.id) : '';
+  const tokenParam = searchParams.get('token') || '';
 
   const [fetchedKey, setFetchedKey] = useState<string | null>(null);
   const [payload, setPayload] = useState<PublicSalonInvoicePayload | null>(null);
@@ -44,12 +46,14 @@ function PublicSalonPayContent() {
     Array<{ name: string; totalSessions: number; expiryDate?: string }>
   >([]);
 
-  const loading = Boolean(invoiceId) && fetchedKey !== invoiceId;
+  const requestKey = `${invoiceId}:${tokenParam}`;
+  const loading = Boolean(invoiceId) && fetchedKey !== requestKey;
 
   useEffect(() => {
     if (!invoiceId) return;
     let active = true;
-    fetch(`/api/salon/public/invoices/${encodeURIComponent(invoiceId)}`)
+    const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+    fetch(`/api/salon/public/invoices/${encodeURIComponent(invoiceId)}${qs}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!active) return;
@@ -60,17 +64,17 @@ function PublicSalonPayContent() {
           setPayload(data as PublicSalonInvoicePayload);
           setLoadError(null);
         }
-        setFetchedKey(invoiceId);
+        setFetchedKey(requestKey);
       })
       .catch(() => {
         if (!active) return;
         setLoadError('Unable to reach the payment server. Please retry.');
-        setFetchedKey(invoiceId);
+        setFetchedKey(requestKey);
       });
     return () => {
       active = false;
     };
-  }, [invoiceId]);
+  }, [invoiceId, tokenParam, requestKey]);
 
   const upiUri = useMemo(() => {
     if (!payload?.salon?.upiVpa || !payload?.invoice?.totalAmount) return '';
@@ -88,12 +92,13 @@ function PublicSalonPayContent() {
     setCapturing(true);
     setCaptureError(null);
     try {
+      const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
       const res = await fetch(
-        `/api/salon/public/invoices/${encodeURIComponent(payload.invoice._id)}/capture`,
+        `/api/salon/public/invoices/${encodeURIComponent(payload.invoice._id)}/capture${qs}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: selectedMode }),
+          body: JSON.stringify({ mode: selectedMode, ...(tokenParam ? { token: tokenParam } : {}) }),
         }
       );
       const data = await res.json().catch(() => ({}));
@@ -320,26 +325,32 @@ function PublicSalonPayContent() {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    disabled={capturing}
-                    onClick={handleConfirmOnlinePayment}
-                    className="tahoe-touch-target relative min-h-[44px] w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {capturing ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Confirming Payment</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>
-                          Confirm &amp; Pay {formatInrCurrency(payload.invoice.totalAmount)}
-                        </span>
-                      </>
-                    )}
-                  </button>
+                  {process.env.NODE_ENV !== 'production' ? (
+                    <button
+                      type="button"
+                      disabled={capturing}
+                      onClick={handleConfirmOnlinePayment}
+                      className="tahoe-touch-target relative min-h-[44px] w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {capturing ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Confirming Payment</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>
+                            Confirm &amp; Pay {formatInrCurrency(payload.invoice.totalAmount)}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 text-center">
+                      Complete payment using the UPI QR code above or verified checkout link. Your receipt updates automatically upon confirmation.
+                    </div>
+                  )}
                 </div>
               )}
             </div>

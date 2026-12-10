@@ -4,6 +4,9 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import twilio from 'twilio';
 import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
+import { enforceTenantScope, rejectViewerMutations } from '../../core/auth/enforceTenantScope';
+
+const telephonyAuth = [requireAuth, enforceTenantScope, rejectViewerMutations];
 import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -63,12 +66,15 @@ const audioUpload = multer({
  * via ALLOW_UNSIGNED_TELEPHONY_WEBHOOKS=true or when no Twilio token is configured).
  */
 async function verifyTwilioSignature(req: Request, res: Response, next: NextFunction) {
-  if (process.env.ALLOW_UNSIGNED_TELEPHONY_WEBHOOKS === 'true') {
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.ALLOW_UNSIGNED_TELEPHONY_WEBHOOKS === 'true'
+  ) {
     return next();
   }
 
   const tenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId : '';
-  let authToken = process.env.TWILIO_AUTH_TOKEN || '';
+  let authToken = (process.env.TWILIO_AUTH_TOKEN || '').trim();
   if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
     const tenant = await Tenant.findById(tenantId).select('integrations.telephony.twilioAuthToken').lean();
     if (tenant?.integrations?.telephony?.twilioAuthToken) {
@@ -77,7 +83,7 @@ async function verifyTwilioSignature(req: Request, res: Response, next: NextFunc
   }
 
   if (!authToken) {
-    return next();
+    return res.status(401).send('Twilio auth token not configured.');
   }
 
   const signature = req.header('x-twilio-signature') || '';
@@ -85,7 +91,13 @@ async function verifyTwilioSignature(req: Request, res: Response, next: NextFunc
     return res.status(403).send('Missing Twilio signature.');
   }
 
-  const baseUrl = process.env.PUBLIC_BACKEND_URL || `${req.protocol}://${req.get('host')}`;
+  const baseUrl = (
+    process.env.PUBLIC_BACKEND_URL ||
+    (process.env.NODE_ENV === 'production' ? '' : `${req.protocol}://${req.get('host')}`)
+  ).replace(/\/$/, '');
+  if (!baseUrl) {
+    return res.status(503).send('PUBLIC_BACKEND_URL not configured.');
+  }
   const fullUrl = `${baseUrl}${req.originalUrl}`;
   const isValid = twilio.validateRequest(authToken, signature, fullUrl, req.body || {});
   if (!isValid) {
@@ -107,7 +119,7 @@ router.get('/rates', (_req: Request, res: Response) => {
  * POST /api/telephony/token
  * Generates temporary WebRTC capability token for in-browser calling.
  */
-router.post('/token', requireAuth, async (req: Request, res: Response) => {
+router.post('/token', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId;
     if (!tenantId) {
@@ -126,7 +138,7 @@ router.post('/token', requireAuth, async (req: Request, res: Response) => {
  * GET /api/telephony/calls
  * Lists Twilio & Manual calls filtered by leadId, customerId, phone, mode, or sentiment.
  */
-router.get('/calls', requireAuth, async (req: Request, res: Response) => {
+router.get('/calls', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || (req.query.tenantId as string);
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -317,15 +329,15 @@ const handleOutboundCall = async (req: Request, res: Response) => {
   }
 };
 
-router.post('/call', requireAuth, handleOutboundCall);
-router.post('/plivo/call', requireAuth, handleOutboundCall);
-router.post('/twilio/call', requireAuth, handleOutboundCall);
+router.post('/call', ...telephonyAuth, handleOutboundCall);
+router.post('/plivo/call', ...telephonyAuth, handleOutboundCall);
+router.post('/twilio/call', ...telephonyAuth, handleOutboundCall);
 
 /**
  * POST /api/telephony/manual-call/stt-token
  * Short-lived Soniox Live WebSocket key capped at 60s for manual call notes mic dictation (Wallet 1).
  */
-router.post('/manual-call/stt-token', requireAuth, async (req: Request, res: Response) => {
+router.post('/manual-call/stt-token', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant ID required.' });
@@ -343,7 +355,18 @@ router.post('/manual-call/stt-token', requireAuth, async (req: Request, res: Res
       });
     }
 
-    const tokenInfo = await issueSonioxTemporaryKey(PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS);
+    if ((tenant as any).entitlements?.hasVoiceTranscription === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'ENTITLEMENT_REQUIRED',
+        message: 'Voice transcription is not enabled on your current plan.'
+      });
+    }
+
+    const tokenInfo = await issueSonioxTemporaryKey(
+      PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS,
+      tenant._id.toString()
+    );
     return res.json({ success: true, ...tokenInfo });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -354,7 +377,7 @@ router.post('/manual-call/stt-token', requireAuth, async (req: Request, res: Res
  * POST /api/telephony/manual-call/transcribe-mic
  * Multipart audio dictation (capped <= 60s) -> Soniox primary (+ Groq backup) + optional Gemini summary -> 2 Cr Wallet 1.
  */
-router.post('/manual-call/transcribe-mic', requireAuth, audioUpload.single('audio'), async (req: Request, res: Response) => {
+router.post('/manual-call/transcribe-mic', ...telephonyAuth, audioUpload.single('audio'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body?.tenantId;
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -392,9 +415,18 @@ router.post('/manual-call/transcribe-mic', requireAuth, audioUpload.single('audi
       });
     }
 
+    if ((tenant as any).entitlements?.hasVoiceTranscription === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'ENTITLEMENT_REQUIRED',
+        message: 'Voice transcription is not enabled on your current plan.'
+      });
+    }
+
     const stt = await transcribeAudioResilient(req.file.buffer, req.file.originalname, {
       diarize: false,
-      maxDurationSeconds: PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS + 5
+      maxDurationSeconds: PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS + 5,
+      tenantId: tenant._id.toString(),
     });
 
     const transcriptText = stt.text || String(req.body?.fallbackText || '').trim();
@@ -406,6 +438,7 @@ router.post('/manual-call/transcribe-mic', requireAuth, audioUpload.single('audi
     const analysis = shouldSummarize
       ? await analyzeCallTranscript(transcriptText, {
           contactName: req.body?.contactName,
+          tenantId: tenant._id.toString(),
           project: req.body?.project
         })
       : undefined;
@@ -446,7 +479,7 @@ router.post('/manual-call/transcribe-mic', requireAuth, audioUpload.single('audi
  * POST /api/telephony/manual-call/assist
  * Structures rough typed call notes via Gemini 3.1 Flash-Lite -> debits 1 Cr (or 2 Cr if mic) from Wallet 1.
  */
-router.post('/manual-call/assist', requireAuth, async (req: Request, res: Response) => {
+router.post('/manual-call/assist', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const notes = String(req.body?.notes || '').trim();
     if (!notes) {
@@ -514,7 +547,7 @@ router.post('/manual-call/assist', requireAuth, async (req: Request, res: Respon
  * POST /api/telephony/manual-call/upload-recording
  * Uploads .m4a / .mp3 / .wav / .ogg phone recording (Wallet 1: 3 Cr/min, No DID Required) -> Soniox Diarized -> Gemini Agent:/Buyer:.
  */
-router.post('/manual-call/upload-recording', requireAuth, audioUpload.single('recording'), async (req: Request, res: Response) => {
+router.post('/manual-call/upload-recording', ...telephonyAuth, audioUpload.single('recording'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body?.tenantId;
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -554,8 +587,19 @@ router.post('/manual-call/upload-recording', requireAuth, audioUpload.single('re
       });
     }
 
+    if ((tenant as any).entitlements?.hasVoiceTranscription === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'ENTITLEMENT_REQUIRED',
+        message: 'Voice transcription is not enabled on your current plan.'
+      });
+    }
+
     // 1. Transcribe via Soniox Async primary (free Speaker 1/2 diarization) + Groq backup
-    const stt = await transcribeAudioResilient(req.file.buffer, req.file.originalname, { diarize: true });
+    const stt = await transcribeAudioResilient(req.file.buffer, req.file.originalname, {
+      diarize: true,
+      tenantId: tenant._id.toString(),
+    });
     const actualDuration = Math.max(estDuration, stt.durationSeconds || estDuration);
     const billedMinutes = Math.max(1, Math.ceil(actualDuration / 60));
     const creditsToCharge = billedMinutes * PIPO_CREDIT_COSTS.UPLOADED_RECORDING_PER_MIN;
@@ -670,7 +714,7 @@ router.post('/manual-call/upload-recording', requireAuth, audioUpload.single('re
  * POST /api/telephony/manual-call
  * Logs a Manual Call (summary entered manually or auto-structured) and reflects it on both Lead and Chats.
  */
-router.post('/manual-call', requireAuth, async (req: Request, res: Response) => {
+router.post('/manual-call', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body?.tenantId;
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -808,7 +852,7 @@ router.post('/manual-call', requireAuth, async (req: Request, res: Response) => 
  * Runs Whisper-style AI summarization & segmentation on a Twilio call (or pasted transcript / local webhook simulation)
  * and syncs transcript + summary to Lead & Chats.
  */
-router.post('/calls/process-transcript', requireAuth, async (req: Request, res: Response) => {
+router.post('/calls/process-transcript', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body?.tenantId;
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -927,7 +971,7 @@ router.post('/calls/process-transcript', requireAuth, async (req: Request, res: 
 /**
  * POST /api/telephony/whatsapp/send-call-invite
  */
-router.post('/whatsapp/send-call-invite', requireAuth, async (req: Request, res: Response) => {
+router.post('/whatsapp/send-call-invite', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body.tenantId;
     if (!tenantId) {
@@ -1000,7 +1044,7 @@ router.post('/whatsapp/send-call-invite', requireAuth, async (req: Request, res:
 /**
  * POST /api/telephony/whatsapp/verify-number
  */
-router.post('/whatsapp/verify-number', requireAuth, async (req: Request, res: Response) => {
+router.post('/whatsapp/verify-number', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body.tenantId;
     const phone = req.body.phone || req.body.toPhone || req.body.to;
@@ -1042,7 +1086,7 @@ router.post('/whatsapp/verify-number', requireAuth, async (req: Request, res: Re
  * Edits a logged call's summary, outcome, sentiment, action items, notes, or follow-up
  * and re-syncs both the RealEstateLead and the linked Chats internal Call Summary Message.
  */
-router.put('/calls/:id', requireAuth, async (req: Request, res: Response) => {
+router.put('/calls/:id', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body?.tenantId;
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -1112,7 +1156,7 @@ router.put('/calls/:id', requireAuth, async (req: Request, res: Response) => {
  * POST /api/telephony/calls/:id/retry-transcription
  * Retries audio download, Whisper transcription, and AI summarization for a Twilio call record.
  */
-router.post('/calls/:id/retry-transcription', requireAuth, async (req: Request, res: Response) => {
+router.post('/calls/:id/retry-transcription', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId || req.body?.tenantId;
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
@@ -1263,13 +1307,16 @@ router.post('/status-callback', verifyTwilioSignature, async (req: Request, res:
  */
 router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
   try {
-    const appSecret = process.env.META_APP_SECRET || '';
+    const appSecret = (process.env.META_APP_SECRET || '').trim();
     const sigHeader = req.header('x-hub-signature-256') || '';
-    if (process.env.NODE_ENV === 'production' || sigHeader) {
+    if (process.env.NODE_ENV === 'production' || appSecret) {
       if (!appSecret || !sigHeader || !sigHeader.startsWith('sha256=')) {
         return res.status(401).json({ error: 'Missing or invalid Meta webhook signature.' });
       }
-      const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
+      const rawBody = (req as any).rawBody;
+      if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+        return res.status(400).json({ error: 'Raw webhook payload missing.' });
+      }
       const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
       const a = Buffer.from(expected);
       const b = Buffer.from(sigHeader);
@@ -1352,7 +1399,7 @@ router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
 /**
  * GET /api/telephony/config
  */
-router.get('/config', requireAuth, async (req: Request, res: Response) => {
+router.get('/config', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) {
@@ -1507,7 +1554,7 @@ router.put(
  * POST /api/telephony/plivo/token
  * Returns Plivo Browser WebRTC session + maxDurationSeconds gated cleanly by Wallet 2 Calling Credits.
  */
-router.post('/plivo/token', requireAuth, async (req: Request, res: Response) => {
+router.post('/plivo/token', ...telephonyAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user?.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant ID required.' });

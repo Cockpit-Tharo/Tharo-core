@@ -124,6 +124,8 @@ const CallRecordSchema = new Schema<ICallRecord>(
 );
 
 CallRecordSchema.index({ tenantId: 1, callSid: 1 }, { sparse: true });
+CallRecordSchema.index({ tenantId: 1, createdAt: -1 });
+CallRecordSchema.index({ tenantId: 1, vertical: 1, createdAt: -1 });
 CallRecordSchema.index({ tenantId: 1, leadId: 1, createdAt: -1 });
 CallRecordSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
 CallRecordSchema.index({ tenantId: 1, phone: 1, createdAt: -1 });

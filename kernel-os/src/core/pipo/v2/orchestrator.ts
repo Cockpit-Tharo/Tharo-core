@@ -1032,8 +1032,8 @@ export async function handlePipoV2Command(
       // STAGE 1: Vertical-Isolated Domain Classification
       const classification =
         vertical === 'salon'
-          ? await classifySalonDomains(plannerTranscript, contextSummary, recentHistory)
-          : await classifyBrokerDomains(plannerTranscript, contextSummary, recentHistory);
+          ? await classifySalonDomains(plannerTranscript, contextSummary, recentHistory, input.tenantId)
+          : await classifyBrokerDomains(plannerTranscript, contextSummary, recentHistory, input.tenantId);
       if (classification.isOffTopic) {
         const defaultOffTopic =
           vertical === 'salon'
@@ -1071,13 +1071,15 @@ export async function handlePipoV2Command(
               transcript: plannerTranscript,
               domains: domains as any,
               contextSummary,
-              history: recentHistory
+              history: recentHistory,
+              tenantId: input.tenantId
             })
           : await planBrokerSteps({
               transcript: plannerTranscript,
               domains: domains as any,
               contextSummary,
-              history: recentHistory
+              history: recentHistory,
+              tenantId: input.tenantId
             });
 
       if (plan.intentType === 'OFF_TOPIC') {

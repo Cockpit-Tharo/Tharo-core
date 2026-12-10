@@ -36,7 +36,7 @@ export class SalonAdapter implements IVerticalAdapter {
   }
 
   async onServiceCompleted(tenantId: string, customerId: string, serviceData: any): Promise<void> {
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (!customer) return;
 
     // 1. Send Google Review Request 1 hour after salon visit

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { canUserAccessWedding, requireWeddingHostOrPlanner } from '../middleware/weddingAuth';
 import getWeddingModelDef, { WeddingVenueSetting } from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
@@ -359,6 +360,12 @@ router.post('/weddings/:weddingId/invite-draft/upload-url', async (req: Request,
 router.post('/weddings/:weddingId/invite-draft', async (req: Request, res: Response) => {
   try {
     const wedding = await loadHostScopedWedding(req);
+    if (req.body.storageKey) {
+      assertValidWeddingStorageKey(req.body.storageKey, {
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+      });
+    }
     wedding.customInviteMedia = {
       url: req.body.url,
       storageKey: req.body.storageKey,

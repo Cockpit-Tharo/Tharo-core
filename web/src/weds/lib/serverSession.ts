@@ -3,7 +3,7 @@ import type { PublicInviteCoverData } from '@/components/weds/themes/types';
 
 const KERNEL_API_URL = (
   process.env.KERNEL_API_URL ||
-  process.env.RENDER_KERNEL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
   'http://localhost:5000'
 ).replace(/\/+$/, '');
 
@@ -40,6 +40,7 @@ export async function fetchPublicInviteServer(slug: string): Promise<PublicInvit
       method: 'GET',
       headers: cookieHeader ? { Cookie: cookieHeader } : {},
       cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;
     return (await res.json()) as PublicInviteCoverData;
@@ -55,6 +56,7 @@ export async function fetchWeddingSessionServer(slug: string): Promise<WeddingSe
       method: 'GET',
       headers: cookieHeader ? { Cookie: cookieHeader } : {},
       cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;
     return (await res.json()) as WeddingServerSession;
@@ -72,6 +74,7 @@ export async function fetchTokenPortalServer(slug: string, accessToken: string):
         method: 'GET',
         headers: cookieHeader ? { Cookie: cookieHeader } : {},
         cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
       }
     );
     if (!res.ok) return null;

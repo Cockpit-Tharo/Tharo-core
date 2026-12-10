@@ -173,7 +173,8 @@ export function deterministicClassifySalonDomains(transcript: string): SalonDoma
 export async function classifySalonDomains(
   transcript: string,
   contextSummary: string,
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>,
+  tenantId?: string
 ): Promise<SalonDomainClassificationResult> {
   const heuristic = deterministicClassifySalonDomains(transcript);
   if (heuristic.isOffTopic) {
@@ -206,7 +207,8 @@ Active Context: ${contextSummary || 'None'}`;
     maxOutputTokens: 220,
     responseSchema: SALON_DOMAIN_ROUTER_SCHEMA,
     history: history?.slice(-4),
-    fallbackFn: () => heuristic
+    fallbackFn: () => heuristic,
+    ...(tenantId ? { usageTracking: { tenantId, mode: 'pipo_copilot' as const } } : {})
   });
 
   if (data.isOffTopic) {
@@ -235,8 +237,9 @@ export async function planSalonSteps(params: {
   domains: PipoSalonDomain[];
   contextSummary: string;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  tenantId?: string;
 }): Promise<SalonStepPlanResult> {
-  const { transcript, domains, contextSummary, history } = params;
+  const { transcript, domains, contextSummary, history, tenantId } = params;
   const toolsHandbook = buildDomainToolsHandbookForVertical('salon', domains);
   const baseHandbook = getBaseIndiaSalonHandbook(contextSummary);
 
@@ -278,6 +281,7 @@ OUTPUT CONTRACT:
     temperature: 0.0,
     maxOutputTokens: 2048,
     responseSchema: SALON_STEP_PLANNER_SCHEMA,
+    ...(tenantId ? { usageTracking: { tenantId, mode: 'pipo_copilot' as const } } : {}),
     history: history?.slice(-6),
     fallbackFn: () => deterministicFallbackSalonPlan(transcript, domains)
   });

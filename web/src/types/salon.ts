@@ -878,6 +878,7 @@ export interface SalonFormTemplate {
   fields: SalonFormField[];
   activeSubmissionsCount: number;
   isPopular?: boolean;
+  publicToken?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -901,6 +902,7 @@ export interface SalonFormSubmission {
   notes?: string;
   patchTestDate?: string;
   answers: Record<string, string | boolean>;
+  publicToken?: string;
   ipAddress?: string;
   device?: string;
 }

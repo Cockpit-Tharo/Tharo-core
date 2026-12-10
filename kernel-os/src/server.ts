@@ -1,6 +1,7 @@
+import 'dotenv/config';
+import * as Sentry from '@sentry/node';
 import express from 'express';
 import axios from 'axios';
-import dotenv from 'dotenv';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -16,7 +17,8 @@ import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './cor
 import omnichannelRouter, { dispatchInstagramReply } from './core/webhook/omnichannelRouter';
 import whatsappCallingRouter from './core/messaging/whatsappCallingRouter';
 import { handleCronDispatch, processSingleScheduledMessageById, runWeeklyWorkflowScheduler } from './core/queue/dispatchEngine';
-import { startBullMqWorkers } from './core/queue/bullmqWorkers';
+import { startBullMqWorkers, stopBullMqWorkers } from './core/queue/bullmqWorkers';
+import { closeBullMqQueues, isBullMqEnabled } from './core/queue/bullmqQueues';
 import ShortLink from './core/campaign/ShortLink';
 import BroadcastCampaign from './core/campaign/BroadcastCampaign';
 import ScheduledMessage from './core/queue/ScheduledMessage';
@@ -25,6 +27,7 @@ import { sendWhatsAppSmartMessage } from './core/messaging/smartInterceptor';
 import { uploadWhatsAppMedia, validateLocationPayload } from './core/messaging/mediaAndTypingHelper';
 import { canUserViewCustomer, resolvePodUserIds } from './core/messaging/leadRoutingService';
 import { uploadDirectBufferToR2 } from './core/media/r2StorageService';
+import mediaAccessRouter from './core/media/mediaAccessRouter';
 import { handleReviewRedirectProxy } from './connectors/reputation/reviewConnector';
 import {
   syncAllTenantsTemplates,
@@ -78,11 +81,13 @@ import salonRouter from './core/salon/salonRouter';
 import { getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
-import realtimeEventRouter, { subscribeTenantEvents } from './core/events/realtimeEventHub';
+import realtimeEventRouter, { subscribeTenantEvents, closeRealtimeEventHub } from './core/events/realtimeEventHub';
 import { broadcastRealtimeEvent } from './core/events/pusherService';
 import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnectorsRouter';
 import weddingRouter, { weddingInternalRouter } from './wedding/routes';
-import { initWeddingConnection } from './wedding/db/weddingConnection';
+import hqRouter from './core/hq/hqRouter';
+import supportAccessRouter from './core/hq/supportAccessRouter';
+import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
 import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
 
 // Tenant, Adapters & Wallet
@@ -93,30 +98,44 @@ import Message from './core/messaging/Message';
 import { adaptersRegistry, getAdapterForVertical } from './adapters';
 import WalletTransaction from './core/wallet/WalletTransaction';
 import { getAvailableSlots, holdSlot, confirmReservation } from './connectors/calendar/slotReservationEngine';
-import { initRedis, acquireLock, releaseLock } from './core/resilience/redisClient';
-
-dotenv.config();
+import { initRedis, acquireLock, releaseLock, disconnectRedis, isRedisAvailable } from './core/resilience/redisClient';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/whatsapp_kernel';
 
+const sentryDsn = (process.env.SENTRY_DSN || '').trim();
+if (sentryDsn) {
+  Sentry.init({
+    dsn: sentryDsn,
+    environment: process.env.NODE_ENV || 'development',
+    tracesSampleRate: 0.1,
+  });
+}
+
 // ── 1. SECURITY & INFRASTRUCTURE MIDDLEWARE ──────────────────────────────────
 app.set('trust proxy', 1); // Essential for rate limiting behind reverse proxies
 app.use(helmet({ contentSecurityPolicy: false }));
 
-// CORS: Whitelist frontend domains in production (including https://weds.tharo.tech & *.tharo.tech)
+// CORS: Whitelist explicit frontend/API domains in production
+const isProdEnv = process.env.NODE_ENV === 'production';
 const allowedOrigins = new Set([
-  ...(process.env.ALLOWED_ORIGINS || 'http://localhost:3000').split(',').map((s) => s.trim()).filter(Boolean),
-  'http://localhost:3000',
-  'http://weds.localhost:3000',
-  'https://weds.tharo.tech',
+  ...(process.env.ALLOWED_ORIGINS || (isProdEnv ? '' : 'http://localhost:3000'))
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   'https://app.tharo.tech',
+  'https://weds.tharo.tech',
+  'https://api.tharo.tech',
+  'https://hq.tharo.tech',
+  'https://app.tharo.tech',
+  'https://weds.tharo.tech',
+  'https://hq.tharo.tech',
+  ...(!isProdEnv ? ['http://localhost:3000', 'http://weds.localhost:3000', 'http://hq.localhost:3000'] : []),
 ]);
 app.use(cors({
   origin: (origin, callback) => {
-    const isTharoSubdomain = Boolean(origin && /^https:\/\/[a-z0-9-]+\.tharo\.tech$/i.test(origin));
-    if (!origin || allowedOrigins.has(origin) || isTharoSubdomain || process.env.NODE_ENV === 'development') {
+    if (!origin || allowedOrigins.has(origin) || !isProdEnv) {
       callback(null, true);
     } else {
       callback(new Error(`CORS: Origin "${origin}" not allowed.`));
@@ -128,13 +147,30 @@ app.use(cors({
 app.use(cookieParser());
 
 // ── 2. RAW BODY CAPTURE FOR CRYPTOGRAPHIC HMAC-SHA256 ───────────────────────
-app.use(express.json({
-  verify: (req: any, _res, buf) => {
-    req.rawBody = buf;
-  },
+const captureRawBody = (req: any, _res: any, buf: Buffer) => {
+  req.rawBody = buf;
+};
+const standardJsonParser = express.json({
+  verify: captureRawBody,
+  limit: process.env.JSON_BODY_LIMIT || '1mb'
+});
+const bulkJsonParser = express.json({
+  verify: captureRawBody,
   limit: '5mb'
-}));
-app.use(express.urlencoded({ extended: true }));
+});
+app.use((req, res, next) => {
+  if (
+    req.path.startsWith('/api/campaigns') ||
+    req.path.startsWith('/api/customers') ||
+    req.path.startsWith('/api/dental') ||
+    req.path.startsWith('/api/real-estate') ||
+    req.path.startsWith('/api/salon')
+  ) {
+    return bulkJsonParser(req, res, next);
+  }
+  return standardJsonParser(req, res, next);
+});
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // ── 3. PRODUCTION RATE LIMITERS ──────────────────────────────────────────────
 
@@ -172,14 +208,31 @@ const messageLimiter = rateLimit({
   message: { error: 'Message send rate limit exceeded. Max 60 per minute.' }
 });
 
+let isShuttingDown = false;
+
 // ── 4. HEALTH CHECK ──────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
-  const dbState = mongoose.connection.readyState;
-  res.json({
-    status: 'online',
+  const dbConnected = mongoose.connection.readyState === 1;
+  const weddingUri = (process.env.WEDDING_MONGO_URI || '').trim();
+  const hasDedicatedWeddingUri = Boolean(
+    weddingUri &&
+      !weddingUri.includes('<username>') &&
+      !weddingUri.includes('<wedding_db_user>') &&
+      !weddingUri.includes('cluster0.abcde.mongodb.net')
+  );
+  const weddingConnected = !hasDedicatedWeddingUri || getWeddingConnection().readyState === 1;
+  const healthy = !isShuttingDown && dbConnected && weddingConnected;
+
+  return res.status(healthy ? 200 : 503).json({
+    status: isShuttingDown ? 'shutting_down' : healthy ? 'online' : 'degraded',
     system: 'WhatsApp Operating Base Layer (Kernel OS)',
     version: '2.0.0',
-    database: dbState === 1 ? 'connected' : 'disconnected',
+    database: dbConnected ? 'connected' : 'disconnected',
+    weddingDatabase: weddingConnected ? 'connected' : 'disconnected',
+    redis: isRedisAvailable() ? 'connected' : 'fallback',
+    bullmqEnabled: isBullMqEnabled(),
+    pusherEnabled: process.env.PUSHER_ENABLED === 'true',
+    uptimeSeconds: Math.round(process.uptime()),
     adaptersLoaded: Array.from(adaptersRegistry.keys()),
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development'
@@ -205,6 +258,7 @@ app.post('/api/cron/dispatch', handleCronDispatch);
 app.get('/r/:tenantId/:customerId', handleReviewRedirectProxy);
 
 // ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
+app.use('/api/admin/support', supportAccessRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/roles', rolesRouter);
 
@@ -253,6 +307,7 @@ app.use('/api/real-estate', tenantApiLimiter, realEstateRouter);
 
 // ── 17F. REAL-TIME TENANT SSE EVENT STREAM ────────────────────────────────────
 app.use('/api/events', realtimeEventRouter);
+app.use('/api/media', tenantApiLimiter, mediaAccessRouter);
 
 // ── 17G. DEVELOPER PORTAL (API KEYS, WEBHOOKS, SLA) & PUBLIC API V1 ──────────
 app.use('/api/developer', tenantApiLimiter, developerPortalRouter);
@@ -267,6 +322,9 @@ app.use('/api/connectors/ecosystem', tenantApiLimiter, ecosystemConnectorsRouter
 // ── 17I. WEDDING OS (ISOLATED LOGICAL DB + BESPOKE ENGINE) ────────────────────
 app.use('/api/wedding', tenantApiLimiter, weddingRouter);
 app.use('/api/internal/v1/wedding', weddingInternalRouter);
+
+// ── 17J. ISOLATED OWNER CONTROL PLANE (hq.tharo.tech) ─────────────────────────
+app.use('/api/hq', hqRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
@@ -618,6 +676,9 @@ const voiceNoteUpload = multer({
 });
 
 app.get('/api/messages/media/:filename', (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Audio file not found.' });
+  }
   try {
     const safeFilename = path.basename(String(req.params.filename || ''));
     if (!safeFilename || safeFilename === '.' || safeFilename === '..') {
@@ -1796,7 +1857,7 @@ app.get('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
   }
 });
 
-app.put('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
+app.put('/api/tenants/:slug/ai-config', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
@@ -2002,6 +2063,25 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     }
 
     const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId } = req.body || {};
+
+    const isAdminOrSuper = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'TENANT_ADMIN';
+    if (!isAdminOrSuper) {
+      const settingsKeys = settings && typeof settings === 'object' ? Object.keys(settings) : [];
+      const isQuickReplyPresetOnly =
+        req.user!.role === 'AGENT' &&
+        !aiConfig &&
+        !paymentGateways &&
+        !invoicing &&
+        !widgetConfig &&
+        settingsKeys.length > 0 &&
+        settingsKeys.every((k) => k === 'quickReplyPresets');
+      if (!isQuickReplyPresetOnly) {
+        return res.status(403).json({
+          error: 'Access denied. Only Tenant Admins or Super Admins can modify tenant settings, AI config, or payment gateways.',
+          code: 'TENANT_ADMIN_REQUIRED',
+        });
+      }
+    }
     if (
       settings &&
       typeof settings === 'object' &&
@@ -2160,11 +2240,11 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         const prevRzp = tenant.paymentGateways.razorpay || { enabled: false };
         const nextKeySecret =
           paymentGateways.razorpay.keySecret && !String(paymentGateways.razorpay.keySecret).startsWith('••')
-            ? String(paymentGateways.razorpay.keySecret).trim()
+            ? encryptSecret(String(paymentGateways.razorpay.keySecret).trim())
             : prevRzp.keySecret;
         const nextWebhookSecret =
           paymentGateways.razorpay.webhookSecret && !String(paymentGateways.razorpay.webhookSecret).startsWith('••')
-            ? String(paymentGateways.razorpay.webhookSecret).trim()
+            ? encryptSecret(String(paymentGateways.razorpay.webhookSecret).trim())
             : prevRzp.webhookSecret;
         tenant.paymentGateways.razorpay = {
           enabled: paymentGateways.razorpay.enabled ?? prevRzp.enabled,
@@ -3356,6 +3436,9 @@ app.use((_req, res) => {
 // ── 20. GLOBAL ERROR HANDLER ──────────────────────────────────────────────────
 app.use((err: any, _req: any, res: any, _next: any) => {
   console.error('[Global Error]', err.message);
+  if (sentryDsn && (!err.status || err.status >= 500)) {
+    Sentry.captureException(err);
+  }
   res.status(err.status || 500).json({ error: err.message || 'Internal server error.' });
 });
 
@@ -3365,8 +3448,8 @@ async function bootstrap() {
     let mongoUri = MONGO_URI;
     const isPlaceholderUri = mongoUri.includes('<username>') || mongoUri.includes('cluster0.abcde.mongodb.net');
     const mongooseConnectionOptions: mongoose.ConnectOptions = {
-      maxPoolSize: 50,
-      minPoolSize: 10,
+      maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 15),
+      minPoolSize: Number(process.env.MONGO_MIN_POOL_SIZE || 2),
       socketTimeoutMS: 45000,
       serverSelectionTimeoutMS: 5000,
       readPreference: 'secondaryPreferred'
@@ -3380,7 +3463,14 @@ async function bootstrap() {
       await mongoose.connect(mongoUri, mongooseConnectionOptions);
       console.log(' [Database] MongoDB connection established.');
     } catch (connectErr: any) {
-      if (process.env.NODE_ENV === 'development' || !process.env.MONGO_URI || isPlaceholderUri) {
+      const canUseMemoryDb =
+        process.env.NODE_ENV !== 'production' &&
+        (process.env.ALLOW_MEMORY_DB === 'true' ||
+          process.env.NODE_ENV === 'development' ||
+          process.env.NODE_ENV === 'test' ||
+          !process.env.MONGO_URI ||
+          isPlaceholderUri);
+      if (canUseMemoryDb) {
         console.warn(`️ [Database] Could not connect to "${mongoUri}". Spawning embedded dev MongoDB instance...`);
         const { MongoMemoryServer } = await import('mongodb-memory-server');
         const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
@@ -3404,14 +3494,13 @@ async function bootstrap() {
     initRedis();
     startBullMqWorkers(processSingleScheduledMessageById);
 
-    // Auto-attach Meta Sandbox Test channel from .env in development for immediate live webhook & AI reply testing
+    // Auto-attach Meta Sandbox Test channel strictly to `tharo-demo` workspace (never arbitrary tenants)
     const testWabaId = process.env.META_TEST_WABA_ID;
     const testPhoneId = process.env.META_TEST_PHONE_NUMBER_ID;
     const testToken = process.env.META_TEST_ACCESS_TOKEN;
     const testDisplay = process.env.META_TEST_DISPLAY_NUMBER || '+15551691999';
     if (testWabaId && testPhoneId && testToken) {
-      let targetTenant =
-        (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne({}));
+      let targetTenant = await Tenant.findOne({ slug: 'tharo-demo' });
       if (!targetTenant) {
         targetTenant = await Tenant.create({
           name: 'Tharo Sandbox Workspace',
@@ -3452,44 +3541,99 @@ async function bootstrap() {
       console.log(` [Meta Sandbox] Attached ${testDisplay} (${testPhoneId}) to tenant "${targetTenant.slug}".`);
     }
 
-    // Daily template sync + auto-submit fixed Salon templates on connected channels
+    // Ensure configured SUPER_ADMIN exists in non-production (e.g. embedded MongoMemoryServer)
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      process.env.SUPER_ADMIN_EMAIL &&
+      process.env.SUPER_ADMIN_PASSWORD
+    ) {
+      const [{ default: User }, { hashPassword }] = await Promise.all([
+        import('./core/auth/User'),
+        import('./core/auth/authService'),
+      ]);
+      const saEmail = process.env.SUPER_ADMIN_EMAIL.trim().toLowerCase();
+      const existingSa = await User.findOne({ email: saEmail });
+      if (!existingSa) {
+        await User.create({
+          name: (process.env.SUPER_ADMIN_NAME || 'Platform Owner').trim(),
+          email: saEmail,
+          passwordHash: await hashPassword(process.env.SUPER_ADMIN_PASSWORD),
+          role: 'SUPER_ADMIN',
+          tenantId: null,
+          isActive: true,
+        });
+        console.log(` [HQ Dev Bootstrap] Seeded SUPER_ADMIN account: ${saEmail}`);
+      }
+    }
+
+    // Daily template sync + auto-submit fixed Salon templates on connected channels (distributed-locked)
     const runTemplateSyncDaily = () => {
-      syncAllTenantsTemplates()
-        .then(() => scheduleSalonTemplatesAutoSubmissionForConnectedTenants('server_boot_sync'))
-        .catch(err => console.error('[Template Sync Error]', err.message));
+      void (async () => {
+        const lockToken = await acquireLock('cron:template-sync-daily', 3600_000);
+        if (!lockToken) return;
+        try {
+          await syncAllTenantsTemplates();
+          await scheduleSalonTemplatesAutoSubmissionForConnectedTenants('server_boot_sync');
+        } catch (err: any) {
+          console.error('[Template Sync Error]', err?.message || err);
+        } finally {
+          await releaseLock('cron:template-sync-daily', lockToken);
+        }
+      })();
     };
-    setTimeout(runTemplateSyncDaily, 10000);
-    setInterval(runTemplateSyncDaily, 24 * 60 * 60 * 1000);
+    const templateSyncInitTimer = setTimeout(runTemplateSyncDaily, 10000);
+    templateSyncInitTimer.unref?.();
+    const templateSyncDailyInterval = setInterval(runTemplateSyncDaily, 24 * 60 * 60 * 1000);
+    templateSyncDailyInterval.unref?.();
 
-    // Periodic weekly repeat workflow scheduler (every 60 seconds; guarded by atomic lastWeeklyRunSlot)
-    setInterval(() => {
-      runWeeklyWorkflowScheduler().catch((err) =>
-        console.warn('[Weekly Scheduler Error]', err?.message || err)
-      );
-    }, 60 * 1000);
+    const runInProcessCron =
+      process.env.NODE_ENV !== 'test' &&
+      (process.env.ENABLE_IN_PROCESS_CRON === 'true' || process.env.NODE_ENV === 'development');
 
-    // Background 60s automated Wedding WhatsApp reminder & live alert worker (dispatches due `prep_t2h`, `rsvp_nudge`, etc.)
-    if (process.env.NODE_ENV !== 'test') {
+    let weeklySchedulerInterval: ReturnType<typeof setInterval> | null = null;
+    let weddingDispatchInterval: ReturnType<typeof setInterval> | null = null;
+
+    if (runInProcessCron) {
+      // Periodic weekly repeat workflow scheduler (every 60 seconds; guarded by distributed lock + lastWeeklyRunSlot)
+      weeklySchedulerInterval = setInterval(() => {
+        void (async () => {
+          const lockToken = await acquireLock('cron:weekly-workflows', 55_000);
+          if (!lockToken) return;
+          try {
+            await runWeeklyWorkflowScheduler();
+          } catch (err: any) {
+            console.warn('[Weekly Scheduler Error]', err?.message || err);
+          } finally {
+            await releaseLock('cron:weekly-workflows', lockToken);
+          }
+        })();
+      }, 60 * 1000);
+      weeklySchedulerInterval.unref?.();
+
+      // Background 60s automated Wedding WhatsApp reminder & live alert worker
       let weddingDispatchInFlight = false;
-      const weddingDispatchInterval = setInterval(async () => {
+      weddingDispatchInterval = setInterval(async () => {
         if (weddingDispatchInFlight) return;
         weddingDispatchInFlight = true;
+        const lockToken = await acquireLock('cron:wedding-dispatch', 55_000);
         try {
+          if (!lockToken) return;
           const { dispatchDueWeddingMessageJobs } = await import('./wedding/services/messagingOrchestrator');
           await dispatchDueWeddingMessageJobs(50);
         } catch {
           // Non-blocking cron fallback
         } finally {
+          if (lockToken) await releaseLock('cron:wedding-dispatch', lockToken);
           weddingDispatchInFlight = false;
         }
       }, 60 * 1000);
       weddingDispatchInterval.unref?.();
     }
 
-    app.listen(PORT, () => {
+    const httpServer = app.listen(PORT, () => {
       console.log(` [Kernel OS] Running on http://localhost:${PORT}`);
       console.log(` [Webhook] Ready at POST /api/webhook`);
-      console.log(`️  [Queue] Ready at POST /api/cron/dispatch`);
+      console.log(`️  [Queue] Ready at POST /api/cron/dispatch (BULLMQ_ENABLED=${isBullMqEnabled()})`);
       console.log(` [Auth] Ready at /api/auth`);
       console.log(` [Customers] Ready at /api/customers`);
       console.log(`‍ [Agents] Ready at /api/agents`);
@@ -3497,10 +3641,49 @@ async function bootstrap() {
       console.log(` [Campaigns] Ready at /api/campaigns`);
       console.log(`️  [Admin] Ready at /api/admin`);
     });
+
+    const shutdown = async (signal: string) => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
+      console.log(`[Kernel OS] Received ${signal}. Starting graceful shutdown...`);
+      clearTimeout(templateSyncInitTimer);
+      clearInterval(templateSyncDailyInterval);
+      if (weeklySchedulerInterval) clearInterval(weeklySchedulerInterval);
+      if (weddingDispatchInterval) clearInterval(weddingDispatchInterval);
+
+      try {
+        await Promise.race([
+          new Promise<void>((resolve) => httpServer.close(() => resolve())),
+          new Promise<void>((resolve) => setTimeout(resolve, 15000).unref?.())
+        ]);
+        await stopBullMqWorkers();
+        await closeBullMqQueues();
+        await closeRealtimeEventHub();
+        await disconnectRedis();
+        await closeWeddingConnection();
+        const { closeAllTenantSiloDbs } = await import('./core/db/tenantDbRegistry');
+        await closeAllTenantSiloDbs();
+        if (mongoose.connection.readyState !== 0) {
+          await mongoose.connection.close();
+        }
+        console.log('[Kernel OS] Graceful shutdown complete.');
+        process.exit(0);
+      } catch (shutdownErr: any) {
+        console.error('[Kernel OS] Error during shutdown:', shutdownErr?.message || shutdownErr);
+        process.exit(1);
+      }
+    };
+
+    process.once('SIGTERM', () => void shutdown('SIGTERM'));
+    process.once('SIGINT', () => void shutdown('SIGINT'));
   } catch (err) {
     console.error(' [Bootstrap Error] Could not start server:', err);
     process.exit(1);
   }
 }
 
-bootstrap();
+export { app };
+
+if (process.env.THARO_SKIP_AUTO_BOOTSTRAP !== 'true' && require.main === module) {
+  bootstrap();
+}

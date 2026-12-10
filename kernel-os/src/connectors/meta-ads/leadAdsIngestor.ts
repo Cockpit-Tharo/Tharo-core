@@ -104,17 +104,23 @@ export async function processInboundMetaLead(payload: {
     normalizedPhone = `+${normalizedPhone}`;
   }
 
-  // 4. Resolve Tenant
+  // 4. Resolve Tenant (strictly require explicit tenantId or exact pageId match — never pick arbitrary tenant)
   let resolvedTenant;
   if (tenantId) {
     resolvedTenant = await Tenant.findById(tenantId);
-  } else {
-    // Fallback: match by page ID or take first active tenant
-    resolvedTenant = await Tenant.findOne({ 'channels.0': { $exists: true } });
+  } else if (payload.pageId) {
+    const pageIdStr = String(payload.pageId);
+    resolvedTenant = await Tenant.findOne({
+      $or: [
+        { 'integrations.metaAds.pageId': pageIdStr },
+        { 'channels.wabaId': pageIdStr },
+        { 'channels.phoneNumberId': pageIdStr }
+      ]
+    });
   }
 
   if (!resolvedTenant) {
-    console.warn(`[Meta Lead Ads] No tenant available to assign lead ${leadgenId}`);
+    console.warn(`[Meta Lead Ads] Dead-lettered lead ${leadgenId}: no matching tenant found.`);
     return null;
   }
 

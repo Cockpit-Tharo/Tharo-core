@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import getThemePresetModel from '../models/ThemePreset';
@@ -39,14 +40,29 @@ const AdminThemePresetUpsertSchema = z.object({
   }),
 });
 
-async function requireThemeAdminOrPlanner(req: Request, res: Response, next: () => void) {
-  const adminKeyHeader = String(req.headers['x-wedding-admin-key'] || '').trim();
-  const expectedKey =
+function getThemeAdminKey(): string | null {
+  const configured = (
     process.env.WEDDING_THEME_ADMIN_KEY ||
     process.env.WEDDING_INTERNAL_HMAC_SECRET ||
-    'tharo_wedding_dev_internal_secret';
+    ''
+  ).trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') return null;
+  return 'tharo_wedding_dev_internal_secret';
+}
 
-  if (adminKeyHeader && adminKeyHeader === expectedKey) {
+function hasValidThemeAdminKey(req: Request): boolean {
+  const expectedKey = getThemeAdminKey();
+  if (!expectedKey) return false;
+  const adminKeyHeader = String(req.headers['x-wedding-admin-key'] || '').trim();
+  if (!adminKeyHeader) return false;
+  const a = Buffer.from(adminKeyHeader, 'utf8');
+  const b = Buffer.from(expectedKey, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+async function requireThemeAdminOrPlanner(req: Request, res: Response, next: () => void) {
+  if (hasValidThemeAdminKey(req)) {
     return next();
   }
 
@@ -59,6 +75,17 @@ async function requireThemeAdminOrPlanner(req: Request, res: Response, next: () 
   return res.status(401).json({ error: 'Planner session or valid x-wedding-admin-key required.' });
 }
 
+function requirePlatformThemeAdminKey(req: Request, res: Response, next: () => void) {
+  const expectedKey = getThemeAdminKey();
+  if (!expectedKey) {
+    return res.status(503).json({ error: 'WEDDING_THEME_ADMIN_KEY is not configured.' });
+  }
+  if (!hasValidThemeAdminKey(req)) {
+    return res.status(403).json({ error: 'Valid x-wedding-admin-key is required to modify global theme presets.' });
+  }
+  return next();
+}
+
 router.use(requireThemeAdminOrPlanner);
 
 router.get('/', async (_req: Request, res: Response) => {
@@ -68,10 +95,9 @@ router.get('/', async (_req: Request, res: Response) => {
 
 /**
  * Idempotent Creative-Team Theme Registration (`POST /api/wedding/admin/theme-presets`):
- * Allows designers/admins to upsert new Wedding OS themes into `tharo_wedding_os`
- * with zero backend schema changes. Missing phase skins inherit `pre_wedding`.
+ * Restricted strictly to platform admin key so individual planners cannot overwrite global presets.
  */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requirePlatformThemeAdminKey, async (req: Request, res: Response) => {
   const parsed = AdminThemePresetUpsertSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten().fieldErrors });

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { transcribeAudioResilient } from '../voice/whisperService';
 import { GoogleGenAI, Type } from '@google/genai';
+import { logAiUsage } from '../ai/geminiService';
 import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
 
 export interface ISiteVisitStagedData {
@@ -83,18 +84,28 @@ interface ISessionMemory {
   updatedAt: number;
 }
 
-// In-memory session tracking for multi-turn conversational disambiguation
+// In-memory session tracking for multi-turn conversational disambiguation (bounded LRU)
+const MAX_SITE_VISIT_SESSIONS = 500;
 const sessionStore = new Map<string, ISessionMemory>();
 
-// Auto-cleanup stale sessions after 30 minutes
-setInterval(() => {
-  const now = Date.now();
+function pruneSiteVisitSessions(now = Date.now()): void {
   for (const [key, val] of sessionStore.entries()) {
     if (now - val.updatedAt > 30 * 60 * 1000) {
       sessionStore.delete(key);
     }
   }
+  while (sessionStore.size >= MAX_SITE_VISIT_SESSIONS) {
+    const oldestKey = sessionStore.keys().next().value;
+    if (!oldestKey) break;
+    sessionStore.delete(oldestKey);
+  }
+}
+
+// Auto-cleanup stale sessions after 30 minutes (.unref() so process exits cleanly)
+const sessionCleanupTimer = setInterval(() => {
+  pruneSiteVisitSessions(Date.now());
 }, 5 * 60 * 1000);
+sessionCleanupTimer.unref?.();
 
 /**
  * Normalizes Devanagari Hindi names and property terms to English.
@@ -390,7 +401,14 @@ export async function processSiteVisitAgentTurn(
   const sessionId = input.sessionId || `sv_session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   let session = sessionStore.get(sessionId);
   if (!session) {
+    if (sessionStore.size >= MAX_SITE_VISIT_SESSIONS) {
+      pruneSiteVisitSessions(Date.now());
+    }
     session = { data: {}, history: [], updatedAt: Date.now() };
+    sessionStore.set(sessionId, session);
+  } else {
+    // Touch for LRU order
+    sessionStore.delete(sessionId);
     sessionStore.set(sessionId, session);
   }
   session.updatedAt = Date.now();
@@ -658,6 +676,23 @@ Inspect the conversation and call extract_site_visit_details:
       engineUsed = 'Google Gemini';
       modelName = 'gemini-3.1-flash-lite';
 
+      const usageMeta: any = (geminiResponse as any)?.usageMetadata || {};
+      if (input.tenantId) {
+        void logAiUsage({
+          tenantId: input.tenantId,
+          mode: 'pipo_copilot',
+          operationType: 'llm',
+          keySource: 'default_pipo',
+          provider: 'gemini',
+          model: modelName,
+          promptTokens: Number(usageMeta.promptTokenCount || 0),
+          completionTokens: Number(usageMeta.candidatesTokenCount || 0),
+          totalTokens: Number(usageMeta.totalTokenCount || 0),
+          latencyMs: llmDurationMs,
+          succeeded: true,
+        });
+      }
+
       const calls = geminiResponse.functionCalls;
       if (calls && calls.length > 0) {
         extracted = (calls[0].args as Record<string, any>) || {};
@@ -734,6 +769,23 @@ Inspect the conversation and call extract_site_visit_details:
       llmDurationMs = Date.now() - llmStart;
       engineUsed = 'Groq Cloud';
       modelName = 'openai/gpt-oss-120b';
+
+      const groqUsage = groqResponse.data?.usage || {};
+      if (input.tenantId) {
+        void logAiUsage({
+          tenantId: input.tenantId,
+          mode: 'pipo_copilot',
+          operationType: 'llm',
+          keySource: 'default_pipo',
+          provider: 'groq',
+          model: modelName,
+          promptTokens: Number(groqUsage.prompt_tokens || 0),
+          completionTokens: Number(groqUsage.completion_tokens || 0),
+          totalTokens: Number(groqUsage.total_tokens || 0),
+          latencyMs: llmDurationMs,
+          succeeded: true,
+        });
+      }
 
       const content = groqResponse.data?.choices?.[0]?.message?.content;
       if (content) {

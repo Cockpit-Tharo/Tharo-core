@@ -1,8 +1,10 @@
 import { Router, Request, Response } from 'express';
-import axios from 'axios';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import Tenant from '../tenant/Tenant';
+import { decryptSecret } from '../security/secretCrypto';
+import { safeAxiosRequest } from '../security/safeHttpClient';
+import { logAiUsage } from '../ai/geminiService';
 import RealEstateUnit, { IVastuDetails } from '../../models/real_estate/RealEstateUnit';
 import RealEstateProperty from '../../models/real_estate/RealEstateProperty';
 import RealEstateProject from '../../models/real_estate/RealEstateProject';
@@ -97,13 +99,14 @@ async function synthesizeComplianceSummary(
     let apiKey = '';
     let model = '';
 
-    if (provider === 'openai' && (aiConfig?.customApiKey || process.env.OPENAI_API_KEY)) {
+    const decryptedCustomKey = decryptSecret(aiConfig?.customApiKey);
+    if (provider === 'openai' && (decryptedCustomKey || process.env.OPENAI_API_KEY)) {
       apiUrl = 'https://api.openai.com/v1/chat/completions';
-      apiKey = aiConfig?.customApiKey || process.env.OPENAI_API_KEY || '';
+      apiKey = decryptedCustomKey || process.env.OPENAI_API_KEY || '';
       model = aiConfig?.model || 'gpt-4o-mini';
     } else if (provider === 'custom' && aiConfig?.customEndpoint) {
       apiUrl = aiConfig.customEndpoint;
-      apiKey = aiConfig.customApiKey || 'internal-key';
+      apiKey = decryptedCustomKey || 'internal-key';
       model = aiConfig.model || 'custom-model';
     } else if (process.env.OPENAI_API_KEY) {
       apiUrl = 'https://api.openai.com/v1/chat/completions';
@@ -120,9 +123,10 @@ async function synthesizeComplianceSummary(
       'NEVER mention remedies, dosh-fixing tips, demolition, food rituals, or fear language. ' +
       'Respond strictly in JSON with keys: "summary" (2 concise factual sentences describing directional balance, Brahmasthan, and key room compliance) and "vastuRank" (a short badge <= 6 words).';
 
-    const resp = await axios.post(
-      apiUrl,
-      {
+    const llmStartedAt = Date.now();
+    const resp = await safeAxiosRequest(apiUrl, {
+      method: 'POST',
+      data: {
         model,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -131,16 +135,29 @@ async function synthesizeComplianceSummary(
         response_format: { type: 'json_object' },
         temperature: 0.2
       },
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
-        },
-        timeout: 4500
-      }
-    );
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
+      },
+      timeout: 4500,
+      allowHttp: process.env.NODE_ENV !== 'production'
+    });
 
+    const usage = resp.data?.usage || {};
     const rawContent = resp.data?.choices?.[0]?.message?.content;
+    void logAiUsage({
+      tenantId,
+      mode: 'summary',
+      operationType: 'llm',
+      keySource: decryptedCustomKey ? 'byok' : 'default_pipo',
+      provider: provider || 'openai',
+      model,
+      promptTokens: Number(usage.prompt_tokens || 0),
+      completionTokens: Number(usage.completion_tokens || 0),
+      totalTokens: Number(usage.total_tokens || 0),
+      latencyMs: Date.now() - llmStartedAt,
+      succeeded: Boolean(rawContent),
+    });
     if (rawContent) {
       const parsed = JSON.parse(rawContent);
       const summary = typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim().slice(0, 420) : fallbackSummary;

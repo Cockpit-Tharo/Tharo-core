@@ -35,7 +35,10 @@ async function resolveUpcomingSalonAppointment(params: {
   explicitAppointmentId?: string;
 }) {
   if (params.explicitAppointmentId) {
-    const byId = await SalonAppointment.findById(params.explicitAppointmentId);
+    const byId = await SalonAppointment.findOne({
+      _id: params.explicitAppointmentId,
+      tenantId: params.tenantId,
+    });
     if (byId) return byId;
   }
 

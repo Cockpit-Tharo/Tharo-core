@@ -1,18 +1,103 @@
 let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
+let inFlightRefreshPromise: Promise<string> | null = null;
+
+const PUBLIC_UNAUTH_PREFIXES = [
+  '/login',
+  '/accept-invite',
+  '/book',
+  '/pay',
+  '/consent',
+  '/forms',
+  '/p/',
+  '/weds',
+];
+
+export function getDirectApiBaseUrl(): string {
+  return (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+}
+
+export function clearStoredAuth(): void {
+  cachedToken = null;
+  cachedTenantId = null;
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('tharo_jwt_token');
+    localStorage.removeItem('tharo_tenant_id');
+    localStorage.removeItem('tharo_user_role');
+    localStorage.removeItem('tharo_user_id');
+    localStorage.removeItem('tharo_user_email');
+    localStorage.removeItem('tharo_user_name');
+    window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: null } }));
+  }
+}
+
+export function storeAuthSession(params: {
+  accessToken: string;
+  user?: { id?: string; _id?: string; role?: string; email?: string; name?: string; tenantId?: string | null } | null;
+  tenant?: { id?: string; _id?: string } | null;
+}): void {
+  cachedToken = params.accessToken;
+  const resolvedTenantId =
+    params.tenant?.id ||
+    params.tenant?._id ||
+    (typeof params.user?.tenantId === 'string' ? params.user.tenantId : null);
+  if (resolvedTenantId) {
+    cachedTenantId = String(resolvedTenantId);
+  }
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('tharo_jwt_token', params.accessToken);
+    if (resolvedTenantId) {
+      localStorage.setItem('tharo_tenant_id', String(resolvedTenantId));
+    }
+    if (params.user?.role) localStorage.setItem('tharo_user_role', params.user.role);
+    if (params.user?.id || params.user?._id) {
+      localStorage.setItem('tharo_user_id', String(params.user.id || params.user._id));
+    }
+    if (params.user?.email) localStorage.setItem('tharo_user_email', String(params.user.email));
+    if (params.user?.name) localStorage.setItem('tharo_user_name', String(params.user.name));
+    window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: params.user || null } }));
+  }
+}
+
+function redirectToLoginIfProtected(): void {
+  if (typeof window === 'undefined' || process.env.NODE_ENV !== 'production') return;
+  const currentPath = window.location.pathname || '/';
+  if (PUBLIC_UNAUTH_PREFIXES.some((prefix) => currentPath.startsWith(prefix))) {
+    return;
+  }
+  window.location.replace('/login');
+}
+
+export async function tryRefreshAccessToken(): Promise<string> {
+  if (inFlightRefreshPromise) return inFlightRefreshPromise;
+  inFlightRefreshPromise = (async () => {
+    try {
+      const res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!res.ok) return '';
+      const data = await res.json().catch(() => ({}));
+      if (typeof data?.accessToken === 'string' && data.accessToken) {
+        cachedToken = data.accessToken;
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('tharo_jwt_token', data.accessToken);
+        }
+        return data.accessToken;
+      }
+      return '';
+    } catch {
+      return '';
+    } finally {
+      inFlightRefreshPromise = null;
+    }
+  })();
+  return inFlightRefreshPromise;
+}
 
 export async function getAuthToken(forceRefresh = false): Promise<string> {
   if (forceRefresh) {
-    cachedToken = null;
-    cachedTenantId = null;
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('tharo_jwt_token');
-      localStorage.removeItem('tharo_tenant_id');
-      localStorage.removeItem('tharo_user_role');
-      localStorage.removeItem('tharo_user_id');
-      localStorage.removeItem('tharo_user_email');
-      localStorage.removeItem('tharo_user_name');
-    }
+    clearStoredAuth();
   }
 
   if (!forceRefresh && cachedToken) return cachedToken;
@@ -24,32 +109,32 @@ export async function getAuthToken(forceRefresh = false): Promise<string> {
     }
   }
 
-  try {
-    const res = await fetch('/api/dev/demo-token');
-    const data = await res.json();
-    if (data.token) {
-      cachedToken = data.token;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('tharo_jwt_token', data.token);
-      }
-      if (data.tenant?.id) {
-        cachedTenantId = data.tenant.id;
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('tharo_tenant_id', data.tenant.id);
+  // 1. Always attempt HttpOnly refresh cookie rotation first (works seamlessly on *.tharo.tech)
+  const refreshed = await tryRefreshAccessToken();
+  if (refreshed) {
+    return refreshed;
+  }
+
+  // 2. Local development convenience only — never auto-fetch unauthenticated demo tokens in production
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const res = await fetch('/api/dev/demo-token');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.token) {
+          storeAuthSession({
+            accessToken: data.token,
+            user: data.user || null,
+            tenant: data.tenant || null,
+          });
+          return data.token;
         }
       }
-      if (typeof window !== 'undefined') {
-        if (data.user?.role) localStorage.setItem('tharo_user_role', data.user.role);
-        if (data.user?.id || data.user?._id) localStorage.setItem('tharo_user_id', String(data.user.id || data.user._id));
-        if (data.user?.email) localStorage.setItem('tharo_user_email', String(data.user.email));
-        if (data.user?.name) localStorage.setItem('tharo_user_name', String(data.user.name));
-        window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: data.user || null } }));
-      }
-      return data.token;
+    } catch (err) {
+      console.warn('Could not auto-fetch demo token:', err);
     }
-  } catch (err) {
-    console.warn('Could not auto-fetch demo token:', err);
   }
+
   return '';
 }
 
@@ -108,26 +193,30 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     };
   };
 
-  let res = await fetch(path, { ...options, headers: buildHeaders(token) });
+  let res = await fetch(path, {
+    ...options,
+    credentials: options.credentials || 'include',
+    headers: buildHeaders(token),
+  });
 
-  // Auto-refresh on 401 (expired token), 403 on metadata (tenant boundary mismatch on dev server reboot), or bootstrap 404
-  if (
+  // Auto-refresh on 401 (expired token), or metadata mismatch in local dev
+  const shouldAttemptRefresh =
     res.status === 401 ||
-    (res.status === 403 && path.includes('/metadata')) ||
-    (res.status === 404 && path.includes('/metadata'))
-  ) {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('tharo_jwt_token');
-      localStorage.removeItem('tharo_tenant_id');
-      localStorage.removeItem('tharo_user_role');
-      localStorage.removeItem('tharo_user_id');
-      localStorage.removeItem('tharo_user_email');
-      localStorage.removeItem('tharo_user_name');
-    }
-    cachedToken = null;
-    cachedTenantId = null;
+    (process.env.NODE_ENV !== 'production' &&
+      ((res.status === 403 && path.includes('/metadata')) ||
+        (res.status === 404 && path.includes('/metadata'))));
+
+  if (shouldAttemptRefresh) {
     token = await getAuthToken(true);
-    res = await fetch(path, { ...options, headers: buildHeaders(token) });
+    if (token) {
+      res = await fetch(path, {
+        ...options,
+        credentials: options.credentials || 'include',
+        headers: buildHeaders(token),
+      });
+    } else if (res.status === 401) {
+      redirectToLoginIfProtected();
+    }
   }
 
   const contentType = res.headers.get('content-type') || '';
@@ -139,6 +228,9 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   }
 
   if (!res.ok) {
+    if (res.status === 401) {
+      redirectToLoginIfProtected();
+    }
     const isProxyOrServerDown = res.status === 500 && (!data || !data.error);
     const fallbackMsg = isProxyOrServerDown
       ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'

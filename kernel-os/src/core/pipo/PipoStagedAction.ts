@@ -102,6 +102,7 @@ const PipoStagedActionSchema = new Schema<IPipoStagedAction>(
   { timestamps: true }
 );
 
+PipoStagedActionSchema.index({ tenantId: 1, userId: 1, status: 1 });
 PipoStagedActionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 3600 });
 
 export default mongoose.models.PipoStagedAction ||

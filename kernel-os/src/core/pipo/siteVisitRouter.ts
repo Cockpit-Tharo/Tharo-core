@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
+import { requireAuth } from '../auth/authMiddleware';
+import { enforceTenantScope, rejectViewerMutations } from '../auth/enforceTenantScope';
 import { resolveTenantId } from '../real_estate/realEstateSecurity';
 import {
   CreditExhaustedError,
@@ -20,6 +22,9 @@ import {
 } from './siteVisitAgent';
 
 const router = Router();
+router.use(requireAuth);
+router.use(enforceTenantScope);
+router.use(rejectViewerMutations);
 
 // Strict AI voice & conversation rate limiter (20 calls / min per IP or tenant)
 // Protects Groq Whisper & Gemini free tier allocations from exhaustion or loop spam
@@ -64,7 +69,23 @@ interface IUndoRecord {
   expiresAt: number;
 }
 
+const MAX_UNDO_RECORDS = 500;
 const undoStore = new Map<string, IUndoRecord>();
+
+function setBoundedUndoRecord(token: string, record: IUndoRecord): void {
+  const now = Date.now();
+  if (undoStore.size >= MAX_UNDO_RECORDS) {
+    for (const [k, v] of undoStore.entries()) {
+      if (v.expiresAt <= now) undoStore.delete(k);
+    }
+    while (undoStore.size >= MAX_UNDO_RECORDS) {
+      const oldest = undoStore.keys().next().value;
+      if (!oldest) break;
+      undoStore.delete(oldest);
+    }
+  }
+  undoStore.set(token, record);
+}
 
 /**
  * POST /api/pipo/site-visit/chat
@@ -255,7 +276,7 @@ router.post('/commit', async (req: Request, res: Response): Promise<void> => {
 
       // Register 60-second undo token with state snapshots
       const undoToken = `undo_sv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      undoStore.set(undoToken, {
+      setBoundedUndoRecord(undoToken, {
         createdVisitIds,
         updatedSnapshots,
         deletedSnapshots,
@@ -318,7 +339,7 @@ router.post('/commit', async (req: Request, res: Response): Promise<void> => {
 
     // Register 60-second undo token
     const undoToken = `undo_sv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    undoStore.set(undoToken, {
+    setBoundedUndoRecord(undoToken, {
       createdVisitIds: createdVisits.map((v) => v._id.toString()),
       updatedSnapshots: [],
       deletedSnapshots: [],

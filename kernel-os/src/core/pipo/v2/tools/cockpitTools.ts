@@ -34,10 +34,10 @@ export const cockpitTools: BrokerToolDefinition[] = [
         hotLeadsCount,
         slaBreachedCount,
         todayVisitsCount,
-        activeDeals,
+        activeDealsAgg,
         expiringTagsCount,
         overdueTasksCount,
-        commissions
+        commissionsAgg
       ] = await Promise.all([
         RealEstateLead.countDocuments({ tenantId: ctx.tenantId, stage: { $ne: 'Lost' } }),
         RealEstateLead.countDocuments({ tenantId: ctx.tenantId, rating: 'Hot', stage: { $ne: 'Lost' } }),
@@ -47,9 +47,16 @@ export const cockpitTools: BrokerToolDefinition[] = [
           scheduledAt: { $gte: startOfDay, $lte: endOfDay },
           status: { $nin: ['Cancelled', 'cancelled'] }
         }),
-        RealEstateDeal.find({ tenantId: ctx.tenantId, stage: { $nin: ['Closed Lost', 'Cancelled'] } })
-          .select('dealValue stage')
-          .lean(),
+        RealEstateDeal.aggregate([
+          { $match: { tenantId: ctx.tenantId, stage: { $nin: ['Closed Lost', 'Cancelled'] } } },
+          {
+            $group: {
+              _id: null,
+              count: { $sum: 1 },
+              totalDealValue: { $sum: { $ifNull: ['$dealValue', 0] } },
+            },
+          },
+        ]),
         RealEstateCpTag.countDocuments({
           tenantId: ctx.tenantId,
           status: { $in: ['Active', 'Expiring Soon'] },
@@ -60,24 +67,38 @@ export const cockpitTools: BrokerToolDefinition[] = [
           status: { $nin: ['Completed', 'Cancelled', 'DONE'] },
           dueAt: { $lt: now }
         }),
-        RealEstateCommission.find({ tenantId: ctx.tenantId }).select('grossBrokerage amount status').lean()
+        RealEstateCommission.aggregate([
+          {
+            $match: {
+              tenantId: ctx.tenantId,
+              status: { $nin: ['Paid', 'Cancelled'] },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              expectedBrokerage: {
+                $sum: { $ifNull: ['$grossBrokerage', { $ifNull: ['$amount', 0] }] },
+              },
+            },
+          },
+        ])
       ]);
 
-      const totalDealValue = activeDeals.reduce((sum: number, d: any) => sum + (Number(d.dealValue) || 0), 0);
-      const expectedBrokerage = commissions
-        .filter((c: any) => c.status !== 'Paid' && c.status !== 'Cancelled')
-        .reduce((sum: number, c: any) => sum + (Number(c.grossBrokerage || c.amount) || 0), 0);
+      const activeDealsCount = Number(activeDealsAgg?.[0]?.count || 0);
+      const totalDealValue = Number(activeDealsAgg?.[0]?.totalDealValue || 0);
+      const expectedBrokerage = Number(commissionsAgg?.[0]?.expectedBrokerage || 0);
 
       return {
         success: true,
-        summary: `Here is your live brokerage briefing (${ctx.userRole} view): ${activeLeadsCount} active leads (${hotLeadsCount} hot), ${todayVisitsCount} site visits today, ${activeDeals.length} active deals (${formatINR(totalDealValue)}), and ${overdueTasksCount} overdue tasks.`,
+        summary: `Here is your live brokerage briefing (${ctx.userRole} view): ${activeLeadsCount} active leads (${hotLeadsCount} hot), ${todayVisitsCount} site visits today, ${activeDealsCount} active deals (${formatINR(totalDealValue)}), and ${overdueTasksCount} overdue tasks.`,
         deepLinkTab: 'dashboard',
         data: {
           activeLeadsCount,
           hotLeadsCount,
           slaBreachedCount,
           todayVisitsCount,
-          activeDealsCount: activeDeals.length,
+          activeDealsCount,
           totalDealValue,
           expiringTagsCount,
           overdueTasksCount,
@@ -93,7 +114,7 @@ export const cockpitTools: BrokerToolDefinition[] = [
               { label: 'Active Leads', value: `${activeLeadsCount} (${hotLeadsCount} Hot)` },
               { label: 'SLA Breaches', value: String(slaBreachedCount) },
               { label: 'Visits Today', value: String(todayVisitsCount) },
-              { label: 'Active Deals', value: `${activeDeals.length} (${formatINR(totalDealValue)})` },
+              { label: 'Active Deals', value: `${activeDealsCount} (${formatINR(totalDealValue)})` },
               { label: 'Expiring CP Tags (7d)', value: String(expiringTagsCount) },
               { label: 'Pending Brokerage', value: formatINR(expectedBrokerage) }
             ]

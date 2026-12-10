@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { Types } from 'mongoose';
 import getWeddingModelDef from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
@@ -637,6 +638,21 @@ router.post('/portal/:slug/g/:accessToken/member-docs', async (req: Request, res
 router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Response) => {
   const ctx = await requireVerifiedGuest(req, res);
   if (!ctx) return;
+
+  try {
+    assertValidWeddingStorageKey(req.body.storageKey, {
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+    });
+    if (req.body.thumbnailKey) {
+      assertValidWeddingStorageKey(req.body.thumbnailKey, {
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+      });
+    }
+  } catch (keyErr: any) {
+    return res.status(keyErr.status || 400).json({ error: keyErr.message });
+  }
 
   const moderationStatus =
     ctx.wedding.guestCamMode === 'auto_live' ? 'published' : 'pending_review';
@@ -1467,6 +1483,20 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
   if (!assertGuestWriteAllowed(ctx, res)) return;
+  try {
+    assertValidWeddingStorageKey(req.body.storageKey, {
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+    });
+    if (req.body.thumbnailKey) {
+      assertValidWeddingStorageKey(req.body.thumbnailKey, {
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+      });
+    }
+  } catch (keyErr: any) {
+    return res.status(keyErr.status || 400).json({ error: keyErr.message });
+  }
   const moderationStatus =
     ctx.wedding.guestCamMode === 'auto_live' ? 'published' : 'pending_review';
   const post = await getMediaPostModel().create({

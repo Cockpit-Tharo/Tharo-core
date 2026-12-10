@@ -3,6 +3,8 @@ import Tenant, { ITenant } from '../tenant/Tenant';
 import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
 import User from '../auth/User';
+import ScheduledMessage, { IScheduledMessage } from '../queue/ScheduledMessage';
+import { enqueuePriorityJob } from '../queue/bullmqQueues';
 import { pickRoundRobinHandoffAgent } from '../messaging/leadRoutingService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
@@ -51,15 +53,9 @@ const TONE_PRESET_PROMPTS: Record<string, string> = {
 const HIGH_RISK_BUYER_REGEX =
   /\b(\d+\s*%\s*(?:off|discount)|give\s+(?:me\s+)?(?:a\s+)?discount|best\s+discount|negotiate|assured\s+(?:return|roi)|guaranteed\s+(?:roi|return|appreciation)|illegal|litigation|court\s+case|prescribe\s+(?:medicine|antibiotic|painkiller)|diagnosis)\b/i;
 
-// Debounced wait-time queue per tenant+customer so rapid consecutive messages coalesce cleanly
-const pendingAutoReplyTimers = new Map<
-  string,
-  {
-    timer: NodeJS.Timeout;
-    texts: string[];
-    scheduledAtMs: number;
-  }
->();
+// Fast-path local timers backed by durable ScheduledMessage rows (survives Render restarts)
+const pendingAutoReplyTimers = new Map<string, NodeJS.Timeout>();
+const MAX_PENDING_AUTO_REPLY_TIMERS = 500;
 
 function isOutsideBusinessHours(settings?: ITenant['settings']): boolean {
   if (!settings?.businessHours) return false;
@@ -208,8 +204,46 @@ Strict Guardrails:
 }
 
 /**
+ * Executes a persisted `ai_auto_reply` ScheduledMessage job.
+ * Called identically by fast-path local debounce timers and dispatchEngine / BullMQ recovery.
+ */
+export async function executePersistedAiAutoReply(job: IScheduledMessage): Promise<void> {
+  const ctx = job.payload?.aiReplyContext || {};
+  const texts: string[] = Array.isArray(ctx.texts) && ctx.texts.length > 0
+    ? ctx.texts.map(String)
+    : job.payload?.customText
+    ? [String(job.payload.customText)]
+    : [];
+  const scheduledAtMs = Number(ctx.lastInboundAtMs || job.createdAt?.getTime() || 0);
+
+  if (texts.length === 0) return;
+
+  const [freshTenant, freshCustomer] = await Promise.all([
+    Tenant.findById(job.tenantId),
+    Customer.findById(job.customerId),
+  ]);
+  if (!freshTenant || !freshCustomer) return;
+
+  // Cancel cleanly if a human agent replied while the debounce timer was pending
+  if (
+    freshCustomer.lastMessageSentAt &&
+    scheduledAtMs > 0 &&
+    new Date(freshCustomer.lastMessageSentAt).getTime() > scheduledAtMs
+  ) {
+    return;
+  }
+
+  await handleAIAutoReply({
+    tenant: freshTenant,
+    customer: freshCustomer,
+    incomingText: texts.join('\n'),
+  });
+}
+
+/**
  * Schedules WhatsApp AI Auto-Reply respecting the tenant's configured wait time (`replyDelaySeconds`).
- * Coalesces rapid consecutive inbound messages from the same customer into one reply.
+ * Persists a debounced `ScheduledMessage` (`jobType: 'ai_auto_reply'`) so Render restarts never drop
+ * pending replies, coalescing consecutive inbound texts into one reply.
  */
 export function scheduleAIAutoReply(options: IAIReplyOptions): void {
   const delaySec = Math.max(0, Math.min(120, Number(options.tenant.aiConfig?.replyDelaySeconds ?? 3)));
@@ -221,47 +255,110 @@ export function scheduleAIAutoReply(options: IAIReplyOptions): void {
   }
 
   const key = `${options.tenant._id.toString()}:${options.customer._id.toString()}`;
-  const existing = pendingAutoReplyTimers.get(key);
-  const scheduledAtMs = Date.now();
-
-  if (existing) {
-    clearTimeout(existing.timer);
-    existing.texts.push(options.incomingText);
-    existing.scheduledAtMs = scheduledAtMs;
+  const existingTimer = pendingAutoReplyTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    pendingAutoReplyTimers.delete(key);
   }
 
-  const texts = existing ? existing.texts : [options.incomingText];
-  const timer = setTimeout(async () => {
-    const entry = pendingAutoReplyTimers.get(key);
-    pendingAutoReplyTimers.delete(key);
-    if (!entry) return;
+  const nowMs = Date.now();
+  const scheduledAt = new Date(nowMs + delaySec * 1000);
 
+  void (async () => {
     try {
-      const [freshTenant, freshCustomer] = await Promise.all([
-        Tenant.findById(options.tenant._id),
-        Customer.findById(options.customer._id)
-      ]);
-      if (!freshTenant || !freshCustomer) return;
+      const existingJob = await ScheduledMessage.findOne({
+        tenantId: options.tenant._id,
+        customerId: options.customer._id,
+        jobType: 'ai_auto_reply',
+        status: 'pending',
+      });
 
-      // Cancel if a human replied while waiting
-      if (
-        freshCustomer.lastMessageSentAt &&
-        new Date(freshCustomer.lastMessageSentAt).getTime() > entry.scheduledAtMs
-      ) {
-        return;
+      let jobDoc: IScheduledMessage;
+      if (existingJob) {
+        const prevTexts: string[] = Array.isArray(existingJob.payload?.aiReplyContext?.texts)
+          ? existingJob.payload!.aiReplyContext.texts
+          : [];
+        const nextTexts = [...prevTexts.slice(-19), options.incomingText];
+        existingJob.scheduledAt = scheduledAt;
+        existingJob.payload = {
+          ...(existingJob.payload || {}),
+          customText: nextTexts.join('\n'),
+          aiReplyContext: {
+            texts: nextTexts,
+            lastInboundAtMs: nowMs,
+          },
+        };
+        existingJob.markModified('payload');
+        await existingJob.save();
+        jobDoc = existingJob;
+      } else {
+        jobDoc = await ScheduledMessage.create({
+          tenantId: options.tenant._id,
+          customerId: options.customer._id,
+          recipientPhone: options.customer.phone,
+          jobType: 'ai_auto_reply',
+          priority: 1,
+          scheduledAt,
+          status: 'pending',
+          payload: {
+            customText: options.incomingText,
+            aiReplyContext: {
+              texts: [options.incomingText],
+              lastInboundAtMs: nowMs,
+            },
+          },
+        });
       }
 
-      await handleAIAutoReply({
-        tenant: freshTenant,
-        customer: freshCustomer,
-        incomingText: entry.texts.join('\n')
-      });
-    } catch (err: any) {
-      console.error('[AI Auto-Reply Delayed Dispatch Error]', err?.message || err);
-    }
-  }, delaySec * 1000);
+      void enqueuePriorityJob(jobDoc._id.toString(), delaySec * 1000).catch(() => {});
 
-  pendingAutoReplyTimers.set(key, { timer, texts, scheduledAtMs });
+      if (pendingAutoReplyTimers.size >= MAX_PENDING_AUTO_REPLY_TIMERS) {
+        const oldestKey = pendingAutoReplyTimers.keys().next().value;
+        if (oldestKey) {
+          clearTimeout(pendingAutoReplyTimers.get(oldestKey)!);
+          pendingAutoReplyTimers.delete(oldestKey);
+        }
+      }
+
+      const timer = setTimeout(async () => {
+        pendingAutoReplyTimers.delete(key);
+        try {
+          const claimed = await ScheduledMessage.findOneAndUpdate(
+            {
+              _id: jobDoc._id,
+              status: 'pending',
+              scheduledAt: { $lte: new Date(Date.now() + 500) },
+            },
+            { $set: { status: 'processing', lockedAt: new Date() } },
+            { new: true }
+          );
+          if (!claimed) return;
+          try {
+            await executePersistedAiAutoReply(claimed);
+            claimed.status = 'sent';
+            claimed.deliveryStatus = 'sent';
+            claimed.lockedAt = undefined;
+            claimed.executedAt = new Date();
+            await claimed.save();
+          } catch (execErr: any) {
+            claimed.attempts += 1;
+            claimed.lockedAt = undefined;
+            claimed.lastError = execErr?.message || 'AI auto-reply failed';
+            claimed.status = claimed.attempts >= claimed.maxAttempts ? 'failed' : 'pending';
+            claimed.scheduledAt = new Date(Date.now() + 30 * 1000);
+            await claimed.save();
+          }
+        } catch (err: any) {
+          console.error('[AI Auto-Reply Delayed Dispatch Error]', err?.message || err);
+        }
+      }, delaySec * 1000);
+      timer.unref?.();
+
+      pendingAutoReplyTimers.set(key, timer);
+    } catch (persistErr: any) {
+      console.error('[AI Auto-Reply Persist Error]', persistErr?.message || persistErr);
+    }
+  })();
 }
 
 /**
@@ -650,8 +747,12 @@ export async function testPipoAiBrain(params: {
       keySource: execCfg.keySource,
       provider,
       model: execCfg.model,
-      customApiKey: decryptSecret(execCfg.apiKey),
+      customApiKey: execCfg.apiKey,
       customEndpoint: execCfg.customEndpoint
+    },
+    usageTracking: {
+      tenantId: params.tenant._id.toString(),
+      mode: 'playground',
     }
   });
 

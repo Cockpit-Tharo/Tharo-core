@@ -8,6 +8,10 @@ import WhatsAppFlow from '../messaging/WhatsAppFlow';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import WebhookDeadLetter from './WebhookDeadLetter';
+import {
+  enqueueWebhookInbox,
+  processWebhookInboxById,
+} from './webhookDurabilityService';
 import { transcribeAudioResilient, transcribeAudioStream } from '../voice/whisperService';
 import { estimateAudioDurationSeconds } from '../voice/sonioxService';
 import { streamMediaToR2 } from '../media/r2StorageService';
@@ -104,8 +108,15 @@ function evaluateWhatsAppOptKeyword(
 import { scheduleSalonTemplatesAutoSubmissionForConnectedTenants } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
 
-const META_APP_SECRET = process.env.META_APP_SECRET || '';
-const META_WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
+function getMetaAppSecret(): string {
+  return (process.env.META_APP_SECRET || '').trim();
+}
+
+function getMetaWebhookVerifyToken(): string {
+  const configured = (process.env.META_WEBHOOK_VERIFY_TOKEN || '').trim();
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'production' ? '' : 'kernel_verify_token';
+}
 
 /**
  * 1. Meta Webhook Subscription Challenge Verification (GET /api/webhook)
@@ -114,8 +125,9 @@ export const verifyWebhook = (req: Request, res: Response) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
+  const expectedToken = getMetaWebhookVerifyToken();
 
-  if (mode === 'subscribe' && token === META_WEBHOOK_VERIFY_TOKEN) {
+  if (expectedToken && mode === 'subscribe' && token === expectedToken) {
     console.log('[Meta Webhook] Successfully verified webhook challenge.');
     scheduleSalonTemplatesAutoSubmissionForConnectedTenants('webhook_challenge_verified');
     return res.status(200).send(challenge);
@@ -128,7 +140,8 @@ export const verifyWebhook = (req: Request, res: Response) => {
  * 2. HMAC-SHA256 Security Verification Middleware
  */
 export const verifyMetaSignature = (req: Request, res: Response, next: Function) => {
-  if (!META_APP_SECRET) {
+  const appSecret = getMetaAppSecret();
+  if (!appSecret) {
     if (process.env.NODE_ENV === 'production') {
       return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
     }
@@ -142,9 +155,12 @@ export const verifyMetaSignature = (req: Request, res: Response, next: Function)
     return res.status(401).json({ error: 'Missing or malformed X-Hub-Signature-256 header' });
   }
 
-  const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+  const rawBody = (req as any).rawBody;
+  if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+    return res.status(400).json({ error: 'Raw webhook payload missing.' });
+  }
   const expectedHash = crypto
-    .createHmac('sha256', META_APP_SECRET)
+    .createHmac('sha256', appSecret)
     .update(rawBody)
     .digest('hex');
 
@@ -591,6 +607,7 @@ export async function processWebhookPayload(payload: any) {
               } else if (val.event === 'DISABLED' || val.event === 'RESTRICTED' || val.event === 'ACCOUNT_DELETED') {
                 channel.qualityRating = 'RED';
                 await tenant.save();
+                await invalidateTenantCache(tenant).catch(() => {});
                 await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, `WABA account status: ${val.event}`, 'RESTRICTED');
                 await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
                   channelId: channel.channelId,
@@ -680,96 +697,124 @@ export async function processWebhookPayload(payload: any) {
       }
 
       // ── A. HANDLE STATUS UPDATES (sent, delivered, read, failed) ────────────────
-      if (value.statuses && value.statuses[0]) {
-        const statusObj = value.statuses[0];
-        const wamid = statusObj.id;
-        const newStatus = statusObj.status;
+      if (Array.isArray(value.statuses) && value.statuses.length > 0) {
+        const MONOTONIC_ALLOWED_PREV: Record<string, string[]> = {
+          sent: ['queued'],
+          delivered: ['queued', 'sent'],
+          read: ['queued', 'sent', 'delivered'],
+          failed: ['queued', 'sent'],
+        };
 
-        if (wamid && newStatus) {
-          const updateFields: any = { status: newStatus };
+        for (const statusObj of value.statuses) {
+          const wamid = statusObj?.id;
+          const newStatus = statusObj?.status;
 
-          // Extract detailed Meta error code & description on delivery failure
-          if (newStatus === 'failed' && statusObj.errors?.[0]) {
-            const err = statusObj.errors[0];
-            updateFields.errorCode = err.code;
-            updateFields.errorDetails = err.message || err.title || err.error_data?.details || 'Meta delivery failed';
-            console.warn(`[Webhook Delivery Alert] Message ${wamid} failed with Meta code ${err.code}: ${updateFields.errorDetails}`);
+          if (wamid && newStatus) {
+            const updateFields: any = { status: newStatus };
 
-            if (err.code === 131042) {
-              await tripCircuitBreaker(
-                tenant._id.toString(),
-                incomingPhoneNumberId,
-                updateFields.errorDetails,
-                'PAYMENT_ISSUE'
-              );
-              await recordMetaWebhookPaymentIssue({
-                tenantId: tenant._id,
-                code: err.code,
-                message: updateFields.errorDetails
-              });
-            }
-          }
+            // Extract detailed Meta error code & description on delivery failure
+            if (newStatus === 'failed' && statusObj.errors?.[0]) {
+              const err = statusObj.errors[0];
+              updateFields.errorCode = err.code;
+              updateFields.errorDetails = err.message || err.title || err.error_data?.details || 'Meta delivery failed';
+              console.warn(`[Webhook Delivery Alert] Message ${wamid} failed with Meta code ${err.code}: ${updateFields.errorDetails}`);
 
-          const updated = await Message.findOneAndUpdate(
-            { whatsappMessageId: wamid, tenantId: tenant._id },
-            updateFields,
-            { new: true }
-          );
-
-          if (updated) {
-            // Track Meta's real-time `pricing` webhook block (billed directly by Meta to the business WABA)
-            if (statusObj.pricing && (newStatus === 'delivered' || newStatus === 'read' || newStatus === 'sent')) {
-              try {
-                await recordMetaWebhookPricing({
+              if (err.code === 131042) {
+                await tripCircuitBreaker(
+                  tenant._id.toString(),
+                  incomingPhoneNumberId,
+                  updateFields.errorDetails,
+                  'PAYMENT_ISSUE'
+                );
+                await recordMetaWebhookPaymentIssue({
                   tenantId: tenant._id,
-                  messageId: updated._id,
-                  pricing: statusObj.pricing,
-                  conversation: statusObj.conversation
+                  code: err.code,
+                  message: updateFields.errorDetails
                 });
-              } catch (pricingErr: any) {
-                console.warn(`[Meta Pricing Webhook] Failed to record pricing telemetry for ${wamid}:`, pricingErr.message);
               }
             }
 
-            await broadcastRealtimeEvent(tenant._id.toString(), 'message:status_updated', {
-              messageId: updated._id,
+            const allowedPrev = MONOTONIC_ALLOWED_PREV[newStatus];
+            const msgFilter: Record<string, any> = {
               whatsappMessageId: wamid,
-              status: newStatus,
-              metaPricing: statusObj.pricing || undefined,
-              errorCode: updated.errorCode,
-              errorDetails: updated.errorDetails
-            });
+              tenantId: tenant._id,
+              ...(allowedPrev ? { status: { $in: allowedPrev } } : {}),
+            };
+            const updated = await Message.findOneAndUpdate(
+              msgFilter,
+              { $set: updateFields },
+              { new: true }
+            );
 
-            // Sync broadcast ScheduledMessage & campaign funnel counters for smart retargeting
-            if (['delivered', 'read', 'failed'].includes(newStatus)) {
-              const schedUpdate: Record<string, any> = {
-                deliveryStatus: newStatus,
-                ...(newStatus === 'delivered' ? { deliveredAt: new Date() } : {}),
-                ...(newStatus === 'read' ? { readAt: new Date() } : {}),
-                ...(newStatus === 'failed' && updateFields.errorDetails ? { lastError: updateFields.errorDetails } : {}),
-              };
-              const prevSched = await ScheduledMessage.findOneAndUpdate(
-                { whatsappMessageId: wamid, tenantId: tenant._id, jobType: 'broadcast' },
-                { $set: schedUpdate },
-                { new: false }
-              ).lean();
-              if (prevSched && (prevSched as any).campaignId && (prevSched as any).deliveryStatus !== newStatus) {
-                const incPatch: Record<string, number> = {};
-                if (newStatus === 'delivered' && !['delivered', 'read'].includes((prevSched as any).deliveryStatus || '')) {
-                  incPatch.deliveredCount = 1;
-                } else if (newStatus === 'read' && (prevSched as any).deliveryStatus !== 'read') {
-                  incPatch.readCount = 1;
-                  if ((prevSched as any).deliveryStatus === 'sent' || (prevSched as any).deliveryStatus === 'pending') {
-                    incPatch.deliveredCount = 1;
-                  }
-                } else if (newStatus === 'failed' && (prevSched as any).deliveryStatus !== 'failed') {
-                  incPatch.failedCount = 1;
+            if (updated) {
+              // Track Meta's real-time `pricing` webhook block (billed directly by Meta to the business WABA)
+              if (statusObj.pricing && (newStatus === 'delivered' || newStatus === 'read' || newStatus === 'sent')) {
+                try {
+                  await recordMetaWebhookPricing({
+                    tenantId: tenant._id,
+                    messageId: updated._id,
+                    pricing: statusObj.pricing,
+                    conversation: statusObj.conversation
+                  });
+                } catch (pricingErr: any) {
+                  console.warn(`[Meta Pricing Webhook] Failed to record pricing telemetry for ${wamid}:`, pricingErr.message);
                 }
-                if (Object.keys(incPatch).length > 0) {
-                  await BroadcastCampaign.updateOne(
-                    { _id: (prevSched as any).campaignId },
-                    { $inc: incPatch }
-                  ).catch(() => {});
+              }
+
+              await broadcastRealtimeEvent(tenant._id.toString(), 'message:status_updated', {
+                messageId: updated._id,
+                whatsappMessageId: wamid,
+                status: newStatus,
+                metaPricing: statusObj.pricing || undefined,
+                errorCode: updated.errorCode,
+                errorDetails: updated.errorDetails
+              });
+
+              // Sync broadcast ScheduledMessage & campaign funnel counters atomically (no double-counting or regression)
+              if (['delivered', 'read', 'failed'].includes(newStatus)) {
+                const allowedSchedPrev: Record<string, any[]> = {
+                  delivered: [null, '', 'pending', 'sent'],
+                  read: [null, '', 'pending', 'sent', 'delivered'],
+                  failed: [null, '', 'pending', 'sent'],
+                };
+                const schedUpdate: Record<string, any> = {
+                  deliveryStatus: newStatus,
+                  ...(newStatus === 'delivered' ? { deliveredAt: new Date() } : {}),
+                  ...(newStatus === 'read' ? { readAt: new Date() } : {}),
+                  ...(newStatus === 'failed' && updateFields.errorDetails ? { lastError: updateFields.errorDetails } : {}),
+                };
+                const prevSched = await ScheduledMessage.findOneAndUpdate(
+                  {
+                    whatsappMessageId: wamid,
+                    tenantId: tenant._id,
+                    jobType: 'broadcast',
+                    $or: [
+                      { deliveryStatus: { $exists: false } },
+                      { deliveryStatus: { $in: allowedSchedPrev[newStatus] } },
+                    ],
+                  },
+                  { $set: schedUpdate },
+                  { new: false }
+                ).lean();
+                if (prevSched && (prevSched as any).campaignId) {
+                  const prevDelivery = (prevSched as any).deliveryStatus || '';
+                  const incPatch: Record<string, number> = {};
+                  if (newStatus === 'delivered' && !['delivered', 'read'].includes(prevDelivery)) {
+                    incPatch.deliveredCount = 1;
+                  } else if (newStatus === 'read' && prevDelivery !== 'read') {
+                    incPatch.readCount = 1;
+                    if (prevDelivery !== 'delivered') {
+                      incPatch.deliveredCount = 1;
+                    }
+                  } else if (newStatus === 'failed' && prevDelivery !== 'failed') {
+                    incPatch.failedCount = 1;
+                  }
+                  if (Object.keys(incPatch).length > 0) {
+                    await BroadcastCampaign.updateOne(
+                      { _id: (prevSched as any).campaignId },
+                      { $inc: incPatch }
+                    ).catch(() => {});
+                  }
                 }
               }
             }
@@ -857,11 +902,10 @@ export async function processWebhookPayload(payload: any) {
       }
 
       // ── B. HANDLE INCOMING MESSAGES (Customer or Echo) ───────────────────────────
-      if (value.messages && value.messages[0]) {
-        const messageObj = value.messages[0];
-
+      if (Array.isArray(value.messages) && value.messages.length > 0) {
+        for (const messageObj of value.messages) {
         // 1. DEDUPLICATION: Prevent duplicate database records on Meta retries
-        const existing = await Message.findOne({ whatsappMessageId: messageObj.id });
+        const existing = await Message.findOne({ tenantId: tenant._id, whatsappMessageId: messageObj.id });
         if (existing) {
           console.log(`[Router] Duplicate message ${messageObj.id} ignored.`);
           continue;
@@ -1278,7 +1322,7 @@ export async function processWebhookPayload(payload: any) {
                 flowId: matchedFlowId,
                 flowToken,
                 flowResponse: flowData,
-              });
+              }).catch(() => {});
               void broadcastRealtimeEvent(tenant._id.toString(), 'flow:submitted', {
                 customerId: customer._id.toString(),
                 flowId: matchedFlowId,
@@ -1520,32 +1564,41 @@ export async function processWebhookPayload(payload: any) {
               }
             : undefined;
 
-        const savedMsg = await Message.create({
-          tenantId: tenant._id,
-          customerId: customer._id,
-          phoneNumberId: incomingPhoneNumberId,
-          channelLabel: channel.label,
-          senderType: 'customer',
-          senderName: customer.name,
-          direction: 'inbound',
-          messageType: messageObj.type,
-          status: 'received',
-          content,
-          ...(locationData ? { location: locationData } : {}),
-          transcription,
-          mediaUrl,
-          mediaId: messageObj[messageObj.type]?.id,
-          interactiveData: finalInteractiveData,
-          intentData: {
-            intent: intentResult.intent,
-            label: intentResult.label,
-            confidence: intentResult.confidence,
-            priority: intentResult.priority
-          },
-          whatsappMessageId: messageObj.id,
-          contextMessageId: messageObj.context?.id,
-          replyTo: replyToData
-        });
+        let savedMsg: any;
+        try {
+          savedMsg = await Message.create({
+            tenantId: tenant._id,
+            customerId: customer._id,
+            phoneNumberId: incomingPhoneNumberId,
+            channelLabel: channel.label,
+            senderType: 'customer',
+            senderName: customer.name,
+            direction: 'inbound',
+            messageType: messageObj.type,
+            status: 'received',
+            content,
+            ...(locationData ? { location: locationData } : {}),
+            transcription,
+            mediaUrl,
+            mediaId: messageObj[messageObj.type]?.id,
+            interactiveData: finalInteractiveData,
+            intentData: {
+              intent: intentResult.intent,
+              label: intentResult.label,
+              confidence: intentResult.confidence,
+              priority: intentResult.priority
+            },
+            whatsappMessageId: messageObj.id,
+            contextMessageId: messageObj.context?.id,
+            replyTo: replyToData
+          });
+        } catch (createErr: any) {
+          if (createErr?.code === 11000) {
+            console.log(`[Router] Atomic E11000 dedup ignored duplicate message ${messageObj.id}.`);
+            continue;
+          }
+          throw createErr;
+        }
 
         // 6. BROADCAST REAL-TIME EVENT TO UI
         await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
@@ -1567,7 +1620,7 @@ export async function processWebhookPayload(payload: any) {
 
         // Non-blocking background CRM field extraction (Budget, BHK, Target Date, Treatment, Email)
         if (effectiveInboundText && !isAckOnly) {
-          void extractAndMergeCrmFields({ tenant, customer, text: effectiveInboundText });
+          void extractAndMergeCrmFields({ tenant, customer, text: effectiveInboundText }).catch(() => {});
         }
 
         console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
@@ -1874,6 +1927,7 @@ export async function processWebhookPayload(payload: any) {
         ) {
           scheduleAIAutoReply({ tenant, customer, incomingText: content });
         }
+        }
       }
     }
   }
@@ -1881,25 +1935,52 @@ export async function processWebhookPayload(payload: any) {
 
 /**
  * 3. Multi-Tenant Inbound Webhook Endpoint (POST /api/webhook)
+ * Write-ahead durable persistence into WebhookInbox BEFORE returning 200 OK.
  */
 export const handleIncomingWebhook = async (req: Request, res: Response) => {
-  // Always immediately acknowledge Meta with 200 OK to prevent webhook retry flooding
+  const incomingPhoneNumberId = req.body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
+  let inboxDoc: any = null;
+  try {
+    inboxDoc = await enqueueWebhookInbox({
+      source: 'meta_whatsapp',
+      rawPayload: req.body,
+      headers: {
+        signature: (req.headers['x-hub-signature-256'] as string) || '',
+        contentType: (req.headers['content-type'] as string) || '',
+      },
+      incomingPhoneNumberId,
+    });
+  } catch (inboxErr: any) {
+    console.error('[Router] WebhookInbox write-ahead warning:', inboxErr?.message || inboxErr);
+  }
+
+  // Acknowledge Meta with 200 OK immediately after durable write-ahead persistence
   res.status(200).send('EVENT_RECEIVED');
+
+  if (inboxDoc?._id) {
+    void processWebhookInboxById(inboxDoc._id.toString(), async (doc) => {
+      await processWebhookPayload(doc.rawPayload);
+    }).catch((err: any) => {
+      console.error('[Router Error] Inbox background processing error:', err?.message || err);
+    });
+    return;
+  }
 
   try {
     await processWebhookPayload(req.body);
   } catch (err: any) {
     console.error('[Router Error] Failed to process incoming webhook:', err.message);
 
-    // GAP-10: Capture to WebhookDeadLetter for manual/automated replay
+    // Capture to WebhookDeadLetter for manual/automated replay
     try {
       await WebhookDeadLetter.create({
+        source: 'meta_whatsapp',
         rawPayload: req.body,
         headers: {
           signature: (req.headers['x-hub-signature-256'] as string) || '',
           contentType: (req.headers['content-type'] as string) || ''
         },
-        incomingPhoneNumberId: req.body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id,
+        incomingPhoneNumberId,
         status: 'pending_replay',
         errorMessage: err.message || 'Webhook processing failed'
       });

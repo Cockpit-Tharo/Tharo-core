@@ -846,6 +846,7 @@ router.delete(
       if (idx === -1) return res.status(404).json({ error: 'Channel not found.' });
 
       const removed = tenant.channels[idx];
+      const removedPhoneNumberId = removed.phoneNumberId;
       tenant.channels.splice(idx, 1);
 
       if (removed.isDefault && tenant.channels.length > 0) {
@@ -854,7 +855,9 @@ router.delete(
 
       await tenant.save();
       await syncAgentChannelBinding(tenant._id, removed.channelId, null);
-      await invalidateTenantCache(tenant);
+      await invalidateTenantCache(tenant, {
+        extraPhoneNumberIds: removedPhoneNumberId ? [removedPhoneNumberId] : [],
+      });
 
       return res.status(200).json({
         success: true,

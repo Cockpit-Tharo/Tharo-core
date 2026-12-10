@@ -182,7 +182,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<SystemEventLogItem | null>(null);
   const [inspectorView, setInspectorView] = useState<'client' | 'technical'>('client');
-  const [unmaskPii, setUnmaskPii] = useState(true);
+  const [unmaskPii, setUnmaskPii] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [editStatus, setEditStatus] = useState<ResolutionStatus>('open');
   const [editNote, setEditNote] = useState<string>('');
@@ -195,12 +195,20 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedResolution, setSelectedResolution] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const canShowTechnicalStack = Boolean(
-    isPlatformDeveloper && (serverCapabilities ? serverCapabilities.canViewTechnicalStack : true)
+    isPlatformDeveloper && serverCapabilities?.canViewTechnicalStack === true
   );
   const canEditEffective = Boolean(
-    canEditLogs && (serverCapabilities ? serverCapabilities.canEdit : true)
+    canEditLogs && serverCapabilities?.canEdit === true
   );
 
   useEffect(() => {
@@ -234,7 +242,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
       if (selectedLevel !== 'ALL') params.set('level', selectedLevel);
       if (selectedCategory !== 'ALL') params.set('category', selectedCategory);
       if (selectedResolution !== 'ALL') params.set('resolutionStatus', selectedResolution);
-      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (debouncedSearchQuery.trim()) params.set('search', debouncedSearchQuery.trim());
       params.set('limit', '40');
 
       const statsParam = `?vertical=${encodeURIComponent(lockedVertical)}`;
@@ -264,7 +272,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [lockedVertical, selectedLevel, selectedCategory, selectedResolution, searchQuery]);
+  }, [lockedVertical, selectedLevel, selectedCategory, selectedResolution, debouncedSearchQuery]);
 
   const handleSelectLog = (item: SystemEventLogItem) => {
     setSelectedLog(item);

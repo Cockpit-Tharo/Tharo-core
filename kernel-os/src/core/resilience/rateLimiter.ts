@@ -1,6 +1,7 @@
-import { Request, Response, NextFunction } from 'express';
-import rateLimit from 'express-rate-limit';
+import { Request } from 'express';
+import rateLimit, { Store, IncrementResponse, Options } from 'express-rate-limit';
 import { isRedisAvailable, redisLeakyBucketAcquire, distributedIncr } from './redisClient';
+import { verifyAccessToken, IJwtPayload } from '../auth/authService';
 
 // ── 1. LEAKY BUCKET PACER FOR OUTBOUND WHATSAPP DISPATCHES ───────────────────
 
@@ -17,6 +18,7 @@ export const TIER_LEAK_RATES: Record<string, { leakRate: number; capacity: numbe
   TIER_10K: { leakRate: 80, capacity: 160 },   // Safe Meta Tier 10K ceiling
   TIER_100K: { leakRate: 250, capacity: 500 },
   UNLIMITED: { leakRate: 500, capacity: 1000 },
+  TIER_UNLIMITED: { leakRate: 500, capacity: 1000 },
 };
 
 class LeakyBucketPacerManager {
@@ -33,7 +35,8 @@ class LeakyBucketPacerManager {
           }
         }
       }
-      const config = TIER_LEAK_RATES[tier] || TIER_LEAK_RATES.TIER_10K;
+      const normalizedTier = String(tier || 'TIER_10K').trim().toUpperCase();
+      const config = TIER_LEAK_RATES[normalizedTier] || TIER_LEAK_RATES.TIER_10K;
       bucket = {
         capacity: config.capacity,
         leakRatePerSec: config.leakRate,
@@ -63,7 +66,8 @@ class LeakyBucketPacerManager {
    * If the bucket is completely full, pauses execution to smooth the traffic wave.
    */
   public async acquireToken(channelId: string, tier: string = 'TIER_10K'): Promise<{ delayMs: number }> {
-    const config = TIER_LEAK_RATES[tier] || TIER_LEAK_RATES.TIER_10K;
+    const normalizedTier = String(tier || 'TIER_10K').trim().toUpperCase();
+    const config = TIER_LEAK_RATES[normalizedTier] || TIER_LEAK_RATES.TIER_10K;
 
     // 1. Try Distributed Redis Leaky Bucket (Shared across all load-balanced instances)
     if (isRedisAvailable()) {
@@ -118,22 +122,120 @@ export const leakyBucketPacer = new LeakyBucketPacerManager();
 
 // ── 2. TENANT-AWARE SLIDING WINDOW API LIMITER ───────────────────────────────
 
+export function normalizeRateLimitIp(rawIp?: string): string {
+  const ip = String(rawIp || '').split(',')[0].trim();
+  if (!ip) return 'unknown';
+  if (ip.startsWith('::ffff:')) return ip.slice(7);
+  // Mask IPv6 addresses to /64 prefix to prevent trivial per-address rotation bypass
+  if (ip.includes(':')) {
+    const parts = ip.split(':').slice(0, 4);
+    return `${parts.join(':')}::/64`;
+  }
+  return ip;
+}
+
+function extractRateLimitUser(req: Request): IJwtPayload | null {
+  if ((req as any).user?.tenantId || (req as any).user?.userId) {
+    return (req as any).user as IJwtPayload;
+  }
+  const authHeader = req.headers?.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      return verifyAccessToken(authHeader.slice(7).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Lightweight Redis-backed express-rate-limit Store using our shared ioredis socket
+ * (distributedIncr Lua) with automatic pass-on-error fallback to a bounded local Map.
+ */
+class HybridRedisRateLimitStore implements Store {
+  private windowMs = 60_000;
+  public prefix: string;
+  private localHits = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(prefix: string) {
+    this.prefix = prefix;
+  }
+
+  init(options: Options): void {
+    this.windowMs = options.windowMs || 60_000;
+  }
+
+  async increment(key: string): Promise<IncrementResponse> {
+    const windowSec = Math.max(1, Math.ceil(this.windowMs / 1000));
+    if (isRedisAvailable()) {
+      try {
+        const res = await distributedIncr(`rl:${this.prefix}:${key}`, windowSec);
+        if (res) {
+          return {
+            totalHits: res.count,
+            resetTime: new Date(Date.now() + Math.max(1, res.ttl) * 1000),
+          };
+        }
+      } catch {
+        // passOnStoreError -> fall back to local counter
+      }
+    }
+
+    const now = Date.now();
+    if (this.localHits.size > 2000) {
+      for (const [k, v] of this.localHits.entries()) {
+        if (v.resetAt <= now) this.localHits.delete(k);
+      }
+      while (this.localHits.size > 2000) {
+        const oldest = this.localHits.keys().next().value;
+        if (!oldest) break;
+        this.localHits.delete(oldest);
+      }
+    }
+
+    let rec = this.localHits.get(key);
+    if (!rec || rec.resetAt <= now) {
+      rec = { count: 1, resetAt: now + this.windowMs };
+      this.localHits.set(key, rec);
+    } else {
+      rec.count += 1;
+    }
+
+    return {
+      totalHits: rec.count,
+      resetTime: new Date(rec.resetAt),
+    };
+  }
+
+  async decrement(key: string): Promise<void> {
+    const rec = this.localHits.get(key);
+    if (rec && rec.count > 0) rec.count -= 1;
+  }
+
+  async resetKey(key: string): Promise<void> {
+    this.localHits.delete(key);
+  }
+}
+
 /**
  * Tenant-Aware API Limiter Middleware.
- * Keys on `req.user?.tenantId` so that multiple agents in one clinic office
- * sharing a single public IP never lock each other out.
+ * Keys on `req.user?.tenantId` (or verified Bearer JWT tenantId) so that multiple agents
+ * in one office sharing a single public IP never lock each other out.
  */
 export const tenantApiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute sliding window
+  store: new HybridRedisRateLimitStore('tenant_api'),
   max: (req: Request) => {
-    const userRole = (req as any).user?.role;
+    const userRole = extractRateLimitUser(req)?.role;
     if (userRole === 'SUPER_ADMIN') return 10000;
-    
-    // Enterprise tier allows up to 3000 req/min; dev/demo avoids spurious 429s during rapid multi-tab navigation
+
+    // Enterprise tier allows up to 600 req/min in prod; dev/demo avoids spurious 429s during multi-tab navigation
     return process.env.NODE_ENV === 'production' ? 600 : 3000;
   },
   keyGenerator: (req: Request) => {
-    const tenantId = (req as any).user?.tenantId || req.ip || 'anon';
+    const user = extractRateLimitUser(req);
+    const tenantId = user?.tenantId || normalizeRateLimitIp(req.ip);
     return `tenant:${tenantId}`;
   },
   standardHeaders: true,
@@ -147,14 +249,16 @@ export const tenantApiLimiter = rateLimit({
 // ── 3. PAYMENT LINK GENERATION RATE LIMITER ─────────────────────────────────
 
 /**
- * Protects Razorpay / Stripe payment link generation from card-testing bot attacks.
+ * Protects Razorpay / Cashfree payment link generation from card-testing bot attacks.
  * Limit: 15 payment links per minute per agent/conversation.
  */
 export const paymentLinkLimiter = rateLimit({
   windowMs: 60 * 1000,
+  store: new HybridRedisRateLimitStore('payment_link'),
   max: 15,
   keyGenerator: (req: Request) => {
-    const userId = (req as any).user?.userId || req.ip;
+    const user = extractRateLimitUser(req);
+    const userId = user?.userId || normalizeRateLimitIp(req.ip);
     return `payment_link:${userId}`;
   },
   standardHeaders: true,
@@ -172,13 +276,19 @@ interface IAudioCounter {
   resetAt: number;
 }
 
+const AUDIO_TRACKER_SWEEP_THRESHOLD = 250;
+const AUDIO_TRACKER_MAX_ENTRIES = 2000;
 const audioUsageTracker = new Map<string, IAudioCounter>();
+
+export function getAudioUsageTrackerSizeForTest(): number {
+  return audioUsageTracker.size;
+}
 
 /**
  * Protects Groq Whisper GPU / LLM transcription API quotas from voice note spam.
  * Limit: 6 voice notes per minute per customer phone number.
  * Uses distributed Redis sliding-window counter when Redis is online,
- * with graceful in-memory fallback.
+ * with bounded LRU in-memory fallback.
  */
 export async function checkAudioTranscriptionRate(customerPhone: string): Promise<{ allowed: boolean; retryAfterSec?: number }> {
   const windowSec = 60;
@@ -200,13 +310,18 @@ export async function checkAudioTranscriptionRate(customerPhone: string): Promis
     }
   }
 
-  // 2. Resilient In-Memory Fallback
+  // 2. Resilient Bounded In-Memory Fallback
   const now = Date.now();
   const windowMs = windowSec * 1000;
 
-  if (audioUsageTracker.size > 5000) {
+  if (audioUsageTracker.size > AUDIO_TRACKER_SWEEP_THRESHOLD) {
     for (const [key, entry] of audioUsageTracker.entries()) {
       if (now > entry.resetAt) audioUsageTracker.delete(key);
+    }
+    while (audioUsageTracker.size >= AUDIO_TRACKER_MAX_ENTRIES) {
+      const oldest = audioUsageTracker.keys().next().value;
+      if (!oldest) break;
+      audioUsageTracker.delete(oldest);
     }
   }
 

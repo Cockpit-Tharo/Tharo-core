@@ -74,6 +74,7 @@ export const SalonPublicFormPage: React.FC = () => {
   const idParam = searchParams.get('id') || '';
   const templateParam = searchParams.get('template') || '';
   const tenantSlug = searchParams.get('tenant') || '';
+  const tokenParam = searchParams.get('token') || '';
   const targetId = idParam || templateParam;
 
   const [isMobileOrTablet, setIsMobileOrTablet] = useState<boolean>(() => isPhoneOrTabletDevice());
@@ -123,8 +124,12 @@ export const SalonPublicFormPage: React.FC = () => {
     let cancelled = false;
     (async () => {
       try {
+        const qsParams = new URLSearchParams();
+        if (tenantSlug) qsParams.set('tenant', tenantSlug);
+        if (tokenParam) qsParams.set('token', tokenParam);
+        const qs = qsParams.toString();
         const res = await fetch(
-          `/api/salon/public/forms/${encodeURIComponent(targetId)}${tenantSlug ? `?tenant=${encodeURIComponent(tenantSlug)}` : ''}`
+          `/api/salon/public/forms/${encodeURIComponent(targetId)}${qs ? `?${qs}` : ''}`
         );
         const data = await res.json();
         if (cancelled) return;
@@ -166,7 +171,7 @@ export const SalonPublicFormPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [targetId, tenantSlug]);
+  }, [targetId, tenantSlug, tokenParam]);
 
   const activeTitle = template?.title || submission?.formTitle || 'Salon Consultation & Consent';
   const fields: FormFieldDef[] = template?.fields?.length
@@ -242,11 +247,12 @@ export const SalonPublicFormPage: React.FC = () => {
     setErrorMsg(null);
 
     try {
-      const res = await fetch(`/api/salon/public/forms/${encodeURIComponent(targetId)}/submit`, {
+      const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+      const res = await fetch(`/api/salon/public/forms/${encodeURIComponent(targetId)}/submit${qs}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tenantSlug,
+          ...(tokenParam ? { token: tokenParam } : {}),
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
           clientEmail: clientEmail.trim() || undefined,

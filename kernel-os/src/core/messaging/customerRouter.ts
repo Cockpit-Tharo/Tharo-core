@@ -2497,7 +2497,24 @@ router.post('/:id/presence', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT')
     } else {
       let room = fallbackPresenceMap.get(roomKey);
       if (!room) {
+        if (fallbackPresenceMap.size >= 500) {
+          const nowSweep = Date.now();
+          for (const [rk, rMap] of fallbackPresenceMap.entries()) {
+            for (const [uid, entry] of rMap.entries()) {
+              if (entry.expiresAt <= nowSweep) rMap.delete(uid);
+            }
+            if (rMap.size === 0) fallbackPresenceMap.delete(rk);
+          }
+          while (fallbackPresenceMap.size >= 500) {
+            const oldestRoom = fallbackPresenceMap.keys().next().value;
+            if (!oldestRoom) break;
+            fallbackPresenceMap.delete(oldestRoom);
+          }
+        }
         room = new Map();
+        fallbackPresenceMap.set(roomKey, room);
+      } else {
+        fallbackPresenceMap.delete(roomKey);
         fallbackPresenceMap.set(roomKey, room);
       }
       if (state === 'left') {
@@ -2512,6 +2529,9 @@ router.post('/:id/presence', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT')
         } else {
           room.delete(uid);
         }
+      }
+      if (room.size === 0) {
+        fallbackPresenceMap.delete(roomKey);
       }
     }
 

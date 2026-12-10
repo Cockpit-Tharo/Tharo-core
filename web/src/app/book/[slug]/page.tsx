@@ -5,10 +5,11 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-const BACKEND_ORIGIN =
-  process.env.INTERNAL_API_URL ||
+const BACKEND_ORIGIN = (
+  process.env.KERNEL_API_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
-  'http://127.0.0.1:5000';
+  'http://127.0.0.1:5000'
+).replace(/\/+$/, '');
 
 export default async function BookSlugPage({ params }: PageProps) {
   const resolvedParams = await params;
@@ -18,7 +19,7 @@ export default async function BookSlugPage({ params }: PageProps) {
   try {
     const res = await fetch(
       `${BACKEND_ORIGIN}/api/salon/public/resolve-vertical?slug=${encodeURIComponent(slug)}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', signal: AbortSignal.timeout(8000) }
     );
     if (res.ok) {
       const data = (await res.json()) as { vertical?: string };

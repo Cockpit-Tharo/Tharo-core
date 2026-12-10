@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, CookieOptions } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import User from './User';
@@ -18,14 +18,21 @@ import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
 
+export function getRefreshCookieOptions(includeMaxAge = true): CookieOptions {
+  const isProd = process.env.NODE_ENV === 'production';
+  const cookieDomain = (process.env.COOKIE_DOMAIN || (isProd ? '.tharo.tech' : '')).trim();
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax',
+    path: '/',
+    ...(cookieDomain ? { domain: cookieDomain } : {}),
+    ...(includeMaxAge ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
+  };
+}
+
 function extractClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  const raw =
-    typeof fwd === 'string' && fwd.length > 0
-      ? fwd.split(',')[0].trim()
-      : Array.isArray(fwd) && fwd.length > 0
-      ? String(fwd[0]).trim()
-      : req.ip || req.socket?.remoteAddress || 'unknown';
+  const raw = req.ip || req.socket?.remoteAddress || 'unknown';
   return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
 }
 
@@ -161,12 +168,7 @@ router.post('/login', async (req: Request, res: Response) => {
     await user.save();
 
     // Set refresh token in httpOnly cookie (not accessible by JS)
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-    });
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(true));
 
     if (user.role === 'SUPER_ADMIN') {
       systemLogService.logSecurity('AUTH', 'SUPERADMIN_LOGIN', `Super Admin "${user.name}" (${user.email}) authenticated into platform.`, {
@@ -250,12 +252,7 @@ router.post('/refresh', async (req: Request, res: Response) => {
     user.refreshTokenHash = hashRefreshToken(newRefreshToken);
     await user.save();
 
-    res.cookie('refreshToken', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000
-    });
+    res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions(true));
 
     return res.status(200).json({ accessToken: newAccessToken });
   } catch (err: any) {
@@ -270,7 +267,7 @@ router.post('/logout', requireAuth, async (req: Request, res: Response) => {
     if (req.user?.sid) {
       await UserSession.updateOne({ sid: req.user.sid }, { $set: { revokedAt: new Date() } }).catch(() => {});
     }
-    res.clearCookie('refreshToken');
+    res.clearCookie('refreshToken', getRefreshCookieOptions(false));
     return res.status(200).json({ message: 'Logged out successfully.' });
   } catch (err: any) {
     return res.status(500).json({ error: 'Logout failed.' });
@@ -323,10 +320,16 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
     }
 
     user.passwordHash = await hashPassword(parse.data.newPassword);
-    user.refreshTokenHash = undefined; // Invalidate all sessions
+    user.refreshTokenHash = undefined; // Invalidate refresh token
     await user.save();
 
-    res.clearCookie('refreshToken');
+    // Revoke all active access sessions immediately on password change
+    await UserSession.updateMany(
+      { userId: user._id, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
+
+    res.clearCookie('refreshToken', getRefreshCookieOptions(false));
     return res.status(200).json({ message: 'Password changed. Please login again.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

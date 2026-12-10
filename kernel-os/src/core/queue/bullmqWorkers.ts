@@ -1,24 +1,44 @@
 import { Worker, Job } from 'bullmq';
 import {
+  PRIORITY_QUEUE_NAME,
   BROADCAST_QUEUE_NAME,
   WORKFLOW_DELAY_QUEUE_NAME,
   initBullMqQueues,
+  isBullMqEnabled,
+  isDedicatedWorkerMode,
   parseRedisUrlToBullConnection,
 } from './bullmqQueues';
 
 export type ScheduledJobProcessorFn = (scheduledMessageId: string) => Promise<void>;
 
+let priorityWorker: Worker | null = null;
 let broadcastWorker: Worker | null = null;
 let workflowDelayWorker: Worker | null = null;
 
 export function startBullMqWorkers(processScheduledMessage: ScheduledJobProcessorFn): boolean {
+  if (!isBullMqEnabled()) return false;
   const conn = parseRedisUrlToBullConnection(process.env.REDIS_URL);
   if (!conn) return false;
-  if (!initBullMqQueues()) return false;
+  initBullMqQueues();
 
-  if (broadcastWorker && workflowDelayWorker) return true;
+  if (priorityWorker && broadcastWorker) return true;
 
   try {
+    // Priority Transactional Worker (OTPs, bookings, interactive replies, and consolidated workflow delays)
+    priorityWorker = new Worker(
+      PRIORITY_QUEUE_NAME,
+      async (job: Job<{ scheduledMessageId: string }>) => {
+        if (job.data?.scheduledMessageId) {
+          await processScheduledMessage(job.data.scheduledMessageId);
+        }
+      },
+      { connection: conn, concurrency: 10 }
+    );
+    priorityWorker.on('error', () => {
+      // MongoDB dispatchEngine poller stays active as safety net
+    });
+
+    // Bulk Broadcast Worker (lower concurrency to preserve 20-25% WABA MPS headroom for transactional traffic)
     broadcastWorker = new Worker(
       BROADCAST_QUEUE_NAME,
       async (job: Job<{ scheduledMessageId: string }>) => {
@@ -26,25 +46,28 @@ export function startBullMqWorkers(processScheduledMessage: ScheduledJobProcesso
           await processScheduledMessage(job.data.scheduledMessageId);
         }
       },
-      { connection: conn, concurrency: 10 }
+      { connection: conn, concurrency: isDedicatedWorkerMode() ? 8 : 5 }
     );
-
-    workflowDelayWorker = new Worker(
-      WORKFLOW_DELAY_QUEUE_NAME,
-      async (job: Job<{ scheduledMessageId: string }>) => {
-        if (job.data?.scheduledMessageId) {
-          await processScheduledMessage(job.data.scheduledMessageId);
-        }
-      },
-      { connection: conn, concurrency: 10 }
-    );
-
     broadcastWorker.on('error', () => {
       // MongoDB dispatchEngine poller stays active as safety net
     });
-    workflowDelayWorker.on('error', () => {
-      // MongoDB dispatchEngine poller stays active as safety net
-    });
+
+    // Dedicated Workflow Delay Worker only in multi-process QUEUE_MODE=worker
+    if (isDedicatedWorkerMode()) {
+      workflowDelayWorker = new Worker(
+        WORKFLOW_DELAY_QUEUE_NAME,
+        async (job: Job<{ scheduledMessageId: string }>) => {
+          if (job.data?.scheduledMessageId) {
+            await processScheduledMessage(job.data.scheduledMessageId);
+          }
+        },
+        { connection: conn, concurrency: 10 }
+      );
+      workflowDelayWorker.on('error', () => {
+        // MongoDB dispatchEngine poller stays active as safety net
+      });
+    }
+
     return true;
   } catch {
     return false;
@@ -53,11 +76,13 @@ export function startBullMqWorkers(processScheduledMessage: ScheduledJobProcesso
 
 export async function stopBullMqWorkers(): Promise<void> {
   try {
+    await priorityWorker?.close();
     await broadcastWorker?.close();
     await workflowDelayWorker?.close();
   } catch {
     // ignore
   } finally {
+    priorityWorker = null;
     broadcastWorker = null;
     workflowDelayWorker = null;
   }

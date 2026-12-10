@@ -679,6 +679,8 @@ router.delete('/tenants/:tenantId', requireSuperAdmin, async (req: Request, res:
     );
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
+    await invalidateTenantCache(tenant).catch(() => {});
+
     // Deactivate all users of this tenant
     await User.updateMany({ tenantId: req.params.tenantId }, { isActive: false });
 
@@ -784,7 +786,10 @@ router.get('/logs', async (req: Request, res: Response) => {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 25), 100);
     const skip = (page - 1) * limit;
-    const scopedTenantId = !access.isDeveloper ? req.user?.tenantId : (req.query.tenantId as string | undefined);
+    if (!access.isDeveloper && !req.user?.tenantId) {
+      return res.status(403).json({ error: 'Tenant scope is required to view audit logs.', code: 'TENANT_ACCESS_DENIED' });
+    }
+    const scopedTenantId = !access.isDeveloper ? req.user!.tenantId : (req.query.tenantId as string | undefined);
     const levelFilter = typeof req.query.level === 'string' && req.query.level !== 'ALL' ? req.query.level : undefined;
     const categoryFilter = typeof req.query.category === 'string' && req.query.category !== 'ALL' ? req.query.category : undefined;
     const resolutionStatusFilter =
@@ -1101,8 +1106,13 @@ router.get('/logs/:id', async (req: Request, res: Response) => {
     if (!access.allowed) {
       return res.status(403).json({ error: 'Audit log access denied.', code: 'AUDIT_LOGS_FORBIDDEN' });
     }
-    if (!access.isDeveloper && req.user?.tenantId && (baseLog as any).tenantId && String((baseLog as any).tenantId) !== String(req.user.tenantId)) {
-      return res.status(403).json({ error: 'Cross-tenant log lookup is forbidden.' });
+    if (!access.isDeveloper) {
+      if (!req.user?.tenantId) {
+        return res.status(403).json({ error: 'Tenant scope is required for log lookup.', code: 'TENANT_ACCESS_DENIED' });
+      }
+      if (!(baseLog as any).tenantId || String((baseLog as any).tenantId) !== String(req.user.tenantId)) {
+        return res.status(403).json({ error: 'Cross-tenant log lookup is forbidden.' });
+      }
     }
 
     return res.status(200).json({ log: sanitizeLogItemForRole(baseLog, access.isDeveloper) });
@@ -1214,8 +1224,13 @@ router.patch('/logs/:id', async (req: Request, res: Response) => {
         code: 'AUDIT_EDIT_FORBIDDEN'
       });
     }
-    if (!access.isDeveloper && req.user?.tenantId && (existing as any).tenantId && String((existing as any).tenantId) !== String(req.user.tenantId)) {
-      return res.status(403).json({ error: 'Cross-tenant log update is forbidden.' });
+    if (!access.isDeveloper) {
+      if (!req.user?.tenantId) {
+        return res.status(403).json({ error: 'Tenant scope is required for log update.', code: 'TENANT_ACCESS_DENIED' });
+      }
+      if (!(existing as any).tenantId || String((existing as any).tenantId) !== String(req.user.tenantId)) {
+        return res.status(403).json({ error: 'Cross-tenant log update is forbidden.' });
+      }
     }
 
     const updateOps: any = {
@@ -1275,12 +1290,10 @@ router.get('/tenant-alerts/:tenantId', async (req: Request, res: Response) => {
     if (!access.allowed) {
       return res.status(403).json({ error: 'Audit alert access denied.' });
     }
-    if (
-      !access.isDeveloper &&
-      req.user?.tenantId &&
-      String(req.user.tenantId) !== String(req.params.tenantId)
-    ) {
-      return res.status(403).json({ error: 'Cross-tenant alert lookup is forbidden.' });
+    if (!access.isDeveloper) {
+      if (!req.user?.tenantId || String(req.user.tenantId) !== String(req.params.tenantId)) {
+        return res.status(403).json({ error: 'Cross-tenant alert lookup is forbidden.' });
+      }
     }
 
     const past7Days = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);

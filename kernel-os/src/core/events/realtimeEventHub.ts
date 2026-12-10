@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import Redis from 'ioredis';
 import { verifyAccessToken } from '../auth/authService';
+import { requireAuth } from '../auth/authMiddleware';
+import UserSession from '../auth/UserSession';
 import { getRedisClient } from '../resilience/redisClient';
 
 export interface TenantRealtimePayload {
@@ -14,8 +17,47 @@ const emitter = new EventEmitter();
 emitter.setMaxListeners(500);
 
 const SSE_CHANNEL_PREFIX = 'tharo:sse:tenant:';
+const SSE_TICKET_PREFIX = 'sse:ticket:';
+const SSE_TICKET_TTL_SECONDS = 60;
+const MAX_SSE_PER_TENANT = Number(process.env.SSE_MAX_PER_TENANT || 25);
+const MAX_SSE_TOTAL = Number(process.env.SSE_MAX_TOTAL || 200);
+const SSE_BACKPRESSURE_HIGH_WATER_BYTES = 64 * 1024;
+
 let pubSubSubscriber: Redis | null = null;
 let pubSubInitialized = false;
+
+interface ISseTicketRecord {
+  tenantId: string;
+  userId: string;
+  sid?: string;
+  role: string;
+  expiresAt: number;
+}
+
+const memorySseTickets = new Map<string, ISseTicketRecord>();
+const activeConnectionsByTenant = new Map<string, number>();
+let activeConnectionsTotal = 0;
+
+const CONSUME_TICKET_LUA = `
+local val = redis.call('GET', KEYS[1])
+if val then
+  redis.call('DEL', KEYS[1])
+end
+return val
+`;
+
+function teardownPubSubSubscriber(): void {
+  const stale = pubSubSubscriber;
+  pubSubSubscriber = null;
+  pubSubInitialized = false;
+  if (stale) {
+    try {
+      stale.disconnect();
+    } catch {
+      // ignore disconnect errors on failed subscriber setup
+    }
+  }
+}
 
 function ensureRedisPubSubSubscriber(): void {
   if (pubSubInitialized) return;
@@ -37,14 +79,18 @@ function ensureRedisPubSubSubscriber(): void {
       }
     });
     pubSubSubscriber.on('error', () => {});
+    pubSubSubscriber.on('end', () => {
+      pubSubSubscriber = null;
+      pubSubInitialized = false;
+    });
     pubSubSubscriber
       .connect()
       .then(() => pubSubSubscriber?.psubscribe(`${SSE_CHANNEL_PREFIX}*`))
       .catch(() => {
-        pubSubInitialized = false;
+        teardownPubSubSubscriber();
       });
   } catch {
-    pubSubInitialized = false;
+    teardownPubSubSubscriber();
   }
 }
 
@@ -94,40 +140,166 @@ export function subscribeTenantEvents(
 
 const router = Router();
 
+function sweepExpiredSseTickets(now: number): void {
+  for (const [k, v] of memorySseTickets.entries()) {
+    if (v.expiresAt <= now) {
+      memorySseTickets.delete(k);
+    }
+  }
+}
+
+async function storeSseTicket(ticket: string, record: ISseTicketRecord): Promise<void> {
+  const client = getRedisClient();
+  if (client) {
+    try {
+      await client.set(`${SSE_TICKET_PREFIX}${ticket}`, JSON.stringify(record), 'EX', SSE_TICKET_TTL_SECONDS);
+      return;
+    } catch {
+      // Fall back to bounded in-memory map
+    }
+  }
+  const now = Date.now();
+  if (memorySseTickets.size > 1000) {
+    sweepExpiredSseTickets(now);
+  }
+  memorySseTickets.set(ticket, record);
+}
+
+async function consumeSseTicket(ticket: string): Promise<ISseTicketRecord | null> {
+  const client = getRedisClient();
+  if (client) {
+    try {
+      const raw = (await client.eval(CONSUME_TICKET_LUA, 1, `${SSE_TICKET_PREFIX}${ticket}`)) as string | null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as ISseTicketRecord;
+        return parsed.expiresAt > Date.now() ? parsed : null;
+      }
+    } catch {
+      // Fall back to memory check
+    }
+  }
+  const entry = memorySseTickets.get(ticket);
+  if (!entry) return null;
+  memorySseTickets.delete(ticket);
+  return entry.expiresAt > Date.now() ? entry : null;
+}
+
+export function getSseConnectionStats(): { total: number; byTenant: Record<string, number> } {
+  return {
+    total: activeConnectionsTotal,
+    byTenant: Object.fromEntries(activeConnectionsByTenant.entries()),
+  };
+}
+
+/**
+ * POST /api/events/ticket
+ * Mints a 60-second single-use opaque SSE connection ticket so EventSource/fetch clients
+ * never place long-lived JWTs in URL query parameters.
+ */
+router.post('/ticket', requireAuth, async (req: Request, res: Response) => {
+  const user = req.user!;
+  const requestedTenant =
+    typeof req.body?.tenantId === 'string'
+      ? req.body.tenantId.trim()
+      : typeof req.query.tenantId === 'string'
+      ? req.query.tenantId.trim()
+      : '';
+
+  const tenantId =
+    user.role === 'SUPER_ADMIN' && requestedTenant ? requestedTenant : user.tenantId || '';
+
+  if (!tenantId) {
+    return res.status(400).json({ error: 'Tenant context required to issue realtime ticket.' });
+  }
+
+  const ticket = randomBytes(24).toString('hex');
+  await storeSseTicket(ticket, {
+    tenantId,
+    userId: user.userId,
+    sid: user.sid,
+    role: user.role,
+    expiresAt: Date.now() + SSE_TICKET_TTL_SECONDS * 1000,
+  });
+
+  return res.json({ ticket, expiresInSeconds: SSE_TICKET_TTL_SECONDS });
+});
+
 /**
  * GET /api/events/stream
  * Authenticated Server-Sent Events stream for real-time tenant updates
  * (call:completed, message:new, customer:updated, etc.).
- * Supports Authorization: Bearer <token> header (fetch reader) or ?token=<jwt> fallback.
+ * Accepts Authorization: Bearer <jwt> header OR single-use ?ticket=<opaque>.
+ * Never accepts ?token=<jwt> query parameters.
  */
-router.get('/stream', (req: Request, res: Response) => {
+router.get('/stream', async (req: Request, res: Response) => {
+  if (typeof req.query.token === 'string' && req.query.token.trim()) {
+    return res.status(401).json({
+      error: 'JWT query parameters are not permitted on realtime stream. Use Authorization header or POST /api/events/ticket.',
+    });
+  }
+
   const authHeader = req.headers.authorization;
   const bearerToken =
-    authHeader && authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : typeof req.query.token === 'string'
-      ? req.query.token.trim()
-      : '';
+    authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const ticketParam = typeof req.query.ticket === 'string' ? req.query.ticket.trim() : '';
 
-  if (!bearerToken) {
+  let tenantId = '';
+  let sessionId: string | undefined;
+
+  if (bearerToken) {
+    try {
+      const user = verifyAccessToken(bearerToken);
+      sessionId = user.sid;
+      if (user.role === 'SUPER_ADMIN' && typeof req.query.tenantId === 'string' && req.query.tenantId) {
+        tenantId = req.query.tenantId;
+      } else {
+        tenantId = user.tenantId || '';
+      }
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired access token.' });
+    }
+  } else if (ticketParam) {
+    const record = await consumeSseTicket(ticketParam);
+    if (!record) {
+      return res.status(401).json({ error: 'Invalid or expired realtime stream ticket.' });
+    }
+    tenantId = record.tenantId;
+    sessionId = record.sid;
+  } else {
     return res.status(401).json({ error: 'Authentication required for realtime stream.' });
   }
 
-  let tenantId = '';
-  try {
-    const user = verifyAccessToken(bearerToken);
-    if (user.role === 'SUPER_ADMIN' && typeof req.query.tenantId === 'string' && req.query.tenantId) {
-      tenantId = req.query.tenantId;
-    } else {
-      tenantId = user.tenantId || '';
+  if (sessionId) {
+    try {
+      const sess = await UserSession.findOne({ sid: sessionId }).select('revokedAt').lean();
+      if (sess?.revokedAt) {
+        return res.status(401).json({
+          error: 'Session has been revoked. Please sign in again.',
+          code: 'SESSION_REVOKED',
+        });
+      }
+    } catch {
+      return res.status(503).json({
+        error: 'Session verification temporarily unavailable. Please retry.',
+        code: 'AUTH_VERIFICATION_UNAVAILABLE',
+      });
     }
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired access token.' });
   }
 
   if (!tenantId) {
     return res.status(400).json({ error: 'Tenant context required for realtime stream.' });
   }
+
+  const currentTenantCount = activeConnectionsByTenant.get(tenantId) || 0;
+  if (activeConnectionsTotal >= MAX_SSE_TOTAL || currentTenantCount >= MAX_SSE_PER_TENANT) {
+    return res.status(429).json({
+      error: 'Too many active realtime stream connections.',
+      code: 'SSE_CONNECTION_LIMIT',
+    });
+  }
+
+  activeConnectionsTotal += 1;
+  activeConnectionsByTenant.set(tenantId, currentTenantCount + 1);
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -140,28 +312,87 @@ router.get('/stream', (req: Request, res: Response) => {
   );
 
   const channelKey = `tenant:${tenantId}`;
+  let cleaned = false;
+  let heartbeat: ReturnType<typeof setInterval>;
+
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(heartbeat);
+    emitter.off(channelKey, onEvent);
+    activeConnectionsTotal = Math.max(0, activeConnectionsTotal - 1);
+    const prev = activeConnectionsByTenant.get(tenantId) || 0;
+    if (prev <= 1) {
+      activeConnectionsByTenant.delete(tenantId);
+    } else {
+      activeConnectionsByTenant.set(tenantId, prev - 1);
+    }
+  };
+
   const onEvent = (payload: TenantRealtimePayload) => {
+    if (
+      res.destroyed ||
+      res.writableEnded ||
+      (typeof res.writableLength === 'number' && res.writableLength > SSE_BACKPRESSURE_HIGH_WATER_BYTES)
+    ) {
+      cleanup();
+      try {
+        res.end();
+      } catch {
+        // ignore close errors
+      }
+      return;
+    }
     try {
       res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
     } catch {
-      // Socket closed mid-write; cleanup runs on close
+      cleanup();
     }
   };
 
   emitter.on(channelKey, onEvent);
 
-  const heartbeat = setInterval(() => {
+  heartbeat = setInterval(() => {
+    if (
+      res.destroyed ||
+      res.writableEnded ||
+      (typeof res.writableLength === 'number' && res.writableLength > SSE_BACKPRESSURE_HIGH_WATER_BYTES)
+    ) {
+      cleanup();
+      try {
+        res.end();
+      } catch {
+        // ignore close errors
+      }
+      return;
+    }
     try {
       res.write(`: heartbeat ${Date.now()}\n\n`);
     } catch {
-      clearInterval(heartbeat);
+      cleanup();
     }
   }, 25000);
+  heartbeat.unref?.();
 
-  req.on('close', () => {
-    clearInterval(heartbeat);
-    emitter.off(channelKey, onEvent);
-  });
+  req.on('close', cleanup);
+  res.on('close', cleanup);
 });
+
+export async function closeRealtimeEventHub(): Promise<void> {
+  const subscriber = pubSubSubscriber;
+  pubSubSubscriber = null;
+  pubSubInitialized = false;
+  emitter.removeAllListeners();
+  if (!subscriber) return;
+  try {
+    await subscriber.quit();
+  } catch {
+    try {
+      subscriber.disconnect();
+    } catch {
+      // ignore during shutdown
+    }
+  }
+}
 
 export default router;

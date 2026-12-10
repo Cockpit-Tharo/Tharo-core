@@ -1,4 +1,5 @@
-import axios from 'axios';
+import { safeAxiosRequest } from '../security/safeHttpClient';
+import { decryptSecret } from '../security/secretCrypto';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { OutboundWebhook } from '../dev/DeveloperCredential';
@@ -240,7 +241,7 @@ async function deliverSingleWebhook(
       : undefined
   );
 
-  const sig = crypto.createHmac('sha256', hook.secret || '').update(signatureBody).digest('hex');
+  const sig = crypto.createHmac('sha256', decryptSecret(hook.secret) || '').update(signatureBody).digest('hex');
   const headers: Record<string, string> = {
     ...customHeaders,
     ...(method !== 'GET' && !Object.keys(customHeaders).some((k) => k.toLowerCase() === 'content-type')
@@ -282,13 +283,12 @@ async function deliverSingleWebhook(
   for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt++) {
     attempts = attempt;
     try {
-      const res = await axios.request({
+      const res = await safeAxiosRequest(targetUrl, {
         method,
-        url: targetUrl,
         ...(requestData !== undefined ? { data: requestData } : {}),
         headers,
         timeout: 8000,
-        maxRedirects: 0,
+        allowHttp: process.env.NODE_ENV !== 'production',
         validateStatus: () => true,
       });
 

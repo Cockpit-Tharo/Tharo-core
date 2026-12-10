@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Types } from 'mongoose';
 import Tenant, { ITenant, invalidateTenantCache } from '../tenant/Tenant';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
@@ -341,7 +342,7 @@ export async function syncMetaPricingAnalyticsFromGraph(tenant: ITenant): Promis
 
   const response = await axios.get(url, {
     params: { fields },
-    headers: { Authorization: `Bearer ${liveChannel.accessToken}` },
+    headers: { Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}` },
     timeout: 12000
   });
 

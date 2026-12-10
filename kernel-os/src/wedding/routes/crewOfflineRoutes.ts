@@ -1,4 +1,8 @@
 import { Router, Request, Response } from 'express';
+import {
+  assertValidWeddingStorageKey,
+  buildWatermarkedIdSvg,
+} from '../adapters/storage/PrivateR2WeddingAdapter';
 import { Types } from 'mongoose';
 import getTravelBatchModel from '../models/TravelBatch';
 import getRoomModel from '../models/Room';
@@ -248,15 +252,24 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
       },
     });
 
-    res.setHeader('Content-Type', contentType);
+    assertValidWeddingStorageKey(member.idDocKey, {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(pass.weddingId),
+    });
+    const watermarkText = `${pass.label} | Pass ${String(pass._id).slice(-6)} | ${viewedAt.toISOString()}`;
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const rawIdBuffer = Buffer.concat(chunks);
+    const watermarkedSvg = buildWatermarkedIdSvg(rawIdBuffer, contentType, watermarkText);
+
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader(
-      'X-Watermark-Text',
-      `${pass.label} | Pass ${String(pass._id).slice(-6)} | ${viewedAt.toISOString()}`
-    );
-    stream.pipe(res);
+    res.setHeader('X-Watermark-Text', watermarkText);
+    return res.status(200).send(watermarkedSvg);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
@@ -330,6 +343,16 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
       return res.status(403).json({
         error: 'Only BTS Uploader or Family Helper passes can publish to Moments.',
         code: 'BTS_ROLE_REQUIRED',
+      });
+    }
+    assertValidWeddingStorageKey(req.body.storageKey, {
+      agencyId: String(pass.agencyId),
+      weddingId: String(pass.weddingId),
+    });
+    if (req.body.thumbnailKey) {
+      assertValidWeddingStorageKey(req.body.thumbnailKey, {
+        agencyId: String(pass.agencyId),
+        weddingId: String(pass.weddingId),
       });
     }
     const rawMediaType = String(req.body.mediaType || 'reel');

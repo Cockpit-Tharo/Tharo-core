@@ -19,7 +19,7 @@ export const FormQrModal: React.FC<FormQrModalProps> = ({
   const [copied, setCopied] = React.useState(false);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const formUrl = `${origin}/forms/fill?template=${encodeURIComponent(template._id)}${tenantSlug ? `&tenant=${encodeURIComponent(tenantSlug)}` : ''}`;
+  const formUrl = `${origin}/forms/fill?template=${encodeURIComponent(template._id)}${tenantSlug ? `&tenant=${encodeURIComponent(tenantSlug)}` : ''}${template.publicToken ? `&token=${encodeURIComponent(template.publicToken)}` : ''}`;
 
   useEffect(() => {
     return () => {

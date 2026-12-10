@@ -31,6 +31,8 @@ export interface IWorkflowRun extends Document {
   status: WorkflowRunStatus;
   currentNodeId?: string;
   resumeAt?: Date;
+  totalStepsCount?: number;
+  activeLockKey?: string;
   variables: Record<string, any>;
   steps: IWorkflowRunStep[];
   errorMessage?: string;
@@ -76,6 +78,8 @@ const WorkflowRunSchema = new Schema<IWorkflowRun>(
     },
     currentNodeId: { type: String },
     resumeAt: { type: Date },
+    totalStepsCount: { type: Number, default: 0 },
+    activeLockKey: { type: String },
     variables: { type: Schema.Types.Mixed, default: {} },
     steps: { type: [WorkflowRunStepSchema], default: [] },
     errorMessage: { type: String },
@@ -86,7 +90,29 @@ const WorkflowRunSchema = new Schema<IWorkflowRun>(
 );
 
 WorkflowRunSchema.index({ tenantId: 1, workflowId: 1, createdAt: -1 });
+WorkflowRunSchema.index({ tenantId: 1, workflowId: 1, customerId: 1, startedAt: -1 });
 WorkflowRunSchema.index({ tenantId: 1, customerId: 1, status: 1 });
+WorkflowRunSchema.index({ status: 1, resumeAt: 1 });
+// Atomic re-entry guard for workflows with preventReentryWhileActive
+WorkflowRunSchema.index(
+  { activeLockKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      activeLockKey: { $type: 'string' },
+      status: { $in: ['running', 'waiting_reply', 'scheduled_delay'] },
+    },
+  }
+);
+// 30-day TTL on completed/failed/cancelled runs for M0 storage protection
+WorkflowRunSchema.index({ completedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+
+WorkflowRunSchema.pre('save', function (next) {
+  if (Array.isArray(this.steps) && this.steps.length > 100) {
+    this.steps = this.steps.slice(-100);
+  }
+  next();
+});
 
 export default mongoose.models.WorkflowRun ||
   mongoose.model<IWorkflowRun>('WorkflowRun', WorkflowRunSchema);

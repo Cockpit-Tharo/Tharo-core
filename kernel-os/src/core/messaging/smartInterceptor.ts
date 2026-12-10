@@ -19,6 +19,8 @@ import {
 } from '../templates/salonTemplateLibrary';
 import {
   checkChannelCircuitBreaker,
+  acquireCircuitBreakerProbe,
+  releaseCircuitBreakerProbe,
   tripCircuitBreaker,
   resetCircuitBreaker,
   executeWithMetaBackoff,
@@ -482,7 +484,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw new Error(`Tenant not found: ${tenantId}`);
 
-  const customer = await Customer.findById(customerId);
+  const customer = await Customer.findOne({ _id: customerId, tenantId: tenant._id });
   if (!customer) throw new Error(`Customer not found: ${customerId}`);
 
   if (customer.optOut) {
@@ -506,6 +508,16 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   if (!breaker.canProceed) {
     throw new Error(`Outbound messaging halted on channel ${channel.displayPhoneNumber}: ${breaker.reason}`);
   }
+  let probeToken: string | null = null;
+  if (breaker.isHalfOpenProbe) {
+    probeToken = await acquireCircuitBreakerProbe(tenant._id.toString(), channel.phoneNumberId);
+    if (!probeToken) {
+      throw new Error(`Outbound messaging paused on channel ${channel.displayPhoneNumber}: half-open circuit breaker probe already in progress.`);
+    }
+  }
+
+  let wamid!: string;
+  try {
 
   const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
 
@@ -544,7 +556,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       targetWamid = replyToMessageId;
     } else {
       try {
-        const parentDoc = await Message.findById(replyToMessageId);
+        const parentDoc = await Message.findOne({ _id: replyToMessageId, tenantId: tenant._id });
         if (parentDoc?.whatsappMessageId && parentDoc.whatsappMessageId.startsWith('wamid.')) {
           targetWamid = parentDoc.whatsappMessageId;
         }
@@ -1032,8 +1044,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   }
 
   // 4. Dispatch to Meta Graph API
-  let wamid: string;
   const sendChToken = resolveChannelAccessToken(channel);
+  let metaSendSucceeded = false;
   if (!sendChToken || sendChToken.includes('Demo') || sendChToken.startsWith('mock_')) {
     wamid = `wamid.sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     console.log(`[Smart Interceptor (Demo Mode)] Simulated Graph API dispatch for wamid: ${wamid}`);
@@ -1053,14 +1065,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         })
       );
       wamid = response.data.messages?.[0]?.id || `wamid.${Date.now()}`;
-
-      // Reset circuit breaker if half-open test probe succeeded
-      if (breaker.isHalfOpenProbe) {
-        await resetCircuitBreaker(tenant._id.toString(), channel.phoneNumberId);
-      }
-
-      // Track 24-hour sliding tier capacity for WABA health
-      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId, cleanPhone);
+      metaSendSucceeded = true;
     } catch (apiErr: any) {
       const errData = apiErr.response?.data?.error;
       const errorCode = errData?.code;
@@ -1104,6 +1109,18 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       }
 
       throw apiErr;
+    }
+  }
+
+  // Post-send resilience updates run strictly OUTSIDE Meta send try/catch so DB failures never mimic send failure
+  if (metaSendSucceeded) {
+    try {
+      if (breaker.isHalfOpenProbe) {
+        await resetCircuitBreaker(tenant._id.toString(), channel.phoneNumberId);
+      }
+      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId, cleanPhone);
+    } catch (postSendErr: any) {
+      console.warn('[Smart Interceptor] Post-send circuit breaker / tier tracking warning:', postSendErr?.message || postSendErr);
     }
   }
 
@@ -1242,16 +1259,21 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     ? 0.78
     : UTILITY_RATE_INR;
 
-  return {
-    success: true,
-    wamid,
-    messageId: savedMsg._id.toString(),
-    isFreeForm: sendAsFreeForm,
-    billingTier: sendAsFreeForm ? serviceBilling.billingTier : 'template',
-    estimatedCostInr,
-    freeServiceRemaining: serviceBilling.freeServiceRemaining,
-    ...(customData ? { customData } : {}),
-  };
+    return {
+      success: true,
+      wamid,
+      messageId: savedMsg._id.toString(),
+      isFreeForm: sendAsFreeForm,
+      billingTier: sendAsFreeForm ? serviceBilling.billingTier : 'template',
+      estimatedCostInr,
+      freeServiceRemaining: serviceBilling.freeServiceRemaining,
+      ...(customData ? { customData } : {}),
+    };
+  } finally {
+    if (probeToken) {
+      await releaseCircuitBreakerProbe(tenant._id.toString(), channel.phoneNumberId, probeToken).catch(() => {});
+    }
+  }
 }
 
 /**

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { IWhatsAppChannel } from '../tenant/Tenant';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 const cloudApiUnsupportedContactsPhones = new Set<string>();
@@ -56,7 +57,8 @@ export async function checkWhatsAppNumberExists(
   }
 
   // 2. Demo / Simulation Mode Guard
-  if (!channel.accessToken || channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) {
+  const accessToken = resolveChannelAccessToken(channel);
+  if (!accessToken || accessToken.includes('Demo') || accessToken.startsWith('mock_')) {
     // In local sandbox / demo mode: All realistic numbers (> 9 digits) are considered valid unless marked test-invalid
     if (cleanPhone.endsWith('0000') || cleanPhone.endsWith('999999')) {
       return {
@@ -92,7 +94,7 @@ export async function checkWhatsAppNumberExists(
       },
       {
         headers: {
-          Authorization: `Bearer ${channel.accessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         timeout: 8000

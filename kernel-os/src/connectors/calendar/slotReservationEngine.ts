@@ -59,6 +59,12 @@ export async function holdSlot(params: IHoldSlotParams): Promise<{ success: bool
   // Distributed Mutex: Serialize concurrent booking attempts for this specific doctor / resource
   const lockKey = `lock:slot:${tenantId}:${resourceId}`;
   const lockToken = await acquireLock(lockKey, 5); // 5-second lease window
+  if (!lockToken) {
+    return {
+      success: false,
+      error: 'Slot reservation in progress by another request; please retry shortly.',
+    };
+  }
 
   try {
     // Find any overlapping reservations that are either confirmed OR still within their temporary hold

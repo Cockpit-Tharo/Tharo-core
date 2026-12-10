@@ -39,8 +39,13 @@ import {
   reclaimPipoCreditsFromBranch
 } from '../wallet/walletService';
 import { syncMetaPricingAnalyticsFromGraph } from '../messaging/metaBillingService';
+import { requireAuth } from '../auth/authMiddleware';
+import { enforceTenantScope, rejectViewerMutations } from '../auth/enforceTenantScope';
 
 const router = Router();
+router.use(requireAuth);
+router.use(enforceTenantScope);
+router.use(rejectViewerMutations);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 }
@@ -67,11 +72,15 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
 
   const headerTenantId = req.headers['x-tenant-id'];
   const jwtRole = (req as any).user?.role;
-  // Mirror realEstateSecurity.resolveTenantId: SUPER_ADMIN uses explicit x-tenant-id header first; others use JWT tenantId
-  let tenantId =
+  // Mirror realEstateSecurity.resolveTenantId: SUPER_ADMIN uses explicit x-tenant-id header first; others strictly use JWT tenantId
+  const tenantId =
     jwtRole === 'SUPER_ADMIN' && headerTenantId
       ? headerTenantId
-      : (req as any).user?.tenantId || headerTenantId;
+      : (req as any).user?.tenantId || null;
+  if (!tenantId && jwtRole !== 'SUPER_ADMIN') {
+    res.status(403).json({ error: 'Tenant scope required.', code: 'TENANT_ACCESS_DENIED' });
+    return null;
+  }
   let tenant =
     tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))
       ? await Tenant.findById(tenantId)
@@ -125,7 +134,7 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
 function resolveIsSuperAdminForQuota(req: Request): boolean {
   const jwtRole = String((req as any).user?.role || '').trim().toUpperCase();
   if (process.env.NODE_ENV === 'production') {
-    return jwtRole === 'SUPER_ADMIN' || jwtRole === 'TENANT_ADMIN';
+    return jwtRole === 'SUPER_ADMIN';
   }
   if (jwtRole && jwtRole !== 'SUPER_ADMIN' && jwtRole !== 'TENANT_ADMIN') {
     return false;
@@ -138,26 +147,28 @@ function resolveIsSuperAdminForQuota(req: Request): boolean {
 }
 
 /**
- * Enforces Admin RBAC + verified Razorpay payment HMAC in production for Wallet 1/2 recharges and DID activation.
+ * Enforces Admin RBAC + verified platform Razorpay payment HMAC in production for Wallet 1/2 recharges and DID activation.
  */
-function assertBillingMutationAuthorized(req: Request, res: Response, tenant: ITenant): boolean {
+function assertBillingMutationAuthorized(req: Request, res: Response, _tenant: ITenant): boolean {
   const user = (req as any).user;
-  if (!resolveIsSuperAdminForQuota(req)) {
+  const jwtRole = String(user?.role || '').trim().toUpperCase();
+  if (jwtRole !== 'SUPER_ADMIN' && jwtRole !== 'TENANT_ADMIN') {
     res.status(403).json({
       success: false,
-      error: 'Only Super Admin may recharge credit pools, allocate branch credits, or activate +91 DIDs.'
+      error: 'Only Super Admin or Tenant Admin may recharge credit pools or activate +91 DIDs.'
     });
     return false;
   }
 
   if (process.env.NODE_ENV === 'production') {
-    if (user?.role === 'SUPER_ADMIN' && req.body?.paymentRef) {
+    if (jwtRole === 'SUPER_ADMIN' && req.body?.paymentRef) {
       return true;
     }
     const orderId = String(req.body?.razorpayOrderId || '');
     const paymentId = String(req.body?.razorpayPaymentId || '');
     const signature = String(req.body?.razorpaySignature || '');
-    const secret = process.env.RAZORPAY_KEY_SECRET || tenant.paymentGateways?.razorpay?.keySecret || '';
+    // Strictly use platform RAZORPAY_KEY_SECRET (never tenant-controlled gateway secret)
+    const secret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
 
     if (!orderId || !paymentId || !signature || !secret) {
       res.status(402).json({
@@ -347,7 +358,7 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     }
 
     // 4. Parse Intent via Gemini 3.1 Flash-Lite (Legacy Salon & Clinic OS)
-    const parsedCommand = await parsePipoVoiceIntent(transcript, vertical, mode);
+    const parsedCommand = await parsePipoVoiceIntent(transcript, vertical, mode, tenantId);
 
     // 5. Execute Workspace Action / Q&A / Advice / Approved-Template Check
     const result = await executePipoCommand(
@@ -461,7 +472,19 @@ router.post('/stt-token', async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    const tokenInfo = await issueSonioxTemporaryKey(PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS);
+    if ((tenant as any).entitlements?.hasVoiceTranscription === false) {
+      res.status(403).json({
+        success: false,
+        code: 'ENTITLEMENT_REQUIRED',
+        message: 'Voice transcription is not enabled on your current plan.'
+      });
+      return;
+    }
+
+    const tokenInfo = await issueSonioxTemporaryKey(
+      PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS,
+      tenant._id.toString()
+    );
     res.json({ success: true, ...tokenInfo });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

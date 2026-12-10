@@ -30,6 +30,7 @@ export default function PublicConsentSigningPage() {
   useMobileKeyboardViewport();
   const params = useParams<{ id: string }>();
   const formId = params?.id ? String(params.id) : '';
+  const [linkToken, setLinkToken] = useState<string>('');
 
   const [fetchedForId, setFetchedForId] = useState<string | null>(null);
   const [form, setForm] = useState<PublicConsentForm | null>(null);
@@ -129,7 +130,13 @@ export default function PublicConsentSigningPage() {
   useEffect(() => {
     if (!formId) return;
     let active = true;
-    fetch(`/api/dental/public/forms/${encodeURIComponent(formId)}`)
+    const token =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('token') || ''
+        : '';
+    if (token) setLinkToken(token);
+    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+    fetch(`/api/dental/public/forms/${encodeURIComponent(formId)}${qs}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!active) return;
@@ -236,10 +243,17 @@ export default function PublicConsentSigningPage() {
     setSubmitError(null);
     try {
       const signatureDataUrl = canvasRef.current.toDataURL('image/png');
-      const res = await fetch(`/api/dental/public/forms/${encodeURIComponent(form._id)}/sign`, {
+      const token =
+        linkToken ||
+        (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('token') || '' : '');
+      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+      const res = await fetch(`/api/dental/public/forms/${encodeURIComponent(form._id)}/sign${qs}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ signatureDataUrl })
+        body: JSON.stringify({
+          signatureDataUrl,
+          ...(token ? { token } : {})
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.form) {

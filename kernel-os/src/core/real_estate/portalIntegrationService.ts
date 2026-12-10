@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import axios from 'axios';
+import { assertSafeOutboundUrlSyntax, safeAxiosRequest } from '../security/safeHttpClient';
 import mongoose from 'mongoose';
 import { stringify as csvStringify } from 'csv-stringify/sync';
 import RealEstateLead, { IRealEstateLead } from '../../models/real_estate/RealEstateLead';
@@ -69,8 +70,23 @@ export function resolvePortalKey(raw?: string | null): PortalChannelKey | null {
 // ── CRYPTOGRAPHIC SECRET ENCRYPTION & MASKING ────────────────────────────────
 
 function getPortalEncryptionKey(): Buffer {
+  const dedicated =
+    (process.env.PORTAL_ENCRYPTION_KEY || '').trim() ||
+    (process.env.PORTAL_CREDENTIALS_KEY || '').trim() ||
+    (process.env.CONNECTOR_ENCRYPTION_KEY || '').trim();
+  if (dedicated) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      (dedicated === 'tharo-real-estate-portal-secret' || dedicated.length < 16)
+    ) {
+      throw new Error('PORTAL_ENCRYPTION_KEY must be a strong secret (>=16 chars) in production.');
+    }
+    return crypto.createHash('sha256').update(dedicated).digest();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('PORTAL_ENCRYPTION_KEY (or CONNECTOR_ENCRYPTION_KEY) must be configured in production.');
+  }
   const seed =
-    process.env.PORTAL_ENCRYPTION_KEY ||
     process.env.JWT_SECRET ||
     'tharo-real-estate-portal-secret';
   return crypto.createHash('sha256').update(seed).digest();
@@ -176,9 +192,10 @@ export function validatePublicPullEndpointUrl(
   }
 
   const allowPrivate =
-    Boolean(options.allowPrivateForTest) || process.env.ALLOW_PRIVATE_PORTAL_URLS === 'true';
-  if (!allowPrivate && isPrivateOrLoopbackHost(parsed.hostname)) {
-    throw new Error('Pull endpoint URL must point to a public internet host.');
+    process.env.NODE_ENV !== 'production' &&
+    (Boolean(options.allowPrivateForTest) || process.env.ALLOW_PRIVATE_PORTAL_URLS === 'true');
+  if (!allowPrivate) {
+    assertSafeOutboundUrlSyntax(trimmed, { allowHttp: process.env.NODE_ENV !== 'production' });
   }
 
   return parsed.toString();
@@ -727,16 +744,24 @@ export async function syncConfiguredPortals(params: {
         allowPrivateForTest: params.allowPrivateUrlsForTest
       });
 
-      const response = await axios.get(safeEndpoint, {
-        timeout: 10000,
-        headers: {
-          Accept: 'application/json',
-          ...(plainApiKey ? { 'x-api-key': plainApiKey, Authorization: `Bearer ${plainApiKey}` } : {}),
-          ...(plainApiSecret ? { 'x-api-secret': plainApiSecret } : {}),
-          ...(cfg.username ? { 'x-portal-username': cfg.username } : {}),
-          ...(cfg.accountId ? { 'x-portal-account-id': cfg.accountId } : {})
-        }
-      });
+      const pullHeaders = {
+        Accept: 'application/json',
+        ...(plainApiKey ? { 'x-api-key': plainApiKey, Authorization: `Bearer ${plainApiKey}` } : {}),
+        ...(plainApiSecret ? { 'x-api-secret': plainApiSecret } : {}),
+        ...(cfg.username ? { 'x-portal-username': cfg.username } : {}),
+        ...(cfg.accountId ? { 'x-portal-account-id': cfg.accountId } : {})
+      };
+      const allowPrivateInDev =
+        process.env.NODE_ENV !== 'production' &&
+        (Boolean(params.allowPrivateUrlsForTest) || process.env.ALLOW_PRIVATE_PORTAL_URLS === 'true');
+      const response = allowPrivateInDev
+        ? await axios.get(safeEndpoint, { timeout: 10000, maxRedirects: 0, headers: pullHeaders })
+        : await safeAxiosRequest(safeEndpoint, {
+            method: 'GET',
+            timeout: 10000,
+            headers: pullHeaders,
+            allowHttp: process.env.NODE_ENV !== 'production'
+          });
 
       const body = response.data;
       const items: Record<string, any>[] = Array.isArray(body)
@@ -823,13 +848,20 @@ export function serializePortalConfigDto(
   options: {
     origin?: string;
     syndicatedCounts?: { ninetyNineAcres: number; magicBricks: number; totalActive: number };
+    revealSecrets?: boolean;
   } = {}
 ) {
   const baseOrigin = String(options.origin || '').replace(/\/+$/, '');
   const makeUrl = (relPath: string) => (baseOrigin ? `${baseOrigin}${relPath}` : relPath);
 
-  const webhookSecret = settingsIntegrations?.webhookSecret || '';
-  const feedToken = settingsIntegrations?.feedToken || '';
+  const rawWebhookSecret = settingsIntegrations?.webhookSecret || '';
+  const rawFeedToken = settingsIntegrations?.feedToken || '';
+  const shouldExposeRaw =
+    Boolean(options.revealSecrets) || process.env.NODE_ENV !== 'production';
+  const webhookSecret = shouldExposeRaw ? rawWebhookSecret : maskPortalSecret(rawWebhookSecret);
+  const feedToken = shouldExposeRaw ? rawFeedToken : maskPortalSecret(rawFeedToken);
+  const urlSecretParam = shouldExposeRaw ? rawWebhookSecret : '<REDACTED>';
+  const urlFeedParam = shouldExposeRaw ? rawFeedToken : '<REDACTED>';
 
   const serializeChannel = (key: PortalChannelKey) => {
     const raw =
@@ -854,20 +886,24 @@ export function serializePortalConfigDto(
 
   return {
     webhookSecret,
+    webhookSecretMasked: maskPortalSecret(rawWebhookSecret),
+    hasWebhookSecret: Boolean(rawWebhookSecret),
     feedToken,
+    feedTokenMasked: maskPortalSecret(rawFeedToken),
+    hasFeedToken: Boolean(rawFeedToken),
     defaultVertical: settingsIntegrations?.defaultVertical || 'broker_os',
     ninetyNineAcres: serializeChannel('ninetyNineAcres'),
     magicBricks: serializeChannel('magicBricks'),
     housing: serializeChannel('housing'),
     webhookUrls: {
-      ninetyNineAcres: makeUrl(`/api/real-estate/portals/webhook/99acres?secret=${webhookSecret}`),
-      magicBricks: makeUrl(`/api/real-estate/portals/webhook/magicbricks?secret=${webhookSecret}`),
-      housing: makeUrl(`/api/real-estate/portals/webhook/housing?secret=${webhookSecret}`)
+      ninetyNineAcres: makeUrl(`/api/real-estate/portals/webhook/99acres?secret=${urlSecretParam}`),
+      magicBricks: makeUrl(`/api/real-estate/portals/webhook/magicbricks?secret=${urlSecretParam}`),
+      housing: makeUrl(`/api/real-estate/portals/webhook/housing?secret=${urlSecretParam}`)
     },
     xmlFeedUrls: {
-      ninetyNineAcres: makeUrl(`/api/real-estate/portals/feed/99acres.xml?token=${feedToken}`),
-      magicBricks: makeUrl(`/api/real-estate/portals/feed/magicbricks.xml?token=${feedToken}`),
-      all: makeUrl(`/api/real-estate/portals/feed/all.xml?token=${feedToken}`)
+      ninetyNineAcres: makeUrl(`/api/real-estate/portals/feed/99acres.xml?token=${urlFeedParam}`),
+      magicBricks: makeUrl(`/api/real-estate/portals/feed/magicbricks.xml?token=${urlFeedParam}`),
+      all: makeUrl(`/api/real-estate/portals/feed/all.xml?token=${urlFeedParam}`)
     },
     syndicatedCounts: options.syndicatedCounts || {
       ninetyNineAcres: 0,

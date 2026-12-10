@@ -71,5 +71,54 @@ export function enforceTenantScope(req: Request, res: Response, next: NextFuncti
   next();
 }
 
+/**
+ * Resolves the authoritative tenantId for the current request and merges it into a MongoDB filter.
+ * Prevents IDORs where routes accidentally query by `_id` alone without `tenantId`.
+ */
+export function resolveScopedTenantId(req: Request): string | null {
+  if (!req.user) return null;
+  if (req.user.role === 'SUPER_ADMIN') {
+    const candidates = extractTenantCandidates(req);
+    return candidates[0] || req.user.tenantId || null;
+  }
+  return req.user.tenantId || null;
+}
+
+export function tenantFilter<T extends Record<string, any> = Record<string, any>>(
+  req: Request,
+  extra?: T
+): T & { tenantId: string } {
+  const tenantId = resolveScopedTenantId(req);
+  if (!tenantId) {
+    const err = new Error('Tenant scope is required for this database operation.') as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+  return {
+    ...(extra || ({} as T)),
+    tenantId,
+  };
+}
+
+/**
+ * Router-level guard blocking VIEWER role from HTTP state mutations (POST/PUT/PATCH/DELETE).
+ */
+export function rejectViewerMutations(req: Request, res: Response, next: NextFunction): void {
+  const method = (req.method || 'GET').toUpperCase();
+  if (
+    req.user?.role === 'VIEWER' &&
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    method !== 'OPTIONS'
+  ) {
+    res.status(403).json({
+      error: 'Access denied: Read-only VIEWER accounts cannot modify records.',
+      code: 'VIEWER_FORBIDDEN',
+    });
+    return;
+  }
+  next();
+}
+
 export default enforceTenantScope;
 

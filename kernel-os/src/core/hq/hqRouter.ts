@@ -1,0 +1,873 @@
+import { Router, Request, Response } from 'express';
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import rateLimit from 'express-rate-limit';
+import User from '../auth/User';
+import Tenant from '../tenant/Tenant';
+import { verifyPassword, signAccessToken } from '../auth/authService';
+import { verifyTotpCode } from './totpService';
+import HqSession from './HqSession';
+import VendorSubscription from './VendorSubscription';
+import TenantDailyCogs from './TenantDailyCogs';
+import { runDailyCogsRollup, toUtcDateKey } from './cogsRollupService';
+import { getClientHealthTelemetry } from './clientHealthService';
+import SystemEventLog from '../logging/SystemEventLog';
+import { redactSensitiveData } from '../logging/sanitizer';
+import { systemLogService } from '../logging/systemLogService';
+import SupportAccessRequest from './SupportAccessRequest';
+import {
+  registerActiveJitSession,
+  revokeActiveJitSession,
+} from './supportImpersonationMiddleware';
+import { exportSupportAuditToWormR2 } from './supportAuditExporter';
+import { DEFAULT_USD_TO_INR_FX } from '../ai/geminiService';
+import {
+  clearHqAuthCookie,
+  requireHqAuth,
+  requireHqIpAllowlist,
+  setHqAuthCookie,
+  signHqToken,
+} from './hqAuthMiddleware';
+
+const router = Router();
+
+const hqLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many HQ login attempts. Try again in 15 minutes.',
+    code: 'HQ_LOGIN_RATE_LIMIT',
+  },
+});
+
+function getConfiguredOwnerEmails(): Set<string> {
+  return new Set(
+    String(process.env.HQ_OWNER_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+/**
+ * GET /api/hq/auth/config
+ * Reports whether 2FA TOTP is currently enforced on HQ login (Stage 0 = false, Phase 6+ = true).
+ */
+router.get('/auth/config', (_req: Request, res: Response) => {
+  const requireTotp = process.env.HQ_REQUIRE_TOTP !== 'false';
+  return res.status(200).json({ requireTotp });
+});
+
+/**
+ * POST /api/hq/auth/login
+ * Authenticates a Platform Owner with email + password (+ mandatory 6-digit TOTP 2FA when HQ_REQUIRE_TOTP !== 'false').
+ */
+router.post('/auth/login', requireHqIpAllowlist, hqLoginLimiter, async (req: Request, res: Response) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const totpCode = String(req.body?.totpCode || '').trim();
+    const requireTotp = process.env.HQ_REQUIRE_TOTP !== 'false';
+
+    if (!email || !password || (requireTotp && !totpCode)) {
+      return res.status(400).json({
+        error: requireTotp
+          ? 'Email, password, and 6-digit authenticator code are required.'
+          : 'Email and password are required.',
+        code: 'HQ_MISSING_CREDENTIALS',
+      });
+    }
+
+    const totpSecret = (process.env.HQ_TOTP_SECRET || '').trim();
+    if (requireTotp && !totpSecret) {
+      return res.status(503).json({
+        error: 'HQ_TOTP_SECRET is not configured on the server.',
+        code: 'HQ_TOTP_NOT_CONFIGURED',
+      });
+    }
+
+    const ownerAllowlist = getConfiguredOwnerEmails();
+    if (ownerAllowlist.size > 0 && !ownerAllowlist.has(email)) {
+      return res.status(403).json({
+        error: 'Account is not authorized for Owner Control Plane access.',
+        code: 'HQ_OWNER_NOT_ALLOWED',
+      });
+    }
+
+    const user = await User.findOne({ email, role: 'SUPER_ADMIN', isActive: true });
+    if (!user) {
+      return res.status(401).json({
+        error: 'Invalid Owner Control Plane credentials.',
+        code: 'HQ_INVALID_CREDENTIALS',
+      });
+    }
+
+    const passwordOk = await verifyPassword(password, user.passwordHash);
+    if (!passwordOk) {
+      return res.status(401).json({
+        error: 'Invalid Owner Control Plane credentials.',
+        code: 'HQ_INVALID_CREDENTIALS',
+      });
+    }
+
+    if (requireTotp) {
+      const totpOk = verifyTotpCode(totpSecret, totpCode, { window: 1 });
+      if (!totpOk) {
+        return res.status(401).json({
+          error: 'Invalid or expired 6-digit authenticator code.',
+          code: 'HQ_TOTP_INVALID',
+        });
+      }
+    }
+
+    const sid = `hq_${crypto.randomUUID()}`;
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    await HqSession.create({
+      sid,
+      ownerUserId: user._id,
+      ownerEmail: user.email,
+      ipAddress: req.ip || req.socket?.remoteAddress || 'unknown',
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+      totpVerifiedAt: new Date(),
+      lastActiveAt: new Date(),
+      expiresAt,
+    });
+
+    const token = signHqToken({
+      sid,
+      userId: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      role: 'PLATFORM_OWNER',
+      totpVerified: true,
+    });
+
+    setHqAuthCookie(res, token);
+
+    return res.status(200).json({
+      accessToken: token,
+      owner: {
+        userId: user._id.toString(),
+        email: user.email,
+        name: user.name,
+        role: 'PLATFORM_OWNER',
+        totpVerified: true,
+      },
+      session: {
+        sid,
+        expiresAt: expiresAt.toISOString(),
+      },
+    });
+  } catch (err: any) {
+    console.error('[HQ Login Error]', err?.message || err);
+    return res.status(500).json({ error: 'Unable to complete HQ authentication.' });
+  }
+});
+
+/**
+ * GET /api/hq/auth/me
+ * Verifies isolated HQ session and returns Platform Owner identity.
+ */
+router.get('/auth/me', requireHqAuth, async (req: Request, res: Response) => {
+  return res.status(200).json({
+    owner: req.hqOwner,
+    ipAddress: req.ip || req.socket?.remoteAddress || 'unknown',
+  });
+});
+
+/**
+ * POST /api/hq/auth/logout
+ * Revokes the active HqSession and clears the host-only HQ cookie.
+ */
+router.post('/auth/logout', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (req.hqOwner?.sid) {
+      await HqSession.updateOne(
+        { sid: req.hqOwner.sid },
+        { $set: { revokedAt: new Date() } }
+      );
+    }
+    clearHqAuthCookie(res);
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to revoke HQ session.' });
+  }
+});
+
+/**
+ * GET /api/hq/overview
+ * Lightweight Owner Control Plane overview metrics (expanded in P5-B / P5-C).
+ */
+router.get('/overview', requireHqAuth, async (_req: Request, res: Response) => {
+  try {
+    const [totalTenants, activeTenants, activeHqSessions] = await Promise.all([
+      Tenant.countDocuments({}),
+      Tenant.countDocuments({ active: { $ne: false } }),
+      HqSession.countDocuments({ revokedAt: null, expiresAt: { $gt: new Date() } }),
+    ]);
+
+    return res.status(200).json({
+      totalTenants,
+      activeTenants,
+      activeHqSessions,
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load HQ overview.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 5B: VENDOR SUBSCRIPTION LEDGER & PER-TENANT COGS / MARGIN TELEMETRY
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * GET /api/hq/vendors
+ * Lists platform vendor/infra subscriptions with USD -> INR monthly fixed overhead totals.
+ */
+router.get('/vendors', requireHqAuth, async (_req: Request, res: Response) => {
+  try {
+    const vendors = await VendorSubscription.find({}).sort({ status: 1, monthlyEquivalentInr: -1, createdAt: -1 }).lean();
+    const activeVendors = vendors.filter((v) => v.status === 'active');
+    const totalMonthlyFixedInr = Number(
+      activeVendors.reduce((sum, v) => sum + Number(v.monthlyEquivalentInr || 0), 0).toFixed(2)
+    );
+    const fx = Number.isFinite(DEFAULT_USD_TO_INR_FX) && DEFAULT_USD_TO_INR_FX > 0 ? DEFAULT_USD_TO_INR_FX : 85;
+    const totalMonthlyFixedUsd = Number((totalMonthlyFixedInr / fx).toFixed(2));
+    const sevenDaysAhead = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const upcomingRenewals = activeVendors.filter(
+      (v) => v.renewalDate && new Date(v.renewalDate).getTime() <= sevenDaysAhead
+    ).length;
+
+    return res.status(200).json({
+      vendors,
+      summary: {
+        totalCount: vendors.length,
+        activeCount: activeVendors.length,
+        totalMonthlyFixedInr,
+        totalMonthlyFixedUsd,
+        upcomingRenewals,
+        fxRateSnapshot: fx,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load vendor ledger.' });
+  }
+});
+
+router.post('/vendors', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const vendorName = String(req.body?.vendorName || '').trim();
+    const amountOriginal = Number(req.body?.amountOriginal);
+    if (!vendorName || !Number.isFinite(amountOriginal) || amountOriginal < 0) {
+      return res.status(400).json({ error: 'Valid vendorName and non-negative amountOriginal are required.' });
+    }
+
+    const vendor = await VendorSubscription.create({
+      vendorName,
+      category: req.body?.category || 'other',
+      planLabel: String(req.body?.planLabel || '').trim(),
+      billingCycle: req.body?.billingCycle || 'monthly',
+      amountOriginal,
+      currency: req.body?.currency === 'INR' ? 'INR' : 'USD',
+      fxRateSnapshot: Number(req.body?.fxRateSnapshot || DEFAULT_USD_TO_INR_FX || 85),
+      renewalDate: req.body?.renewalDate ? new Date(req.body.renewalDate) : null,
+      status: req.body?.status || 'active',
+      notes: String(req.body?.notes || '').trim(),
+      createdByEmail: req.hqOwner?.email,
+    });
+
+    return res.status(201).json({ vendor });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || 'Failed to create vendor subscription.' });
+  }
+});
+
+router.patch('/vendors/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid vendor ID.' });
+    }
+    const vendor = await VendorSubscription.findById(req.params.id);
+    if (!vendor) return res.status(404).json({ error: 'Vendor subscription not found.' });
+
+    const fields = ['vendorName', 'category', 'planLabel', 'billingCycle', 'amountOriginal', 'currency', 'fxRateSnapshot', 'renewalDate', 'status', 'notes'] as const;
+    for (const f of fields) {
+      if (req.body?.[f] !== undefined) {
+        (vendor as any)[f] = f === 'renewalDate' ? (req.body[f] ? new Date(req.body[f]) : null) : req.body[f];
+      }
+    }
+    await vendor.save();
+    return res.status(200).json({ vendor });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || 'Failed to update vendor subscription.' });
+  }
+});
+
+router.delete('/vendors/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid vendor ID.' });
+    }
+    const deleted = await VendorSubscription.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Vendor subscription not found.' });
+    return res.status(200).json({ deleted: true, id: req.params.id });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to delete vendor subscription.' });
+  }
+});
+
+/**
+ * POST /api/hq/cogs/rollup
+ * Triggers an on-demand per-tenant daily COGS rollup for a specific UTC dateKey (defaults to today).
+ */
+router.post('/cogs/rollup', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const requestedDate = typeof req.body?.dateKey === 'string' ? req.body.dateKey.trim() : toUtcDateKey(new Date());
+    const result = await runDailyCogsRollup(requestedDate);
+    return res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to run COGS rollup.' });
+  }
+});
+
+/**
+ * GET /api/hq/cogs/margins?days=30
+ * Aggregates TenantDailyCogs via MongoDB $group per tenant & per vertical + Platform Fixed Overhead.
+ */
+router.get('/cogs/margins', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const rawDays = Number(req.query.days || 30);
+    const days = Math.max(1, Math.min(365, Number.isFinite(rawDays) ? rawDays : 30));
+    const sinceKey = toUtcDateKey(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+
+    const [tenantAgg, verticalAgg, activeVendors] = await Promise.all([
+      TenantDailyCogs.aggregate([
+        { $match: { dateKey: { $gte: sinceKey } } },
+        {
+          $group: {
+            _id: '$tenantId',
+            vertical: { $last: '$vertical' },
+            aiLlmCostInr: { $sum: '$aiLlmCostInr' },
+            sttCostInr: { $sum: '$sttCostInr' },
+            telephonyCostInr: { $sum: '$telephonyCostInr' },
+            r2CostInr: { $sum: '$r2CostInr' },
+            totalVariableCogsInr: { $sum: '$totalVariableCogsInr' },
+            revenueSubscriptionInr: { $sum: '$revenueSubscriptionInr' },
+            revenueWalletTopupInr: { $sum: '$revenueWalletTopupInr' },
+            totalRevenueInr: { $sum: '$totalRevenueInr' },
+            aiTotalTokens: { $sum: '$aiTotalTokens' },
+            sttMinutes: { $sum: '$sttMinutes' },
+            telephonyMinutes: { $sum: '$telephonyMinutes' },
+            r2StorageBytesSnapshot: { $max: '$r2StorageBytesSnapshot' },
+            daysCount: { $sum: 1 },
+          },
+        },
+        {
+          $lookup: {
+            from: 'tenants',
+            localField: '_id',
+            foreignField: '_id',
+            pipeline: [{ $project: { name: 1, slug: 1, planTier: 1, billingStatus: 1, active: 1 } }],
+            as: 'tenant',
+          },
+        },
+      ]),
+      TenantDailyCogs.aggregate([
+        { $match: { dateKey: { $gte: sinceKey } } },
+        {
+          $group: {
+            _id: { $ifNull: ['$vertical', 'general'] },
+            totalRevenueInr: { $sum: '$totalRevenueInr' },
+            totalVariableCogsInr: { $sum: '$totalVariableCogsInr' },
+            aiLlmCostInr: { $sum: '$aiLlmCostInr' },
+            sttCostInr: { $sum: '$sttCostInr' },
+            telephonyCostInr: { $sum: '$telephonyCostInr' },
+            r2CostInr: { $sum: '$r2CostInr' },
+          },
+        },
+        { $sort: { totalVariableCogsInr: -1 } },
+      ]),
+      VendorSubscription.find({ status: 'active' }).select('monthlyEquivalentInr').lean(),
+    ]);
+
+    const monthlyFixedVendorInr = Number(
+      activeVendors.reduce((sum, v) => sum + Number(v.monthlyEquivalentInr || 0), 0).toFixed(2)
+    );
+    const periodFixedVendorInr = Number(((monthlyFixedVendorInr / 30) * days).toFixed(2));
+
+    let totalRevenueInr = 0;
+    let totalVariableCogsInr = 0;
+
+    const byTenant = (tenantAgg as any[])
+      .map((row) => {
+        const rev = Number((row.totalRevenueInr || 0).toFixed(2));
+        const cogs = Number((row.totalVariableCogsInr || 0).toFixed(2));
+        const marginInr = Number((rev - cogs).toFixed(2));
+        const marginPct = rev > 0 ? Number(((marginInr / rev) * 100).toFixed(1)) : cogs > 0 ? -100 : 0;
+        totalRevenueInr += rev;
+        totalVariableCogsInr += cogs;
+
+        const tDoc = row.tenant?.[0] || {};
+        return {
+          tenantId: String(row._id),
+          name: tDoc.name || 'Unknown Workspace',
+          slug: tDoc.slug || '',
+          vertical: row.vertical || 'general',
+          planTier: tDoc.planTier || 'standard_pro',
+          billingStatus: tDoc.billingStatus || 'active',
+          totalRevenueInr: rev,
+          totalVariableCogsInr: cogs,
+          aiLlmCostInr: Number((row.aiLlmCostInr || 0).toFixed(2)),
+          sttCostInr: Number((row.sttCostInr || 0).toFixed(2)),
+          telephonyCostInr: Number((row.telephonyCostInr || 0).toFixed(2)),
+          r2CostInr: Number((row.r2CostInr || 0).toFixed(2)),
+          aiTotalTokens: row.aiTotalTokens || 0,
+          sttMinutes: Number((row.sttMinutes || 0).toFixed(1)),
+          telephonyMinutes: Number((row.telephonyMinutes || 0).toFixed(1)),
+          r2StorageMb: Number(((row.r2StorageBytesSnapshot || 0) / (1024 * 1024)).toFixed(2)),
+          grossMarginInr: marginInr,
+          grossMarginPct: marginPct,
+          isUnprofitable: marginInr < 0,
+        };
+      })
+      .sort((a, b) => a.grossMarginInr - b.grossMarginInr);
+
+    const byVertical = (verticalAgg as any[]).map((row) => {
+      const rev = Number((row.totalRevenueInr || 0).toFixed(2));
+      const cogs = Number((row.totalVariableCogsInr || 0).toFixed(2));
+      const marginInr = Number((rev - cogs).toFixed(2));
+      return {
+        vertical: row._id,
+        totalRevenueInr: rev,
+        totalVariableCogsInr: cogs,
+        grossMarginInr: marginInr,
+        grossMarginPct: rev > 0 ? Number(((marginInr / rev) * 100).toFixed(1)) : cogs > 0 ? -100 : 0,
+      };
+    });
+
+    totalRevenueInr = Number(totalRevenueInr.toFixed(2));
+    totalVariableCogsInr = Number(totalVariableCogsInr.toFixed(2));
+    const grossMarginInr = Number((totalRevenueInr - totalVariableCogsInr).toFixed(2));
+    const netPlatformMarginInr = Number((grossMarginInr - periodFixedVendorInr).toFixed(2));
+
+    return res.status(200).json({
+      days,
+      sinceKey,
+      summary: {
+        totalRevenueInr,
+        totalVariableCogsInr,
+        grossMarginInr,
+        monthlyFixedVendorInr,
+        periodFixedVendorInr,
+        netPlatformMarginInr,
+        grossMarginPct:
+          totalRevenueInr > 0 ? Number(((grossMarginInr / totalRevenueInr) * 100).toFixed(1)) : 0,
+        unprofitableTenantCount: byTenant.filter((t) => t.isUnprofitable).length,
+      },
+      byVertical,
+      byTenant,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to compute platform margin telemetry.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Phase 5-C: Client Health Telemetry & Multi-Tenant System Audit Logs Explorer
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * GET /api/hq/health
+ * Live indexed per-tenant reliability, Meta channel quality, wallet/credit & 7d adoption telemetry.
+ */
+router.get('/health', requireHqAuth, async (_req: Request, res: Response) => {
+  try {
+    const report = await getClientHealthTelemetry();
+    return res.status(200).json(report);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to compute client health telemetry.' });
+  }
+});
+
+/**
+ * GET /api/hq/logs
+ * Cross-tenant centralized SystemEventLog explorer with mandatory PII/secret redaction.
+ */
+router.get('/logs', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantIdParam = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+    const verticalParam = typeof req.query.vertical === 'string' ? req.query.vertical.trim() : '';
+    const levelParam = typeof req.query.level === 'string' ? req.query.level.trim().toUpperCase() : '';
+    const categoryParam = typeof req.query.category === 'string' ? req.query.category.trim().toUpperCase() : '';
+    const resolutionParam = typeof req.query.resolutionStatus === 'string' ? req.query.resolutionStatus.trim().toLowerCase() : '';
+    const searchParam = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit || 40) || 40));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, any> = {};
+    if (tenantIdParam && tenantIdParam !== 'ALL') {
+      if (!mongoose.Types.ObjectId.isValid(tenantIdParam)) {
+        return res.status(400).json({ error: 'Invalid tenantId filter.' });
+      }
+      filter.tenantId = new mongoose.Types.ObjectId(tenantIdParam);
+    }
+    if (verticalParam && verticalParam !== 'ALL') {
+      filter.vertical = verticalParam;
+    }
+    if (levelParam && levelParam !== 'ALL') {
+      filter.level = levelParam;
+    }
+    if (categoryParam && categoryParam !== 'ALL') {
+      filter.category = categoryParam;
+    }
+    if (resolutionParam && resolutionParam !== 'ALL') {
+      filter.resolutionStatus = resolutionParam;
+    }
+    if (searchParam) {
+      const escaped = searchParam.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { action: regex },
+        { summary: regex },
+        { tenantSlug: regex },
+        { 'actor.email': regex },
+        { 'clientResolution.incidentReferenceCode': regex },
+      ];
+    }
+
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [rawLogs, total, levelStats] = await Promise.all([
+      SystemEventLog.find(filter)
+        .sort({ timestamp: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      SystemEventLog.countDocuments(filter),
+      SystemEventLog.aggregate([
+        { $match: { timestamp: { $gte: since24h } } },
+        { $group: { _id: '$level', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const logs = rawLogs.map((log: any) => ({
+      ...log,
+      details: log.details ? redactSensitiveData(log.details) : {},
+      errorDetails: log.errorDetails
+        ? redactSensitiveData({
+            message: log.errorDetails.message,
+            code: log.errorDetails.code,
+            upstreamProvider: log.errorDetails.upstreamProvider,
+            httpStatus: log.errorDetails.httpStatus,
+            stack:
+              typeof log.errorDetails.stack === 'string'
+                ? log.errorDetails.stack.split('\n').slice(0, 8).join('\n')
+                : undefined,
+            rawResponse: log.errorDetails.rawResponse,
+          })
+        : undefined,
+      redacted: true,
+    }));
+
+    const counts24h: Record<string, number> = { INFO: 0, WARN: 0, ERROR: 0, SECURITY: 0 };
+    for (const s of levelStats as any[]) {
+      if (s._id) counts24h[String(s._id)] = Number(s.count || 0);
+    }
+
+    return res.status(200).json({
+      logs,
+      pagination: {
+        page,
+        limit,
+        total,
+        hasMore: skip + logs.length < total,
+      },
+      counts24h,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to query centralized audit logs.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/logs/:id
+ * Allows the authenticated founder to update resolutionStatus / resolutionNote with audit history.
+ */
+router.patch('/logs/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid log ID.' });
+    }
+    const allowedStatuses = ['open', 'investigating', 'resolved', 'archived'] as const;
+    const nextStatus = typeof req.body?.resolutionStatus === 'string' ? req.body.resolutionStatus.trim() : '';
+    const nextNote = typeof req.body?.resolutionNote === 'string' ? req.body.resolutionNote.trim().slice(0, 1000) : undefined;
+
+    if (nextStatus && !(allowedStatuses as readonly string[]).includes(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid resolutionStatus value.' });
+    }
+
+    const log = await SystemEventLog.findById(req.params.id);
+    if (!log) {
+      return res.status(404).json({ error: 'Audit log entry not found.' });
+    }
+
+    if (nextStatus) {
+      log.resolutionStatus = nextStatus as any;
+    }
+    if (nextNote !== undefined) {
+      log.resolutionNote = nextNote;
+    }
+    if (nextStatus === 'resolved') {
+      log.resolvedAt = new Date();
+      log.resolvedBy = {
+        userId: req.hqOwner?.userId,
+        email: req.hqOwner?.email,
+        role: 'PLATFORM_OWNER',
+      };
+    }
+
+    log.editHistory = Array.isArray(log.editHistory) ? log.editHistory.slice(-24) : [];
+    log.editHistory.push({
+      editedAt: new Date(),
+      editedBy: req.hqOwner?.email || 'platform_owner',
+      action: nextStatus ? `status:${nextStatus}` : 'note_updated',
+      note: nextNote,
+    });
+
+    await log.save();
+    return res.status(200).json({
+      log: {
+        _id: log._id,
+        resolutionStatus: log.resolutionStatus,
+        resolutionNote: log.resolutionNote,
+        resolvedAt: log.resolvedAt,
+        resolvedBy: log.resolvedBy,
+        editHistory: log.editHistory,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update audit log resolution.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Phase 5-D: Approval-Based Masked Backdoor (JIT Support Impersonation & WORM)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * GET /api/hq/support/requests
+ * Lists JIT support access requests across tenants.
+ */
+router.get('/support/requests', requireHqAuth, async (_req: Request, res: Response) => {
+  try {
+    const requests = await SupportAccessRequest.find({})
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    return res.status(200).json({ requests });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load support requests.' });
+  }
+});
+
+/**
+ * POST /api/hq/support/requests
+ * Founder submits a JIT support access request for a client tenant (requires client approval).
+ */
+router.post('/support/requests', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const targetTenantId = String(req.body?.targetTenantId || '').trim();
+    const mode = req.body?.mode === 'WRITE_APPROVED' ? 'WRITE_APPROVED' : 'READ_ONLY';
+    const reason = String(req.body?.reason || '').trim();
+    const rawHours = Number(req.body?.durationHours || 2);
+    const durationHours = Math.max(1, Math.min(4, Number.isFinite(rawHours) ? rawHours : 2));
+
+    if (!targetTenantId || !mongoose.Types.ObjectId.isValid(targetTenantId)) {
+      return res.status(400).json({ error: 'Valid targetTenantId is required.' });
+    }
+    if (reason.length < 8) {
+      return res.status(400).json({ error: 'Support justification reason must be at least 8 characters.' });
+    }
+
+    const tenant = await Tenant.findById(targetTenantId).select('name slug').lean();
+    if (!tenant) {
+      return res.status(404).json({ error: 'Target tenant not found.' });
+    }
+
+    const accessReq = await SupportAccessRequest.create({
+      targetTenantId: tenant._id,
+      targetTenantSlug: (tenant as any).slug,
+      targetTenantName: (tenant as any).name,
+      requestedByUserId: new mongoose.Types.ObjectId(req.hqOwner!.userId),
+      requestedByEmail: req.hqOwner!.email,
+      mode,
+      reason: reason.slice(0, 500),
+      durationHours,
+      status: 'pending',
+    });
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'SUPPORT_ACCESS_REQUESTED',
+      summary: `Platform owner ${req.hqOwner!.email} requested ${mode} support access (${durationHours}h): ${reason.slice(0, 120)}`,
+      tenantId: tenant._id.toString(),
+      tenantSlug: (tenant as any).slug,
+      details: { requestId: accessReq._id.toString(), mode, durationHours },
+      source: 'hqRouter',
+    });
+
+    return res.status(201).json({ request: accessReq });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to create support access request.' });
+  }
+});
+
+/**
+ * POST /api/hq/support/requests/:id/mint
+ * Mints a short-lived (20m) scoped, PII-masked JIT impersonation JWT ONLY after
+ * Client Admin approval & while within the approved expiry window.
+ */
+router.post('/support/requests/:id/mint', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid request ID.' });
+    }
+
+    const accessReq = await SupportAccessRequest.findById(req.params.id);
+    if (!accessReq) {
+      return res.status(404).json({ error: 'Support access request not found.' });
+    }
+    if (accessReq.status !== 'approved') {
+      return res.status(403).json({
+        error: `Cannot start session while request status is "${accessReq.status}". Client admin approval is required.`,
+        code: 'APPROVAL_REQUIRED',
+      });
+    }
+    if (!accessReq.expiresAt || accessReq.expiresAt.getTime() <= Date.now()) {
+      accessReq.status = 'expired';
+      await accessReq.save();
+      return res.status(403).json({
+        error: 'Client approval window has expired.',
+        code: 'APPROVAL_EXPIRED',
+      });
+    }
+
+    const tenant = await Tenant.findById(accessReq.targetTenantId)
+      .select('name slug settings.supportAccessAllowed')
+      .lean();
+    if (!tenant || !(tenant as any).settings?.supportAccessAllowed) {
+      return res.status(403).json({
+        error: 'Client tenant has disabled supportAccessAllowed.',
+        code: 'SUPPORT_ACCESS_DISABLED',
+      });
+    }
+
+    const ttlMinutes = Math.max(15, Math.min(30, Number(req.body?.ttlMinutes || 20) || 20));
+    const remainingApprovalSec = Math.floor((accessReq.expiresAt.getTime() - Date.now()) / 1000);
+    const effectiveTtlSec = Math.min(ttlMinutes * 60, Math.max(60, remainingApprovalSec));
+
+    const supportSessionId = `jit_${crypto.randomUUID().replace(/-/g, '')}`;
+    const now = new Date();
+    const sessionExpiresAt = new Date(now.getTime() + effectiveTtlSec * 1000);
+
+    accessReq.supportSessionId = supportSessionId;
+    accessReq.sessionStartedAt = now;
+    accessReq.sessionExpiresAt = sessionExpiresAt;
+    await accessReq.save();
+
+    await registerActiveJitSession({
+      supportSessionId,
+      tenantId: accessReq.targetTenantId.toString(),
+      mode: accessReq.mode,
+      ttlSeconds: effectiveTtlSec,
+    });
+
+    const jitToken = signAccessToken(
+      {
+        userId: req.hqOwner!.userId,
+        email: req.hqOwner!.email,
+        role: 'SUPER_ADMIN',
+        tenantId: accessReq.targetTenantId.toString(),
+        impersonatingTenantId: accessReq.targetTenantId.toString(),
+        supportMode: accessReq.mode,
+        supportSessionId,
+        maskPii: true,
+      },
+      `${effectiveTtlSec}s`
+    );
+
+    systemLogService.logMajorEvent({
+      level: 'SECURITY',
+      category: 'AUTH',
+      action: 'SUPPORT_SESSION_STARTED',
+      summary: `Platform owner ${req.hqOwner!.email} started ${accessReq.mode} masked support session`,
+      tenantId: accessReq.targetTenantId.toString(),
+      tenantSlug: (tenant as any).slug,
+      details: { supportSessionId, mode: accessReq.mode, sessionExpiresAt },
+      source: 'hqRouter',
+    });
+
+    return res.status(200).json({
+      token: jitToken,
+      supportSessionId,
+      mode: accessReq.mode,
+      maskPii: true,
+      tenantId: accessReq.targetTenantId.toString(),
+      tenantName: (tenant as any).name,
+      tenantSlug: (tenant as any).slug,
+      expiresAt: sessionExpiresAt.toISOString(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to mint JIT support token.' });
+  }
+});
+
+/**
+ * POST /api/hq/support/requests/:id/revoke
+ * Founder revokes an active or pending support access request immediately.
+ */
+router.post('/support/requests/:id/revoke', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid request ID.' });
+    }
+    const accessReq = await SupportAccessRequest.findById(req.params.id);
+    if (!accessReq) return res.status(404).json({ error: 'Support access request not found.' });
+
+    accessReq.status = 'revoked';
+    accessReq.revokedByEmail = req.hqOwner?.email || 'platform_owner';
+    accessReq.revokedAt = new Date();
+    await accessReq.save();
+
+    if (accessReq.supportSessionId) {
+      await revokeActiveJitSession(accessReq.supportSessionId);
+    }
+
+    return res.status(200).json({ revoked: true, request: accessReq });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to revoke support request.' });
+  }
+});
+
+/**
+ * POST /api/hq/support/export-worm
+ * On-demand WORM R2 append-only export of support sessions & unmask audit logs.
+ */
+router.post('/support/export-worm', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const dryRun = Boolean(req.body?.dryRun);
+    const result = await exportSupportAuditToWormR2({ dryRun });
+    return res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to export WORM support audit.' });
+  }
+});
+
+export default router;

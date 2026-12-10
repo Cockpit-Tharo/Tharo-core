@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export type DeveloperApiScope =
   | 'messages:send'
+  | 'messages:read'
   | 'customers:read'
   | 'customers:write'
   | 'campaigns:read'
@@ -9,7 +10,13 @@ export type DeveloperApiScope =
   | 'groups:read'
   | 'groups:write'
   | 'flows:read'
-  | 'flows:send';
+  | 'flows:send'
+  | 'webhooks:read'
+  | 'webhooks:write'
+  | 'profile:read'
+  | 'profile:write'
+  | 'events:read'
+  | 'events:write';
 
 export interface IDeveloperApiKey extends Document {
   tenantId: mongoose.Types.ObjectId;

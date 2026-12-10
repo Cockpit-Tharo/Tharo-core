@@ -71,8 +71,9 @@ export function useGuestPortalData(slug: string, weddingId: string) {
     const accessToken = data?.household?.accessToken;
     if (!accessToken || isOffline || typeof EventSource === 'undefined') return;
 
+    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const es = new EventSource(
-      `/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}/events/stream`,
+      `${sseBase}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}/events/stream`,
       { withCredentials: true }
     );
     const refreshHandler = () => {

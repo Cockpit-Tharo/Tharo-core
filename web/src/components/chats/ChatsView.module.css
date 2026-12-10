@@ -190,7 +190,7 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: url('/wallpapers/384245360_1796283608944519.png');
+  background-image: url('/wallpapers/384245360_1796283608944519.jpg');
   background-size: 480px auto;
   background-position: top left;
   background-repeat: repeat;
@@ -210,7 +210,7 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: url('/wallpapers/7bbbf95e-e332-4528-b88e-520c55f0f9ec.png');
+  background-image: url('/wallpapers/7bbbf95e-e332-4528-b88e-520c55f0f9ec.jpg');
   background-size: 580px auto;
   background-position: top left;
   background-repeat: repeat;
@@ -219,12 +219,12 @@
 
 @media (min-width: 768px) {
   .chatCanvasSalonLight::before {
-    background-image: url('/wallpapers/384245360_1796283608944519.png');
+    background-image: url('/wallpapers/384245360_1796283608944519.jpg');
     background-size: 720px auto;
   }
 
   .chatCanvasSalonDark::before {
-    background-image: url('/wallpapers/7bbbf95e-e332-4528-b88e-520c55f0f9ec.png');
+    background-image: url('/wallpapers/7bbbf95e-e332-4528-b88e-520c55f0f9ec.jpg');
     background-size: 860px auto;
   }
 }

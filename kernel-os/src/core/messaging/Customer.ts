@@ -160,5 +160,10 @@ CustomerSchema.index({ tenantId: 1, phone: 1 }, { unique: true });
 CustomerSchema.index({ tenantId: 1, chatStatus: 1 });
 CustomerSchema.index({ tenantId: 1, leadStage: 1 });
 CustomerSchema.index({ tenantId: 1, chatQueue: 1, chatStatus: 1 });
+CustomerSchema.index({ tenantId: 1, isDeleted: 1, lastInteraction: -1 });
+CustomerSchema.index({ tenantId: 1, assignedTo: 1, chatStatus: 1 });
+CustomerSchema.index({ tenantId: 1, instagramScopedId: 1 }, { sparse: true });
+CustomerSchema.index({ tenantId: 1, snoozedUntil: 1 }, { sparse: true });
+CustomerSchema.index({ chatStatus: 1, lastMessageReceivedAt: 1 });
 
 export default mongoose.model<ICustomer>('Customer', CustomerSchema);
