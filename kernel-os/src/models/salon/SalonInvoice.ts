@@ -11,6 +11,15 @@ export interface ISalonInvoiceLineItem {
   staffId?: string;
   staffName?: string;
   commissionRate?: number;
+  gstRate?: number;
+  taxInclusive?: boolean;
+  mrp?: number;
+  discountAmount?: number;
+  netTaxableAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  unitCostSnapshot?: number;
+  cogsAmount?: number;
   sessionsCount?: number;
   validityDays?: number;
   packageDescription?: string;
@@ -79,6 +88,15 @@ const SalonInvoiceLineItemSchema = new Schema<ISalonInvoiceLineItem>(
     staffId: { type: String },
     staffName: { type: String },
     commissionRate: { type: Number },
+    gstRate: { type: Number },
+    taxInclusive: { type: Boolean },
+    mrp: { type: Number },
+    discountAmount: { type: Number },
+    netTaxableAmount: { type: Number },
+    cgstAmount: { type: Number },
+    sgstAmount: { type: Number },
+    unitCostSnapshot: { type: Number },
+    cogsAmount: { type: Number },
     sessionsCount: { type: Number },
     validityDays: { type: Number },
     packageDescription: { type: String },

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { getFormSubmissionStatusMeta } from '../shared/SalonStatusTheme';
+import { SalonPhoneInline } from '../shared/salonPhone';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -10,14 +12,18 @@ import {
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortState,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
   paginateSalonItems,
+  toggleSalonSortState,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
@@ -29,19 +35,15 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
   ClipboardList,
-  FileCheck2,
   AlertTriangle,
-  Clock,
   Plus,
   RefreshCw,
   Send,
   QrCode,
-  ListChecks,
-  CheckCircle2,
-  XCircle,
   ShieldCheck,
   ArrowRight,
   Trash2,
@@ -53,10 +55,17 @@ import {
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import {
+  SalonClient,
   SalonFormTemplate,
   SalonFormSubmission,
   SalonFormsStats
 } from '@/types/salon';
+import {
+  SalonClientTierName,
+  getClientTierNameClass,
+  getClientTierTooltip,
+  resolveClientMembershipTier,
+} from '../shared/SalonClientTierBadge';
 import { apiClient } from '@/lib/api';
 import { FillFormModal } from './FillFormModal';
 import { ViewSubmissionModal } from './ViewSubmissionModal';
@@ -64,6 +73,7 @@ import { DispatchWhatsAppModal } from './DispatchWhatsAppModal';
 import { FormQrModal } from './FormQrModal';
 import { isPhoneOrTabletDevice } from './SalonLandscapeSignaturePad';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonViewActionButton } from '../shared/SalonInspectorPrimitives';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -87,14 +97,14 @@ const FORMS_LEFT_RAIL_STORAGE_KEY = 'salon_forms_left_rail_open';
 
 export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   tenant,
-  isDarkMode,
-  onNavigateToChats,
-  onNavigateToSchedule,
   showKpiWidgets = true,
 }) => {
   const [activeTab, setActiveTab] = useState<'submissions' | 'templates' | 'allergies'>('submissions');
   const [templates, setTemplates] = useState<SalonFormTemplate[]>([]);
   const [submissions, setSubmissions] = useState<SalonFormSubmission[]>([]);
+  const [crmClients, setCrmClients] = useState<
+    Pick<SalonClient, '_id' | 'phone' | 'membershipTier'>[]
+  >([]);
   const [stats, setStats] = useState<SalonFormsStats>({
     totalTemplates: 0,
     totalSubmissions: 0,
@@ -104,16 +114,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   });
 
   const [loading, setLoading] = useState(true);
-  const [deleteTargetSub, setDeleteTargetSub] = useState<{
-    id: string;
-    anchorEl: HTMLElement | null;
-  } | null>(null);
   const [deleteTargetTpl, setDeleteTargetTpl] = useState<{
     id: string;
     title: string;
     anchorEl: HTMLElement | null;
   } | null>(null);
-  const [isDeletingSub, setIsDeletingSub] = useState(false);
+  const [isDeletingTpl, setIsDeletingTpl] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'signed' | 'pending' | 'flagged'>('all');
@@ -122,21 +128,30 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [submissionsPage, setSubmissionsPage] = useState<number>(1);
   const [templatesPage, setTemplatesPage] = useState<number>(1);
   const [allergiesPage, setAllergiesPage] = useState<number>(1);
+  const [submissionSort, setSubmissionSort] = useState<
+    SalonSortState<'client' | 'form' | 'stylist' | 'date' | 'allergy' | 'status'>
+  >({ field: 'date', direction: 'desc' });
+  const [templateSort, setTemplateSort] = useState<
+    SalonSortState<'title' | 'category' | 'duration' | 'patchTest' | 'signed'>
+  >({ field: 'title', direction: 'asc' });
+  const [allergySort, setAllergySort] = useState<SalonSortState<'client' | 'alert' | 'form' | 'date'>>({
+    field: 'date',
+    direction: 'desc',
+  });
   const [openFilterSections, setOpenFilterSections] = useState({
     status: true,
-    category: false,
-    templateCategory: true,
+    category: true,
+    sort: true,
   });
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (!trimmed) {
-      setDebouncedSearchQuery('');
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDebouncedSearchQuery(trimmed);
-    }, 220);
+    const timer = window.setTimeout(
+      () => {
+        setDebouncedSearchQuery(trimmed);
+      },
+      trimmed ? 220 : 0
+    );
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
@@ -163,40 +178,89 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
   const handleTabChange = (nextTab: 'submissions' | 'templates' | 'allergies') => {
     setActiveTab(nextTab);
+    if (nextTab !== 'submissions') {
+      setSelectedStatus('all');
+    }
+    if (nextTab === 'allergies') {
+      setActiveViewSubmission(null);
+    }
     setSubmissionsPage(1);
     setTemplatesPage(1);
     setAllergiesPage(1);
   };
 
-  const filteredTemplates = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return templates.filter((tpl) => {
-      if (selectedCategory !== 'all' && tpl.category !== selectedCategory) return false;
-      if (!q) return true;
-      return (
-        tpl.title.toLowerCase().includes(q) ||
-        tpl.description.toLowerCase().includes(q) ||
-        tpl.category.toLowerCase().includes(q) ||
-        tpl.requiredForServices?.some((srv) => srv.toLowerCase().includes(q))
-      );
+  const sortedSubmissions = useMemo(() => {
+    const dir = submissionSort.direction === 'asc' ? 1 : -1;
+    return [...submissions].sort((a, b) => {
+      if (submissionSort.field === 'client') {
+        return (a.clientName || '').localeCompare(b.clientName || '') * dir;
+      }
+      if (submissionSort.field === 'form') {
+        return (a.formTitle || '').localeCompare(b.formTitle || '') * dir;
+      }
+      if (submissionSort.field === 'stylist') {
+        return (a.stylistName || '').localeCompare(b.stylistName || '') * dir;
+      }
+      if (submissionSort.field === 'allergy') {
+        return ((a.hasAllergies ? 1 : 0) - (b.hasAllergies ? 1 : 0)) * dir || (a.clientName || '').localeCompare(b.clientName || '');
+      }
+      if (submissionSort.field === 'status') {
+        return (a.status || '').localeCompare(b.status || '') * dir;
+      }
+      return (new Date(a.submittedAt || 0).getTime() - new Date(b.submittedAt || 0).getTime()) * dir;
     });
-  }, [templates, selectedCategory, searchQuery]);
+  }, [submissions, submissionSort]);
+
+  const filteredTemplates = useMemo(() => {
+    const q = debouncedSearchQuery.trim().toLowerCase();
+    const dir = templateSort.direction === 'asc' ? 1 : -1;
+    return templates
+      .filter((tpl) => {
+        if (selectedCategory !== 'all' && tpl.category !== selectedCategory) return false;
+        if (!q) return true;
+        return (
+          tpl.title.toLowerCase().includes(q) ||
+          tpl.description.toLowerCase().includes(q) ||
+          tpl.category.toLowerCase().includes(q) ||
+          tpl.requiredForServices?.some((srv) => srv.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        if (templateSort.field === 'category') return (a.category || '').localeCompare(b.category || '') * dir || a.title.localeCompare(b.title);
+        if (templateSort.field === 'duration') return ((a.estimatedMinutes || 0) - (b.estimatedMinutes || 0)) * dir;
+        if (templateSort.field === 'patchTest') return ((a.requiresPatchTest ? 1 : 0) - (b.requiresPatchTest ? 1 : 0)) * dir;
+        if (templateSort.field === 'signed') return ((a.activeSubmissionsCount || 0) - (b.activeSubmissionsCount || 0)) * dir;
+        return a.title.localeCompare(b.title) * dir;
+      });
+  }, [templates, selectedCategory, debouncedSearchQuery, templateSort]);
 
   const flaggedSubmissions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return submissions.filter((s) => {
-      if (!s.hasAllergies) return false;
-      if (selectedCategory !== 'all' && s.category !== selectedCategory) return false;
-      if (!q) return true;
-      return (
-        s.clientName.toLowerCase().includes(q) ||
-        s.clientPhone.toLowerCase().includes(q) ||
-        s.formTitle.toLowerCase().includes(q) ||
-        s.stylistName.toLowerCase().includes(q) ||
-        s.allergyDetails?.some((detail) => detail.toLowerCase().includes(q))
-      );
-    });
-  }, [submissions, selectedCategory, searchQuery]);
+    const q = debouncedSearchQuery.trim().toLowerCase();
+    const dir = allergySort.direction === 'asc' ? 1 : -1;
+    return submissions
+      .filter((s) => {
+        if (!s.hasAllergies) return false;
+        if (selectedCategory !== 'all' && s.category !== selectedCategory) return false;
+        if (!q) return true;
+        return (
+          s.clientName.toLowerCase().includes(q) ||
+          s.clientPhone.toLowerCase().includes(q) ||
+          s.formTitle.toLowerCase().includes(q) ||
+          s.stylistName.toLowerCase().includes(q) ||
+          s.allergyDetails?.some((detail) => detail.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        if (allergySort.field === 'client') return (a.clientName || '').localeCompare(b.clientName || '') * dir;
+        if (allergySort.field === 'alert') {
+          const aAlert = (a.allergyDetails || []).join(', ');
+          const bAlert = (b.allergyDetails || []).join(', ');
+          return aAlert.localeCompare(bAlert) * dir;
+        }
+        if (allergySort.field === 'form') return (a.formTitle || '').localeCompare(b.formTitle || '') * dir;
+        return (new Date(a.submittedAt || 0).getTime() - new Date(b.submittedAt || 0).getTime()) * dir;
+      });
+  }, [submissions, selectedCategory, debouncedSearchQuery, allergySort]);
 
   // Modals / Split Inspector
   const [isMobileOrTablet, setIsMobileOrTablet] = useState<boolean>(() => isPhoneOrTabletDevice());
@@ -215,6 +279,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [isCreateTemplateOpen, setIsCreateTemplateOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<SalonFormTemplate | null>(null);
   const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
+  const [templateFormError, setTemplateFormError] = useState<string | null>(null);
   const [templateDraft, setTemplateDraft] = useState({
     title: '',
     category: 'Chemical & Color',
@@ -236,6 +301,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     setActiveViewSubmission(null);
     setIsCreateTemplateOpen(false);
     setEditingTemplate(null);
+    setTemplateFormError(null);
   };
 
   const handleToggleNewForm = () => {
@@ -350,7 +416,16 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
   const handleCreateTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!templateDraft.title.trim()) return;
+    if (!templateDraft.title.trim()) {
+      setTemplateFormError('Form Title is required.');
+      return;
+    }
+    const hasEmptyQuestion = templateDraft.fields.some((f) => !f.label.trim());
+    if (hasEmptyQuestion) {
+      setTemplateFormError('Every questionnaire field must have a question label.');
+      return;
+    }
+    setTemplateFormError(null);
     setIsCreatingTemplate(true);
     try {
       const cleanedFields = templateDraft.fields
@@ -408,17 +483,46 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         }
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Failed to save form template', 'error');
+      const msg = err instanceof Error ? err.message : 'Failed to save form template';
+      setTemplateFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsCreatingTemplate(false);
     }
   };
+
+  const fetchCrmClients = useCallback(async () => {
+    try {
+      const res = await apiClient<{ clients?: SalonClient[] }>('/api/salon/clients');
+      if (res && Array.isArray(res.clients)) {
+        setCrmClients(
+          res.clients.map((c) => ({
+            _id: c._id,
+            phone: c.phone,
+            membershipTier: c.membershipTier,
+          }))
+        );
+      }
+    } catch {
+      // Retain backend-enriched sub.membershipTier gracefully
+    }
+  }, []);
+
+  const getSubmissionTier = useCallback(
+    (sub: SalonFormSubmission) =>
+      resolveClientMembershipTier(crmClients, {
+        clientPhone: sub.clientPhone,
+        fallbackTier: sub.membershipTier,
+      }),
+    [crmClients]
+  );
 
   const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible'
   );
   const hasLoadedOnceRef = useRef(false);
   const prevTabForSyncRef = useRef<'submissions' | 'templates' | 'allergies'>('submissions');
+  const prevStatusForSyncRef = useRef<'all' | 'signed' | 'pending' | 'flagged'>('all');
 
   const fetchFormsData = useCallback(async (silent = false) => {
     try {
@@ -465,8 +569,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   }, [activeTab, selectedStatus, selectedCategory, debouncedSearchQuery]);
 
   useEffect(() => {
-    const tabChangedOnly = prevTabForSyncRef.current !== activeTab;
+    const tabChangedOnly =
+      prevTabForSyncRef.current !== activeTab && prevStatusForSyncRef.current === selectedStatus;
     prevTabForSyncRef.current = activeTab;
+    prevStatusForSyncRef.current = selectedStatus;
     const isSilentTabSwitch = tabChangedOnly && hasLoadedOnceRef.current;
     if (isSilentTabSwitch && selectedStatus === 'all') {
       // Switching tabs when no status filter is active reuses loaded data with zero flash
@@ -479,8 +585,30 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   }, [activeTab, selectedStatus, fetchFormsData]);
 
   useEffect(() => {
+    let active = true;
+    apiClient<{ clients?: SalonClient[] }>('/api/salon/clients')
+      .then((res) => {
+        if (!active) return;
+        if (res && Array.isArray(res.clients)) {
+          setCrmClients(
+            res.clients.map((c) => ({
+              _id: c._id,
+              phone: c.phone,
+              membershipTier: c.membershipTier,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const onSalonUpdate = () => {
       void fetchFormsData(true);
+      void fetchCrmClients();
     };
     const onFocusSync = () => {
       if (document.visibilityState === 'visible') {
@@ -502,7 +630,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
       window.removeEventListener('focus', onFocusSync);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [fetchFormsData]);
+  }, [fetchFormsData, fetchCrmClients]);
 
   const hasPendingForms = useMemo(
     () => stats.pendingSignature > 0 || submissions.some(s => s.status === 'pending'),
@@ -532,33 +660,20 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     showToast('Direct consultation form link dispatched on WhatsApp!');
   };
 
-  const handleDeleteSubmission = (id: string, e: React.MouseEvent<HTMLElement>) => {
-    e.stopPropagation();
-    setDeleteTargetTpl(null);
-    setDeleteTargetSub({ id, anchorEl: e.currentTarget });
-  };
-
-  const confirmDeleteSubmission = async () => {
-    if (!deleteTargetSub) return;
-    setIsDeletingSub(true);
-    try {
-      await apiClient(`/api/salon/forms/submissions/${deleteTargetSub.id}`, { method: 'DELETE' });
-      if (activeViewSubmission?._id === deleteTargetSub.id) {
-        setActiveViewSubmission(null);
-      }
-      setDeleteTargetSub(null);
-      showToast('Submission deleted.');
-      window.dispatchEvent(new CustomEvent('salon-data-updated'));
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Failed to delete submission', 'error');
-    } finally {
-      setIsDeletingSub(false);
+  const deleteSubmissionById = async (id: string) => {
+    await apiClient(`/api/salon/forms/submissions/${id}`, { method: 'DELETE' });
+    setSubmissions((prev) => prev.filter((s) => s._id !== id));
+    if (activeViewSubmission?._id === id) {
+      setActiveViewSubmission(null);
     }
+    showToast('Submission deleted.');
+    void fetchFormsData(true);
+    window.dispatchEvent(new CustomEvent('salon-data-updated'));
   };
 
   const confirmDeleteTemplate = async () => {
     if (!deleteTargetTpl) return;
-    setIsDeletingSub(true);
+    setIsDeletingTpl(true);
     try {
       await apiClient(`/api/salon/forms/templates/${deleteTargetTpl.id}`, { method: 'DELETE' });
       if (editingTemplate?._id === deleteTargetTpl.id) {
@@ -572,7 +687,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Failed to delete template', 'error');
     } finally {
-      setIsDeletingSub(false);
+      setIsDeletingTpl(false);
     }
   };
 
@@ -587,7 +702,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
   const activeFormsFilterCount =
     (activeTab === 'submissions' && selectedStatus !== 'all' ? 1 : 0) +
-    (selectedCategory !== 'all' ? 1 : 0);
+    (selectedCategory !== 'all' ? 1 : 0) +
+    (activeTab === 'submissions' && (submissionSort.field !== 'date' || submissionSort.direction !== 'desc') ? 1 : 0) +
+    (activeTab === 'templates' && (templateSort.field !== 'title' || templateSort.direction !== 'asc') ? 1 : 0) +
+    (activeTab === 'allergies' && (allergySort.field !== 'date' || allergySort.direction !== 'desc') ? 1 : 0);
 
   const [highlightedFormId, triggerFormPulse] = useSalonAtlasReturnPulse();
   const formsCanvasRef = useRef<HTMLDivElement>(null);
@@ -598,28 +716,38 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   );
   useSalonGridZoomGesture({
     containerRef: formsCanvasRef,
-    isGrid: activeTab !== 'allergies' && viewMode === 'grid',
-    isAtlas: activeTab !== 'allergies' && viewMode === 'atlas',
+    isGrid: activeTab === 'submissions' && viewMode === 'grid',
+    isAtlas: activeTab === 'submissions' && viewMode === 'atlas',
     onZoomOut: () => setViewMode('atlas'),
     onZoomIn: () => setViewMode('grid'),
   });
   const dynamicPageSize = useSalonDynamicPageSize({
-    viewMode: activeTab === 'allergies' ? 'table' : viewMode,
+    layoutKey: `forms-${activeTab}`,
+    viewMode: activeTab === 'submissions' ? viewMode : 'table',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isFormsInspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
-    tableRowHeight: activeTab === 'templates' ? 72 : activeTab === 'allergies' ? 66 : 56,
-    gridCardHeight: activeTab === 'templates' ? 158 : 136,
-    mobileCardHeight: 108,
+    extraTopOffset: activeTab === 'allergies' ? 56 : 0,
+    tableRowHeight: activeTab === 'templates' ? 68 : activeTab === 'allergies' ? 62 : 56,
+    gridCardHeight: activeTab === 'templates' ? 166 : 196,
+    mobileCardHeight: 112,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
     maxGridCols: 4,
     containerRef: formsCanvasRef,
     gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
-    layoutKey: `${activeTab}-${viewMode}`,
+    deterministicTransition: true,
+    rightInspectorSize: 'standard',
   });
+  const activeAnchorId =
+    activeViewSubmission?._id ||
+    editingTemplate?._id ||
+    activeDispatchTemplate?._id ||
+    null;
   useSalonAnchorPage({
-    items: submissions,
-    getItemId: (s) => `sub-${s._id}`,
-    activeId: highlightedFormId?.startsWith('sub-') ? highlightedFormId : null,
+    items: sortedSubmissions,
+    getItemId: (s) => s._id,
+    activeId: activeAnchorId,
     pageSize: dynamicPageSize,
     currentPage: submissionsPage,
     onPageChange: setSubmissionsPage,
@@ -627,34 +755,39 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   });
   useSalonAnchorPage({
     items: filteredTemplates,
-    getItemId: (t) => `tpl-${t._id}`,
-    activeId: highlightedFormId?.startsWith('tpl-') ? highlightedFormId : null,
+    getItemId: (t) => t._id,
+    activeId: activeAnchorId,
     pageSize: dynamicPageSize,
     currentPage: templatesPage,
     onPageChange: setTemplatesPage,
-    isActive: activeTab === 'templates' && viewMode !== 'atlas',
+    isActive: activeTab === 'templates',
   });
   useSalonAnchorPage({
     items: flaggedSubmissions,
-    getItemId: (s) => `sub-${s._id}`,
-    activeId: highlightedFormId?.startsWith('sub-') ? highlightedFormId : null,
+    getItemId: (s) => s._id,
+    activeId: activeAnchorId,
     pageSize: dynamicPageSize,
     currentPage: allergiesPage,
     onPageChange: setAllergiesPage,
     isActive: activeTab === 'allergies',
   });
-
-  const { pagedItems: paginatedSubmissions } = useMemo(
-    () => paginateSalonItems(submissions, submissionsPage, dynamicPageSize),
-    [submissions, submissionsPage, dynamicPageSize]
+  useSalonScrollSelectedIntoView(
+    formsCanvasRef,
+    activeAnchorId,
+    activeTab === 'submissions' && viewMode === 'grid'
   );
 
-  const { pagedItems: paginatedTemplates } = useMemo(
+  const { pagedItems: paginatedSubmissions, safePage: safeSubmissionsPage } = useMemo(
+    () => paginateSalonItems(sortedSubmissions, submissionsPage, dynamicPageSize),
+    [sortedSubmissions, submissionsPage, dynamicPageSize]
+  );
+
+  const { pagedItems: paginatedTemplates, safePage: safeTemplatesPage } = useMemo(
     () => paginateSalonItems(filteredTemplates, templatesPage, dynamicPageSize),
     [filteredTemplates, templatesPage, dynamicPageSize]
   );
 
-  const { pagedItems: paginatedAllergies } = useMemo(
+  const { pagedItems: paginatedAllergies, safePage: safeAllergiesPage } = useMemo(
     () => paginateSalonItems(flaggedSubmissions, allergiesPage, dynamicPageSize),
     [flaggedSubmissions, allergiesPage, dynamicPageSize]
   );
@@ -671,6 +804,9 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     handleStatusFilterChange('all');
     handleCategoryFilterChange('all');
     handleSearchChange('');
+    setSubmissionSort({ field: 'date', direction: 'desc' });
+    setTemplateSort({ field: 'title', direction: 'asc' });
+    setAllergySort({ field: 'date', direction: 'desc' });
   };
 
   const [formsNowMs] = useState<number>(() => Date.now());
@@ -832,14 +968,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   {/* Scrollable Disclosure Sections (all ON by default) */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
                     <SalonAtlasFilterSection
-                      layoutId={
-                        activeTab === 'submissions'
-                          ? 'salon-forms-submissions-atlas'
-                          : 'salon-forms-templates-atlas'
-                      }
-                      domainLabel={activeTab === 'submissions' ? 'Status' : 'Category'}
-                      hasDateValues={activeTab === 'submissions'}
-                      isVisible={activeTab !== 'allergies' && viewMode === 'atlas'}
+                      layoutId="salon-forms-submissions-atlas"
+                      domainLabel="Status"
+                      hasDateValues={true}
+                      isVisible={activeTab === 'submissions' && viewMode === 'atlas'}
                     />
 
                     {activeTab === 'submissions' && (
@@ -879,18 +1011,13 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     <SalonFilterDisclosureSection
                       title="Treatment Category"
                       summary={
-                        !(activeTab === 'templates' ? openFilterSections.templateCategory : openFilterSections.category) &&
-                        selectedCategory !== 'all'
+                        !openFilterSections.category && selectedCategory !== 'all'
                           ? selectedCategory
                           : undefined
                       }
-                      isOpen={activeTab === 'templates' ? openFilterSections.templateCategory : openFilterSections.category}
+                      isOpen={openFilterSections.category}
                       onToggle={() =>
-                        setOpenFilterSections(prev =>
-                          activeTab === 'templates'
-                            ? { ...prev, templateCategory: !prev.templateCategory }
-                            : { ...prev, category: !prev.category }
-                        )
+                        setOpenFilterSections(prev => ({ ...prev, category: !prev.category }))
                       }
                     >
                       <div className="space-y-0.5">
@@ -913,6 +1040,79 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         })}
                       </div>
                     </SalonFilterDisclosureSection>
+
+                    {activeTab === 'submissions' ? (
+                      <SalonFilterSortSection
+                        isOpen={openFilterSections.sort}
+                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                        activeValue={submissionSort.field}
+                        activeDirection={submissionSort.direction}
+                        defaultValue="date"
+                        onSelect={(field) => {
+                          setSubmissionsPage(1);
+                          setSubmissionSort((prev) =>
+                            toggleSalonSortState(
+                              prev,
+                              field,
+                              field === 'date' || field === 'allergy' ? 'desc' : 'asc'
+                            )
+                          );
+                        }}
+                        options={[
+                          { value: 'date', label: 'Submission Time' },
+                          { value: 'client', label: 'Client Name' },
+                          { value: 'form', label: 'Form Title' },
+                          { value: 'stylist', label: 'Stylist' },
+                          { value: 'allergy', label: 'Allergy Alert' },
+                          { value: 'status', label: 'Status' },
+                        ]}
+                      />
+                    ) : activeTab === 'templates' ? (
+                      <SalonFilterSortSection
+                        isOpen={openFilterSections.sort}
+                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                        activeValue={templateSort.field}
+                        activeDirection={templateSort.direction}
+                        defaultValue="title"
+                        onSelect={(field) => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) =>
+                            toggleSalonSortState(
+                              prev,
+                              field,
+                              field === 'signed' || field === 'patchTest' ? 'desc' : 'asc'
+                            )
+                          );
+                        }}
+                        options={[
+                          { value: 'title', label: 'Template Title' },
+                          { value: 'category', label: 'Category' },
+                          { value: 'duration', label: 'Duration' },
+                          { value: 'patchTest', label: 'Patch Test' },
+                          { value: 'signed', label: 'Signed Count' },
+                        ]}
+                      />
+                    ) : (
+                      <SalonFilterSortSection
+                        isOpen={openFilterSections.sort}
+                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                        activeValue={allergySort.field}
+                        activeDirection={allergySort.direction}
+                        defaultValue="date"
+                        onSelect={(field) => {
+                          setAllergiesPage(1);
+                          setAllergySort((prev) =>
+                            toggleSalonSortState(prev, field, field === 'date' ? 'desc' : 'asc')
+                          );
+                        }}
+                        options={[
+                          { value: 'date', label: 'Recorded Date' },
+                          { value: 'client', label: 'Client Name' },
+                          { value: 'alert', label: 'Allergy Details' },
+                          { value: 'form', label: 'Source Form' },
+                        ]}
+                      />
+                    )}
                   </div>
                 </div>
           </SalonAdaptiveFilterDrawer>
@@ -971,10 +1171,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   }
                   currentPage={
                     activeTab === 'submissions'
-                      ? submissionsPage
+                      ? safeSubmissionsPage
                       : activeTab === 'templates'
-                      ? templatesPage
-                      : allergiesPage
+                      ? safeTemplatesPage
+                      : safeAllergiesPage
                   }
                   pageSize={dynamicPageSize}
                   onPageChange={(next) => {
@@ -982,9 +1182,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     else if (activeTab === 'templates') setTemplatesPage(next);
                     else setAllergiesPage(next);
                   }}
-                  onOpenAtlas={activeTab !== 'allergies' ? () => setViewMode('atlas') : undefined}
+                  onOpenAtlas={activeTab === 'submissions' ? () => setViewMode('atlas') : undefined}
                 />
                 <SalonToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || isFormsInspectorOpen ? true : undefined}
                   items={[
                     {
                       id: 'refresh-forms',
@@ -999,7 +1200,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     },
                   ]}
                   viewToggle={
-                    activeTab !== 'allergies'
+                    activeTab === 'submissions'
                       ? {
                           layoutId: 'salon-forms-view-mode',
                           ariaLabel: 'Forms view mode',
@@ -1020,7 +1221,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label={activeTab === 'templates' ? 'New Template' : 'New Form'}
                     mobileLabel="New"
-                    compact={filterController.isToolbarCompact}
+                    compact={filterController.isToolbarCompact || isFormsInspectorOpen}
                     onClick={() => {
                       if (activeTab === 'templates') {
                         handleToggleCreateTemplate();
@@ -1039,472 +1240,498 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               </div>
             </SalonToolbarBar>
 
-      {/* ── MAIN TABBED VIEWS ── */}
-      <div className="lg:flex-1 lg:min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden overscroll-contain scrollbar-none">
+      {activeTab === 'allergies' && (
+        <div className="px-3.5 py-2 rounded-xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-500/25 flex items-center gap-2.5 shrink-0">
+          <div className="w-6 h-6 rounded-lg bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-3.5 h-3.5" />
+          </div>
+          <p className="text-[11.5px] text-rose-800 dark:text-rose-200 leading-snug">
+            <span className="font-semibold">Floor Safety Precaution:</span> Stylists must review sensitivity alerts before applying chemical color, bleach, acids, or deep pressure massage.
+          </p>
+        </div>
+      )}
 
+      {/* ── MAIN TABBED VIEWS (Single Unified Canvas Wrapper) ── */}
+      <div
+        ref={formsCanvasRef}
+        data-salon-scroll-canvas="true"
+        className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
+          !loading &&
+          ((activeTab === 'submissions' && viewMode === 'table' && paginatedSubmissions.length > 0) ||
+            (activeTab === 'templates' && paginatedTemplates.length > 0) ||
+            (activeTab === 'allergies' && paginatedAllergies.length > 0))
+            ? 'lg:flex lg:flex-col lg:overflow-hidden'
+            : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+        }`}
+      >
         {/* ── TAB 1: SUBMISSIONS FEED (GRID OR STICKY TABLE) ── */}
         {activeTab === 'submissions' && (
-          <div className="lg:flex-1 lg:min-h-0 flex flex-col">
-            {loading ? (
-              <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
-                <span className="salon-active-shimmer">Loading digital consultation records...</span>
-              </div>
-            ) : submissions.length === 0 ? (
-              <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
-                No consultation submissions found matching the selected filter.
-              </div>
-            ) : viewMode === 'atlas' ? (
-              <div ref={formsCanvasRef} className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
-                <SalonSemanticAtlas
-                  layoutId="salon-forms-submissions-atlas"
-                  domainLabel="Status"
-                  gridPageSize={dynamicPageSize}
-                  items={submissions.map((sub, index) => ({
-                    id: sub._id,
-                    index,
-                    title: sub.clientName,
-                    subtitle: [sub.formTitle, sub.stylistName].filter(Boolean).join(' · '),
-                    metric: sub.category || 'Form',
-                    statusLabel:
-                      sub.status === 'signed'
-                        ? 'Signed'
-                        : sub.status === 'flagged' || sub.hasAllergies
-                        ? 'Flagged'
-                        : 'Pending',
-                    secondaryBadge: sub.submittedAt
-                      ? new Date(sub.submittedAt).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                        })
-                      : undefined,
-                    statusTone:
-                      sub.hasAllergies || sub.status === 'flagged'
-                        ? 'rose'
-                        : sub.status === 'signed'
-                        ? 'teal'
-                        : 'amber',
-                    domainGroup:
-                      sub.status === 'signed'
-                        ? 'Signed'
-                        : sub.status === 'flagged' || sub.hasAllergies
-                        ? 'Allergy Flagged'
-                        : 'Pending',
-                    dateValue: sub.submittedAt,
-                  }))}
-                  onSelectItem={(item, targetPage) => {
-                    const target = submissions[item.index];
-                    setSubmissionsPage(targetPage);
-                    setViewMode('grid');
-                    triggerFormPulse(`sub-${item.id}`);
-                    if (target) handleToggleViewSubmission(target);
-                  }}
-                  onFocusGroup={(groupKey) => {
-                    if (groupKey === 'Signed') handleStatusFilterChange('signed');
-                    else if (groupKey === 'Pending') handleStatusFilterChange('pending');
-                    else if (groupKey === 'Allergy Flagged') handleStatusFilterChange('flagged');
-                    setViewMode('grid');
-                  }}
-                  onExitAtlas={() => setViewMode('grid')}
-                />
-              </div>
-            ) : viewMode === 'table' ? (
-              <div ref={formsCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-              <div className="h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
+          loading ? (
+            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
+              <span className="salon-active-shimmer">Loading digital consultation records...</span>
+            </div>
+          ) : submissions.length === 0 ? (
+            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
+              No consultation submissions found matching the selected filter.
+            </div>
+          ) : viewMode === 'atlas' ? (
+            <SalonSemanticAtlas
+              layoutId="salon-forms-submissions-atlas"
+              domainLabel="Status"
+              gridPageSize={dynamicPageSize}
+              items={sortedSubmissions.map((sub, index) => {
+                const tier = getSubmissionTier(sub);
+                return {
+                  id: sub._id,
+                  index,
+                  title: sub.clientName,
+                  titleClassName: getClientTierNameClass(tier) ?? undefined,
+                  titleTooltip: getClientTierTooltip(tier),
+                  subtitle: [sub.formTitle, sub.stylistName].filter(Boolean).join(' · '),
+                  metric: sub.category || 'Form',
+                  statusLabel:
+                    sub.status === 'signed'
+                      ? 'Signed'
+                      : sub.status === 'flagged' || sub.hasAllergies
+                      ? 'Flagged'
+                      : 'Pending',
+                  secondaryBadge: sub.submittedAt
+                    ? new Date(sub.submittedAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                      })
+                    : undefined,
+                  statusTone:
+                    sub.hasAllergies || sub.status === 'flagged'
+                      ? 'rose'
+                      : sub.status === 'signed'
+                      ? 'teal'
+                      : 'amber',
+                  domainGroup:
+                    sub.status === 'signed'
+                      ? 'Signed'
+                      : sub.status === 'flagged' || sub.hasAllergies
+                      ? 'Allergy Flagged'
+                      : 'Pending',
+                  dateValue: sub.submittedAt,
+                  isSelected: activeViewSubmission?._id === sub._id,
+                };
+              })}
+              onSelectItem={(item, targetPage) => {
+                const target = sortedSubmissions[item.index];
+                setSubmissionsPage(targetPage);
+                setViewMode('grid');
+                triggerFormPulse(item.id);
+                if (target) handleToggleViewSubmission(target);
+              }}
+              onFocusGroup={(groupKey) => {
+                if (groupKey === 'Signed') handleStatusFilterChange('signed');
+                else if (groupKey === 'Pending') handleStatusFilterChange('pending');
+                else if (groupKey === 'Allergy Flagged') handleStatusFilterChange('flagged');
+                setViewMode('grid');
+              }}
+              onExitAtlas={() => setViewMode('grid')}
+            />
+          ) : viewMode === 'table' ? (
+            <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
               <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
-                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Form &amp; Category</th>
-                      <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Stylist</th>
-                      <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Time</th>
-                      <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[126px]">Allergies</th>
-                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[132px]">Status</th>
-                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Client"
+                          direction={submissionSort.field === 'client' ? submissionSort.direction : null}
+                          onClick={() => {
+                            setSubmissionsPage(1);
+                            setSubmissionSort((prev) => toggleSalonSortState(prev, 'client', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Form & Category"
+                          direction={submissionSort.field === 'form' ? submissionSort.direction : null}
+                          onClick={() => {
+                            setSubmissionsPage(1);
+                            setSubmissionSort((prev) => toggleSalonSortState(prev, 'form', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Stylist"
+                          direction={submissionSort.field === 'stylist' ? submissionSort.direction : null}
+                          onClick={() => {
+                            setSubmissionsPage(1);
+                            setSubmissionSort((prev) => toggleSalonSortState(prev, 'stylist', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Time"
+                          direction={submissionSort.field === 'date' ? submissionSort.direction : null}
+                          onClick={() => {
+                            setSubmissionsPage(1);
+                            setSubmissionSort((prev) => toggleSalonSortState(prev, 'date', 'desc'));
+                          }}
+                        />
+                      </th>
+                      <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[150px]">
+                        <SalonSortableHeader
+                          label="Allergies"
+                          direction={submissionSort.field === 'allergy' ? submissionSort.direction : null}
+                          onClick={() => {
+                            setSubmissionsPage(1);
+                            setSubmissionSort((prev) => toggleSalonSortState(prev, 'allergy', 'desc'));
+                          }}
+                        />
+                      </th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[132px]">
+                        <SalonSortableHeader
+                          label="Status"
+                          direction={submissionSort.field === 'status' ? submissionSort.direction : null}
+                          onClick={() => {
+                            setSubmissionsPage(1);
+                            setSubmissionSort((prev) => toggleSalonSortState(prev, 'status', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap w-[60px]">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                    {paginatedSubmissions.map((sub) => (
-                      <tr
-                        key={`tbl_${sub._id}`}
-                        onClick={() => handleToggleViewSubmission(sub)}
-                        className={`transition cursor-pointer ${
-                          activeViewSubmission?._id === sub._id
-                            ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                            : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
-                        }`}
-                      >
-                        <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                          <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{sub.clientName}</div>
-                          <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">{sub.clientPhone}</div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[760px]:hidden">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">Stylist:</span> {sub.stylistName}
-                          </div>
-                          <div className="text-[10.5px] break-words leading-snug mt-0.5 @[680px]:hidden">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">Allergies:</span>{' '}
-                            {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 ? (
-                              <span className="font-semibold text-rose-600 dark:text-rose-400">
-                                {sub.allergyDetails.join(', ')}
+                    {paginatedSubmissions.map((sub) => {
+                      const tier = getSubmissionTier(sub);
+                      const isSelected = activeViewSubmission?._id === sub._id;
+                      const allergySummary =
+                        sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0
+                          ? sub.allergyDetails.join(', ')
+                          : null;
+                      return (
+                        <tr
+                          key={`tbl_${sub._id}`}
+                          onClick={() => handleToggleViewSubmission(sub)}
+                          className={`transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-teal-50/70 dark:bg-teal-950/25'
+                              : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          <td className="py-2 px-3 @[960px]:px-4 text-left align-middle">
+                            <div className="whitespace-normal break-words leading-snug">
+                              <SalonClientTierName name={sub.clientName} tier={tier} variant="table" />
+                            </div>
+                            <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">
+                              {sub.clientPhone}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[760px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Stylist:</span> {sub.stylistName}
+                            </div>
+                            {allergySummary && (
+                              <div className="text-[10.5px] break-words leading-snug mt-0.5 @[680px]:hidden font-semibold text-rose-600 dark:text-rose-400">
+                                Allergies: {allergySummary}
+                              </div>
+                            )}
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[880px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Time:</span>{' '}
+                              {sub.submittedAt ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
+                            </div>
+                          </td>
+                          <td className="py-2 px-2.5 @[960px]:px-4 text-center align-middle">
+                            <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">{sub.formTitle}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium break-words leading-snug mt-0.5">{sub.category}</div>
+                          </td>
+                          <td className="hidden @[760px]:table-cell py-2 px-2.5 @[960px]:px-4 text-center align-middle font-medium text-slate-700 dark:text-slate-300 break-words leading-snug">
+                            {sub.stylistName}
+                          </td>
+                          <td className="hidden @[880px]:table-cell py-2 px-2.5 @[960px]:px-4 text-center align-middle text-slate-500 tabular-nums">
+                            {sub.submittedAt
+                              ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                              : sub.status === 'pending'
+                              ? 'Awaiting'
+                              : 'Today'}
+                          </td>
+                          <td className="hidden @[680px]:table-cell py-2 px-2.5 @[960px]:px-4 text-center align-middle @[960px]:w-[150px]">
+                            {allergySummary ? (
+                              <span
+                                title={allergySummary}
+                                className="inline-block max-w-[140px] mx-auto line-clamp-2 break-words leading-snug text-[11px] font-semibold text-rose-600 dark:text-rose-400"
+                              >
+                                {allergySummary}
                               </span>
                             ) : (
-                              <span className="text-slate-400">None</span>
+                              <span className="text-slate-400 dark:text-zinc-500">—</span>
                             )}
-                          </div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[880px]:hidden">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">Time:</span>{' '}
-                            {sub.submittedAt ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                          <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">{sub.formTitle}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium break-words leading-snug mt-0.5">{sub.category}</div>
-                        </td>
-                        <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-medium text-slate-700 dark:text-slate-300 break-words leading-snug">
-                          {sub.stylistName}
-                        </td>
-                        <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-500 tabular-nums">
-                          {sub.submittedAt
-                            ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                            : sub.status === 'pending'
-                            ? 'Awaiting'
-                            : 'Today'}
-                        </td>
-                        <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle @[960px]:w-[126px]">
-                          {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 ? (
-                            <span className="block max-w-[116px] mx-auto break-words leading-snug text-[11px] font-semibold text-rose-600 dark:text-rose-400 max-h-14 overflow-y-auto overscroll-contain scrollbar-none">
-                              {sub.allergyDetails.join(', ')}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">None</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                          <span
-                            className={`whitespace-nowrap text-[10.5px] font-semibold px-2 py-0.5 rounded-lg inline-flex items-center gap-1.5 border ${
-                              sub.status === 'signed'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                                : sub.status === 'flagged'
-                                ? 'bg-rose-50 dark:bg-rose-500/[0.1] text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-500/25'
-                                : 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                            }`}
+                          </td>
+                          <td className="py-2 px-2.5 @[960px]:px-4 text-center align-middle">
+                            {(() => {
+                              const statusMeta = getFormSubmissionStatusMeta(sub.status, sub.hasAllergies);
+                              return (
+                                <span className={statusMeta.badgeClass}>
+                                  {statusMeta.label}
+                                </span>
+                              );
+                            })()}
+                          </td>
+                          <td
+                            className="py-2 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                sub.status === 'signed'
-                                  ? 'bg-emerald-500 dark:bg-emerald-400'
-                                  : sub.status === 'flagged'
-                                  ? 'bg-rose-500 dark:bg-rose-400'
-                                  : 'bg-amber-500 dark:bg-amber-400'
-                              }`}
-                            />
-                            {sub.status === 'signed' ? (
-                              'E-Signed'
-                            ) : sub.status === 'flagged' ? (
-                              'Allergy Flagged'
-                            ) : (
-                              <span>Pending</span>
-                            )}
-                          </span>
-                        </td>
-                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                            <button
-                              type="button"
+                            <SalonViewActionButton
+                              isSelected={isSelected}
                               onClick={() => handleToggleViewSubmission(sub)}
-                              className="tahoe-touch-target relative px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
-                            >
-                              <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                              <span>View</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteSubmission(sub._id, e)}
-                              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
-                              title="Delete record"
-                              aria-label={`Delete ${sub.clientName} submission`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              label={`View form submission for ${sub.clientName}`}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
 
               {/* Mobile Submission Cards */}
-              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
-                {paginatedSubmissions.map((sub) => (
-                  <div
-                    key={`mob_sub_${sub._id}`}
-                    onClick={() => handleToggleViewSubmission(sub)}
-                    className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
-                  >
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-[13px] text-slate-900 dark:text-white break-words leading-snug">
-                            {sub.clientName}
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                {paginatedSubmissions.map((sub) => {
+                  const tier = getSubmissionTier(sub);
+                  const isSelected = activeViewSubmission?._id === sub._id;
+                  const statusMeta = getFormSubmissionStatusMeta(sub.status, sub.hasAllergies);
+                  return (
+                    <div
+                      key={`mob_sub_${sub._id}`}
+                      data-salon-selected={isSelected ? 'true' : undefined}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleToggleViewSubmission(sub)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleToggleViewSubmission(sub);
+                        }
+                      }}
+                      className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left ${
+                        isSelected ? 'salon-card-selected' : ''
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-2 min-w-0">
+                          <div className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                            <SalonClientTierName name={sub.clientName} tier={tier} variant="card" />
                           </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-all">
-                            {sub.clientPhone}
-                          </div>
+                          <span className={`${statusMeta.badgeClass} shrink-0`}>
+                            {statusMeta.label}
+                          </span>
                         </div>
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 border shrink-0 ${
-                            sub.status === 'signed'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                              : sub.status === 'flagged'
-                              ? 'bg-rose-50 dark:bg-rose-500/[0.1] text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-500/25'
-                              : 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                          }`}
-                        >
-                          {sub.status === 'signed' ? 'E-Signed' : sub.status === 'flagged' ? 'Flagged' : 'Pending'}
-                        </span>
-                      </div>
 
-                      <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-[#181920]/70 border border-slate-100 dark:border-white/[0.09] text-[11px] space-y-0.5">
-                        <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">
-                          {sub.formTitle}
-                        </div>
-                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 flex flex-wrap items-center gap-1">
-                          <span>{sub.category}</span>
-                          <span>·</span>
-                          <span>{sub.stylistName}</span>
-                          {sub.submittedAt && (
-                            <>
-                              <span>·</span>
-                              <span className="tabular-nums">
-                                {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            </>
+                        <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                          <SalonPhoneInline
+                            phone={sub.clientPhone}
+                            className="text-slate-700 dark:text-zinc-200 font-medium"
+                            iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
+                          />
+                          <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Form: </span>
+                            <span className="font-semibold">{sub.formTitle}</span>
+                          </div>
+                          <div className="text-slate-800 dark:text-zinc-200 truncate">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                            <span className="font-medium">{sub.category}</span>
+                          </div>
+                          <div className="text-slate-800 dark:text-zinc-200 truncate">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
+                            <span className="font-medium">{sub.stylistName}</span>
+                          </div>
+                          <div className="text-slate-700 dark:text-zinc-300 truncate">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Notes: </span>
+                            <span>
+                              {sub.notes?.trim() ||
+                                (sub.status === 'pending'
+                                  ? 'Awaiting mobile sign'
+                                  : sub.status === 'flagged'
+                                  ? 'Sensitivity flagged'
+                                  : 'Verified record')}
+                            </span>
+                          </div>
+                          {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
+                            <div className="pl-2 border-l-2 border-rose-500/85 text-[10.5px] text-rose-700 dark:text-rose-300 flex items-start gap-1 whitespace-normal break-words leading-snug mt-0.5">
+                              <AlertTriangle className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                              <span>{sub.allergyDetails.join(', ')}</span>
+                            </div>
                           )}
                         </div>
                       </div>
-
-                      {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {sub.allergyDetails.map((a, i) => (
-                            <span
-                              key={i}
-                              className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/25"
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                              <span>{a}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
                     </div>
-
-                    <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleViewSubmission(sub)}
-                        className="tahoe-touch-target relative flex-1 min-h-[38px] py-1.5 px-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                        <span>Inspect</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteSubmission(sub._id, e)}
-                        className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
-                        title="Delete record"
-                        aria-label={`Delete ${sub.clientName} submission`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-              </div>
-              </div>
-            ) : (
-              <div ref={formsCanvasRef} className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
-              <SalonZoomCanvas modeKey="forms-submissions-grid">
+            </div>
+          ) : (
+            <SalonZoomCanvas modeKey="forms-submissions-grid">
               <div className={SALON_STANDARD_GRID_COLS_CLASS}>
-              {paginatedSubmissions.map((sub) => (
-                <div
-                  key={sub._id}
-                  onClick={() => handleToggleViewSubmission(sub)}
-                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-1.5 ${highlightedFormId === `sub-${sub._id}` ? 'salon-atlas-target-ring' : ''}`}
-                >
-                  {/* Client & Form Details */}
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-[11px] shrink-0 ${
-                          sub.hasAllergies
-                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/25'
-                            : 'bg-slate-100 text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]'
-                        }`}>
-                          {sub.clientName.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                            {sub.clientName}
-                          </div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {sub.clientPhone}
-                          </div>
-                        </div>
-                      </div>
-
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 border shrink-0 ${
-                        sub.status === 'signed'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                          : sub.status === 'flagged'
-                          ? 'bg-rose-50 dark:bg-rose-500/[0.1] text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-500/25'
-                          : 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                      }`}>
-                        {sub.status === 'signed' ? (
-                          <>
-                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400/85" />
-                            <span>E-Signed</span>
-                          </>
-                        ) : sub.status === 'flagged' ? (
-                          <>
-                            <AlertTriangle className="w-2.5 h-2.5 text-rose-600 dark:text-rose-400" />
-                            <span>Flagged</span>
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400/85" />
-                            <span>Pending Sign</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well space-y-0.5">
-                      <div className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug">
-                        {sub.formTitle}
-                      </div>
-                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 flex items-center gap-1 flex-wrap leading-snug">
-                        <span className="text-slate-700 dark:text-zinc-300 font-medium">{sub.category}</span>
-                        <span>·</span>
-                        <span>{sub.stylistName}</span>
-                        {sub.submittedAt && (
-                          <>
-                            <span>·</span>
-                            <span className="tabular-nums">
-                              {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Allergy Warning Chips */}
-                    {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {sub.allergyDetails.map((a, i) => (
-                          <span
-                            key={i}
-                            className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/25"
-                          >
-                            <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                            <span>{a}</span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Card Footer */}
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09]">
-                    <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums whitespace-normal break-words">
-                      {sub.status === 'pending' ? 'Awaiting mobile sign' : 'Verified record'}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
+                {paginatedSubmissions.map((sub) => {
+                  const tier = getSubmissionTier(sub);
+                  const isSelected = activeViewSubmission?._id === sub._id;
+                  const statusMeta = getFormSubmissionStatusMeta(sub.status, sub.hasAllergies);
+                  return (
+                    <div
+                      key={sub._id}
+                      data-salon-selected={isSelected ? 'true' : undefined}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleToggleViewSubmission(sub)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
                           handleToggleViewSubmission(sub);
-                        }}
-                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/[0.11] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
-                      >
-                        <ListChecks className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
-                        <span>Inspect</span>
-                      </button>
+                        }
+                      }}
+                      className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                        isSelected ? 'salon-card-selected' : ''
+                      } ${highlightedFormId === sub._id ? 'salon-atlas-target-ring' : ''}`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-2 min-w-0">
+                          <h3 className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                            <SalonClientTierName name={sub.clientName} tier={tier} variant="card" />
+                          </h3>
+                          <span className={`${statusMeta.badgeClass} shrink-0`}>
+                            {statusMeta.label}
+                          </span>
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteSubmission(sub._id, e)}
-                        className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center justify-center transition cursor-pointer"
-                        title="Delete record"
-                        aria-label={`Delete ${sub.clientName} submission`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                          <SalonPhoneInline
+                            phone={sub.clientPhone}
+                            className="text-slate-700 dark:text-zinc-200 font-medium"
+                            iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
+                          />
+
+                          <div
+                            className="text-slate-800 dark:text-zinc-200 line-clamp-2 break-words"
+                            title={`Form: ${sub.formTitle}`}
+                          >
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Form: </span>
+                            <span className="font-semibold text-slate-900 dark:text-zinc-100">{sub.formTitle}</span>
+                          </div>
+
+                          <div className="text-slate-800 dark:text-zinc-200 truncate">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                            <span className="font-medium">{sub.category}</span>
+                          </div>
+
+                          <div className="text-slate-800 dark:text-zinc-200 truncate">
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Stylist: </span>
+                            <span className="font-medium">{sub.stylistName}</span>
+                          </div>
+
+                          <div
+                            className="text-slate-700 dark:text-zinc-300 truncate"
+                            title={
+                              sub.notes?.trim() ||
+                              (sub.status === 'pending'
+                                ? 'Awaiting mobile sign'
+                                : sub.status === 'flagged'
+                                ? 'Sensitivity flagged'
+                                : 'Verified record')
+                            }
+                          >
+                            <span className="text-slate-500 dark:text-zinc-400 font-normal">Notes: </span>
+                            <span>
+                              {sub.notes?.trim() ||
+                                (sub.status === 'pending'
+                                  ? 'Awaiting mobile sign'
+                                  : sub.status === 'flagged'
+                                  ? 'Sensitivity flagged'
+                                  : 'Verified record')}
+                            </span>
+                          </div>
+
+                          {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 && (
+                            <div className="pl-2 border-l-2 border-rose-500/85 text-[10.5px] text-rose-700 dark:text-rose-300 flex items-start gap-1 whitespace-normal break-words leading-snug pt-0.5">
+                              <AlertTriangle className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                              <span>{sub.allergyDetails.join(', ')}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              ))}
+                  );
+                })}
               </div>
-              </SalonZoomCanvas>
-              </div>
-            )}
-          </div>
+            </SalonZoomCanvas>
+          )
         )}
 
         {/* ── TAB 2: TEMPLATES LIBRARY ── */}
         {activeTab === 'templates' && (
-          filteredTemplates.length === 0 ? (
+          loading && templates.length === 0 ? (
+            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
+              <span className="salon-active-shimmer">Loading consultation templates...</span>
+            </div>
+          ) : filteredTemplates.length === 0 ? (
             <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
               No consultation templates found matching the selected filter.
             </div>
-          ) : viewMode === 'atlas' ? (
-            <div ref={formsCanvasRef} className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
-              <SalonSemanticAtlas
-                layoutId="salon-forms-templates-atlas"
-                domainLabel="Category"
-                gridPageSize={dynamicPageSize}
-                items={filteredTemplates.map((tpl, index) => ({
-                  id: tpl._id,
-                  index,
-                  title: tpl.title,
-                  subtitle: `${tpl.estimatedMinutes} mins`,
-                  metric: `${tpl.activeSubmissionsCount || 0} Signed`,
-                  statusLabel: tpl.category || 'General',
-                  secondaryBadge: tpl.requiresPatchTest ? '48h Test' : `${tpl.estimatedMinutes}m`,
-                  statusTone: tpl.requiresPatchTest ? 'amber' : 'teal',
-                  domainGroup: tpl.category || 'General',
-                }))}
-                onSelectItem={(item, targetPage) => {
-                  const target = filteredTemplates[item.index];
-                  setTemplatesPage(targetPage);
-                  setViewMode('grid');
-                  triggerFormPulse(`tpl-${item.id}`);
-                  if (target) {
-                    if (isMobileOrTablet) handleToggleFillTemplate(target);
-                    else handleToggleDispatchTemplate(target);
-                  }
-                }}
-                onFocusGroup={(groupKey) => {
-                  handleCategoryFilterChange(groupKey);
-                  setViewMode('grid');
-                }}
-                onExitAtlas={() => setViewMode('grid')}
-              />
-            </div>
-          ) : viewMode === 'table' ? (
-            <div ref={formsCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-            <div className="h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
+          ) : (
+            <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
             <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Template Title</th>
-                    <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
-                    <th className="hidden @[740px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Duration</th>
-                    <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Patch Test</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Signed</th>
+                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Template Title"
+                        direction={templateSort.field === 'title' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'title', 'asc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Category"
+                        direction={templateSort.field === 'category' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'category', 'asc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[740px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Duration"
+                        direction={templateSort.field === 'duration' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'duration', 'asc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Patch Test"
+                        direction={templateSort.field === 'patchTest' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'patchTest', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Signed"
+                        direction={templateSort.field === 'signed' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'signed', 'desc'));
+                        }}
+                      />
+                    </th>
                     <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
@@ -1513,7 +1740,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     const isRowActive =
                       activeDispatchTemplate?._id === tpl._id ||
                       activeQrTemplate?._id === tpl._id ||
-                      editingTemplate?._id === tpl._id;
+                      editingTemplate?._id === tpl._id ||
+                      activeFillTemplate?._id === tpl._id;
                     return (
                     <tr
                       key={`tbl_tpl_${tpl._id}`}
@@ -1522,7 +1750,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       }
                       className={`transition cursor-pointer ${
                         isRowActive
-                          ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                          ? 'bg-teal-50/70 dark:bg-teal-950/25'
                           : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                       }`}
                     >
@@ -1605,7 +1833,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setDeleteTargetSub(null);
                               setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
                             }}
                             className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
@@ -1624,9 +1851,21 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
 
             {/* Mobile Template Cards */}
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
-              {paginatedTemplates.map((tpl) => (
-                <div key={`mob_tpl_${tpl._id}`} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+              {paginatedTemplates.map((tpl) => {
+                const isTplActive =
+                  activeDispatchTemplate?._id === tpl._id ||
+                  activeQrTemplate?._id === tpl._id ||
+                  editingTemplate?._id === tpl._id ||
+                  activeFillTemplate?._id === tpl._id;
+                return (
+                <div
+                  key={`mob_tpl_${tpl._id}`}
+                  data-salon-selected={isTplActive ? 'true' : undefined}
+                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${
+                    isTplActive ? 'salon-card-selected' : ''
+                  }`}
+                >
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-start justify-between gap-1.5">
                       <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]">
@@ -1697,7 +1936,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setDeleteTargetSub(null);
                         setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
                       }}
                       className="tahoe-touch-target relative min-h-[38px] min-w-[38px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
@@ -1708,328 +1946,204 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
             </div>
-            </div>
-          ) : (
-          <div ref={formsCanvasRef} className="min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
-          <SalonZoomCanvas modeKey="forms-templates-grid">
-          <div className={SALON_STANDARD_GRID_COLS_CLASS}>
-            {paginatedTemplates.map((tpl) => (
-              <div
-                key={tpl._id}
-                className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-1.5 ${highlightedFormId === `tpl-${tpl._id}` ? 'salon-atlas-target-ring' : ''}`}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-white/[0.1]">
-                      {tpl.category}
-                    </span>
-                    <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium">
-                      <Clock className="w-3 h-3 text-slate-400" />
-                      <span className="tabular-nums">{tpl.estimatedMinutes}m · {tpl.fields?.length || 0} Qs</span>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditTemplate(tpl)}
-                        className="tahoe-touch-target relative p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                        title="Edit template"
-                        aria-label={`Edit ${tpl.title}`}
-                      >
-                        <Edit2 className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteTargetSub(null);
-                          setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
-                        }}
-                        className="tahoe-touch-target relative p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                        title="Delete template"
-                        aria-label={`Delete ${tpl.title}`}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <h3 className="text-[13px] font-bold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
-                    {tpl.title}
-                  </h3>
-
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
-                    {tpl.description}
-                  </p>
-
-                  {tpl.requiresPatchTest && (
-                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-white/[0.05] border border-amber-200/80 dark:border-white/[0.1] text-[10px] font-semibold text-amber-800 dark:text-zinc-300">
-                      <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400/85" />
-                      <span>48h Patch Test Required</span>
-                    </div>
-                  )}
-
-                  {/* Required services tags */}
-                  {tpl.requiredForServices && tpl.requiredForServices.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {tpl.requiredForServices.map((srv, idx) => (
-                        <span
-                          key={idx}
-                          className="text-[9.5px] font-medium px-1.5 py-0.5 rounded-md bg-slate-50 dark:bg-[#22242c] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300"
-                        >
-                          {srv}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* 1-Click Action Buttons */}
-                <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1 text-[10.5px] text-slate-500 tabular-nums">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                    <span>{tpl.activeSubmissionsCount || 0} Signed</span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleQrTemplate(tpl)}
-                      className="tahoe-touch-target relative min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center transition cursor-pointer"
-                      title="Show In-Salon Scan QR Code"
-                      aria-label={`Show QR code for ${tpl.title}`}
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDispatchTemplate(tpl)}
-                      className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                    >
-                      <Send className="w-3 h-3" />
-                      <span>Send Form</span>
-                    </button>
-
-                    {isMobileOrTablet && (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleFillTemplate(tpl)}
-                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.11] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>Fill</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          </SalonZoomCanvas>
-          </div>
           )
         )}
 
         {/* ── TAB 3: ALLERGY & FLOOR WATCHLIST ── */}
         {activeTab === 'allergies' && (
-          <div className="lg:flex-1 lg:min-h-0 flex flex-col gap-2.5">
-            <div className="px-3.5 py-2 rounded-xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-500/25 flex items-center gap-2.5 shrink-0">
-              <div className="w-6 h-6 rounded-lg bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-3.5 h-3.5" />
-              </div>
-              <p className="text-[11.5px] text-rose-800 dark:text-rose-200 leading-snug">
-                <span className="font-semibold">Floor Safety Precaution:</span> Stylists must review sensitivity alerts before applying chemical color, bleach, acids, or deep pressure massage.
-              </p>
+          loading && submissions.length === 0 ? (
+            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
+              <span className="salon-active-shimmer">Loading allergy &amp; sensitivity alerts...</span>
             </div>
-
-            {flaggedSubmissions.length === 0 ? (
-              <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-xs text-slate-400">
-                No active allergy or sensitivity flags reported for this period.
-              </div>
-            ) : (
-              <div ref={formsCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                <div className="h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-                  <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
-                        <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                          <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
-                          <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Allergy / Sensitivity Alert</th>
-                          <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Source Form</th>
-                          <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Recorded Date</th>
-                          <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                        {paginatedAllergies.map((s) => (
-                          <tr
-                            key={`tbl_allergy_${s._id}`}
-                            onClick={() => handleToggleViewSubmission(s)}
-                            className={`transition cursor-pointer ${
-                              activeViewSubmission?._id === s._id
-                                ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
-                            }`}
-                          >
-                            <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                              <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">
-                                {s.clientName}
-                              </div>
-                              <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">
-                                {s.clientPhone}
-                                {s.stylistName ? ` · ${s.stylistName}` : ''}
-                              </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-slate-300">Source Form:</span>{' '}
-                                {s.formTitle}
-                              </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[760px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-slate-300">Recorded Date:</span>{' '}
-                                {s.submittedAt
-                                  ? new Date(s.submittedAt).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                    })
-                                  : 'Today'}
-                              </div>
-                            </td>
-
-                            <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                              <div className="inline-flex flex-wrap items-center justify-center gap-1">
-                                {s.allergyDetails && s.allergyDetails.length > 0 ? (
-                                  s.allergyDetails.map((a, i) => (
-                                    <span
-                                      key={i}
-                                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/[0.12] text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/25"
-                                    >
-                                      <AlertTriangle className="w-3 h-3 shrink-0" />
-                                      <span>{a}</span>
-                                    </span>
-                                  ))
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                                    Flagged for Review
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                              <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">
-                                {s.formTitle}
-                              </div>
-                              {s.category && (
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                                  {s.category}
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {s.submittedAt ? (
-                                <>
-                                  <div>
-                                    {new Date(s.submittedAt).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                    })}
-                                  </div>
-                                  <div className="text-[10.5px] text-slate-400 mt-0.5">
-                                    {new Date(s.submittedAt).toLocaleTimeString([], {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}
-                                  </div>
-                                </>
-                              ) : (
-                                'Today'
-                              )}
-                            </td>
-
-                            <td
-                              className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleViewSubmission(s)}
-                                  className="tahoe-touch-target relative px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
-                                >
-                                  <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                                  <span>View</span>
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile Allergy Watchlist Cards */}
-                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
-                    {paginatedAllergies.map((s) => (
-                      <div
-                        key={`mob_allergy_${s._id}`}
-                        onClick={() => handleToggleViewSubmission(s)}
-                        className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-xs"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-start justify-between gap-1.5">
-                            <div className="min-w-0">
-                              <div className="font-bold text-[13px] text-slate-900 dark:text-white break-words leading-snug">
-                                {s.clientName}
-                              </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                {s.clientPhone}
-                                {s.stylistName ? ` · ${s.stylistName}` : ''}
-                              </div>
+          ) : flaggedSubmissions.length === 0 ? (
+            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-xs text-slate-400">
+              No active allergy or sensitivity flags reported for this period.
+            </div>
+          ) : (
+            <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
+              <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                    <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Client"
+                          direction={allergySort.field === 'client' ? allergySort.direction : null}
+                          onClick={() => {
+                            setAllergiesPage(1);
+                            setAllergySort((prev) => toggleSalonSortState(prev, 'client', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Allergy / Sensitivity Alert"
+                          direction={allergySort.field === 'alert' ? allergySort.direction : null}
+                          onClick={() => {
+                            setAllergiesPage(1);
+                            setAllergySort((prev) => toggleSalonSortState(prev, 'alert', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Source Form"
+                          direction={allergySort.field === 'form' ? allergySort.direction : null}
+                          onClick={() => {
+                            setAllergiesPage(1);
+                            setAllergySort((prev) => toggleSalonSortState(prev, 'form', 'asc'));
+                          }}
+                        />
+                      </th>
+                      <th className="hidden @[760px]:table-cell py-2.5 pl-2.5 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <SalonSortableHeader
+                          label="Recorded Date"
+                          direction={allergySort.field === 'date' ? allergySort.direction : null}
+                          onClick={() => {
+                            setAllergiesPage(1);
+                            setAllergySort((prev) => toggleSalonSortState(prev, 'date', 'desc'));
+                          }}
+                        />
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                    {paginatedAllergies.map((s) => {
+                      const tier = getSubmissionTier(s);
+                      return (
+                        <tr
+                          key={`tbl_allergy_${s._id}`}
+                          className="transition hover:bg-slate-50/70 dark:hover:bg-white/[0.04]"
+                        >
+                          <td className="py-2 px-3 @[960px]:px-4 text-left align-middle">
+                            <div className="whitespace-normal break-words leading-snug">
+                              <SalonClientTierName name={s.clientName} tier={tier} variant="table" />
                             </div>
-                            <span className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                            <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">
+                              {s.clientPhone}
+                              {s.stylistName ? ` · ${s.stylistName}` : ''}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Source Form:</span>{' '}
+                              {s.formTitle}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[760px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Recorded Date:</span>{' '}
                               {s.submittedAt
                                 ? new Date(s.submittedAt).toLocaleDateString('en-IN', {
                                     day: '2-digit',
                                     month: 'short',
+                                    year: 'numeric',
                                   })
                                 : 'Today'}
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-medium text-slate-700 dark:text-zinc-300 break-words leading-snug">
-                            {s.formTitle}
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {s.allergyDetails?.map((a, i) => (
-                              <span
-                                key={i}
-                                className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/[0.12] text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/25"
-                              >
-                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                                <span>{a}</span>
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="pt-1 border-t border-slate-100 dark:border-white/[0.07] flex justify-end" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleViewSubmission(s)}
-                            className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <ListChecks className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                            <span>View</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                            </div>
+                          </td>
+
+                          <td className="py-2 px-2.5 @[960px]:px-4 text-center align-middle">
+                            <div className="inline-flex flex-wrap items-center justify-center gap-1">
+                              {s.allergyDetails && s.allergyDetails.length > 0 ? (
+                                s.allergyDetails.map((a, i) => (
+                                  <span
+                                    key={i}
+                                    className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-500/[0.12] text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/25"
+                                  >
+                                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                                    <span>{a}</span>
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                  Flagged for Review
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="hidden @[640px]:table-cell py-2 px-2.5 @[960px]:px-4 text-center align-middle">
+                            <div className="font-semibold text-slate-800 dark:text-zinc-200 break-words leading-snug">
+                              {s.formTitle}
+                            </div>
+                            {s.category && (
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                {s.category}
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="hidden @[760px]:table-cell py-2 pl-2.5 pr-3 @[960px]:px-4 text-center align-middle text-slate-500 dark:text-zinc-400 tabular-nums">
+                            {s.submittedAt ? (
+                              <>
+                                <div>
+                                  {new Date(s.submittedAt).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}
+                                </div>
+                                <div className="text-[10.5px] text-slate-400 mt-0.5">
+                                  {new Date(s.submittedAt).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </div>
+                              </>
+                            ) : (
+                              'Today'
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            )}
-          </div>
+
+              {/* Mobile Allergy Watchlist Cards */}
+              <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                {paginatedAllergies.map((s) => {
+                  const tier = getSubmissionTier(s);
+                  return (
+                    <div
+                      key={`mob_allergy_${s._id}`}
+                      className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-xs text-left"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                            <SalonClientTierName name={s.clientName} tier={tier} variant="card" />
+                          </div>
+                          <span className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                            {s.submittedAt
+                              ? new Date(s.submittedAt).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                })
+                              : 'Today'}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                          <SalonPhoneInline phone={s.clientPhone} />
+                          {s.stylistName ? <span>· {s.stylistName}</span> : null}
+                        </div>
+                        <div className="text-[11px] font-medium text-slate-700 dark:text-zinc-300 break-words leading-snug">
+                          {s.formTitle}
+                        </div>
+                        {s.allergyDetails && s.allergyDetails.length > 0 && (
+                          <div className="pl-2 border-l-2 border-rose-500/85 text-[10.5px] text-rose-700 dark:text-rose-300 font-medium whitespace-normal break-words leading-snug mt-0.5">
+                            {s.allergyDetails.join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )
         )}
       </div>
       </div>
@@ -2045,7 +2159,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {/* 0. Create / Edit Consultation Template */}
         {isCreateTemplateOpen && (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
+            <div className="px-4 py-3 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <ClipboardList className="w-4 h-4" />
@@ -2063,9 +2177,9 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 type="button"
                 onClick={closeAllFormInspectors}
                 aria-label="Close template builder"
-                className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                className="tahoe-touch-target relative w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
               >
-                <XCircle className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -2077,21 +2191,32 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               submittingLabel="Saving..."
               isSubmitting={isCreatingTemplate}
               footerClassName="!bg-transparent !border-t-0"
+              topBanner={
+                templateFormError ? (
+                  <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                    {templateFormError}
+                  </div>
+                ) : undefined
+              }
               blocks={[
                 {
                   id: 'tpl-title',
                   content: (
                     <div className="space-y-1 min-w-0">
-                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                         Form Title *
                       </label>
                       <input
                         type="text"
                         required
+                        data-field-label="Form Title"
                         placeholder="e.g. Keratin Treatment Consent Form"
                         value={templateDraft.title}
-                        onChange={e => setTemplateDraft(d => ({ ...d, title: e.target.value }))}
-                        className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        onChange={e => {
+                          setTemplateDraft(d => ({ ...d, title: e.target.value }));
+                          if (templateFormError) setTemplateFormError(null);
+                        }}
+                        className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                       />
                     </div>
                   ),
@@ -2101,13 +2226,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   content: (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="space-y-1 min-w-0">
-                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                           Category
                         </label>
                         <SalonSelect
+                          aria-label="Category"
                           value={templateDraft.category}
                           onChange={e => setTemplateDraft(d => ({ ...d, category: e.target.value }))}
-                          className="w-full min-w-0 px-2.5 py-2 text-base sm:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+                          className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
                         >
                           {categories.filter(c => c.id !== 'all').map(c => (
                             <option key={c.id} value={c.id}>
@@ -2117,16 +2243,17 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         </SalonSelect>
                       </div>
                       <div className="space-y-1 min-w-0">
-                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                           Est. Time (mins)
                         </label>
                         <input
                           type="number"
                           min="1"
                           max="30"
+                          data-field-label="Est. Time (mins)"
                           value={templateDraft.estimatedMinutes}
                           onChange={e => setTemplateDraft(d => ({ ...d, estimatedMinutes: Number(e.target.value) || 3 }))}
-                          className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums"
+                          className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums"
                         />
                       </div>
                     </div>
@@ -2156,44 +2283,18 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 {
                   id: 'tpl-description',
                   content: (
-                    <textarea
-                      rows={2}
-                      placeholder="Brief client instruction shown above form..."
-                      value={templateDraft.description}
-                      onChange={e => setTemplateDraft(d => ({ ...d, description: e.target.value }))}
-                      className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
-                    />
-                  ),
-                },
-                {
-                  id: 'tpl-questions-header',
-                  content: (
-                    <div className="flex items-center justify-between pt-0.5">
-                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                        Questionnaire Fields ({templateDraft.fields.length})
+                    <div className="space-y-1 min-w-0">
+                      <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
+                        Client Instructions
                       </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTemplateDraft(d => ({
-                            ...d,
-                            fields: [
-                              ...d.fields,
-                              {
-                                id: `f_${Date.now().toString(36)}`,
-                                label: '',
-                                type: 'text',
-                                required: false,
-                                isAllergyTrigger: false,
-                                options: '',
-                              },
-                            ],
-                          }))
-                        }
-                        className="tahoe-touch-target relative text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
-                      >
-                        + Add Question
-                      </button>
+                      <textarea
+                        rows={2}
+                        data-field-label="Client Instructions"
+                        placeholder="Brief client instruction shown above form..."
+                        value={templateDraft.description}
+                        onChange={e => setTemplateDraft(d => ({ ...d, description: e.target.value }))}
+                        className="w-full min-w-0 px-3 py-2 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
+                      />
                     </div>
                   ),
                 },
@@ -2201,112 +2302,157 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   (field, idx): SalonPagedFormBlock => ({
                     id: `tpl-question-${field.id}`,
                     content: (
-                      <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            required
-                            placeholder={`Question ${idx + 1} label`}
-                            value={field.label}
-                            onChange={e =>
-                              setTemplateDraft(d => ({
-                                ...d,
-                                fields: d.fields.map((item, i) =>
-                                  i === idx ? { ...item, label: e.target.value } : item
-                                ),
-                              }))
-                            }
-                            className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
-                          />
-                          {templateDraft.fields.length > 1 && (
+                      <div className="space-y-1.5 min-w-0">
+                        {idx === 0 && (
+                          <div className="flex items-center justify-between pt-0.5">
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                              Questionnaire Fields ({templateDraft.fields.length})
+                            </span>
                             <button
                               type="button"
                               onClick={() =>
                                 setTemplateDraft(d => ({
                                   ...d,
-                                  fields: d.fields.filter((_, i) => i !== idx),
+                                  fields: [
+                                    ...d.fields,
+                                    {
+                                      id: `f_${Date.now().toString(36)}`,
+                                      label: '',
+                                      type: 'text',
+                                      required: false,
+                                      isAllergyTrigger: false,
+                                      options: '',
+                                    },
+                                  ],
                                 }))
                               }
-                              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
-                              title="Remove field"
-                              aria-label={`Remove question ${idx + 1}`}
+                              className="tahoe-touch-target relative text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              + Add Question
                             </button>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <SalonSelect
-                            value={field.type}
-                            onChange={e =>
-                              setTemplateDraft(d => ({
-                                ...d,
-                                fields: d.fields.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, type: e.target.value as 'boolean' | 'text' | 'select' }
-                                    : item
-                                ),
-                              }))
-                            }
-                            className="min-w-0 px-2 py-1 text-base sm:text-[11px] rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-300"
-                          >
-                            <option value="boolean">Yes / No Toggle</option>
-                            <option value="text">Text Response</option>
-                            <option value="select">Multiple Choice</option>
-                          </SalonSelect>
-                          <div className="flex flex-wrap items-center gap-3">
-                            {field.type === 'boolean' && (
-                              <label className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 cursor-pointer">
+                          </div>
+                        )}
+                        <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5 min-w-0">
+                          <div className="space-y-1 min-w-0">
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                              Question {idx + 1} *
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                required
+                                data-field-label={`Question ${idx + 1}`}
+                                placeholder={`Question ${idx + 1} label`}
+                                value={field.label}
+                                onChange={e => {
+                                  setTemplateDraft(d => ({
+                                    ...d,
+                                    fields: d.fields.map((item, i) =>
+                                      i === idx ? { ...item, label: e.target.value } : item
+                                    ),
+                                  }));
+                                  if (templateFormError) setTemplateFormError(null);
+                                }}
+                                className="flex-1 min-w-0 min-h-[40px] md:min-h-[32px] px-2.5 py-1 text-base md:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
+                              />
+                              {templateDraft.fields.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTemplateDraft(d => ({
+                                      ...d,
+                                      fields: d.fields.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"
+                                  title="Remove field"
+                                  aria-label={`Remove question ${idx + 1}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <SalonSelect
+                              aria-label={`Question ${idx + 1} Type`}
+                              value={field.type}
+                              onChange={e =>
+                                setTemplateDraft(d => ({
+                                  ...d,
+                                  fields: d.fields.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, type: e.target.value as 'boolean' | 'text' | 'select' }
+                                      : item
+                                  ),
+                                }))
+                              }
+                              className="min-w-0 px-2 py-1 text-base md:text-[11px] rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-300"
+                            >
+                              <option value="boolean">Yes / No Toggle</option>
+                              <option value="text">Text Response</option>
+                              <option value="select">Multiple Choice</option>
+                            </SalonSelect>
+                            <div className="flex flex-wrap items-center gap-3">
+                              {field.type === 'boolean' && (
+                                <label className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(field.isAllergyTrigger)}
+                                    onChange={e =>
+                                      setTemplateDraft(d => ({
+                                        ...d,
+                                        fields: d.fields.map((item, i) =>
+                                          i === idx ? { ...item, isAllergyTrigger: e.target.checked } : item
+                                        ),
+                                      }))
+                                    }
+                                    className="w-4 h-4 sm:w-3.5 sm:h-3.5 rounded border-amber-300 text-amber-600"
+                                  />
+                                  <span>Allergy alert</span>
+                                </label>
+                              )}
+                              <label className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
                                 <input
                                   type="checkbox"
-                                  checked={Boolean(field.isAllergyTrigger)}
+                                  checked={field.required}
                                   onChange={e =>
                                     setTemplateDraft(d => ({
                                       ...d,
                                       fields: d.fields.map((item, i) =>
-                                        i === idx ? { ...item, isAllergyTrigger: e.target.checked } : item
+                                        i === idx ? { ...item, required: e.target.checked } : item
                                       ),
                                     }))
                                   }
-                                  className="w-4 h-4 sm:w-3.5 sm:h-3.5 rounded border-amber-300 text-amber-600"
+                                  className="w-4 h-4 sm:w-3.5 sm:h-3.5 rounded border-slate-300 text-teal-600"
                                 />
-                                <span>Allergy alert</span>
+                                <span>Required</span>
                               </label>
-                            )}
-                            <label className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
+                            </div>
+                          </div>
+                          {field.type === 'select' && (
+                            <div className="space-y-1 min-w-0">
+                              <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400">
+                                Choice Options
+                              </label>
                               <input
-                                type="checkbox"
-                                checked={field.required}
+                                type="text"
+                                data-field-label={`Question ${idx + 1} Options`}
+                                placeholder="Options (comma separated, e.g. Mild, Moderate, Sensitive)"
+                                value={field.options}
                                 onChange={e =>
                                   setTemplateDraft(d => ({
                                     ...d,
                                     fields: d.fields.map((item, i) =>
-                                      i === idx ? { ...item, required: e.target.checked } : item
+                                      i === idx ? { ...item, options: e.target.value } : item
                                     ),
                                   }))
                                 }
-                                className="w-4 h-4 sm:w-3.5 sm:h-3.5 rounded border-slate-300 text-teal-600"
+                                className="w-full min-w-0 px-2.5 py-1 text-base md:text-[11px] rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
                               />
-                              <span>Required</span>
-                            </label>
-                          </div>
+                            </div>
+                          )}
                         </div>
-                        {field.type === 'select' && (
-                          <input
-                            type="text"
-                            placeholder="Options (comma separated, e.g. Mild, Moderate, Sensitive)"
-                            value={field.options}
-                            onChange={e =>
-                              setTemplateDraft(d => ({
-                                ...d,
-                                fields: d.fields.map((item, i) =>
-                                  i === idx ? { ...item, options: e.target.value } : item
-                                ),
-                              }))
-                            }
-                            className="w-full min-w-0 px-2.5 py-1 text-base sm:text-[11px] rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
-                          />
-                        )}
                       </div>
                     ),
                   })
@@ -2330,8 +2476,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {activeViewSubmission && (
           <ViewSubmissionModal
             submission={activeViewSubmission}
+            membershipTier={getSubmissionTier(activeViewSubmission)}
             template={templates.find(t => t._id === activeViewSubmission.templateId) || null}
             onClose={closeAllFormInspectors}
+            onDeleteSubmission={deleteSubmissionById}
             onStatusChange={(updated) => {
               setActiveViewSubmission(updated);
               setSubmissions(prev => prev.map(s => (s._id === updated._id ? updated : s)));
@@ -2378,19 +2526,18 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
       </MotionConfig>
 
       <SalonConfirmDialog
-        open={Boolean(deleteTargetSub || deleteTargetTpl)}
-        title={deleteTargetTpl ? 'Delete Consultation Template' : 'Delete Form Submission'}
+        open={Boolean(deleteTargetTpl)}
+        title="Delete Consultation Template"
         description={
           deleteTargetTpl
             ? `Delete template "${deleteTargetTpl.title}"? Previously signed client records will be preserved.`
-            : 'Permanently remove this client consultation record?'
+            : ''
         }
-        confirmLabel={deleteTargetTpl ? 'Delete Template' : 'Delete Record'}
-        isBusy={isDeletingSub}
-        anchorEl={deleteTargetTpl?.anchorEl ?? deleteTargetSub?.anchorEl ?? null}
-        onConfirm={deleteTargetTpl ? confirmDeleteTemplate : confirmDeleteSubmission}
+        confirmLabel="Delete Template"
+        isBusy={isDeletingTpl}
+        anchorEl={deleteTargetTpl?.anchorEl ?? null}
+        onConfirm={confirmDeleteTemplate}
         onCancel={() => {
-          setDeleteTargetSub(null);
           setDeleteTargetTpl(null);
         }}
       />

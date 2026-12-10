@@ -7,7 +7,7 @@ import {
 } from '@/components/shared/ToolbarCompactContext';
 
 const THUMB_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const THUMB_TRANSITION = `transform 200ms ${THUMB_EASE}, width 200ms ${THUMB_EASE}, height 200ms ${THUMB_EASE}`;
+const THUMB_TRANSITION = `transform 240ms ${THUMB_EASE}, width 240ms ${THUMB_EASE}, height 240ms ${THUMB_EASE}`;
 
 export interface SalonSegmentedOption<T extends string> {
   value: T;
@@ -25,6 +25,7 @@ export interface SalonSegmentedControlProps<T extends string> {
   onChange: (value: T) => void;
   ariaLabel: string;
   compact?: boolean;
+  shape?: 'default' | 'rect';
   className?: string;
   buttonClassName?: string;
   equalWidth?: boolean;
@@ -38,6 +39,7 @@ export function SalonSegmentedControl<T extends string>({
   onChange,
   ariaLabel,
   compact,
+  shape = 'default',
   className = '',
   buttonClassName = '',
   equalWidth = true,
@@ -49,11 +51,15 @@ export function SalonSegmentedControl<T extends string>({
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLSpanElement>(null);
   const buttonRefs = useRef<Partial<Record<T, HTMLButtonElement | null>>>({});
+  const lastThumbGeomRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
 
   const optionsKey = options.map((opt) => opt.value).join('\u0000');
 
   useLayoutEffect(() => {
-    if (useCompactLayers) return;
+    if (useCompactLayers) {
+      lastThumbGeomRef.current = null;
+      return;
+    }
     const track = trackRef.current;
     const thumb = thumbRef.current;
     if (!track || !thumb) return;
@@ -61,6 +67,7 @@ export function SalonSegmentedControl<T extends string>({
     const syncThumb = (animate: boolean) => {
       const activeBtn = buttonRefs.current[value];
       if (!activeBtn) {
+        lastThumbGeomRef.current = null;
         thumb.style.opacity = '0';
         return;
       }
@@ -72,10 +79,21 @@ export function SalonSegmentedControl<T extends string>({
 
       if (width <= 0 || height <= 0) return;
 
+      const isAlreadyVisible = thumb.style.opacity === '1';
+      const prevGeom = lastThumbGeomRef.current;
+      const sameGeom =
+        prevGeom !== null &&
+        prevGeom.x === x &&
+        prevGeom.y === y &&
+        prevGeom.width === width &&
+        prevGeom.height === height;
+      if (isAlreadyVisible && sameGeom) return;
+
+      lastThumbGeomRef.current = { x, y, width, height };
+
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const isAlreadyVisible = thumb.style.opacity === '1';
 
       thumb.style.transition =
         animate && isAlreadyVisible && !prefersReducedMotion ? THUMB_TRANSITION : 'none';
@@ -94,7 +112,7 @@ export function SalonSegmentedControl<T extends string>({
     if (activeBtn) observer.observe(activeBtn);
 
     return () => observer.disconnect();
-  }, [value, optionsKey, useCompactLayers]);
+  }, [value, optionsKey, useCompactLayers, shape]);
 
   if (useCompactLayers) {
     return (
@@ -109,6 +127,8 @@ export function SalonSegmentedControl<T extends string>({
 
   const hasPaddingOverride = /\bpx-/.test(buttonClassName);
   const hasHeightOverride = /\bh-(?:\[[^\]]+\]|\S+)/.test(buttonClassName);
+  const trackRadiusCls = shape === 'rect' ? 'rounded-lg' : 'rounded-xl';
+  const itemRadiusCls = shape === 'rect' ? 'rounded-[5px]' : 'rounded-[9px]';
 
   return (
     <div
@@ -116,6 +136,7 @@ export function SalonSegmentedControl<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       data-segmented-id={layoutId}
+      data-segmented-shape={shape}
       style={
         equalWidth && !prefixNode
           ? { gridTemplateColumns: `repeat(${Math.max(1, options.length)}, minmax(0, 1fr))` }
@@ -123,13 +144,13 @@ export function SalonSegmentedControl<T extends string>({
       }
       className={`${
         equalWidth && !prefixNode ? 'grid' : 'inline-flex'
-      } items-center ${hasHeightOverride ? 'h-auto' : 'h-8'} p-[3px] rounded-xl salon-tahoe-track relative select-none max-w-full min-w-0 ${className}`}
+      } items-center ${hasHeightOverride ? 'h-auto' : 'h-8'} p-[3px] ${trackRadiusCls} salon-tahoe-track relative select-none max-w-full min-w-0 ${className}`}
     >
       <span
         ref={thumbRef}
         aria-hidden="true"
         style={{ opacity: 0 }}
-        className="pointer-events-none absolute top-0 left-0 rounded-[9px] salon-tahoe-thumb z-0"
+        className={`pointer-events-none absolute top-0 left-0 ${itemRadiusCls} salon-tahoe-thumb z-0`}
       />
       {prefixNode}
       {options.map((opt) => {
@@ -158,7 +179,7 @@ export function SalonSegmentedControl<T extends string>({
                 : hasPaddingOverride
                 ? 'shrink-0'
                 : 'px-3 shrink-0'
-            } rounded-[9px] text-[11.5px] font-semibold tracking-normal whitespace-nowrap text-center transition-colors duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70 dark:focus-visible:ring-white/35 tabular-nums inline-flex items-center justify-center ${
+            } ${itemRadiusCls} text-[11.5px] font-semibold tracking-normal whitespace-nowrap text-center transition-colors duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70 dark:focus-visible:ring-white/35 tabular-nums inline-flex items-center justify-center ${
               isSelected
                 ? activeText
                 : 'text-slate-600 dark:text-white/65 hover:text-slate-900 dark:hover:text-white'

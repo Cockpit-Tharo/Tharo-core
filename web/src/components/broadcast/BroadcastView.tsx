@@ -8,7 +8,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,16 +26,16 @@ import {
   Filter,
   LayoutGrid,
   List,
-  ListChecks,
   Megaphone,
+  PanelLeftClose,
   Pause,
+  Pencil,
   Play,
   Plus,
   RotateCw,
   Search,
   Send,
   ShieldCheck,
-  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
@@ -46,7 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import { MetaTemplate, TabType, Tenant } from '@/types';
-import { apiClient, getAuthToken } from '@/lib/api';
+import { apiClient } from '@/lib/api';
 import {
   SmartSegmentBuilder,
   SmartSegmentRuleSet,
@@ -60,14 +60,61 @@ import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngi
 import { useBranch } from '@/context/BranchContext';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
+  SalonAdaptiveFilterDrawer,
+  SalonFilterDisclosureSection,
+  SalonFilterSortSection,
+  SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortDirection,
+  SalonSortState,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
+  SalonViewMode,
   paginateSalonItems,
+  toggleSalonSortState,
   useSalonDynamicPageSize,
+  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonAtlasItem,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  groupAtlasItems,
+  useSalonAnchorPage,
+  useSalonAtlasGroupBy,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SalonDateFilterSection,
+  SalonDateFilterState,
+  createDefaultSalonDateFilterState,
+  matchesSalonDateWindow,
+  resolveActiveSalonDateWindow,
+} from '@/components/salon/shared/SalonDateFilterSection';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
+import {
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
+import {
+  SalonPagedForm,
+  SalonPagedFormBlock,
+} from '@/components/salon/shared/SalonPagedForm';
+import { SalonPhoneInline } from '@/components/salon/shared/salonPhone';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
@@ -105,24 +152,36 @@ export interface BroadcastViewProps {
 type CampaignStatusNormalized =
   | 'running'
   | 'scheduled'
+  | 'pending_approval'
   | 'paused'
   | 'completed'
   | 'failed'
+  | 'rejected'
   | 'cancelled'
-  | 'draft'
-  | 'pending_approval'
-  | 'rejected';
+  | 'draft';
 
-type PipelineStatusFilter =
+type PipelineStatusFilter = 'all' | CampaignStatusNormalized;
+type BroadcastChannelModeFilter = 'all' | 'whatsapp' | 'ai_voice_broadcast';
+type BroadcastTemplateCategoryFilter = 'all' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+type BroadcastSortField =
+  | 'createdAt'
+  | 'name'
+  | 'scheduledAt'
+  | 'recipients'
+  | 'estimatedCost'
+  | 'status';
+
+type AuditStatusFilter =
   | 'all'
-  | 'pending_approval'
-  | 'running'
-  | 'scheduled'
-  | 'paused'
-  | 'completed'
+  | 'sent'
+  | 'delivered'
+  | 'read'
   | 'failed'
-  | 'rejected';
-type AuditStatusFilter = 'all' | 'delivered' | 'read' | 'failed' | 'pending';
+  | 'pending'
+  | 'cancelled';
+
+type CampaignInspectorTab = 'overview' | 'recipients' | 'config';
+type GroupsInspectorTab = 'groups' | 'view' | 'form';
 
 type BroadcastGroupType = 'static' | 'dynamic';
 type DynamicRuleMatch = 'all' | 'any';
@@ -147,6 +206,7 @@ interface BroadcastGroupItem {
   allowedUserIds: string[];
   restrictedToTeams: boolean;
   memberCount?: number;
+  createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -184,6 +244,15 @@ interface CampaignSegmentFilters {
   lastInteractionBeforeDays?: number;
   lastInteractionAfterDays?: number;
   channelLabel?: string;
+  dynamicRules?: SmartSegmentRuleSet | {
+    logic?: 'AND' | 'OR';
+    match?: 'all' | 'any';
+    conditions?: Array<{
+      field: string;
+      operator: string;
+      value?: unknown;
+    }>;
+  };
 }
 
 interface CampaignDomainFilters {
@@ -202,30 +271,68 @@ interface CampaignLiveStats {
   pendingCount: number;
 }
 
+interface CampaignAbTestConfig {
+  enabled?: boolean;
+  splitPercent?: number;
+  variantBTemplateName?: string;
+  variantBTemplateParams?: string[];
+  metric?: 'read_rate' | 'reply_rate' | 'click_rate';
+  winner?: 'A' | 'B' | null;
+  stats?: {
+    aSent?: number;
+    bSent?: number;
+    aReads?: number;
+    bReads?: number;
+    aReplies?: number;
+    bReplies?: number;
+  };
+}
+
 interface BroadcastCampaignItem {
   _id: string;
   name: string;
   description?: string;
+  vertical?: string;
   templateName: string;
   templateLanguage?: string;
+  templateCategory?: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION' | string;
   templateParams?: string[];
   category?: string;
   mediaHeaderUrl?: string;
+  channelMode?: 'whatsapp' | 'ai_voice_broadcast';
+  voiceScript?: string;
+  senderMode?: 'single_channel' | 'assigned_agent_channel' | 'contact_last_channel';
+  channelPhoneNumberId?: string;
+  csvVariableMap?: Record<string, string>;
+  frequencyCapHours?: number;
+  timezone?: string;
+  abTest?: CampaignAbTestConfig;
   status: string;
   totalRecipients: number;
   queuedCount?: number;
   sentCount?: number;
   deliveredCount: number;
   readCount: number;
+  repliedCount?: number;
+  buttonClickCount?: number;
   failedCount?: number;
   optOutCount?: number;
   estimatedCost?: number;
+  walletBalanceAtCreation?: number;
   failureReason?: string;
   tags?: string[];
   scheduledAt?: string;
   startedAt?: string;
   completedAt?: string;
   createdAt?: string;
+  createdBy?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  rejectedReason?: string;
+  retargetFromCampaignId?: string;
+  retargetSegment?: string;
   pacing?: {
     ratePerSecond?: number;
     quietHoursEnabled?: boolean;
@@ -235,7 +342,6 @@ interface BroadcastCampaignItem {
     filters?: CampaignDomainFilters;
   };
   broadcastGroupId?: string;
-  rejectedReason?: string;
   segmentFilters?: CampaignSegmentFilters;
   liveStats?: CampaignLiveStats;
 }
@@ -243,6 +349,13 @@ interface BroadcastCampaignItem {
 interface CampaignAuditRecipient {
   phone?: string | null;
   status?: string | null;
+  deliveryStatus?: string | null;
+  deliveredAt?: string | null;
+  readAt?: string | null;
+  repliedAt?: string | null;
+  clickedAt?: string | null;
+  clickedButtonText?: string | null;
+  wamid?: string | null;
   error?: string | null;
   timestamp?: string | null;
 }
@@ -250,21 +363,67 @@ interface CampaignAuditRecipient {
 interface CampaignAuditResponse {
   campaignId: string;
   name: string;
+  description?: string;
+  vertical?: string;
   status: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateCategory?: string;
+  templateParams?: string[];
+  mediaHeaderUrl?: string | null;
+  channelMode?: 'whatsapp' | 'ai_voice_broadcast';
+  voiceScript?: string | null;
+  senderMode?: 'single_channel' | 'assigned_agent_channel' | 'contact_last_channel';
+  channelPhoneNumberId?: string | null;
+  scheduledAt?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  createdAt?: string;
+  timezone?: string;
+  pacing?: {
+    ratePerSecond?: number;
+    quietHoursEnabled?: boolean;
+  } | null;
+  frequencyCapHours?: number | null;
+  abTest?: CampaignAbTestConfig | null;
   totalRecipients: number;
+  queuedCount?: number;
+  sentCount?: number;
   deliveredCount: number;
   readCount: number;
+  repliedCount?: number;
+  buttonClickCount?: number;
   failedCount: number;
+  optOutCount?: number;
+  estimatedCost?: number;
+  walletBalanceAtCreation?: number;
+  broadcastGroupId?: string | null;
+  segmentFilters?: CampaignSegmentFilters | null;
+  domainContext?: {
+    industry?: string;
+    filters?: CampaignDomainFilters;
+  } | null;
+  retargetFromCampaignId?: string | null;
+  retargetSegment?: string | null;
+  createdBy?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectedAt?: string | null;
+  rejectedReason?: string | null;
+  failureReason?: string | null;
   recipients: CampaignAuditRecipient[];
 }
 
 interface CsvRecipient {
   phone: string;
   name?: string;
+  extraFields?: Record<string, string>;
 }
 
 interface CsvParseSummary {
   recipients: CsvRecipient[];
+  columns: string[];
   totalDataRows: number;
   invalidCount: number;
   duplicateCount: number;
@@ -289,23 +448,44 @@ interface NoticeState {
 
 const KPI_WIDGETS_STORAGE_KEY = 'tharo_broadcast_show_kpi_widgets';
 const KPI_WIDGETS_STORAGE_EVENT = 'tharo-broadcast-widgets-storage';
+const BROADCAST_RAIL_STORAGE_KEY = 'tharo_broadcast_rail_open';
 const AUDIT_PAGE_SIZE = 25;
+
+const LEAD_STAGE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'new_lead', label: 'New Lead' },
+  { value: 'qualified', label: 'Qualified' },
+  { value: 'consultation_booked', label: 'Consultation Booked' },
+  { value: 'proposal_sent', label: 'Proposal Sent' },
+  { value: 'won', label: 'Won / Converted' },
+  { value: 'lost', label: 'Lost' },
+];
+
+const TIMEZONE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'Asia/Kolkata', label: 'Asia/Kolkata (IST, UTC+5:30)' },
+  { value: 'Asia/Dubai', label: 'Asia/Dubai (GST, UTC+4:00)' },
+  { value: 'Asia/Singapore', label: 'Asia/Singapore (SGT, UTC+8:00)' },
+  { value: 'Europe/London', label: 'Europe/London (GMT/BST)' },
+  { value: 'America/New_York', label: 'America/New_York (ET)' },
+  { value: 'America/Los_Angeles', label: 'America/Los_Angeles (PT)' },
+  { value: 'Australia/Sydney', label: 'Australia/Sydney (AEST)' },
+  { value: 'UTC', label: 'UTC' },
+];
 
 const DEFAULT_PARAM_MAPPINGS: Record<number, ParamMapping> = {
   1: { source: 'name', customValue: '', fallback: 'Valued Client' },
-  2: { source: 'date', customValue: 'Tomorrow at 11:30 AM', fallback: 'Soon' },
-  3: { source: 'doctor', customValue: 'Our Team', fallback: 'Our Specialist Team' },
-  4: { source: 'treatment', customValue: 'Consultation', fallback: 'Scheduled Service' },
+  2: { source: 'date', customValue: '', fallback: 'Tomorrow at 11:30 AM' },
+  3: { source: 'doctor', customValue: '', fallback: 'Our Specialist Team' },
+  4: { source: 'treatment', customValue: '', fallback: 'Scheduled Service' },
 };
 
 const INPUT_CLASS =
-  'w-full h-9 px-3 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition';
+  'w-full h-9 px-3 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition';
 
 const SELECT_CLASS =
-  'w-full px-3 py-2 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 font-medium';
+  'w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-zinc-100 font-medium';
 
 const PICKER_CLASS =
-  'w-full h-9 px-3 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 font-medium';
+  'w-full h-9 px-3 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-zinc-100 font-medium';
 
 function subscribeDocumentDark(callback: () => void): () => void {
   if (typeof document === 'undefined') return () => {};
@@ -383,61 +563,43 @@ function normalizeCampaignStatus(status?: string | null): CampaignStatusNormaliz
 
 const CAMPAIGN_STATUS_META: Record<
   CampaignStatusNormalized,
-  { label: string; badgeClass: string; dotClass: string }
+  { label: string; badgeClass: string }
 > = {
   pending_approval: {
     label: 'Pending Approval',
-    badgeClass:
-      'bg-amber-500/12 text-amber-700 border-amber-500/25 dark:bg-amber-400/12 dark:text-amber-300 dark:border-amber-400/25',
-    dotClass: 'bg-amber-500 dark:bg-amber-400 animate-pulse',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`,
   },
   completed: {
     label: 'Completed',
-    badgeClass:
-      'bg-emerald-500/12 text-emerald-700 border-emerald-500/20 dark:bg-emerald-400/12 dark:text-emerald-300 dark:border-emerald-400/20',
-    dotClass: 'bg-emerald-500 dark:bg-emerald-400',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.sage}`,
   },
   running: {
     label: 'Running',
-    badgeClass:
-      'bg-sky-500/12 text-sky-700 border-sky-500/20 dark:bg-sky-400/12 dark:text-sky-300 dark:border-sky-400/20',
-    dotClass: 'bg-sky-500 dark:bg-sky-400 animate-pulse',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cerulean}`,
   },
   scheduled: {
     label: 'Scheduled',
-    badgeClass:
-      'bg-amber-500/12 text-amber-700 border-amber-500/20 dark:bg-amber-400/12 dark:text-amber-300 dark:border-amber-400/20',
-    dotClass: 'bg-amber-500 dark:bg-amber-400',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.lavender}`,
   },
   paused: {
     label: 'Paused',
-    badgeClass:
-      'bg-slate-500/10 text-slate-700 border-slate-400/25 dark:bg-white/[0.08] dark:text-zinc-200 dark:border-white/15',
-    dotClass: 'bg-slate-500 dark:bg-zinc-400',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.obsidian}`,
   },
   failed: {
     label: 'Failed',
-    badgeClass:
-      'bg-rose-500/12 text-rose-700 border-rose-500/20 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
-    dotClass: 'bg-rose-500 dark:bg-rose-400',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`,
   },
   rejected: {
     label: 'Rejected',
-    badgeClass:
-      'bg-rose-500/12 text-rose-700 border-rose-500/25 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
-    dotClass: 'bg-rose-500 dark:bg-rose-400',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`,
   },
   cancelled: {
     label: 'Cancelled',
-    badgeClass:
-      'bg-rose-500/10 text-rose-700 border-rose-500/20 dark:bg-rose-400/12 dark:text-rose-300 dark:border-rose-400/20',
-    dotClass: 'bg-rose-400 dark:bg-rose-400',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`,
   },
   draft: {
     label: 'Draft',
-    badgeClass:
-      'bg-slate-500/10 text-slate-600 border-slate-400/20 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/12',
-    dotClass: 'bg-slate-400 dark:bg-zinc-500',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
   },
 };
 
@@ -446,50 +608,43 @@ function formatAuditStatusMeta(rawStatus?: string | null): { label: string; badg
   if (s === 'read') {
     return {
       label: 'Read',
-      badgeClass:
-        'bg-sky-500/12 text-sky-700 border-sky-500/20 dark:bg-sky-400/14 dark:text-sky-300 dark:border-sky-400/25',
+      badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cerulean}`,
     };
   }
   if (s === 'delivered') {
     return {
       label: 'Delivered',
-      badgeClass:
-        'bg-emerald-500/12 text-emerald-700 border-emerald-500/20 dark:bg-emerald-400/14 dark:text-emerald-300 dark:border-emerald-400/25',
+      badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.sage}`,
     };
   }
   if (s === 'sent') {
     return {
       label: 'Sent',
-      badgeClass:
-        'bg-teal-500/12 text-teal-700 border-teal-500/20 dark:bg-teal-400/14 dark:text-teal-300 dark:border-teal-400/25',
+      badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.teal}`,
     };
   }
   if (s === 'failed') {
     return {
       label: 'Failed',
-      badgeClass:
-        'bg-rose-500/12 text-rose-700 border-rose-500/20 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
+      badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`,
     };
   }
   if (s === 'cancelled') {
     return {
       label: 'Cancelled',
-      badgeClass:
-        'bg-slate-500/12 text-slate-600 border-slate-400/20 dark:bg-white/[0.08] dark:text-zinc-300 dark:border-white/15',
+      badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
     };
   }
   if (s === 'pending' || s === 'queued' || s === 'processing') {
     return {
       label: s === 'queued' ? 'Queued' : s === 'processing' ? 'Processing' : 'Pending',
-      badgeClass:
-        'bg-amber-500/12 text-amber-700 border-amber-500/20 dark:bg-amber-400/14 dark:text-amber-300 dark:border-amber-400/25',
+      badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`,
     };
   }
   const title = s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}` : 'Pending';
   return {
     label: title,
-    badgeClass:
-      'bg-slate-500/10 text-slate-600 border-slate-400/20 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/12',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
   };
 }
 
@@ -533,6 +688,109 @@ function getLocalTodayIso(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
     now.getDate()
   ).padStart(2, '0')}`;
+}
+
+function getTimeZoneOffsetMs(timeZone: string, utcDate: Date): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(utcDate);
+    const lookup: Record<string, number> = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') lookup[p.type] = Number(p.value);
+    }
+    const hour = lookup.hour === 24 ? 0 : lookup.hour;
+    const asUtc = Date.UTC(
+      lookup.year,
+      (lookup.month || 1) - 1,
+      lookup.day || 1,
+      hour || 0,
+      lookup.minute || 0,
+      lookup.second || 0
+    );
+    return asUtc - Math.floor(utcDate.getTime() / 1000) * 1000;
+  } catch {
+    return -utcDate.getTimezoneOffset() * 60 * 1000;
+  }
+}
+
+function zonedWallClockToUtcDate(dateIso: string, timeHm: string, timeZone: string): Date {
+  const [y, m, d] = dateIso.split('-').map((n) => Number(n));
+  const [hh, mm] = timeHm.split(':').map((n) => Number(n));
+  if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) {
+    return new Date(`${dateIso}T${timeHm}:00`);
+  }
+  const targetUtcGuess = Date.UTC(y, m - 1, d, hh, mm, 0);
+  const firstOffset = getTimeZoneOffsetMs(timeZone, new Date(targetUtcGuess));
+  const firstPass = new Date(targetUtcGuess - firstOffset);
+  const secondOffset = getTimeZoneOffsetMs(timeZone, firstPass);
+  return new Date(targetUtcGuess - secondOffset);
+}
+
+function utcDateToZonedDateAndTime(rawIso: string, timeZone: string): { date: string; time: string } {
+  const parsed = new Date(rawIso);
+  if (Number.isNaN(parsed.getTime())) {
+    return getDefaultScheduleSlot();
+  }
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(parsed);
+    const lookup: Record<string, string> = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') lookup[p.type] = p.value;
+    }
+    const hh = lookup.hour === '24' ? '00' : (lookup.hour || '09').padStart(2, '0');
+    const mm = (lookup.minute || '00').padStart(2, '0');
+    return {
+      date: `${lookup.year}-${lookup.month}-${lookup.day}`,
+      time: `${hh}:${mm}`,
+    };
+  } catch {
+    return {
+      date: `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(
+        parsed.getDate()
+      ).padStart(2, '0')}`,
+      time: `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(
+        2,
+        '0'
+      )}`,
+    };
+  }
+}
+
+function getTodayIsoInTimeZone(timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const lookup: Record<string, string> = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') lookup[p.type] = p.value;
+    }
+    if (lookup.year && lookup.month && lookup.day) {
+      return `${lookup.year}-${lookup.month}-${lookup.day}`;
+    }
+  } catch {
+    // Fallback to browser local date
+  }
+  return getLocalTodayIso();
 }
 
 function getDefaultScheduleSlot(): { date: string; time: string } {
@@ -634,7 +892,7 @@ function normalizePhoneForCsv(raw: string): string {
 function parseBroadcastCsv(rawText: string): CsvParseSummary {
   const rows = parseRfc4180Csv(rawText);
   if (rows.length === 0) {
-    return { recipients: [], totalDataRows: 0, invalidCount: 0, duplicateCount: 0 };
+    return { recipients: [], columns: [], totalDataRows: 0, invalidCount: 0, duplicateCount: 0 };
   }
 
   const firstRow = rows[0];
@@ -650,6 +908,9 @@ function parseBroadcastCsv(rawText: string): CsvParseSummary {
     (phoneIdx >= 0 || nameIdx >= 0 || firstRow.some((c) => /[a-zA-Z]{2,}/.test(c)));
 
   const dataRows = looksLikeHeader ? rows.slice(1) : rows;
+  const headers = looksLikeHeader
+    ? firstRow.map((h) => h.trim())
+    : firstRow.map((_, idx) => `Column ${idx + 1}`);
 
   if (phoneIdx < 0) {
     const maxCols = dataRows.reduce((m, r) => Math.max(m, r.length), 0);
@@ -678,7 +939,7 @@ function parseBroadcastCsv(rawText: string): CsvParseSummary {
     }
   }
 
-  const seen = new Map<string, string | undefined>();
+  const seen = new Map<string, { name?: string; extraFields: Record<string, string> }>();
   let invalidCount = 0;
   let duplicateCount = 0;
 
@@ -690,22 +951,45 @@ function parseBroadcastCsv(rawText: string): CsvParseSummary {
       continue;
     }
     const rawName = nameIdx >= 0 ? (r[nameIdx] || '').trim() : '';
-    if (seen.has(normPhone)) {
+    const rowExtras: Record<string, string> = {};
+    for (let col = 0; col < r.length; col++) {
+      const headerName = (headers[col] || `Column ${col + 1}`).trim();
+      const cellVal = (r[col] || '').trim();
+      if (headerName && cellVal) {
+        rowExtras[headerName] = cellVal;
+      }
+    }
+
+    const existing = seen.get(normPhone);
+    if (existing) {
       duplicateCount += 1;
-      if (!seen.get(normPhone) && rawName) {
-        seen.set(normPhone, rawName);
+      if (!existing.name && rawName) {
+        existing.name = rawName;
+      }
+      for (const [k, v] of Object.entries(rowExtras)) {
+        if (!existing.extraFields[k] && v) {
+          existing.extraFields[k] = v;
+        }
       }
     } else {
-      seen.set(normPhone, rawName || undefined);
+      seen.set(normPhone, {
+        ...(rawName ? { name: rawName } : {}),
+        extraFields: rowExtras,
+      });
     }
   }
 
-  const recipients: CsvRecipient[] = Array.from(seen.entries()).map(([phone, name]) =>
-    name ? { phone, name } : { phone }
-  );
+  const recipients: CsvRecipient[] = Array.from(seen.entries()).map(([phone, data]) => ({
+    phone,
+    ...(data.name ? { name: data.name } : {}),
+    ...(Object.keys(data.extraFields).length > 0 ? { extraFields: data.extraFields } : {}),
+  }));
+
+  const columns = headers.filter((h, idx) => Boolean(h) && idx !== phoneIdx);
 
   return {
     recipients,
+    columns: columns.length > 0 ? columns : headers.filter(Boolean),
     totalDataRows: dataRows.length,
     invalidCount,
     duplicateCount,
@@ -763,17 +1047,50 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
   // Main workspace navigation & list state
   const [viewMode, setViewMode] = useState<'pipeline' | 'composer'>('pipeline');
-  const [pipelineLayoutMode, setPipelineLayoutMode] = useState<'table' | 'grid'>('table');
+  const [pipelineLayoutMode, setPipelineLayoutMode] = useState<SalonViewMode>('table');
   const [campaigns, setCampaigns] = useState<BroadcastCampaignItem[]>([]);
   const [templates, setTemplates] = useState<MetaTemplate[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [activeTabFilter, setActiveTabFilter] = useState<PipelineStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [dateFilter, setDateFilter] = useState<SalonDateFilterState>(() =>
+    createDefaultSalonDateFilterState()
+  );
+  const [channelModeFilter, setChannelModeFilter] =
+    useState<BroadcastChannelModeFilter>('all');
+  const [categoryFilter, setCategoryFilter] =
+    useState<BroadcastTemplateCategoryFilter>('all');
+  const [sortState, setSortState] = useState<SalonSortState<BroadcastSortField>>({
+    field: 'createdAt',
+    direction: 'desc',
+  });
+  const [openFilterSections, setOpenFilterSections] = useState({
+    status: true,
+    dateRange: false,
+    channelMode: false,
+    category: false,
+    sort: true,
+  });
 
   // Inspector & delivery audit state
   const [selectedCampaignForAnalytics, setSelectedCampaignForAnalytics] =
     useState<BroadcastCampaignItem | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<CampaignInspectorTab>('overview');
+  const [isEditingCampaign, setIsEditingCampaign] = useState(false);
+  const [isSavingCampaignEdit, setIsSavingCampaignEdit] = useState(false);
+  const [editCampaignName, setEditCampaignName] = useState('');
+  const [editCampaignDescription, setEditCampaignDescription] = useState('');
+  const [editCampaignCategory, setEditCampaignCategory] = useState<
+    'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
+  >('MARKETING');
+  const [editScheduledDate, setEditScheduledDate] = useState('');
+  const [editScheduledTime, setEditScheduledTime] = useState('');
+  const [editTimezone, setEditTimezone] = useState('Asia/Kolkata');
+  const [editPacingRate, setEditPacingRate] = useState<number>(80);
+  const [editQuietHoursEnabled, setEditQuietHoursEnabled] = useState<boolean>(true);
+  const [editFrequencyCapHours, setEditFrequencyCapHours] = useState<number>(0);
+  const [editVoiceScript, setEditVoiceScript] = useState('');
   const [campaignAuditData, setCampaignAuditData] = useState<CampaignAuditResponse | null>(null);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
@@ -803,6 +1120,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [broadcastGroups, setBroadcastGroups] = useState<BroadcastGroupItem[]>([]);
   const [selectedBroadcastGroupId, setSelectedBroadcastGroupId] = useState<string>('');
   const [isGroupsModalOpen, setIsGroupsModalOpen] = useState(false);
+  const [groupsInspectorTab, setGroupsInspectorTab] = useState<GroupsInspectorTab>('groups');
   const [isLoadingGroups, setIsLoadingGroups] = useState(false);
   const [activeGroupId, setActiveGroupId] = useState<string>('__new__');
   const [groupName, setGroupName] = useState('');
@@ -816,8 +1134,6 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [groupRestrictedToTeams, setGroupRestrictedToTeams] = useState(false);
   const [groupAllowedUserIds, setGroupAllowedUserIds] = useState<string[]>([]);
   const [isSavingGroup, setIsSavingGroup] = useState(false);
-  const [isMutatingGroupMember, setIsMutatingGroupMember] = useState(false);
-  const [isSavingGroupAccess, setIsSavingGroupAccess] = useState(false);
   const [isDeletingGroup, setIsDeletingGroup] = useState(false);
   const [deleteGroupConfirm, setDeleteGroupConfirm] = useState<{
     group: BroadcastGroupItem;
@@ -825,6 +1141,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   } | null>(null);
   const [teamMembers, setTeamMembers] = useState<TeamMemberOption[]>([]);
   const [groupContacts, setGroupContacts] = useState<GroupContactOption[]>([]);
+  const [groupContactsById, setGroupContactsById] = useState<Record<string, GroupContactOption>>({});
   const [groupContactSearch, setGroupContactSearch] = useState('');
   const [isLoadingGroupContacts, setIsLoadingGroupContacts] = useState(false);
 
@@ -840,6 +1157,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
   // ── Composer Studio State ──
   const [campaignTitle, setCampaignTitle] = useState('');
+  const [campaignDescription, setCampaignDescription] = useState('');
   const [selectedTemplateName, setSelectedTemplateName] = useState('');
   const [senderSelection, setSenderSelection] = useState<string>('default');
   const [mediaHeaderUrl, setMediaHeaderUrl] = useState('');
@@ -912,14 +1230,53 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setHasScrollBottom(target.scrollHeight - target.scrollTop - target.clientHeight > 8);
   };
 
+  const pipelineCanvasRef = useRef<HTMLDivElement>(null);
+  const isCampaignInspectorOpen = Boolean(selectedCampaignForAnalytics);
+  const isAnyPanelOpen =
+    (viewMode === 'pipeline' && isCampaignInspectorOpen) || isGroupsModalOpen;
+
+  const filterController = useSalonFilterController(
+    BROADCAST_RAIL_STORAGE_KEY,
+    true,
+    isAnyPanelOpen,
+    'broadcast-workspace'
+  );
+  const [atlasGroupBy] = useSalonAtlasGroupBy('broadcast-atlas', 'domain');
+  const [highlightedCampaignId, triggerCampaignPulse] = useSalonAtlasReturnPulse();
+
+  useSalonGridZoomGesture({
+    containerRef: pipelineCanvasRef,
+    isGrid: viewMode === 'pipeline' && pipelineLayoutMode === 'grid',
+    isAtlas: viewMode === 'pipeline' && pipelineLayoutMode === 'atlas',
+    onZoomOut: () => setPipelineLayoutMode('atlas'),
+    onZoomIn: () => setPipelineLayoutMode('grid'),
+  });
+
+  const handleCloseFilterDrawer = useCallback(() => {
+    if (filterController.mode === 'docked') {
+      filterController.toggleFilters();
+    } else {
+      filterController.closeOverlay();
+    }
+  }, [filterController]);
+
   // Dynamic page size matching Salon OS standards
   const dynamicPageSize = useSalonDynamicPageSize({
+    workspaceId: 'broadcast-workspace',
+    layoutKey: `broadcast-${pipelineLayoutMode}`,
+    containerRef: pipelineCanvasRef,
     viewMode: pipelineLayoutMode,
-    isRightInspectorOpen: Boolean(selectedCampaignForAnalytics),
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'wide',
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
     gridCardHeight: 210,
-    maxGridCols: 3,
+    maxGridCols: 4,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
+    deterministicTransition: true,
   });
 
   // ── Data Fetching ──
@@ -1024,11 +1381,21 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               search: searchText.trim() || undefined,
               optOutMode: 'active_only',
               page: 1,
-              limit: 60,
+              limit: searchText.trim() ? 60 : 200,
             }),
           }
         );
-        setGroupContacts(Array.isArray(res?.customers) ? res.customers : []);
+        const list = Array.isArray(res?.customers) ? res.customers : [];
+        setGroupContacts(list);
+        if (list.length > 0) {
+          setGroupContactsById((prev) => {
+            const next = { ...prev };
+            for (const c of list) {
+              next[String(c._id)] = c;
+            }
+            return next;
+          });
+        }
       } catch {
         setGroupContacts([]);
       } finally {
@@ -1083,7 +1450,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     fetchTenantApprovalSetting,
   ]);
 
-  // Debounced contact search inside Broadcast Groups modal
+  // Debounced contact search inside Broadcast Groups inspector
   useEffect(() => {
     if (!isGroupsModalOpen || !tenant) return;
     const timer = window.setTimeout(() => {
@@ -1091,18 +1458,6 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }, 220);
     return () => window.clearTimeout(timer);
   }, [isGroupsModalOpen, tenant, groupContactSearch, fetchGroupContacts]);
-
-  // Escape handler for Broadcast Groups modal
-  useEffect(() => {
-    if (!isGroupsModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        setIsGroupsModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isGroupsModalOpen]);
 
   // Initial segment rules passed from Contacts or Templates view
   useEffect(() => {
@@ -1163,7 +1518,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
   const detectedVariableCount = detectedVariableIndices.length;
 
-  // Real database audience calculation (forwards csvRecipients AND segmentFilters)
+  // Real database audience calculation (forwards csvRecipients, dynamicRules, domainContext & segmentFilters)
   useEffect(() => {
     if (viewMode !== 'composer' || !tenant) return;
 
@@ -1173,22 +1528,42 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       setIsCalculatingAudience(true);
       try {
         const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
+        const hasDynamicRules = dynamicSegment.conditions.length > 0;
         const payload: {
           tenantId: string;
           templateName?: string;
           templateLanguage?: string;
           templateCategory?: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
           broadcastGroupId?: string;
+          dynamicRules?: SmartSegmentRuleSet;
+          domainContext?: BroadcastCampaignItem['domainContext'];
           segmentFilters: CampaignSegmentFilters;
           csvRecipients?: CsvRecipient[];
         } = {
           tenantId: tenant.id,
-          ...(selectedTemplateName ? { templateName: selectedTemplateName } : {}),
+          ...(channelMode !== 'ai_voice_broadcast' && selectedTemplateName
+            ? { templateName: selectedTemplateName }
+            : {}),
           ...(currentTemplate?.language ? { templateLanguage: currentTemplate.language } : {}),
           templateCategory: currentTemplate?.category || 'MARKETING',
           ...(csvRecipients.length === 0 && selectedBroadcastGroupId
             ? { broadcastGroupId: selectedBroadcastGroupId }
             : {}),
+          ...(csvRecipients.length === 0 && hasDynamicRules
+            ? { dynamicRules: dynamicSegment }
+            : {}),
+          domainContext: {
+            industry: activeDomain,
+            filters: {
+              dentalTreatments,
+              dentalRecallOverdueDays,
+              hasPendingBalance,
+              salonServices,
+              membershipExpiring,
+              propertyTags,
+              budgetTier,
+            },
+          },
           segmentFilters:
             csvRecipients.length > 0
               ? { excludeOptedOut: true }
@@ -1202,7 +1577,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
                       ? parsedInactiveDays
                       : undefined,
-                  ...(dynamicSegment.conditions.length > 0 ? { dynamicRules: dynamicSegment } : {}),
+                  ...(hasDynamicRules ? { dynamicRules: dynamicSegment } : {}),
                 },
           ...(csvRecipients.length > 0 ? { csvRecipients } : {}),
         };
@@ -1239,6 +1614,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   }, [
     viewMode,
     tenant,
+    channelMode,
     selectedTemplateName,
     currentTemplate,
     selectedBroadcastGroupId,
@@ -1248,6 +1624,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     targetCustomerIds,
     csvRecipients,
     dynamicSegment,
+    activeDomain,
+    dentalTreatments,
+    dentalRecallOverdueDays,
+    hasPendingBalance,
+    salonServices,
+    membershipExpiring,
+    propertyTags,
+    budgetTier,
     pushNotice,
   ]);
 
@@ -1256,6 +1640,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     async (camp: BroadcastCampaignItem, silent = false) => {
       setSelectedCampaignForAnalytics(camp);
       if (!silent) {
+        setIsGroupsModalOpen(false);
+        setInspectorTab('overview');
+        setIsEditingCampaign(false);
         setAuditSearchQuery('');
         setAuditStatusFilter('all');
         setAuditPage(1);
@@ -1288,19 +1675,159 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     [pushNotice]
   );
 
+  const handleToggleInspectCampaign = useCallback(
+    (camp: BroadcastCampaignItem) => {
+      if (selectedCampaignForAnalytics?._id === camp._id && !isGroupsModalOpen) {
+        setSelectedCampaignForAnalytics(null);
+        setIsEditingCampaign(false);
+        return;
+      }
+      void loadCampaignAudit(camp, false);
+    },
+    [selectedCampaignForAnalytics?._id, isGroupsModalOpen, loadCampaignAudit]
+  );
+
+  const handleStartEditCampaign = useCallback(() => {
+    const active = selectedCampaignForAnalytics
+      ? { ...selectedCampaignForAnalytics, ...(campaignAuditData || {}) }
+      : null;
+    if (!active) return;
+    const tz = active.timezone || 'Asia/Kolkata';
+    const slot = active.scheduledAt
+      ? utcDateToZonedDateAndTime(active.scheduledAt, tz)
+      : getDefaultScheduleSlot();
+    setEditCampaignName(active.name || '');
+    setEditCampaignDescription(active.description || '');
+    const rawCat = String(active.templateCategory || active.category || 'MARKETING').toUpperCase();
+    setEditCampaignCategory(
+      rawCat === 'UTILITY' || rawCat === 'AUTHENTICATION' ? rawCat : 'MARKETING'
+    );
+    setEditTimezone(tz);
+    setEditScheduledDate(slot.date);
+    setEditScheduledTime(slot.time);
+    setEditPacingRate(Number(active.pacing?.ratePerSecond || 80));
+    setEditQuietHoursEnabled(active.pacing?.quietHoursEnabled ?? true);
+    setEditFrequencyCapHours(Number(active.frequencyCapHours || 0));
+    setEditVoiceScript(active.voiceScript || '');
+    setIsEditingCampaign(true);
+  }, [campaignAuditData, selectedCampaignForAnalytics]);
+
+  const handleSaveCampaignEdit = async () => {
+    const active = selectedCampaignForAnalytics
+      ? { ...selectedCampaignForAnalytics, ...(campaignAuditData || {}) }
+      : null;
+    if (!active) return;
+    const trimmedName = editCampaignName.trim();
+    if (!trimmedName) {
+      pushNotice('Campaign title is required', 'error');
+      return;
+    }
+
+    let scheduledIso: string | undefined;
+    if (editScheduledDate && editScheduledTime) {
+      const converted = zonedWallClockToUtcDate(
+        editScheduledDate,
+        editScheduledTime,
+        editTimezone || 'Asia/Kolkata'
+      );
+      if (Number.isNaN(converted.getTime())) {
+        pushNotice('Enter a valid schedule date and time', 'error');
+        return;
+      }
+      scheduledIso = converted.toISOString();
+    }
+
+    setIsSavingCampaignEdit(true);
+    try {
+      const res = await apiClient<{ campaign?: BroadcastCampaignItem }>(
+        `/api/campaigns/${active._id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: trimmedName,
+            description: editCampaignDescription.trim(),
+            templateCategory: editCampaignCategory,
+            ...(scheduledIso ? { scheduledAt: scheduledIso } : {}),
+            timezone: editTimezone || 'Asia/Kolkata',
+            pacing: {
+              ratePerSecond: editPacingRate,
+              quietHoursEnabled: editQuietHoursEnabled,
+            },
+            frequencyCapHours: Math.max(0, editFrequencyCapHours),
+            ...(active.channelMode === 'ai_voice_broadcast'
+              ? { voiceScript: editVoiceScript.trim() }
+              : {}),
+          }),
+        }
+      );
+
+      const updatedFields: Partial<BroadcastCampaignItem> = {
+        ...(res?.campaign || {}),
+        name: trimmedName,
+        description: editCampaignDescription.trim(),
+        templateCategory: editCampaignCategory,
+        ...(scheduledIso ? { scheduledAt: scheduledIso } : {}),
+        timezone: editTimezone || 'Asia/Kolkata',
+        pacing: {
+          ratePerSecond: editPacingRate,
+          quietHoursEnabled: editQuietHoursEnabled,
+        },
+        frequencyCapHours: Math.max(0, editFrequencyCapHours),
+        ...(active.channelMode === 'ai_voice_broadcast'
+          ? { voiceScript: editVoiceScript.trim() }
+          : {}),
+      };
+
+      setSelectedCampaignForAnalytics((prev) =>
+        prev && prev._id === active._id ? { ...prev, ...updatedFields } : prev
+      );
+      setCampaigns((prev) =>
+        prev.map((c) => (c._id === active._id ? { ...c, ...updatedFields } : c))
+      );
+      setIsEditingCampaign(false);
+      if (selectedCampaignForAnalytics) {
+        await loadCampaignAudit({ ...selectedCampaignForAnalytics, ...updatedFields }, true);
+      }
+      pushNotice(`Updated "${trimmedName}"`, 'success');
+    } catch (err) {
+      pushNotice(extractErrorMessage(err, 'Unable to save campaign edits'), 'error');
+    } finally {
+      setIsSavingCampaignEdit(false);
+    }
+  };
+
   const handleOpenRetargetComposer = (segment: { key: string; label: string; customerIds: string[] }) => {
     if (!selectedCampaignForAnalytics || segment.customerIds.length === 0) return;
     setCampaignTitle(`Retarget (${segment.label}): ${selectedCampaignForAnalytics.name}`);
+    setCampaignDescription('');
+    setSelectedBroadcastGroupId('');
     setTargetCustomerIds(segment.customerIds);
     setTargetTags([]);
     setTargetLeadStages([]);
     setTargetInactiveDays('');
+    setDentalTreatments([]);
+    setDentalRecallOverdueDays('');
+    setHasPendingBalance(false);
+    setSalonServices([]);
+    setMembershipExpiring(false);
+    setPropertyTags([]);
+    setBudgetTier('');
+    setCsvRecipients([]);
+    setCsvColumns([]);
+    setCsvVariableMap({});
+    setCsvFileName(null);
+    setCsvParseMeta(null);
+    if (csvInputRef.current) csvInputRef.current.value = '';
+    setDynamicSegment({ logic: 'AND', conditions: [] });
+    setChannelMode('whatsapp');
+    setVoiceScript('');
     setRetargetMeta({
       campaignId: selectedCampaignForAnalytics._id,
       campaignName: selectedCampaignForAnalytics.name,
       segmentKey: segment.key,
       segmentLabel: segment.label,
     });
+    setIsGroupsModalOpen(false);
     setSelectedCampaignForAnalytics(null);
     setViewMode('composer');
   };
@@ -1515,13 +2042,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
   const openGroupsModal = useCallback(
     (initialGroupId?: string) => {
+      setSelectedCampaignForAnalytics(null);
+      setIsEditingCampaign(false);
       setIsGroupsModalOpen(true);
       void fetchBroadcastGroups();
       void fetchTeamMembers();
+      void fetchGroupContacts('');
       if (initialGroupId) {
         const found = broadcastGroups.find((g) => g._id === initialGroupId);
         if (found) {
           selectGroupForEdit(found);
+          setGroupsInspectorTab('view');
           return;
         }
       }
@@ -1530,12 +2061,20 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       } else {
         startNewGroupDraft();
       }
+      setGroupsInspectorTab('groups');
     },
-    [broadcastGroups, fetchBroadcastGroups, fetchTeamMembers, selectGroupForEdit, startNewGroupDraft]
+    [
+      broadcastGroups,
+      fetchBroadcastGroups,
+      fetchTeamMembers,
+      fetchGroupContacts,
+      selectGroupForEdit,
+      startNewGroupDraft,
+    ]
   );
 
-  const handleSaveBroadcastGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveBroadcastGroup = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!tenant) return;
     const trimmedName = groupName.trim();
     if (!trimmedName) {
@@ -1585,6 +2124,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       await fetchBroadcastGroups();
       if (res?.group?._id) {
         selectGroupForEdit(res.group);
+        setGroupsInspectorTab('view');
       }
       pushNotice(
         isCreating
@@ -1612,6 +2152,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       await fetchBroadcastGroups();
       if (activeGroupId === target._id) {
         startNewGroupDraft();
+        setGroupsInspectorTab('groups');
       }
       pushNotice(`Deleted "${target.name}"`, 'success');
     } catch (err) {
@@ -1621,94 +2162,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
   };
 
-  const handleAddStaticMember = async (customerId: string) => {
-    if (activeGroupId === '__new__') {
-      setGroupCustomerIds((prev) => (prev.includes(customerId) ? prev : [...prev, customerId]));
-      return;
-    }
-    setIsMutatingGroupMember(true);
-    try {
-      const res = await apiClient<{ group?: BroadcastGroupItem }>(
-        `/api/broadcast-groups/${activeGroupId}/members`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ customerIds: [customerId] }),
-        }
-      );
-      if (res?.group) {
-        selectGroupForEdit(res.group);
-        setBroadcastGroups((prev) =>
-          prev.map((g) => (g._id === res.group!._id ? res.group! : g))
-        );
-      }
-      pushNotice('Added recipient to group', 'success');
-    } catch (err) {
-      pushNotice(extractErrorMessage(err, 'Unable to add recipient'), 'error');
-    } finally {
-      setIsMutatingGroupMember(false);
-    }
-  };
-
-  const handleRemoveStaticMember = async (customerId: string) => {
-    if (activeGroupId === '__new__') {
-      setGroupCustomerIds((prev) => prev.filter((id) => id !== customerId));
-      return;
-    }
-    setIsMutatingGroupMember(true);
-    try {
-      const res = await apiClient<{ group?: BroadcastGroupItem }>(
-        `/api/broadcast-groups/${activeGroupId}/members`,
-        {
-          method: 'DELETE',
-          body: JSON.stringify({ customerIds: [customerId] }),
-        }
-      );
-      if (res?.group) {
-        selectGroupForEdit(res.group);
-        setBroadcastGroups((prev) =>
-          prev.map((g) => (g._id === res.group!._id ? res.group! : g))
-        );
-      }
-      pushNotice('Removed recipient from group', 'info');
-    } catch (err) {
-      pushNotice(extractErrorMessage(err, 'Unable to remove recipient'), 'error');
-    } finally {
-      setIsMutatingGroupMember(false);
-    }
-  };
-
-  const handleSaveGroupAccess = async () => {
-    if (activeGroupId === '__new__') return;
-    setIsSavingGroupAccess(true);
-    try {
-      const res = await apiClient<{ group?: BroadcastGroupItem }>(
-        `/api/broadcast-groups/${activeGroupId}/access`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            restrictedToTeams: groupRestrictedToTeams,
-            allowedUserIds: groupAllowedUserIds,
-          }),
-        }
-      );
-      if (res?.group) {
-        selectGroupForEdit(res.group);
-        setBroadcastGroups((prev) =>
-          prev.map((g) => (g._id === res.group!._id ? res.group! : g))
-        );
-      }
-      pushNotice('Updated team access controls', 'success');
-    } catch (err) {
-      pushNotice(extractErrorMessage(err, 'Unable to update team access'), 'error');
-    } finally {
-      setIsSavingGroupAccess(false);
-    }
-  };
-
   // Reset composer draft helper
   const resetComposerDraft = useCallback(() => {
     const slot = getDefaultScheduleSlot();
     setCampaignTitle(`Broadcast ${new Date().toLocaleDateString('en-IN')}`);
+    setCampaignDescription('');
     setMediaHeaderUrl('');
     setParamMappings(DEFAULT_PARAM_MAPPINGS);
     setSelectedBroadcastGroupId('');
@@ -1732,8 +2190,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setChannelMode('whatsapp');
     setVoiceScript('');
     setFrequencyCapHours(0);
+    setCampaignTimezone('Asia/Kolkata');
+    setSenderSelection('default');
     setAbTestEnabled(false);
+    setAbSplitPercent(50);
     setAbVariantBTemplate('');
+    setAbMetric('reply_rate');
+    setRetargetMeta(null);
     if (csvInputRef.current) csvInputRef.current.value = '';
     setPacingRate(80);
     setQuietHoursEnabled(true);
@@ -1748,10 +2211,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const openFreshComposer = useCallback(() => {
     resetComposerDraft();
     setSelectedCampaignForAnalytics(null);
+    setIsGroupsModalOpen(false);
     setViewMode('composer');
   }, [resetComposerDraft]);
 
-  // Full Clone Campaign (fetches full config including segmentFilters, templateParams, pacing, media)
+  // Full Clone Campaign (fetches full config including segmentFilters, templateParams, pacing, media, A/B, voice & dynamic rules)
   const handleCloneCampaign = async (camp: BroadcastCampaignItem) => {
     setBusyActionId(camp._id);
     let full: BroadcastCampaignItem = camp;
@@ -1770,6 +2234,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
     const slot = getDefaultScheduleSlot();
     setCampaignTitle(`${full.name} (Copy)`);
+    setCampaignDescription(full.description || '');
     if (full.templateName) {
       setSelectedTemplateName(full.templateName);
     }
@@ -1806,6 +2271,18 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setTargetInactiveDays(
       seg?.lastInteractionBeforeDays ? String(seg.lastInteractionBeforeDays) : ''
     );
+    setDynamicSegment(
+      seg?.dynamicRules && Array.isArray(seg.dynamicRules.conditions)
+        ? {
+            logic: seg.dynamicRules.logic === 'OR' ? 'OR' : 'AND',
+            conditions: seg.dynamicRules.conditions.map((c) => ({
+              field: c.field,
+              operator: (c.operator || 'equals') as SmartSegmentRuleSet['conditions'][number]['operator'],
+              value: c.value !== undefined && c.value !== null ? String(c.value) : '',
+            })),
+          }
+        : { logic: 'AND', conditions: [] }
+    );
 
     const domainFilters = full.domainContext?.filters;
     setDentalTreatments(domainFilters?.dentalTreatments || []);
@@ -1816,6 +2293,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setPropertyTags(domainFilters?.propertyTags || []);
     setBudgetTier(domainFilters?.budgetTier || '');
 
+    setSenderSelection(
+      full.senderMode === 'assigned_agent_channel'
+        ? '__assigned_agent__'
+        : full.senderMode === 'contact_last_channel'
+          ? '__contact_last__'
+          : full.channelPhoneNumberId || 'default'
+    );
     setPacingRate(full.pacing?.ratePerSecond || 80);
     setQuietHoursEnabled(full.pacing?.quietHoursEnabled ?? true);
     setScheduleType('immediate');
@@ -1827,16 +2311,20 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setCsvVariableMap({});
     setCsvFileName(null);
     setCsvParseMeta(null);
-    setDynamicSegment({ logic: 'AND', conditions: [] });
-    setChannelMode('whatsapp');
-    setVoiceScript('');
-    setFrequencyCapHours(0);
-    setAbTestEnabled(false);
-    setAbVariantBTemplate('');
+    setChannelMode(full.channelMode === 'ai_voice_broadcast' ? 'ai_voice_broadcast' : 'whatsapp');
+    setVoiceScript(full.voiceScript || '');
+    setFrequencyCapHours(Number(full.frequencyCapHours || 0));
+    setCampaignTimezone(full.timezone || 'Asia/Kolkata');
+    setAbTestEnabled(Boolean(full.abTest?.enabled));
+    setAbSplitPercent(Number(full.abTest?.splitPercent || 50));
+    setAbVariantBTemplate(full.abTest?.variantBTemplateName || '');
+    setAbMetric(full.abTest?.metric || 'reply_rate');
+    setRetargetMeta(null);
     if (csvInputRef.current) csvInputRef.current.value = '';
     setAudienceCount(null);
     setOptOutExcluded(0);
     setComposerError(null);
+    setIsGroupsModalOpen(false);
     setSelectedCampaignForAnalytics(null);
     setViewMode('composer');
     pushNotice(`Cloned settings from "${full.name}"`, 'info');
@@ -1854,18 +2342,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       const text = typeof event.target?.result === 'string' ? event.target.result : '';
       if (!text.trim()) {
         setCsvRecipients([]);
+        setCsvColumns([]);
+        setCsvVariableMap({});
         setCsvParseMeta({ totalDataRows: 0, invalidCount: 0, duplicateCount: 0 });
         pushNotice('Uploaded CSV file is empty', 'error');
         return;
       }
 
       const parsed = parseBroadcastCsv(text);
-      const firstHeaderLine = text.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
-      const parsedHeaders = firstHeaderLine
-        .split(',')
-        .map((h) => h.replace(/^"|"$/g, '').trim())
-        .filter(Boolean);
-      setCsvColumns(parsedHeaders);
+      setCsvColumns(parsed.columns);
+      setCsvVariableMap({});
       setCsvRecipients(parsed.recipients);
       setCsvParseMeta({
         totalDataRows: parsed.totalDataRows,
@@ -1890,6 +2376,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
   const handleClearCsv = () => {
     setCsvRecipients([]);
+    setCsvColumns([]);
+    setCsvVariableMap({});
     setCsvFileName(null);
     setCsvParseMeta(null);
     if (csvInputRef.current) {
@@ -1900,9 +2388,19 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   // ── Launch Broadcast Submission ──
   const handleLaunchBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tenant || !selectedTemplateName) return;
+    if (!tenant) return;
 
     setComposerError(null);
+
+    if (channelMode === 'ai_voice_broadcast') {
+      if (!voiceScript.trim()) {
+        setComposerError('Enter the AI voice broadcast script before launching');
+        return;
+      }
+    } else if (!selectedTemplateName) {
+      setComposerError('Select an approved Meta WhatsApp template');
+      return;
+    }
 
     if (audienceCount === null || audienceCount === 0) {
       setComposerError('No eligible recipients match this audience selection');
@@ -1917,7 +2415,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         setComposerError('Choose both a date and time for a scheduled broadcast');
         return;
       }
-      scheduledDateObj = new Date(`${scheduledDate}T${scheduledTime}:00`);
+      scheduledDateObj = zonedWallClockToUtcDate(
+        scheduledDate,
+        scheduledTime,
+        campaignTimezone || 'Asia/Kolkata'
+      );
       if (Number.isNaN(scheduledDateObj.getTime()) || scheduledDateObj.getTime() <= Date.now()) {
         setComposerError('Scheduled date and time must be in the future');
         return;
@@ -1927,7 +2429,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setIsSubmitting(true);
     try {
       const paramsArray: string[] = [];
-      if (detectedVariableIndices.length > 0) {
+      if (channelMode !== 'ai_voice_broadcast' && detectedVariableIndices.length > 0) {
         const maxVarIndex = Math.max(...detectedVariableIndices);
         for (let i = 1; i <= maxVarIndex; i++) {
           const mapping = paramMappings[i] || {
@@ -1938,12 +2440,23 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           if (mapping.source === 'name') paramsArray.push('{{name}}');
           else if (mapping.source === 'first_name') paramsArray.push('{{first_name}}');
           else if (mapping.source === 'phone') paramsArray.push('{{phone}}');
-          else paramsArray.push(mapping.customValue || mapping.fallback);
+          else if (mapping.source === 'doctor')
+            paramsArray.push(mapping.fallback || verticalProfile.sampleStaffName || 'Our Specialist Team');
+          else if (mapping.source === 'date')
+            paramsArray.push(mapping.fallback || 'Tomorrow at 11:30 AM');
+          else if (mapping.source === 'treatment')
+            paramsArray.push(mapping.fallback || 'Scheduled Service');
+          else if (mapping.source === 'custom') paramsArray.push(mapping.customValue || mapping.fallback || '');
+          else paramsArray.push(mapping.fallback || mapping.customValue || '');
         }
       }
 
       const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
-      const finalName = campaignTitle.trim() || `Broadcast ${selectedTemplateName}`;
+      const finalName =
+        campaignTitle.trim() ||
+        (channelMode === 'ai_voice_broadcast'
+          ? `Voice Broadcast ${new Date().toLocaleDateString('en-IN')}`
+          : `Broadcast ${selectedTemplateName}`);
       const isAdvisorMatched = senderSelection === '__assigned_agent__';
       const isContactLastLine = senderSelection === '__contact_last__';
       const resolvedSenderMode = isAdvisorMatched
@@ -1964,9 +2477,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         body: JSON.stringify({
           tenantId: tenant.id,
           name: finalName,
-          templateName: selectedTemplateName,
-          templateLanguage: currentTemplate?.language || 'en',
-          templateCategory: currentTemplate?.category || 'MARKETING',
+          ...(campaignDescription.trim() ? { description: campaignDescription.trim() } : {}),
+          ...(channelMode !== 'ai_voice_broadcast' && selectedTemplateName
+            ? {
+                templateName: selectedTemplateName,
+                templateLanguage: currentTemplate?.language || 'en',
+                templateCategory: currentTemplate?.category || 'MARKETING',
+              }
+            : {
+                templateLanguage: currentTemplate?.language || 'en',
+                templateCategory: 'UTILITY',
+              }),
           templateParams: paramsArray,
           senderMode: resolvedSenderMode,
           ...(resolvedChannelPhoneId ? { channelPhoneNumberId: resolvedChannelPhoneId } : {}),
@@ -2012,7 +2533,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             ? { voiceScript: voiceScript.trim() }
             : {}),
           ...(frequencyCapHours > 0 ? { frequencyCapHours } : {}),
-          ...(abTestEnabled && abVariantBTemplate
+          ...(channelMode !== 'ai_voice_broadcast' && abTestEnabled && abVariantBTemplate
             ? {
                 abTest: {
                   enabled: true,
@@ -2083,7 +2604,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     let completedCount = 0;
     let failedCampaignCount = 0;
     let rejectedCount = 0;
+    let cancelledCount = 0;
+    let draftCount = 0;
     let totalRecipients = 0;
+    let totalDispatchedOrCompletedRecipients = 0;
     let totalSent = 0;
     let totalDelivered = 0;
     let totalRead = 0;
@@ -2099,6 +2623,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       else if (st === 'completed') completedCount += 1;
       else if (st === 'failed') failedCampaignCount += 1;
       else if (st === 'rejected') rejectedCount += 1;
+      else if (st === 'cancelled') cancelledCount += 1;
+      else if (st === 'draft') draftCount += 1;
 
       const recipients = Number(c.totalRecipients || 0);
       const delivered = Number(c.deliveredCount || 0);
@@ -2111,6 +2637,15 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           : 0;
 
       totalRecipients += recipients;
+      if (
+        st !== 'scheduled' &&
+        st !== 'pending_approval' &&
+        st !== 'cancelled' &&
+        st !== 'rejected' &&
+        st !== 'draft'
+      ) {
+        totalDispatchedOrCompletedRecipients += recipients;
+      }
       totalSent += sent;
       totalDelivered += delivered;
       totalRead += read;
@@ -2119,8 +2654,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
 
     const deliveryRatePct =
-      totalRecipients > 0
-        ? Math.min(100, Math.round((totalDelivered / totalRecipients) * 100))
+      totalDispatchedOrCompletedRecipients > 0
+        ? Math.min(100, Math.round((totalDelivered / totalDispatchedOrCompletedRecipients) * 100))
         : null;
     const readRatePct =
       totalDelivered > 0
@@ -2141,7 +2676,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       completedCount,
       failedCampaignCount,
       rejectedCount,
+      cancelledCount,
+      draftCount,
       totalRecipients,
+      totalDispatchedOrCompletedRecipients,
       totalSent,
       totalDelivered,
       totalRead,
@@ -2159,7 +2697,52 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     return tenant.channels.find((ch) => ch.isDefault) || tenant.channels[0] || null;
   }, [tenant]);
 
-  // Filtered campaigns (strictly case-normalized status!)
+  const activeDateWindow = useMemo(
+    () => resolveActiveSalonDateWindow(dateFilter),
+    [dateFilter]
+  );
+
+  // Live facet counts across all campaigns
+  const campaignFacetCounts = useMemo(() => {
+    const statuses: Record<PipelineStatusFilter, number> = {
+      all: campaigns.length,
+      running: 0,
+      scheduled: 0,
+      pending_approval: 0,
+      paused: 0,
+      completed: 0,
+      failed: 0,
+      rejected: 0,
+      cancelled: 0,
+      draft: 0,
+    };
+    const channels: Record<BroadcastChannelModeFilter, number> = {
+      all: campaigns.length,
+      whatsapp: 0,
+      ai_voice_broadcast: 0,
+    };
+    const categories: Record<BroadcastTemplateCategoryFilter, number> = {
+      all: campaigns.length,
+      UTILITY: 0,
+      MARKETING: 0,
+      AUTHENTICATION: 0,
+    };
+
+    for (const c of campaigns) {
+      const st = normalizeCampaignStatus(c.status);
+      statuses[st] += 1;
+      const ch = c.channelMode === 'ai_voice_broadcast' ? 'ai_voice_broadcast' : 'whatsapp';
+      channels[ch] += 1;
+      const cat = String(c.templateCategory || c.category || 'MARKETING').toUpperCase();
+      if (cat === 'UTILITY' || cat === 'MARKETING' || cat === 'AUTHENTICATION') {
+        categories[cat] += 1;
+      }
+    }
+
+    return { statuses, channels, categories };
+  }, [campaigns]);
+
+  // Filtered campaigns (strictly case-normalized status + date + channel + category + search)
   const filteredCampaigns = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return campaigns.filter((c) => {
@@ -2167,26 +2750,170 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       if (activeTabFilter !== 'all' && normalized !== activeTabFilter) {
         return false;
       }
+      if (activeDateWindow) {
+        const refDate = c.scheduledAt || c.startedAt || c.createdAt;
+        if (!matchesSalonDateWindow(refDate, activeDateWindow)) {
+          return false;
+        }
+      }
+      if (channelModeFilter !== 'all') {
+        const ch = c.channelMode === 'ai_voice_broadcast' ? 'ai_voice_broadcast' : 'whatsapp';
+        if (ch !== channelModeFilter) return false;
+      }
+      if (categoryFilter !== 'all') {
+        const cat = String(c.templateCategory || c.category || 'MARKETING').toUpperCase();
+        if (cat !== categoryFilter) return false;
+      }
       if (q) {
         const tagList = c.tags || c.segmentFilters?.tags || [];
         const matchName = (c.name || '').toLowerCase().includes(q);
+        const matchDesc = (c.description || '').toLowerCase().includes(q);
         const matchTemplate = (c.templateName || '').toLowerCase().includes(q);
         const matchStatus = normalized.includes(q);
         const matchTag = tagList.some((t) => t.toLowerCase().includes(q));
-        if (!matchName && !matchTemplate && !matchStatus && !matchTag) {
+        const matchChannel = (c.channelMode || 'whatsapp').toLowerCase().includes(q);
+        if (!matchName && !matchDesc && !matchTemplate && !matchStatus && !matchTag && !matchChannel) {
           return false;
         }
       }
       return true;
     });
-  }, [campaigns, activeTabFilter, searchQuery]);
+  }, [
+    campaigns,
+    activeTabFilter,
+    activeDateWindow,
+    channelModeFilter,
+    categoryFilter,
+    searchQuery,
+  ]);
 
-  const { pagedItems: paginatedCampaigns, safePage } = useMemo(
-    () => paginateSalonItems(filteredCampaigns, currentPage, dynamicPageSize),
-    [filteredCampaigns, currentPage, dynamicPageSize]
+  // Bidirectionally synced sort (Drawer Sort <-> Table Column Headers)
+  const sortedCampaigns = useMemo(() => {
+    const dir = sortState.direction === 'asc' ? 1 : -1;
+    return [...filteredCampaigns].sort((a, b) => {
+      switch (sortState.field) {
+        case 'name':
+          return dir * (a.name || '').localeCompare(b.name || '', 'en-IN', { sensitivity: 'base' });
+        case 'scheduledAt': {
+          const ta = new Date(a.scheduledAt || a.startedAt || a.createdAt || 0).getTime();
+          const tb = new Date(b.scheduledAt || b.startedAt || b.createdAt || 0).getTime();
+          return dir * (ta - tb);
+        }
+        case 'recipients':
+          return dir * (Number(a.totalRecipients || 0) - Number(b.totalRecipients || 0));
+        case 'estimatedCost':
+          return dir * (Number(a.estimatedCost || 0) - Number(b.estimatedCost || 0));
+        case 'status': {
+          const la = CAMPAIGN_STATUS_META[normalizeCampaignStatus(a.status)].label;
+          const lb = CAMPAIGN_STATUS_META[normalizeCampaignStatus(b.status)].label;
+          return dir * la.localeCompare(lb, 'en-IN', { sensitivity: 'base' });
+        }
+        case 'createdAt':
+        default: {
+          const ta = new Date(a.createdAt || a.scheduledAt || 0).getTime();
+          const tb = new Date(b.createdAt || b.scheduledAt || 0).getTime();
+          return dir * (ta - tb);
+        }
+      }
+    });
+  }, [filteredCampaigns, sortState]);
+
+  const activeFilterCount =
+    (activeTabFilter !== 'all' ? 1 : 0) +
+    (dateFilter.mode !== 'all' ? 1 : 0) +
+    (channelModeFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (sortState.field !== 'createdAt' || sortState.direction !== 'desc' ? 1 : 0);
+
+  const handleResetPipelineFilters = useCallback(() => {
+    setSearchQuery('');
+    setActiveTabFilter('all');
+    setDateFilter(createDefaultSalonDateFilterState());
+    setChannelModeFilter('all');
+    setCategoryFilter('all');
+    setSortState({ field: 'createdAt', direction: 'desc' });
+    setCurrentPage(1);
+  }, []);
+
+  const pipelineFilterKey = `${searchQuery}|${activeTabFilter}|${dateFilter.mode}|${activeDateWindow?.startIso || ''}|${activeDateWindow?.endIso || ''}|${channelModeFilter}|${categoryFilter}|${sortState.field}:${sortState.direction}`;
+  const [prevPipelineFilterKey, setPrevPipelineFilterKey] = useState(pipelineFilterKey);
+  if (prevPipelineFilterKey !== pipelineFilterKey) {
+    setPrevPipelineFilterKey(pipelineFilterKey);
+    setCurrentPage(1);
+  }
+
+  const handleToggleSortField = useCallback((field: BroadcastSortField) => {
+    const initialDir: SalonSortDirection = field === 'name' || field === 'status' ? 'asc' : 'desc';
+    setSortState((prev) => toggleSalonSortState(prev, field, initialDir));
+  }, []);
+
+  const atlasItems = useMemo<SalonAtlasItem[]>(() => {
+    return sortedCampaigns.map((camp, index) => {
+      const normalized = normalizeCampaignStatus(camp.status);
+      const meta = CAMPAIGN_STATUS_META[normalized];
+      const statusTone: SalonAtlasItem['statusTone'] =
+        normalized === 'completed' || normalized === 'running'
+          ? 'teal'
+          : normalized === 'pending_approval' || normalized === 'scheduled'
+            ? 'amber'
+            : normalized === 'failed' || normalized === 'rejected' || normalized === 'cancelled'
+              ? 'rose'
+              : 'neutral';
+      const channelLabel = camp.channelMode === 'ai_voice_broadcast' ? 'AI Voice' : 'WhatsApp';
+      return {
+        id: camp._id,
+        index,
+        title: camp.name,
+        subtitle: [
+          camp.templateName || (camp.channelMode === 'ai_voice_broadcast' ? 'Voice Script' : ''),
+          channelLabel,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        metric: `${Number(camp.totalRecipients || 0).toLocaleString('en-IN')} rcpt`,
+        statusLabel: meta.label,
+        secondaryBadge:
+          typeof camp.estimatedCost === 'number' && Number.isFinite(camp.estimatedCost)
+            ? `₹${camp.estimatedCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+            : undefined,
+        statusTone,
+        domainGroup: meta.label,
+        dateValue: camp.scheduledAt || camp.startedAt || camp.createdAt,
+        isSelected: Boolean(!isGroupsModalOpen && selectedCampaignForAnalytics?._id === camp._id),
+      };
+    });
+  }, [sortedCampaigns, isGroupsModalOpen, selectedCampaignForAnalytics?._id]);
+
+  const atlasClusterCount = useMemo(
+    () => groupAtlasItems(atlasItems, atlasGroupBy, dynamicPageSize).length,
+    [atlasItems, atlasGroupBy, dynamicPageSize]
   );
 
-  // Audit table filtering & pagination (null-safe on r.phone, zero silent .slice(0, 30) truncation)
+  useSalonAnchorPage({
+    items: sortedCampaigns,
+    getItemId: (c) => c._id,
+    activeId:
+      viewMode === 'pipeline' && !isGroupsModalOpen && selectedCampaignForAnalytics
+        ? selectedCampaignForAnalytics._id
+        : null,
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode === 'pipeline' && pipelineLayoutMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    pipelineCanvasRef,
+    viewMode === 'pipeline' && !isGroupsModalOpen ? selectedCampaignForAnalytics?._id : null,
+    viewMode === 'pipeline' && (pipelineLayoutMode === 'grid' || pipelineLayoutMode === 'table')
+  );
+
+  const { pagedItems: paginatedCampaigns, safePage } = useMemo(
+    () => paginateSalonItems(sortedCampaigns, currentPage, dynamicPageSize),
+    [sortedCampaigns, currentPage, dynamicPageSize]
+  );
+
+  // Audit table filtering & pagination (null-safe on r.phone, includes wamid & all statuses)
   const filteredAuditRecipients = useMemo(() => {
     const all = campaignAuditData?.recipients || [];
     const q = auditSearchQuery.trim().toLowerCase();
@@ -2202,7 +2929,15 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       if (q) {
         const phoneStr = String(r.phone || '').toLowerCase();
         const errStr = String(r.error || '').toLowerCase();
-        if (!phoneStr.includes(q) && !st.includes(q) && !errStr.includes(q)) {
+        const wamidStr = String(r.wamid || '').toLowerCase();
+        const btnStr = String(r.clickedButtonText || '').toLowerCase();
+        if (
+          !phoneStr.includes(q) &&
+          !st.includes(q) &&
+          !errStr.includes(q) &&
+          !wamidStr.includes(q) &&
+          !btnStr.includes(q)
+        ) {
           return false;
         }
       }
@@ -2219,19 +2954,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     [filteredAuditRecipients, auditPage]
   );
 
-  // Export Audit CSV (prefers server /api/campaigns/:id/audit/csv, with local fallback)
+  // Export Audit CSV (prefers server /api/campaigns/:id/audit/csv via apiClient, with local fallback)
   const handleExportAuditCsv = async () => {
     if (!selectedCampaignForAnalytics) return;
     const safeFileName = (selectedCampaignForAnalytics.name || 'broadcast')
       .replace(/[^a-z0-9-_]+/gi, '_')
       .toLowerCase();
     try {
-      const token = await getAuthToken();
-      const res = await fetch(`/api/campaigns/${encodeURIComponent(selectedCampaignForAnalytics._id)}/audit/csv`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        const csvText = await res.text();
+      const csvText = await apiClient<string>(
+        `/api/campaigns/${encodeURIComponent(selectedCampaignForAnalytics._id)}/audit/csv`
+      );
+      if (typeof csvText === 'string' && csvText.trim().length > 0) {
         const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -2249,12 +2982,20 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
     const rows = filteredAuditRecipients;
     const lines = [
-      ['Phone', 'Status', 'Timestamp', 'Error'].map(escapeCsvCell).join(','),
+      ['Phone', 'Status', 'Timestamp', 'Delivered At', 'Read At', 'Replied At', 'Clicked At', 'Button', 'WAMID', 'Error']
+        .map(escapeCsvCell)
+        .join(','),
       ...rows.map((r) =>
         [
           r.phone || '',
           formatAuditStatusMeta(r.status).label,
           r.timestamp ? formatDateTimeShort(r.timestamp) : '',
+          r.deliveredAt ? formatDateTimeShort(r.deliveredAt) : '',
+          r.readAt ? formatDateTimeShort(r.readAt) : '',
+          r.repliedAt ? formatDateTimeShort(r.repliedAt) : '',
+          r.clickedAt ? formatDateTimeShort(r.clickedAt) : '',
+          r.clickedButtonText || '',
+          r.wamid || '',
           r.error || '',
         ]
           .map(escapeCsvCell)
@@ -2280,7 +3021,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   // Meta Pay-As-You-Go Estimated Rate Card (Composer Forecast)
   const templateCategory = currentTemplate?.category || 'MARKETING';
   const metaCategoryRate =
-    templateCategory === 'MARKETING' ? 0.85 : templateCategory === 'UTILITY' ? 0.4 : 0.15;
+    channelMode === 'ai_voice_broadcast'
+      ? 1.25
+      : templateCategory === 'MARKETING'
+        ? 0.85
+        : templateCategory === 'UTILITY'
+          ? 0.4
+          : 0.15;
   const estimatedTentativeSpend =
     audienceCount !== null ? (audienceCount * metaCategoryRate).toFixed(2) : null;
   const estimatedTentativeMax =
@@ -2290,6 +3037,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const previewBodyText = useMemo(() => {
     const sample =
       verticalProfile.previewSamples[activePreviewSampleIndex] || verticalProfile.previewSamples[0];
+    if (channelMode === 'ai_voice_broadcast') {
+      if (!voiceScript.trim()) {
+        return `Hello ${sample.name}, enter an AI voice broadcast script to preview spoken delivery.`;
+      }
+      return voiceScript
+        .replace(/\{\{\s*name\s*\}\}/gi, sample.name)
+        .replace(/\{\{\s*first_name\s*\}\}/gi, sample.name.split(' ')[0])
+        .replace(/\{\{\s*phone\s*\}\}/gi, sample.phone);
+    }
+
     const bodyComp = currentTemplate?.components?.find((c) => c.type === 'BODY');
     if (!bodyComp?.text) {
       return `Hello ${sample.name}, select an approved WhatsApp template to preview message formatting`;
@@ -2306,9 +3063,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       if (mapping.source === 'name') val = sample.name;
       else if (mapping.source === 'first_name') val = sample.name.split(' ')[0];
       else if (mapping.source === 'phone') val = sample.phone;
-      else if (mapping.source === 'doctor') val = sample.doctor;
-      else if (mapping.source === 'date') val = sample.date;
-      else if (mapping.source === 'treatment') val = sample.treatment;
+      else if (mapping.source === 'doctor') val = mapping.fallback || sample.doctor;
+      else if (mapping.source === 'date') val = mapping.fallback || sample.date;
+      else if (mapping.source === 'treatment') val = mapping.fallback || sample.treatment;
       else if (mapping.source === 'custom') val = mapping.customValue || mapping.fallback;
 
       const regex = new RegExp(`\\{\\{${varNum}\\}\\}`, 'g');
@@ -2316,6 +3073,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     }
     return hydrated;
   }, [
+    channelMode,
+    voiceScript,
     currentTemplate,
     paramMappings,
     verticalProfile.previewSamples,
@@ -2327,9 +3086,1000 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     ? CAMPAIGN_STATUS_META[normalizeCampaignStatus(selectedCampaignForAnalytics.status)]
     : null;
 
-  const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const todayIso = useMemo(
+    () => getTodayIsoInTimeZone(campaignTimezone || 'Asia/Kolkata'),
+    [campaignTimezone]
+  );
   const tierDisplay = formatMessagingTier(defaultChannel?.messagingLimitTier);
   const qualityDisplay = formatQualityRating(defaultChannel?.qualityRating);
+
+  const auditStatusCounts = useMemo(() => {
+    const counts: Record<AuditStatusFilter, number> = {
+      all: 0,
+      sent: 0,
+      delivered: 0,
+      read: 0,
+      failed: 0,
+      pending: 0,
+      cancelled: 0,
+    };
+    const list = campaignAuditData?.recipients || [];
+    counts.all = list.length;
+    for (const r of list) {
+      const st = String(r.status || 'pending').trim().toLowerCase();
+      if (st === 'sent') counts.sent += 1;
+      else if (st === 'delivered') counts.delivered += 1;
+      else if (st === 'read') counts.read += 1;
+      else if (st === 'failed') counts.failed += 1;
+      else if (st === 'cancelled') counts.cancelled += 1;
+      else counts.pending += 1;
+    }
+    return counts;
+  }, [campaignAuditData]);
+
+  const inspectedCampaign = useMemo<BroadcastCampaignItem | null>(() => {
+    if (!selectedCampaignForAnalytics) return null;
+    if (!campaignAuditData || campaignAuditData.campaignId !== selectedCampaignForAnalytics._id) {
+      return selectedCampaignForAnalytics;
+    }
+    return {
+      ...selectedCampaignForAnalytics,
+      name: campaignAuditData.name || selectedCampaignForAnalytics.name,
+      description: campaignAuditData.description ?? selectedCampaignForAnalytics.description,
+      vertical: campaignAuditData.vertical ?? selectedCampaignForAnalytics.vertical,
+      status: campaignAuditData.status || selectedCampaignForAnalytics.status,
+      templateName: campaignAuditData.templateName || selectedCampaignForAnalytics.templateName,
+      templateLanguage:
+        campaignAuditData.templateLanguage ?? selectedCampaignForAnalytics.templateLanguage,
+      templateCategory:
+        campaignAuditData.templateCategory ?? selectedCampaignForAnalytics.templateCategory,
+      templateParams:
+        campaignAuditData.templateParams ?? selectedCampaignForAnalytics.templateParams,
+      mediaHeaderUrl:
+        (campaignAuditData.mediaHeaderUrl ?? selectedCampaignForAnalytics.mediaHeaderUrl) ||
+        undefined,
+      channelMode: campaignAuditData.channelMode ?? selectedCampaignForAnalytics.channelMode,
+      voiceScript:
+        (campaignAuditData.voiceScript ?? selectedCampaignForAnalytics.voiceScript) || undefined,
+      senderMode: campaignAuditData.senderMode ?? selectedCampaignForAnalytics.senderMode,
+      channelPhoneNumberId:
+        (campaignAuditData.channelPhoneNumberId ??
+          selectedCampaignForAnalytics.channelPhoneNumberId) ||
+        undefined,
+      scheduledAt: campaignAuditData.scheduledAt ?? selectedCampaignForAnalytics.scheduledAt,
+      startedAt:
+        (campaignAuditData.startedAt ?? selectedCampaignForAnalytics.startedAt) || undefined,
+      completedAt:
+        (campaignAuditData.completedAt ?? selectedCampaignForAnalytics.completedAt) || undefined,
+      createdAt: campaignAuditData.createdAt ?? selectedCampaignForAnalytics.createdAt,
+      timezone: campaignAuditData.timezone ?? selectedCampaignForAnalytics.timezone,
+      pacing:
+        (campaignAuditData.pacing ?? selectedCampaignForAnalytics.pacing) || undefined,
+      frequencyCapHours:
+        campaignAuditData.frequencyCapHours ?? selectedCampaignForAnalytics.frequencyCapHours ?? undefined,
+      abTest:
+        (campaignAuditData.abTest ?? selectedCampaignForAnalytics.abTest) || undefined,
+      totalRecipients:
+        campaignAuditData.totalRecipients ?? selectedCampaignForAnalytics.totalRecipients,
+      queuedCount: campaignAuditData.queuedCount ?? selectedCampaignForAnalytics.queuedCount,
+      sentCount: campaignAuditData.sentCount ?? selectedCampaignForAnalytics.sentCount,
+      deliveredCount:
+        campaignAuditData.deliveredCount ?? selectedCampaignForAnalytics.deliveredCount,
+      readCount: campaignAuditData.readCount ?? selectedCampaignForAnalytics.readCount,
+      repliedCount: campaignAuditData.repliedCount ?? selectedCampaignForAnalytics.repliedCount,
+      buttonClickCount:
+        campaignAuditData.buttonClickCount ?? selectedCampaignForAnalytics.buttonClickCount,
+      failedCount: campaignAuditData.failedCount ?? selectedCampaignForAnalytics.failedCount,
+      optOutCount: campaignAuditData.optOutCount ?? selectedCampaignForAnalytics.optOutCount,
+      estimatedCost:
+        campaignAuditData.estimatedCost ?? selectedCampaignForAnalytics.estimatedCost,
+      walletBalanceAtCreation:
+        campaignAuditData.walletBalanceAtCreation ??
+        selectedCampaignForAnalytics.walletBalanceAtCreation,
+      broadcastGroupId:
+        (campaignAuditData.broadcastGroupId ?? selectedCampaignForAnalytics.broadcastGroupId) ||
+        undefined,
+      segmentFilters:
+        (campaignAuditData.segmentFilters ?? selectedCampaignForAnalytics.segmentFilters) ||
+        undefined,
+      domainContext:
+        (campaignAuditData.domainContext ?? selectedCampaignForAnalytics.domainContext) ||
+        undefined,
+      retargetFromCampaignId:
+        (campaignAuditData.retargetFromCampaignId ??
+          selectedCampaignForAnalytics.retargetFromCampaignId) ||
+        undefined,
+      retargetSegment:
+        (campaignAuditData.retargetSegment ?? selectedCampaignForAnalytics.retargetSegment) ||
+        undefined,
+      createdBy:
+        (campaignAuditData.createdBy ?? selectedCampaignForAnalytics.createdBy) || undefined,
+      approvedBy:
+        (campaignAuditData.approvedBy ?? selectedCampaignForAnalytics.approvedBy) || undefined,
+      approvedAt:
+        (campaignAuditData.approvedAt ?? selectedCampaignForAnalytics.approvedAt) || undefined,
+      rejectedBy:
+        (campaignAuditData.rejectedBy ?? selectedCampaignForAnalytics.rejectedBy) || undefined,
+      rejectedAt:
+        (campaignAuditData.rejectedAt ?? selectedCampaignForAnalytics.rejectedAt) || undefined,
+      rejectedReason:
+        (campaignAuditData.rejectedReason ?? selectedCampaignForAnalytics.rejectedReason) ||
+        undefined,
+      failureReason:
+        (campaignAuditData.failureReason ?? selectedCampaignForAnalytics.failureReason) ||
+        undefined,
+    };
+  }, [selectedCampaignForAnalytics, campaignAuditData]);
+
+  const canEditInspectedCampaign = useMemo(() => {
+    if (!inspectedCampaign) return false;
+    const st = normalizeCampaignStatus(inspectedCampaign.status);
+    return st === 'draft' || st === 'scheduled' || st === 'pending_approval';
+  }, [inspectedCampaign]);
+
+  const activeGroupRecord = useMemo(() => {
+    if (activeGroupId === '__new__') return null;
+    return broadcastGroups.find((g) => g._id === activeGroupId) || null;
+  }, [broadcastGroups, activeGroupId]);
+
+  const buildEditCampaignBlocks = (): SalonPagedFormBlock[] => {
+    if (!inspectedCampaign) return [];
+    const blocks: SalonPagedFormBlock[] = [
+      {
+        id: 'edit-campaign-basics',
+        pageGroup: 0,
+        pageTitle: 'Campaign Basics',
+        content: (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Campaign Title <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={editCampaignName}
+                onChange={(e) => setEditCampaignName(e.target.value)}
+                placeholder="Campaign title"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Description (Optional)
+              </label>
+              <textarea
+                rows={2}
+                value={editCampaignDescription}
+                onChange={(e) => setEditCampaignDescription(e.target.value)}
+                placeholder="Internal summary or goal for this campaign"
+                className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Template Category
+              </label>
+              <SalonSelect
+                value={editCampaignCategory}
+                onValueChange={(v) =>
+                  setEditCampaignCategory(
+                    v === 'UTILITY' || v === 'AUTHENTICATION' ? v : 'MARKETING'
+                  )
+                }
+                hoverHighlightTone="default"
+                aria-label="Edit template category"
+                className={SELECT_CLASS}
+              >
+                <option value="MARKETING">Marketing</option>
+                <option value="UTILITY">Utility</option>
+                <option value="AUTHENTICATION">Authentication</option>
+              </SalonSelect>
+            </div>
+
+            {inspectedCampaign.channelMode === 'ai_voice_broadcast' && (
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                  AI Voice Script
+                </label>
+                <textarea
+                  rows={3}
+                  value={editVoiceScript}
+                  onChange={(e) => setEditVoiceScript(e.target.value)}
+                  placeholder="Voice call script with {{name}} or {{first_name}}"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-zinc-100 focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'edit-campaign-schedule-pacing',
+        pageGroup: 1,
+        strictPageBreak: true,
+        pageTitle: 'Schedule & Pacing',
+        content: (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Schedule Timezone
+              </label>
+              <SalonSelect
+                value={editTimezone}
+                onValueChange={setEditTimezone}
+                hoverHighlightTone="default"
+                aria-label="Edit campaign timezone"
+                className={SELECT_CLASS}
+              >
+                {TIMEZONE_OPTIONS.map((tz) => (
+                  <option key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                  Scheduled Date
+                </label>
+                <SalonDatePicker
+                  value={editScheduledDate}
+                  onValueChange={setEditScheduledDate}
+                  aria-label="Edit scheduled date"
+                  className={PICKER_CLASS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                  Scheduled Time
+                </label>
+                <SalonTimePicker
+                  value={editScheduledTime}
+                  onValueChange={setEditScheduledTime}
+                  step={300}
+                  aria-label="Edit scheduled time"
+                  className={PICKER_CLASS}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                  Dispatch Rate Limit
+                </label>
+                <SalonSelect
+                  value={String(editPacingRate)}
+                  onChange={(e) => setEditPacingRate(Number(e.target.value))}
+                  hoverHighlightTone="default"
+                  aria-label="Edit dispatch rate limit"
+                  className={SELECT_CLASS}
+                >
+                  <option value="15">15 msg/sec (CoEx Cap)</option>
+                  <option value="40">40 msg/sec (Conservative)</option>
+                  <option value="80">80 msg/sec (Recommended)</option>
+                  <option value="120">120 msg/sec (High Volume)</option>
+                </SalonSelect>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                  Frequency Cap (Hours)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editFrequencyCapHours}
+                  onChange={(e) => setEditFrequencyCapHours(Math.max(0, Number(e.target.value || 0)))}
+                  placeholder="0 = off"
+                  className={`${INPUT_CLASS} tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-xl salon-tahoe-inset-well">
+              <TahoeSwitchRow
+                checked={editQuietHoursEnabled}
+                onChange={setEditQuietHoursEnabled}
+                title="Quiet Hours Guard (9 PM – 8 AM)"
+                description="Pause automated outbound dispatch overnight in the selected timezone"
+                size="mini"
+                accent="teal"
+              />
+            </div>
+          </div>
+        ),
+      },
+    ];
+    return blocks;
+  };
+
+  const buildGroupsFormBlocks = (): SalonPagedFormBlock[] => [
+    {
+      id: 'group-identity-audience',
+      pageGroup: 0,
+      pageTitle: 'Identity & Audience',
+      content: (
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Group / Segment Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                placeholder="e.g. VIP Repeat Clients"
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Audience Mode
+              </label>
+              <SalonSegmentedControl<BroadcastGroupType>
+                layoutId="broadcast-group-type"
+                ariaLabel="Broadcast group type"
+                compact={false}
+                equalWidth={true}
+                className="w-full"
+                value={groupType}
+                onChange={setGroupType}
+                options={[
+                  { value: 'static', label: 'Static List' },
+                  { value: 'dynamic', label: 'Dynamic Rules' },
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                Description (Optional)
+              </label>
+              <input
+                type="text"
+                value={groupDescription}
+                onChange={(e) => setGroupDescription(e.target.value)}
+                placeholder="Notes on who belongs in this audience"
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+
+          {groupType === 'dynamic' ? (
+            <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+                  <Filter className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>Dynamic Segment Rules</span>
+                </span>
+                <SalonSegmentedControl<DynamicRuleMatch>
+                  layoutId="broadcast-group-rule-match"
+                  ariaLabel="Rule match logic"
+                  compact={false}
+                  equalWidth={false}
+                  buttonClassName="px-2 text-[11px]"
+                  value={groupRuleMatch}
+                  onChange={setGroupRuleMatch}
+                  options={[
+                    { value: 'all', label: 'All (AND)' },
+                    { value: 'any', label: 'Any (OR)' },
+                  ]}
+                />
+              </div>
+
+              <div className="space-y-2">
+                {groupRuleConditions.map((cond, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 space-y-1.5"
+                  >
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <SalonSelect
+                        value={
+                          DYNAMIC_RULE_FIELD_OPTIONS.some((o) => o.value === cond.field)
+                            ? cond.field
+                            : 'tags'
+                        }
+                        onValueChange={(val) => {
+                          setGroupRuleConditions((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, field: val } : item))
+                          );
+                        }}
+                        hoverHighlightTone="default"
+                        aria-label={`Condition ${idx + 1} field`}
+                        className={SELECT_CLASS}
+                      >
+                        {DYNAMIC_RULE_FIELD_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </SalonSelect>
+
+                      <SalonSelect
+                        value={cond.operator}
+                        onValueChange={(val) => {
+                          setGroupRuleConditions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, operator: val as DynamicRuleOperator } : item
+                            )
+                          );
+                        }}
+                        hoverHighlightTone="default"
+                        aria-label={`Condition ${idx + 1} operator`}
+                        className={SELECT_CLASS}
+                      >
+                        {DYNAMIC_RULE_OPERATOR_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={cond.value ?? ''}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setGroupRuleConditions((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, value: nextVal } : item))
+                          );
+                        }}
+                        placeholder={
+                          cond.operator === 'exists'
+                            ? 'true or false'
+                            : cond.operator === 'in'
+                              ? 'vip, repeat'
+                              : 'Value'
+                        }
+                        className={INPUT_CLASS}
+                      />
+                      <button
+                        type="button"
+                        disabled={groupRuleConditions.length <= 1}
+                        onClick={() =>
+                          setGroupRuleConditions((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label={`Remove rule ${idx + 1}`}
+                        data-tahoe-tooltip="Remove condition"
+                        className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer disabled:opacity-35 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setGroupRuleConditions((prev) => [
+                    ...prev,
+                    { field: 'tags', operator: 'equals', value: '' },
+                  ])
+                }
+                className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 hover:bg-white dark:hover:bg-white/12 transition cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Condition</span>
+              </button>
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5 tabular-nums">
+                  <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>Static Members ({groupCustomerIds.length.toLocaleString('en-IN')})</span>
+                </span>
+                {groupCustomerIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setGroupCustomerIds([])}
+                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+
+              <div className="relative flex items-center h-8 rounded-xl salon-tahoe-search-well">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 dark:text-zinc-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={groupContactSearch}
+                  onChange={(e) => setGroupContactSearch(e.target.value)}
+                  placeholder="Search contacts by name or phone"
+                  aria-label="Search contacts for group"
+                  className="w-full h-full pl-8 pr-7 bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                />
+                {groupContactSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setGroupContactSearch('')}
+                    aria-label="Clear contact search"
+                    className="absolute right-1.5 w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-44 overflow-y-auto rounded-xl bg-white/85 dark:bg-[#14161c] border border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
+                {isLoadingGroupContacts ? (
+                  <div className="p-4 text-center text-xs text-slate-400 dark:text-zinc-500">
+                    Loading contacts
+                  </div>
+                ) : groupContacts.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-400 dark:text-zinc-500">
+                    No matching active contacts found
+                  </div>
+                ) : (
+                  groupContacts.map((contact) => {
+                    const isMember = groupCustomerIds.includes(contact._id);
+                    return (
+                      <div
+                        key={contact._id}
+                        className="px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-slate-900 dark:text-zinc-100 truncate">
+                            {contact.name || contact.phone}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 flex items-center gap-1.5 flex-wrap">
+                            <SalonPhoneInline phone={contact.phone} />
+                            {contact.leadStage ? <span>· {contact.leadStage}</span> : null}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGroupCustomerIds((prev) =>
+                              isMember
+                                ? prev.filter((id) => id !== contact._id)
+                                : [...prev, contact._id]
+                            )
+                          }
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${
+                            isMember
+                              ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20'
+                              : 'bg-teal-500/12 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20'
+                          }`}
+                        >
+                          {isMember ? 'Remove' : 'Add'}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'group-team-access',
+      pageGroup: 1,
+      strictPageBreak: true,
+      pageTitle: 'Team Access',
+      content: (
+        <div className="space-y-3">
+          <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-3">
+            <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <span>Team Access Controls</span>
+            </div>
+
+            <TahoeSwitchRow
+              checked={groupRestrictedToTeams}
+              onChange={setGroupRestrictedToTeams}
+              title="Restrict to Specific Team Members"
+              description="When enabled, only selected team members and workspace admins can target this group"
+              size="mini"
+              accent="teal"
+            />
+
+            {groupRestrictedToTeams && (
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                  Allowed Team Members ({groupAllowedUserIds.length} selected)
+                </div>
+                {teamMembers.length === 0 ? (
+                  <p className="text-xs text-slate-400 dark:text-zinc-500">
+                    No active team members found
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                    {teamMembers.map((member) => {
+                      const isAllowed = groupAllowedUserIds.includes(member._id);
+                      return (
+                        <button
+                          key={member._id}
+                          type="button"
+                          onClick={() =>
+                            setGroupAllowedUserIds((prev) =>
+                              isAllowed
+                                ? prev.filter((id) => id !== member._id)
+                                : [...prev, member._id]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer ${
+                            isAllowed
+                              ? 'bg-teal-700 border-teal-700 dark:bg-teal-600 dark:border-teal-600 text-white font-semibold'
+                              : 'bg-white/90 dark:bg-[#14161c] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/25'
+                          }`}
+                        >
+                          {member.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ),
+    },
+  ];
+
+  const renderGroupsSplitInspector = (hostView: 'pipeline' | 'composer') => {
+    if (viewMode !== hostView) return null;
+    return (
+      <SalonSplitInspector
+        isOpen={isGroupsModalOpen}
+        panelKey="broadcast-groups-inspector"
+        onClose={() => setIsGroupsModalOpen(false)}
+        ariaLabel="Broadcast Groups and Dynamic Segments"
+        workspaceId="broadcast-workspace"
+        surface="slate"
+        size="wide"
+        heightClassName="h-full max-h-full"
+      >
+        <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden select-none">
+          <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/80 dark:border-white/10 space-y-2.5 shrink-0">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span className="truncate">Groups &amp; Dynamic Segments</span>
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                  Saved lists, rule-based segments &amp; team permissions
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    startNewGroupDraft();
+                    setGroupsInspectorTab('form');
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>New</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsGroupsModalOpen(false)}
+                  aria-label="Close Broadcast Groups"
+                  data-tahoe-tooltip="Close"
+                  className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <SalonSegmentedControl<GroupsInspectorTab>
+              layoutId={`broadcast-groups-tabs-${hostView}`}
+              ariaLabel="Broadcast groups inspector section"
+              shape="rect"
+              compact={false}
+              equalWidth={true}
+              className="w-full"
+              buttonClassName="px-1.5 text-[11px]"
+              value={groupsInspectorTab}
+              onChange={setGroupsInspectorTab}
+              options={[
+                { value: 'groups', label: `Groups (${broadcastGroups.length})` },
+                { value: 'view', label: 'View Details' },
+                {
+                  value: 'form',
+                  label: activeGroupId === '__new__' ? 'Create' : 'Edit',
+                },
+              ]}
+            />
+          </div>
+
+          {groupsInspectorTab === 'form' ? (
+            <SalonPagedForm
+              blocks={buildGroupsFormBlocks()}
+              resetKey={`broadcast-group-${activeGroupId}`}
+              onSubmit={() => {
+                void handleSaveBroadcastGroup();
+              }}
+              onCancel={() =>
+                setGroupsInspectorTab(activeGroupRecord ? 'view' : 'groups')
+              }
+              submitLabel={activeGroupId === '__new__' ? 'Create Group' : 'Save Changes'}
+              submittingLabel="Saving..."
+              isSubmitting={isSavingGroup}
+              submitDisabled={!groupName.trim()}
+              footerClassName="!bg-transparent !border-t-0"
+            />
+          ) : groupsInspectorTab === 'view' ? (
+            <div
+              className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 ${styles.tahoeScrollbar}`}
+            >
+              {!activeGroupRecord ? (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-zinc-400 space-y-2">
+                  <div>Select a saved group from the Groups tab to inspect its complete configuration.</div>
+                  <button
+                    type="button"
+                    onClick={() => setGroupsInspectorTab('groups')}
+                    className="h-8 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                  >
+                    Browse Groups
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <SalonInspectorOverviewCard title="Group Overview">
+                    <SalonInspectorKvRow label="Name" value={activeGroupRecord.name} emphasis />
+                    <SalonInspectorKvRow
+                      label="Description"
+                      value={activeGroupRecord.description || '—'}
+                    />
+                    <SalonInspectorKvRow
+                      label="Mode"
+                      value={
+                        <span
+                          className={`${SALON_STATUS_BADGE_BASE} ${
+                            activeGroupRecord.type === 'dynamic'
+                              ? SALON_BENTO_STATUS_SURFACES.cerulean
+                              : SALON_BENTO_STATUS_SURFACES.sage
+                          }`}
+                        >
+                          {activeGroupRecord.type === 'dynamic' ? 'Dynamic Rules' : 'Static List'}
+                        </span>
+                      }
+                    />
+                    <SalonInspectorKvRow
+                      label="Members Count"
+                      value={`${(
+                        activeGroupRecord.memberCount ??
+                        activeGroupRecord.customerIds?.length ??
+                        0
+                      ).toLocaleString('en-IN')} contacts`}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="Team Restriction"
+                      value={activeGroupRecord.restrictedToTeams ? 'Restricted' : 'All Workspace Users'}
+                    />
+                    <SalonInspectorKvRow
+                      label="Allowed Members"
+                      value={
+                        activeGroupRecord.restrictedToTeams
+                          ? (activeGroupRecord.allowedUserIds || [])
+                              .map((uid) => teamMembers.find((m) => m._id === uid)?.name || uid)
+                              .join(', ') || 'None selected'
+                          : 'Everyone'
+                      }
+                    />
+                    <SalonInspectorKvRow
+                      label="Created By"
+                      value={activeGroupRecord.createdBy || 'System'}
+                    />
+                    <SalonInspectorKvRow
+                      label="Created At"
+                      value={
+                        activeGroupRecord.createdAt
+                          ? formatDateTimeShort(activeGroupRecord.createdAt)
+                          : '—'
+                      }
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="Updated At"
+                      value={
+                        activeGroupRecord.updatedAt
+                          ? formatDateTimeShort(activeGroupRecord.updatedAt)
+                          : '—'
+                      }
+                      tabular
+                    />
+                  </SalonInspectorOverviewCard>
+
+                  {activeGroupRecord.type === 'dynamic' ? (
+                    <SalonInspectorOverviewCard
+                      title={`Dynamic Rules (${
+                        activeGroupRecord.dynamicRules?.match === 'any' ? 'Match ANY' : 'Match ALL'
+                      })`}
+                    >
+                      {(activeGroupRecord.dynamicRules?.conditions || []).length === 0 ? (
+                        <div className="text-xs text-slate-500 dark:text-zinc-400">
+                          No dynamic conditions configured.
+                        </div>
+                      ) : (
+                        (activeGroupRecord.dynamicRules?.conditions || []).map((c, idx) => (
+                          <SalonInspectorKvRow
+                            key={idx}
+                            label={c.field}
+                            value={`${c.operator}: ${String(c.value ?? '—')}`}
+                          />
+                        ))
+                      )}
+                    </SalonInspectorOverviewCard>
+                  ) : (
+                    <SalonInspectorOverviewCard
+                      title={`Static Members (${(activeGroupRecord.customerIds || []).length.toLocaleString('en-IN')})`}
+                    >
+                      {(activeGroupRecord.customerIds || []).length === 0 ? (
+                        <div className="text-xs text-slate-500 dark:text-zinc-400">
+                          No static contacts added to this group yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                          {(activeGroupRecord.customerIds || []).map((cid) => {
+                            const contact = groupContactsById[String(cid)];
+                            return (
+                              <div
+                                key={cid}
+                                className="flex items-center justify-between gap-2 text-xs py-1"
+                              >
+                                <span className="font-medium text-slate-800 dark:text-zinc-200 truncate">
+                                  {contact?.name || cid}
+                                </span>
+                                {contact?.phone ? (
+                                  <SalonPhoneInline phone={contact.phone} />
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </SalonInspectorOverviewCard>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBroadcastGroupId(activeGroupRecord._id);
+                        setIsGroupsModalOpen(false);
+                        setViewMode('composer');
+                      }}
+                      className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white cursor-pointer"
+                    >
+                      Use in Composer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGroupsInspectorTab('form')}
+                      className="h-8 px-3 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit Group</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <div
+              className={`p-3.5 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2 ${styles.tahoeScrollbar}`}
+            >
+              <div className="flex items-center justify-between px-1 pb-1">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                  Saved Groups ({broadcastGroups.length})
+                </span>
+                {isLoadingGroups && (
+                  <RotateCw className="w-3 h-3 animate-spin text-teal-600 dark:text-teal-400" />
+                )}
+              </div>
+
+              {broadcastGroups.length === 0 ? (
+                <div className="p-4 rounded-xl salon-tahoe-inset-well text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No broadcast groups or dynamic segments yet
+                </div>
+              ) : (
+                broadcastGroups.map((grp) => {
+                  const isSelected = activeGroupId === grp._id;
+                  const count = grp.memberCount ?? grp.customerIds?.length ?? 0;
+                  return (
+                    <div
+                      key={grp._id}
+                      data-salon-selected={isSelected ? 'true' : undefined}
+                      onClick={() => {
+                        selectGroupForEdit(grp);
+                        setGroupsInspectorTab('view');
+                      }}
+                      className={`p-3 rounded-2xl salon-tahoe-grid-card transition cursor-pointer space-y-2 ${
+                        isSelected ? 'salon-card-selected' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white break-words leading-snug">
+                            {grp.name}
+                          </div>
+                          {grp.description && (
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words">
+                              {grp.description}
+                            </div>
+                          )}
+                        </div>
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectGroupForEdit(grp);
+                              setGroupsInspectorTab('form');
+                            }}
+                            aria-label={`Edit ${grp.name}`}
+                            data-tahoe-tooltip="Edit group"
+                            className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white transition cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              setDeleteGroupConfirm({
+                                group: grp,
+                                anchorEl: e.currentTarget,
+                              });
+                            }}
+                            aria-label={`Delete ${grp.name}`}
+                            data-tahoe-tooltip="Delete group"
+                            className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums">
+                        <span
+                          className={`${SALON_STATUS_BADGE_BASE} ${
+                            grp.type === 'dynamic'
+                              ? SALON_BENTO_STATUS_SURFACES.cerulean
+                              : SALON_BENTO_STATUS_SURFACES.sage
+                          }`}
+                        >
+                          {grp.type === 'dynamic' ? 'Dynamic' : 'Static'}
+                        </span>
+                        <span className="text-slate-500 dark:text-zinc-400 font-medium">
+                          {count.toLocaleString('en-IN')} contacts
+                          {grp.restrictedToTeams ? ' · Restricted' : ''}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      </SalonSplitInspector>
+    );
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -2474,7 +4224,12 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 type="button"
                 onClick={() => openGroupsModal()}
                 data-tahoe-tooltip="Manage Broadcast Groups & Dynamic Segments"
-                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                aria-pressed={isGroupsModalOpen}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition ${
+                  isGroupsModalOpen
+                    ? 'ring-1 ring-teal-600/40 dark:ring-teal-400/40 text-teal-800 dark:text-teal-200'
+                    : 'text-slate-700 dark:text-zinc-200'
+                }`}
               >
                 <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>Groups &amp; Segments</span>
@@ -2487,10 +4242,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             </RoleGuard>
 
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-              <div className="px-2.5 py-1 rounded-xl salon-tahoe-control-pill flex items-center gap-2 max-w-full">
+              <div
+                title="Require Admin Approval for Agent Campaigns"
+                data-tahoe-tooltip="Require Admin Approval for Agent Campaigns"
+                className="px-2.5 py-1 rounded-xl salon-tahoe-control-pill flex items-center gap-2 max-w-full"
+              >
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <span className="text-[11.5px] font-medium text-slate-700 dark:text-zinc-200 whitespace-normal sm:whitespace-nowrap">
-                  Require Admin Approval for Agent Campaigns
+                <span className="text-[11.5px] font-medium text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                  Admin Approval
                 </span>
                 <TahoeSwitch
                   checked={campaignRequireApproval}
@@ -2588,7 +4347,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     : `${pipelineMetrics.completedCount} completed`
                 }
                 subtext={`${pipelineMetrics.runningCount} active · ${pipelineMetrics.scheduledCount} scheduled · ${pipelineMetrics.completedCount} done`}
-                tooltip={`Total broadcasts: ${pipelineMetrics.totalCampaigns} · Running: ${pipelineMetrics.runningCount} · Scheduled: ${pipelineMetrics.scheduledCount} · Completed: ${pipelineMetrics.completedCount}`}
+                tooltip={`Total broadcasts: ${pipelineMetrics.totalCampaigns} · Running: ${pipelineMetrics.runningCount} · Scheduled: ${pipelineMetrics.scheduledCount} · Approval: ${pipelineMetrics.pendingApprovalCount} · Paused: ${pipelineMetrics.pausedCount} · Completed: ${pipelineMetrics.completedCount} · Failed: ${pipelineMetrics.failedCampaignCount} · Rejected: ${pipelineMetrics.rejectedCount} · Cancelled: ${pipelineMetrics.cancelledCount} · Draft: ${pipelineMetrics.draftCount}`}
                 bottomVisual={
                   pipelineMetrics.totalCampaigns > 0 ? (
                     <MicroProportionalTrack
@@ -2604,8 +4363,24 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           pct: Math.round(
                             (pipelineMetrics.scheduledCount / pipelineMetrics.totalCampaigns) * 100
                           ),
-                          tone: 'amber',
+                          tone: 'purple',
                           label: 'Scheduled',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.pendingApprovalCount /
+                              pipelineMetrics.totalCampaigns) *
+                              100
+                          ),
+                          tone: 'amber',
+                          label: 'Pending Approval',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.pausedCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'slate',
+                          label: 'Paused',
                         },
                         {
                           pct: Math.round(
@@ -2622,6 +4397,27 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           ),
                           tone: 'coral',
                           label: 'Failed',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.rejectedCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'pink',
+                          label: 'Rejected',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.cancelledCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'terracotta',
+                          label: 'Cancelled',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.draftCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'neutral',
+                          label: 'Draft',
                         },
                       ]}
                     />
@@ -2675,7 +4471,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 }
                 tooltip={
                   pipelineMetrics.deliveryRatePct !== null
-                    ? `Delivery rate: ${pipelineMetrics.deliveryRatePct}% (${pipelineMetrics.totalDelivered.toLocaleString('en-IN')}/${pipelineMetrics.totalRecipients.toLocaleString('en-IN')}) · Read rate: ${pipelineMetrics.readRatePct ?? 0}%`
+                    ? `Delivery rate: ${pipelineMetrics.deliveryRatePct}% (${pipelineMetrics.totalDelivered.toLocaleString('en-IN')}/${pipelineMetrics.totalDispatchedOrCompletedRecipients.toLocaleString('en-IN')}) · Read rate: ${pipelineMetrics.readRatePct ?? 0}%`
                     : 'Delivery and read rates populate from live Meta webhook receipts'
                 }
                 microVisual={
@@ -2721,56 +4517,304 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               />
             </SalonKpiStrip>
 
-            {/* Lower Split Row: Main Pipeline Column + Adaptive Right Split Inspector */}
+            {/* Lower Split Row: Left Adaptive Filter Rail + Main Pipeline Column + Right Split Inspector */}
             <div className="relative flex items-start lg:items-stretch flex-1 min-h-0 overflow-hidden min-w-0">
+              <SalonAdaptiveFilterDrawer
+                mode={filterController.mode}
+                isDockedOpen={filterController.isDockedOpen}
+                isOverlayOpen={filterController.isOverlayOpen}
+                onCloseOverlay={filterController.closeOverlay}
+                ariaLabel="Broadcast filters and sorting"
+              >
+                <div className="w-full lg:w-[252px] rounded-2xl salon-tahoe-filter-rail flex flex-col lg:h-full max-h-full overflow-hidden">
+                  <div className="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0">
+                      <span className="text-[12.5px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">
+                        Filters
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {activeFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleResetPipelineFilters}
+                          className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      {filterController.mode !== 'overlay' && (
+                        <button
+                          type="button"
+                          onClick={handleCloseFilterDrawer}
+                          title="Close Filters Sidebar"
+                          aria-label="Close Filters Sidebar"
+                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                        >
+                          {filterController.mode === 'docked' ? (
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    <SalonAtlasFilterSection
+                      layoutId="broadcast-atlas"
+                      domainLabel="Status"
+                      hasDateValues
+                      isVisible={pipelineLayoutMode === 'atlas'}
+                    />
+
+                    {/* Section 1: Campaign Status (open by default) */}
+                    <SalonFilterDisclosureSection
+                      title="Campaign Status"
+                      summary={
+                        !openFilterSections.status && activeTabFilter !== 'all'
+                          ? CAMPAIGN_STATUS_META[activeTabFilter].label
+                          : undefined
+                      }
+                      isOpen={openFilterSections.status}
+                      onToggle={() =>
+                        setOpenFilterSections((prev) => ({ ...prev, status: !prev.status }))
+                      }
+                    >
+                      <div className="space-y-0.5">
+                        {(
+                          [
+                            { value: 'all', label: 'All Campaigns' },
+                            { value: 'running', label: 'Running' },
+                            { value: 'scheduled', label: 'Scheduled' },
+                            { value: 'pending_approval', label: 'Pending Approval' },
+                            { value: 'paused', label: 'Paused' },
+                            { value: 'completed', label: 'Completed' },
+                            { value: 'failed', label: 'Failed' },
+                            { value: 'rejected', label: 'Rejected' },
+                            { value: 'cancelled', label: 'Cancelled' },
+                            { value: 'draft', label: 'Draft' },
+                          ] as const
+                        ).map((item) => {
+                          const active = activeTabFilter === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => {
+                                setActiveTabFilter(item.value);
+                                setCurrentPage(1);
+                              }}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">
+                                {campaignFacetCounts.statuses[item.value]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    {/* Section 2: Date & Financial Year */}
+                    <SalonDateFilterSection
+                      state={dateFilter}
+                      onChange={(next) => {
+                        setDateFilter(next);
+                        setCurrentPage(1);
+                      }}
+                      isOpen={openFilterSections.dateRange}
+                      onToggle={() =>
+                        setOpenFilterSections((prev) => ({ ...prev, dateRange: !prev.dateRange }))
+                      }
+                      getCountForWindow={(windowBounds) =>
+                        windowBounds === null
+                          ? campaigns.length
+                          : campaigns.filter((c) =>
+                              matchesSalonDateWindow(
+                                c.scheduledAt || c.startedAt || c.createdAt,
+                                windowBounds
+                              )
+                            ).length
+                      }
+                      ariaLabelPrefix="broadcast"
+                    />
+
+                    {/* Section 3: Channel Mode */}
+                    <SalonFilterDisclosureSection
+                      title="Channel Mode"
+                      summary={
+                        !openFilterSections.channelMode && channelModeFilter !== 'all'
+                          ? channelModeFilter === 'ai_voice_broadcast'
+                            ? 'AI Voice'
+                            : 'WhatsApp'
+                          : undefined
+                      }
+                      isOpen={openFilterSections.channelMode}
+                      onToggle={() =>
+                        setOpenFilterSections((prev) => ({
+                          ...prev,
+                          channelMode: !prev.channelMode,
+                        }))
+                      }
+                    >
+                      <div className="space-y-0.5">
+                        {(
+                          [
+                            { value: 'all', label: 'All Channels' },
+                            { value: 'whatsapp', label: 'WhatsApp' },
+                            { value: 'ai_voice_broadcast', label: 'AI Voice Broadcast' },
+                          ] as const
+                        ).map((item) => {
+                          const active = channelModeFilter === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => {
+                                setChannelModeFilter(item.value);
+                                setCurrentPage(1);
+                              }}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">
+                                {campaignFacetCounts.channels[item.value]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    {/* Section 4: Template Category */}
+                    <SalonFilterDisclosureSection
+                      title="Template Category"
+                      summary={
+                        !openFilterSections.category && categoryFilter !== 'all'
+                          ? categoryFilter.charAt(0) + categoryFilter.slice(1).toLowerCase()
+                          : undefined
+                      }
+                      isOpen={openFilterSections.category}
+                      onToggle={() =>
+                        setOpenFilterSections((prev) => ({ ...prev, category: !prev.category }))
+                      }
+                    >
+                      <div className="space-y-0.5">
+                        {(
+                          [
+                            { value: 'all', label: 'All Categories' },
+                            { value: 'UTILITY', label: 'Utility' },
+                            { value: 'MARKETING', label: 'Marketing' },
+                            { value: 'AUTHENTICATION', label: 'Authentication' },
+                          ] as const
+                        ).map((item) => {
+                          const active = categoryFilter === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => {
+                                setCategoryFilter(item.value);
+                                setCurrentPage(1);
+                              }}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">
+                                {campaignFacetCounts.categories[item.value]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    {/* Section 5: Sort (open by default) */}
+                    <SalonFilterSortSection<BroadcastSortField>
+                      isOpen={openFilterSections.sort}
+                      onToggle={() =>
+                        setOpenFilterSections((prev) => ({ ...prev, sort: !prev.sort }))
+                      }
+                      activeValue={sortState.field}
+                      activeDirection={sortState.direction}
+                      defaultValue="createdAt"
+                      onSelect={handleToggleSortField}
+                      options={[
+                        { value: 'createdAt', label: 'Created Date' },
+                        { value: 'name', label: 'Campaign Name' },
+                        { value: 'scheduledAt', label: 'Scheduled Date' },
+                        { value: 'recipients', label: 'Recipients' },
+                        { value: 'estimatedCost', label: 'Estimated Cost' },
+                        { value: 'status', label: 'Status' },
+                      ]}
+                    />
+
+                    {/* Section 6: Atlas Grouping (visible in Atlas mode) */}
+                    <SalonAtlasFilterSection
+                      layoutId="broadcast-atlas"
+                      isVisible={pipelineLayoutMode === 'atlas'}
+                      domainLabel="Status"
+                    />
+                  </div>
+                </div>
+              </SalonAdaptiveFilterDrawer>
+
               <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3 @container">
                 {/* Detached Single-Surface Tahoe Toolbar */}
                 <SalonToolbarBar workspaceId="broadcast-workspace" className="shrink-0">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <SalonSegmentedControl<PipelineStatusFilter>
-                      layoutId="broadcast-pipeline-status"
-                      ariaLabel="Filter broadcasts by status"
-                      equalWidth={false}
-                      buttonClassName="px-2.5"
-                      value={activeTabFilter}
-                      onChange={(next) => {
-                        setActiveTabFilter(next);
-                        setCurrentPage(1);
-                      }}
-                      options={[
-                        { value: 'all', label: 'All' },
-                        { value: 'pending_approval', label: 'Pending Approval' },
-                        { value: 'running', label: 'Running' },
-                        { value: 'scheduled', label: 'Scheduled' },
-                        { value: 'paused', label: 'Paused' },
-                        { value: 'completed', label: 'Completed' },
-                        { value: 'failed', label: 'Failed' },
-                        { value: 'rejected', label: 'Rejected' },
-                      ]}
-                    />
+                    {!filterController.isInlineDocked && (
+                      <SalonFiltersToggleButton
+                        isOpen={filterController.isFilterVisible}
+                        onClick={filterController.toggleFilters}
+                        activeCount={activeFilterCount}
+                        compact={filterController.isToolbarCompact}
+                      />
+                    )}
 
-                    <SalonToolbarSearch
-                      value={searchQuery}
-                      onChange={(val) => {
-                        setSearchQuery(val);
-                        setCurrentPage(1);
-                      }}
-                      placeholder="Search campaigns, templates, tags"
-                      enableSlashShortcut={true}
-                      className="flex-1 min-w-0 max-w-[300px]"
-                    />
+                    {filterController.showToolbarSearch && (
+                      <SalonToolbarSearch
+                        value={searchQuery}
+                        onChange={(val) => {
+                          setSearchQuery(val);
+                          setCurrentPage(1);
+                        }}
+                        placeholder="Search campaigns, templates, tags"
+                        enableSlashShortcut={true}
+                        compact={filterController.isSearchCompact}
+                        className="flex-1 min-w-0 max-w-[320px]"
+                      />
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                     <SalonListPagination
-                      totalItems={filteredCampaigns.length}
+                      totalItems={sortedCampaigns.length}
                       currentPage={safePage}
                       pageSize={dynamicPageSize}
                       onPageChange={setCurrentPage}
-                      isAtlasMode={false}
+                      isAtlasMode={pipelineLayoutMode === 'atlas'}
+                      atlasClusterCount={atlasClusterCount}
+                      onOpenAtlas={() => setPipelineLayoutMode('atlas')}
                     />
 
                     <SalonToolbarOverflowMenu
+                      compact={filterController.isToolbarCompact || isAnyPanelOpen ? true : undefined}
                       hoverHighlightTone="default"
                       items={[
                         {
@@ -2794,10 +4838,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         ariaLabel: 'Broadcast list layout',
                         value: pipelineLayoutMode,
                         onChange: (next) => {
-                          setPipelineLayoutMode(next as 'table' | 'grid');
+                          setPipelineLayoutMode(next as SalonViewMode);
                           setCurrentPage(1);
                         },
-                        options: [
+                        options: appendAtlasViewOption([
                           {
                             value: 'table',
                             label: 'Table View',
@@ -2808,7 +4852,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             label: 'Grid View',
                             icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
                           },
-                        ],
+                        ]),
                       }}
                     />
 
@@ -2817,18 +4861,19 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         icon={<Plus className="w-3.5 h-3.5" />}
                         label="New Broadcast"
                         mobileLabel="New"
+                        compact={filterController.isToolbarCompact || isAnyPanelOpen}
                         onClick={openFreshComposer}
                       />
                     </RoleGuard>
                   </div>
                 </SalonToolbarBar>
 
-                {/* Pipeline Data Surface (Table or Grid) */}
+                {/* Pipeline Data Surface (Atlas, Grid, or Table + Mobile Cards) */}
                 <div
                   className={`flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden ${
                     pipelineLayoutMode === 'table' ||
                     isLoading ||
-                    filteredCampaigns.length === 0
+                    sortedCampaigns.length === 0
                       ? 'salon-tahoe-table-shell'
                       : ''
                   }`}
@@ -2840,7 +4885,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         Loading broadcast campaigns
                       </span>
                     </div>
-                  ) : filteredCampaigns.length === 0 ? (
+                  ) : sortedCampaigns.length === 0 ? (
                     <div className="flex-1 p-12 text-center flex flex-col items-center justify-center gap-2.5">
                       <div className="w-11 h-11 rounded-2xl bg-slate-900/[0.04] dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-400 dark:text-zinc-400">
                         <Megaphone className="w-5 h-5" />
@@ -2853,17 +4898,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm">
                         {campaigns.length === 0
                           ? 'Launch your first WhatsApp template broadcast to segmented contacts or an uploaded CSV list'
-                          : 'Try switching status tabs or clearing your search query'}
+                          : 'Try adjusting filters or clearing your search query'}
                       </p>
                       <div className="pt-1 flex items-center gap-2">
                         {campaigns.length > 0 ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              setActiveTabFilter('all');
-                              setSearchQuery('');
-                              setCurrentPage(1);
-                            }}
+                            onClick={handleResetPipelineFilters}
                             className="h-8 px-3.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer"
                           >
                             Reset Filters
@@ -2882,264 +4923,65 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         )}
                       </div>
                     </div>
+                  ) : pipelineLayoutMode === 'atlas' ? (
+                    <div
+                      ref={pipelineCanvasRef}
+                      data-salon-scroll-canvas="true"
+                      onScroll={handleListScroll}
+                      data-scroll-top={hasScrollTop}
+                      data-scroll-bottom={hasScrollBottom}
+                      className={`flex-1 min-h-0 p-3.5 sm:p-4 overflow-y-auto overscroll-contain @container ${styles.tahoeScrollbar}`}
+                    >
+                      <SalonSemanticAtlas
+                        layoutId="broadcast-atlas"
+                        domainLabel="Status"
+                        gridPageSize={dynamicPageSize}
+                        items={atlasItems}
+                        onSelectItem={(item, targetPage) => {
+                          const target = sortedCampaigns[item.index];
+                          setCurrentPage(targetPage);
+                          setPipelineLayoutMode('grid');
+                          triggerCampaignPulse(item.id);
+                          if (target) void loadCampaignAudit(target, false);
+                        }}
+                        onFocusGroup={(groupKey) => {
+                          const matched = (
+                            Object.entries(CAMPAIGN_STATUS_META) as Array<
+                              [CampaignStatusNormalized, { label: string }]
+                            >
+                          ).find(
+                            ([, meta]) =>
+                              meta.label.toLowerCase() === groupKey.trim().toLowerCase()
+                          );
+                          if (matched) {
+                            setActiveTabFilter(matched[0]);
+                          }
+                          setCurrentPage(1);
+                          setPipelineLayoutMode('grid');
+                        }}
+                        onExitAtlas={() => setPipelineLayoutMode('grid')}
+                      />
+                    </div>
                   ) : pipelineLayoutMode === 'grid' ? (
                     <div
+                      ref={pipelineCanvasRef}
+                      data-salon-scroll-canvas="true"
                       onScroll={handleListScroll}
                       data-scroll-top={hasScrollTop}
                       data-scroll-bottom={hasScrollBottom}
-                      className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
+                      className={`flex-1 min-h-0 overflow-y-auto overscroll-contain @container ${styles.tahoeScrollbar}`}
                     >
-                      <div className="grid grid-cols-1 @[600px]:grid-cols-2 @[1020px]:grid-cols-3 gap-3 p-0.5">
-                        {paginatedCampaigns.map((camp) => {
-                          const normStatus = normalizeCampaignStatus(camp.status);
-                          const statusMeta = CAMPAIGN_STATUS_META[normStatus];
-                          const totalRecipients = Number(camp.totalRecipients || 0);
-                          const deliveredCount = Number(camp.deliveredCount || 0);
-                          const readCount = Number(camp.readCount || 0);
-                          const deliveredPct =
-                            totalRecipients > 0
-                              ? Math.min(100, Math.round((deliveredCount / totalRecipients) * 100))
-                              : 0;
-                          const readPct =
-                            deliveredCount > 0
-                              ? Math.min(100, Math.round((readCount / deliveredCount) * 100))
-                              : 0;
-                          const estimatedSpend =
-                            typeof camp.estimatedCost === 'number' &&
-                            Number.isFinite(camp.estimatedCost)
-                              ? camp.estimatedCost
-                              : 0;
-                          const isSelected = selectedCampaignForAnalytics?._id === camp._id;
-                          const isPendingApproval = normStatus === 'pending_approval';
-                          const canPause = normStatus === 'running' || normStatus === 'scheduled';
-                          const canResume = normStatus === 'paused';
-                          const canCancel =
-                            normStatus === 'scheduled' ||
-                            normStatus === 'running' ||
-                            normStatus === 'paused';
-
-                          return (
-                            <div
-                              key={camp._id}
-                              onClick={() => void loadCampaignAudit(camp)}
-                              className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
-                                isSelected
-                                  ? 'ring-1 ring-teal-600/45 dark:ring-teal-400/45'
-                                  : ''
-                              }`}
-                            >
-                              <div className="space-y-2.5">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 leading-snug break-words">
-                                      {camp.name}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words">
-                                      {camp.templateName}
-                                    </div>
-                                  </div>
-                                  <span
-                                    className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${statusMeta.badgeClass}`}
-                                  >
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
-                                    />
-                                    <span>{statusMeta.label}</span>
-                                  </span>
-                                </div>
-
-                                {/* Delivery Progress Well */}
-                                <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1.5">
-                                  <div className="flex items-center justify-between text-[11px] tabular-nums">
-                                    <span className="text-slate-500 dark:text-zinc-400">
-                                      Delivered
-                                    </span>
-                                    <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                                      {deliveredCount.toLocaleString('en-IN')} /{' '}
-                                      {totalRecipients.toLocaleString('en-IN')} ({deliveredPct}%)
-                                    </span>
-                                  </div>
-                                  <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full bg-teal-600 dark:bg-teal-400 transition-all"
-                                      style={{ width: `${deliveredPct}%` }}
-                                    />
-                                  </div>
-                                  <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums pt-0.5">
-                                    <span className="inline-flex items-center gap-1">
-                                      <CheckCheck className="w-3 h-3 text-sky-500 dark:text-sky-400" />
-                                      {readCount.toLocaleString('en-IN')} read ({readPct}%)
-                                    </span>
-                                    <span className="font-semibold text-slate-700 dark:text-zinc-200">
-                                      ₹{estimatedSpend.toLocaleString('en-IN', {
-                                        minimumFractionDigits: 2,
-                                        maximumFractionDigits: 2,
-                                      })}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div
-                                className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                  {formatDateTimeShort(camp.scheduledAt)}
-                                </span>
-                                <div className="inline-flex items-center gap-1 flex-wrap justify-end">
-                                  <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-                                    {isPendingApproval && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          disabled={busyActionId === camp._id}
-                                          onClick={() => void handleApproveCampaign(camp)}
-                                          data-tahoe-tooltip="Approve & Send Campaign"
-                                          className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
-                                        >
-                                          <Check className="w-3 h-3 shrink-0" />
-                                          <span>Approve &amp; Send</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={busyActionId === camp._id}
-                                          onClick={(e) => {
-                                            setRejectReason('');
-                                            setRejectPopoverState({
-                                              campaign: camp,
-                                              anchorEl: e.currentTarget,
-                                            });
-                                          }}
-                                          data-tahoe-tooltip="Reject Campaign"
-                                          className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
-                                        >
-                                          <X className="w-3 h-3 shrink-0" />
-                                          <span>Reject</span>
-                                        </button>
-                                      </>
-                                    )}
-                                    {canPause && (
-                                      <button
-                                        type="button"
-                                        disabled={busyActionId === camp._id}
-                                        onClick={() => void handleTogglePause(camp)}
-                                        data-tahoe-tooltip="Pause Campaign"
-                                        aria-label="Pause Campaign"
-                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
-                                      >
-                                        <Pause className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                    {canResume && (
-                                      <button
-                                        type="button"
-                                        disabled={busyActionId === camp._id}
-                                        onClick={() => void handleTogglePause(camp)}
-                                        data-tahoe-tooltip="Resume Campaign"
-                                        aria-label="Resume Campaign"
-                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 transition cursor-pointer disabled:opacity-40"
-                                      >
-                                        <Play className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                    {canCancel && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) =>
-                                          setCancelConfirmState({
-                                            campaign: camp,
-                                            anchorEl: e.currentTarget,
-                                          })
-                                        }
-                                        data-tahoe-tooltip="Cancel Campaign"
-                                        aria-label="Cancel Campaign"
-                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
-                                      >
-                                        <X className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={busyActionId === camp._id}
-                                      onClick={() => void handleCloneCampaign(camp)}
-                                      data-tahoe-tooltip="Clone Campaign"
-                                      aria-label="Clone Campaign"
-                                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
-                                    >
-                                      <Copy className="w-3.5 h-3.5" />
-                                    </button>
-                                  </RoleGuard>
-                                  <button
-                                    type="button"
-                                    onClick={() => void loadCampaignAudit(camp)}
-                                    data-tahoe-tooltip="Delivery Audit & Telemetry"
-                                    aria-label="Delivery Audit & Telemetry"
-                                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
-                                  >
-                                    <ListChecks className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : (
-                    /* Pipeline Data Table */
-                    <div
-                      onScroll={handleListScroll}
-                      data-scroll-top={hasScrollTop}
-                      data-scroll-bottom={hasScrollBottom}
-                      className={`flex-1 min-h-0 overflow-x-auto overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
-                    >
-                      <table
-                        data-tahoe-grid-table="true"
-                        className="w-full text-left text-xs border-collapse"
-                      >
-                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
-                          <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                            <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                              Campaign
-                            </th>
-                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Template
-                            </th>
-                            <th className="hidden @[540px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Status
-                            </th>
-                            <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Delivery
-                            </th>
-                            <th className="hidden @[840px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Reads
-                            </th>
-                            <th className="hidden @[940px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Estimate
-                            </th>
-                            <th className="hidden @[1040px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Scheduled
-                            </th>
-                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                              Actions
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
+                      <SalonZoomCanvas modeKey="broadcast-grid">
+                        <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
                           {paginatedCampaigns.map((camp) => {
                             const normStatus = normalizeCampaignStatus(camp.status);
                             const statusMeta = CAMPAIGN_STATUS_META[normStatus];
                             const totalRecipients = Number(camp.totalRecipients || 0);
                             const deliveredCount = Number(camp.deliveredCount || 0);
                             const readCount = Number(camp.readCount || 0);
-                            const failedCount = Number(camp.failedCount || 0);
                             const deliveredPct =
                               totalRecipients > 0
-                                ? Math.min(
-                                    100,
-                                    Math.round((deliveredCount / totalRecipients) * 100)
-                                  )
+                                ? Math.min(100, Math.round((deliveredCount / totalRecipients) * 100))
                                 : 0;
                             const readPct =
                               deliveredCount > 0
@@ -3150,151 +4992,101 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               Number.isFinite(camp.estimatedCost)
                                 ? camp.estimatedCost
                                 : 0;
-                            const tagList = camp.tags || camp.segmentFilters?.tags || [];
-                            const isSelected = selectedCampaignForAnalytics?._id === camp._id;
+                            const isSelected =
+                              !isGroupsModalOpen &&
+                              selectedCampaignForAnalytics?._id === camp._id;
                             const isPendingApproval = normStatus === 'pending_approval';
-                            const canPause =
-                              normStatus === 'running' || normStatus === 'scheduled';
+                            const canPause = normStatus === 'running' || normStatus === 'scheduled';
                             const canResume = normStatus === 'paused';
                             const canCancel =
                               normStatus === 'scheduled' ||
                               normStatus === 'running' ||
                               normStatus === 'paused';
+                            const matchedChannel = camp.channelPhoneNumberId
+                              ? tenant?.channels?.find(
+                                  (ch) => ch.phoneNumberId === camp.channelPhoneNumberId
+                                )
+                              : defaultChannel;
+                            const senderPhone = matchedChannel?.displayPhoneNumber;
 
                             return (
-                              <tr
+                              <div
                                 key={camp._id}
-                                onClick={() => void loadCampaignAudit(camp)}
-                                className={`transition-colors cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08]'
-                                    : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.04]'
+                                data-salon-selected={isSelected ? 'true' : undefined}
+                                onClick={() => handleToggleInspectCampaign(camp)}
+                                className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
+                                  isSelected ? 'salon-card-selected' : ''
+                                } ${
+                                  highlightedCampaignId === camp._id ? 'salon-atlas-target-ring' : ''
                                 }`}
                               >
-                                {/* Campaign (+ @container labeled fallbacks when columns merge) */}
-                                <td className="py-2.5 px-3 @[960px]:px-4 align-middle text-left">
-                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs leading-snug break-words">
-                                    {camp.name}
+                                <div className="space-y-2.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 leading-snug break-words">
+                                        {camp.name}
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words flex items-center flex-wrap gap-x-1.5">
+                                        <span>
+                                          {camp.channelMode === 'ai_voice_broadcast'
+                                            ? 'AI Voice Broadcast'
+                                            : camp.templateName || 'WhatsApp Broadcast'}
+                                        </span>
+                                        {senderPhone && (
+                                          <SalonPhoneInline
+                                            phone={senderPhone}
+                                            className="text-[10.5px] text-slate-400 dark:text-zinc-500"
+                                            iconClassName="w-2.5 h-2.5"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                    <span className={`shrink-0 ${statusMeta.badgeClass}`}>
+                                      {statusMeta.label}
+                                    </span>
                                   </div>
-                                  {tagList.length > 0 && (
-                                    <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5 break-words">
-                                      {tagList.join(', ')}
-                                    </div>
-                                  )}
-                                  {normStatus === 'failed' && camp.failureReason && (
-                                    <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
-                                      {camp.failureReason}
-                                    </div>
-                                  )}
-                                  {normStatus === 'rejected' && camp.rejectedReason && (
-                                    <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
-                                      Rejected: {camp.rejectedReason}
-                                    </div>
-                                  )}
-                                  <div className="mt-1 space-y-0.5 text-[10.5px] text-slate-500 dark:text-zinc-400">
-                                    <div className="@[700px]:hidden break-words">
-                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
-                                        Template:
-                                      </span>{' '}
-                                      {camp.templateName}
-                                    </div>
-                                    <div className="@[540px]:hidden">
-                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
-                                        Status:
-                                      </span>{' '}
-                                      <span>{statusMeta.label}</span>
-                                    </div>
-                                    <div className="@[620px]:hidden tabular-nums">
-                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
-                                        Sent:
-                                      </span>{' '}
-                                      {deliveredCount.toLocaleString('en-IN')}/
-                                      {totalRecipients.toLocaleString('en-IN')} ({deliveredPct}%)
-                                    </div>
-                                    <div className="@[1040px]:hidden tabular-nums">
-                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
-                                        Scheduled:
-                                      </span>{' '}
-                                      {formatDateTimeShort(camp.scheduledAt)}
-                                    </div>
-                                  </div>
-                                </td>
 
-                                {/* Template */}
-                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center">
-                                  <div className="text-xs font-medium text-slate-700 dark:text-zinc-200 break-words">
-                                    {camp.templateName}
-                                  </div>
-                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5 uppercase tracking-wide">
-                                    {camp.category || camp.templateLanguage || 'Template'}
-                                  </div>
-                                </td>
-
-                                {/* Status */}
-                                <td className="hidden @[540px]:table-cell py-2.5 px-3 align-middle text-center whitespace-nowrap">
-                                  <span
-                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${statusMeta.badgeClass}`}
-                                  >
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
-                                    />
-                                    <span>{statusMeta.label}</span>
-                                  </span>
-                                </td>
-
-                                {/* Delivery */}
-                                <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
-                                  <div className="inline-flex items-center gap-2">
-                                    <div className="w-14 h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                                  {/* Delivery Progress Well */}
+                                  <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1.5">
+                                    <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                      <span className="text-slate-500 dark:text-zinc-400">
+                                        Delivered
+                                      </span>
+                                      <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                        {deliveredCount.toLocaleString('en-IN')} /{' '}
+                                        {totalRecipients.toLocaleString('en-IN')} ({deliveredPct}%)
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
                                       <div
-                                        className="h-full rounded-full bg-teal-600 dark:bg-teal-400"
+                                        className="h-full rounded-full bg-teal-600 dark:bg-teal-400 transition-all"
                                         style={{ width: `${deliveredPct}%` }}
                                       />
                                     </div>
-                                    <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap">
-                                      {deliveredCount.toLocaleString('en-IN')}/
-                                      {totalRecipients.toLocaleString('en-IN')}
-                                    </span>
+                                    <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums pt-0.5">
+                                      <span className="inline-flex items-center gap-1">
+                                        <CheckCheck className="w-3 h-3 text-sky-500 dark:text-sky-400" />
+                                        {readCount.toLocaleString('en-IN')} read ({readPct}%)
+                                      </span>
+                                      <span className="font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-0.5">
+                                        ₹{estimatedSpend.toLocaleString('en-IN', {
+                                          minimumFractionDigits: 2,
+                                          maximumFractionDigits: 2,
+                                        })}
+                                      </span>
+                                    </div>
                                   </div>
-                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
-                                    {deliveredPct}% delivered
-                                    {failedCount > 0
-                                      ? ` · ${failedCount.toLocaleString('en-IN')} failed`
-                                      : ''}
+
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                    Scheduled: {formatDateTimeShort(camp.scheduledAt)}
                                   </div>
-                                </td>
+                                </div>
 
-                                {/* Reads (strictly real readCount, zero fabricated * 0.75) */}
-                                <td className="hidden @[840px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
-                                  <div className="inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                                    <CheckCheck className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
-                                    <span>{readPct}%</span>
-                                  </div>
-                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
-                                    {readCount.toLocaleString('en-IN')} read
-                                  </div>
-                                </td>
-
-                                {/* Estimated Spend */}
-                                <td className="hidden @[940px]:table-cell py-2.5 px-3 align-middle text-center text-xs font-semibold text-slate-900 dark:text-zinc-100 tabular-nums whitespace-nowrap">
-                                  ₹
-                                  {estimatedSpend.toLocaleString('en-IN', {
-                                    minimumFractionDigits: 2,
-                                    maximumFractionDigits: 2,
-                                  })}
-                                </td>
-
-                                {/* Scheduled */}
-                                <td className="hidden @[1040px]:table-cell py-2.5 px-3 align-middle text-center text-xs text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                                  {formatDateTimeShort(camp.scheduledAt)}
-                                </td>
-
-                                {/* Actions (28×28 hit targets with data-tahoe-tooltip) */}
-                                <td
-                                  className="py-2.5 px-3 align-middle text-center whitespace-nowrap"
+                                <div
+                                  className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                                  <div className="inline-flex items-center gap-1.5 flex-nowrap justify-end w-full">
                                     <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                                       {isPendingApproval && (
                                         <>
@@ -3303,10 +5095,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                             disabled={busyActionId === camp._id}
                                             onClick={() => void handleApproveCampaign(camp)}
                                             data-tahoe-tooltip="Approve & Send Campaign"
-                                            className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                            className="h-7 px-2 rounded-lg border border-teal-700/20 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
                                           >
                                             <Check className="w-3 h-3 shrink-0" />
-                                            <span>Approve &amp; Send</span>
+                                            <span>Approve</span>
                                           </button>
                                           <button
                                             type="button"
@@ -3319,7 +5111,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                               });
                                             }}
                                             data-tahoe-tooltip="Reject Campaign"
-                                            className="h-7 px-2 rounded-lg text-[11px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                            className="h-7 px-2 rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
                                           >
                                             <X className="w-3 h-3 shrink-0" />
                                             <span>Reject</span>
@@ -3333,7 +5125,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                           onClick={() => void handleTogglePause(camp)}
                                           data-tahoe-tooltip="Pause Campaign"
                                           aria-label="Pause Campaign"
-                                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
+                                          className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 transition cursor-pointer disabled:opacity-40"
                                         >
                                           <Pause className="w-3.5 h-3.5" />
                                         </button>
@@ -3345,7 +5137,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                           onClick={() => void handleTogglePause(camp)}
                                           data-tahoe-tooltip="Resume Campaign"
                                           aria-label="Resume Campaign"
-                                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 transition cursor-pointer disabled:opacity-40"
+                                          className="w-7 h-7 rounded-lg border border-teal-500/25 bg-teal-50/80 hover:bg-teal-100/80 dark:bg-teal-500/12 dark:hover:bg-teal-500/20 inline-flex items-center justify-center text-teal-700 dark:text-teal-300 transition cursor-pointer disabled:opacity-40"
                                         >
                                           <Play className="w-3.5 h-3.5" />
                                         </button>
@@ -3361,372 +5153,947 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                           }
                                           data-tahoe-tooltip="Cancel Campaign"
                                           aria-label="Cancel Campaign"
-                                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
+                                          className="w-7 h-7 rounded-lg border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 transition cursor-pointer"
                                         >
                                           <X className="w-3.5 h-3.5" />
                                         </button>
                                       )}
+                                    </RoleGuard>
+                                    <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
                                       <button
                                         type="button"
                                         disabled={busyActionId === camp._id}
                                         onClick={() => void handleCloneCampaign(camp)}
                                         data-tahoe-tooltip="Clone Campaign"
                                         aria-label="Clone Campaign"
-                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
+                                        className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer disabled:opacity-40"
                                       >
                                         <Copy className="w-3.5 h-3.5" />
                                       </button>
                                     </RoleGuard>
-                                    <button
-                                      type="button"
-                                      onClick={() => void loadCampaignAudit(camp)}
-                                      data-tahoe-tooltip="Delivery Audit & Telemetry"
-                                      aria-label="Delivery Audit & Telemetry"
-                                      className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-teal-600/15 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300'
-                                          : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10'
-                                      }`}
-                                    >
-                                      <ListChecks className="w-3.5 h-3.5" />
-                                    </button>
+                                    <SalonViewActionButton
+                                      variant="boxed"
+                                      isSelected={isSelected}
+                                      onClick={() => handleToggleInspectCampaign(camp)}
+                                      label={`Inspect ${camp.name}`}
+                                      tooltip="Delivery Audit & Telemetry"
+                                    />
                                   </div>
-                                </td>
-                              </tr>
+                                </div>
+                              </div>
                             );
                           })}
-                        </tbody>
-                      </table>
+                        </div>
+                      </SalonZoomCanvas>
+                    </div>
+                  ) : (
+                    /* Pipeline Data Table + <md Mobile Card Stack */
+                    <div
+                      ref={pipelineCanvasRef}
+                      data-salon-scroll-canvas="true"
+                      className="@container flex-1 min-h-0 flex flex-col"
+                    >
+                      <div
+                        onScroll={handleListScroll}
+                        data-scroll-top={hasScrollTop}
+                        data-scroll-bottom={hasScrollBottom}
+                        className={`hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
+                      >
+                        <table
+                          data-tahoe-grid-table="true"
+                          className="w-full text-left text-xs border-collapse"
+                        >
+                          <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                            <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                              <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                                <SalonSortableHeader
+                                  label="Campaign"
+                                  direction={sortState.field === 'name' ? sortState.direction : null}
+                                  active={sortState.field === 'name'}
+                                  onClick={() => handleToggleSortField('name')}
+                                />
+                              </th>
+                              <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                Template
+                              </th>
+                              <th className="hidden @[540px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                <SalonSortableHeader
+                                  label="Status"
+                                  direction={sortState.field === 'status' ? sortState.direction : null}
+                                  active={sortState.field === 'status'}
+                                  onClick={() => handleToggleSortField('status')}
+                                />
+                              </th>
+                              <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                <SalonSortableHeader
+                                  label="Delivery"
+                                  direction={
+                                    sortState.field === 'recipients' ? sortState.direction : null
+                                  }
+                                  active={sortState.field === 'recipients'}
+                                  onClick={() => handleToggleSortField('recipients')}
+                                />
+                              </th>
+                              <th className="hidden @[840px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                Reads
+                              </th>
+                              <th className="hidden @[940px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                <SalonSortableHeader
+                                  label="Estimate"
+                                  direction={
+                                    sortState.field === 'estimatedCost' ? sortState.direction : null
+                                  }
+                                  active={sortState.field === 'estimatedCost'}
+                                  onClick={() => handleToggleSortField('estimatedCost')}
+                                />
+                              </th>
+                              <th className="hidden @[1040px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                <SalonSortableHeader
+                                  label="Scheduled"
+                                  direction={
+                                    sortState.field === 'scheduledAt' ? sortState.direction : null
+                                  }
+                                  active={sortState.field === 'scheduledAt'}
+                                  onClick={() => handleToggleSortField('scheduledAt')}
+                                />
+                              </th>
+                              <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                                Actions
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {paginatedCampaigns.map((camp) => {
+                              const normStatus = normalizeCampaignStatus(camp.status);
+                              const statusMeta = CAMPAIGN_STATUS_META[normStatus];
+                              const totalRecipients = Number(camp.totalRecipients || 0);
+                              const deliveredCount = Number(camp.deliveredCount || 0);
+                              const readCount = Number(camp.readCount || 0);
+                              const failedCount = Number(camp.failedCount || 0);
+                              const deliveredPct =
+                                totalRecipients > 0
+                                  ? Math.min(
+                                      100,
+                                      Math.round((deliveredCount / totalRecipients) * 100)
+                                    )
+                                  : 0;
+                              const readPct =
+                                deliveredCount > 0
+                                  ? Math.min(100, Math.round((readCount / deliveredCount) * 100))
+                                  : 0;
+                              const estimatedSpend =
+                                typeof camp.estimatedCost === 'number' &&
+                                Number.isFinite(camp.estimatedCost)
+                                  ? camp.estimatedCost
+                                  : 0;
+                              const tagList = camp.tags || camp.segmentFilters?.tags || [];
+                              const isSelected =
+                                !isGroupsModalOpen &&
+                                selectedCampaignForAnalytics?._id === camp._id;
+                              const isPendingApproval = normStatus === 'pending_approval';
+                              const canPause =
+                                normStatus === 'running' || normStatus === 'scheduled';
+                              const canResume = normStatus === 'paused';
+                              const canCancel =
+                                normStatus === 'scheduled' ||
+                                normStatus === 'running' ||
+                                normStatus === 'paused';
+
+                              return (
+                                <tr
+                                  key={camp._id}
+                                  data-salon-selected={isSelected ? 'true' : undefined}
+                                  onClick={() => handleToggleInspectCampaign(camp)}
+                                  className={`transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08]'
+                                      : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.04]'
+                                  } ${
+                                    highlightedCampaignId === camp._id
+                                      ? 'salon-atlas-target-ring'
+                                      : ''
+                                  }`}
+                                >
+                                  {/* Campaign (+ @container labeled fallbacks when columns merge) */}
+                                  <td className="py-2.5 px-3 @[960px]:px-4 align-middle text-left">
+                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs leading-snug break-words">
+                                      {camp.name}
+                                    </div>
+                                    {tagList.length > 0 && (
+                                      <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5 break-words">
+                                        {tagList.join(', ')}
+                                      </div>
+                                    )}
+                                    {normStatus === 'failed' && camp.failureReason && (
+                                      <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
+                                        {camp.failureReason}
+                                      </div>
+                                    )}
+                                    {normStatus === 'rejected' && camp.rejectedReason && (
+                                      <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
+                                        Rejected: {camp.rejectedReason}
+                                      </div>
+                                    )}
+                                    <div className="mt-1 space-y-0.5 text-[10.5px] text-slate-500 dark:text-zinc-400">
+                                      <div className="@[700px]:hidden break-words">
+                                        <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                          Template:
+                                        </span>{' '}
+                                        {camp.channelMode === 'ai_voice_broadcast'
+                                          ? 'AI Voice Broadcast'
+                                          : camp.templateName}
+                                      </div>
+                                      <div className="@[540px]:hidden">
+                                        <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                          Status:
+                                        </span>{' '}
+                                        <span>{statusMeta.label}</span>
+                                      </div>
+                                      <div className="@[620px]:hidden tabular-nums">
+                                        <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                          Sent:
+                                        </span>{' '}
+                                        {deliveredCount.toLocaleString('en-IN')}/
+                                        {totalRecipients.toLocaleString('en-IN')} ({deliveredPct}%)
+                                      </div>
+                                      <div className="@[1040px]:hidden tabular-nums">
+                                        <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                          Scheduled:
+                                        </span>{' '}
+                                        {formatDateTimeShort(camp.scheduledAt)}
+                                      </div>
+                                    </div>
+                                  </td>
+
+                                  {/* Template */}
+                                  <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center">
+                                    <div className="text-xs font-medium text-slate-700 dark:text-zinc-200 break-words">
+                                      {camp.channelMode === 'ai_voice_broadcast'
+                                        ? 'AI Voice Script'
+                                        : camp.templateName}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5 uppercase tracking-wide">
+                                      {camp.channelMode === 'ai_voice_broadcast'
+                                        ? 'Voice Call'
+                                        : camp.templateCategory ||
+                                          camp.category ||
+                                          camp.templateLanguage ||
+                                          'Template'}
+                                    </div>
+                                  </td>
+
+                                  {/* Status */}
+                                  <td className="hidden @[540px]:table-cell py-2.5 px-3 align-middle text-center whitespace-nowrap">
+                                    <span className={statusMeta.badgeClass}>
+                                      {statusMeta.label}
+                                    </span>
+                                  </td>
+
+                                  {/* Delivery */}
+                                  <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                    <div className="inline-flex items-center gap-2">
+                                      <div className="w-14 h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                                        <div
+                                          className="h-full rounded-full bg-teal-600 dark:bg-teal-400"
+                                          style={{ width: `${deliveredPct}%` }}
+                                        />
+                                      </div>
+                                      <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap">
+                                        {deliveredCount.toLocaleString('en-IN')}/
+                                        {totalRecipients.toLocaleString('en-IN')}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                      {deliveredPct}% delivered
+                                      {failedCount > 0
+                                        ? ` · ${failedCount.toLocaleString('en-IN')} failed`
+                                        : ''}
+                                    </div>
+                                  </td>
+
+                                  {/* Reads */}
+                                  <td className="hidden @[840px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                    <div className="inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                                      <CheckCheck className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
+                                      <span>{readPct}%</span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                      {readCount.toLocaleString('en-IN')} read
+                                    </div>
+                                  </td>
+
+                                  {/* Estimated Spend */}
+                                  <td className="hidden @[940px]:table-cell py-2.5 px-3 align-middle text-center text-xs font-semibold text-slate-900 dark:text-zinc-100 tabular-nums whitespace-nowrap">
+                                    ₹
+                                    {estimatedSpend.toLocaleString('en-IN', {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </td>
+
+                                  {/* Scheduled */}
+                                  <td className="hidden @[1040px]:table-cell py-2.5 px-3 align-middle text-center text-xs text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                    {formatDateTimeShort(camp.scheduledAt)}
+                                  </td>
+
+                                  {/* Actions */}
+                                  <td
+                                    className="py-2.5 px-3 align-middle text-center whitespace-nowrap"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                                      <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                        {isPendingApproval && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              disabled={busyActionId === camp._id}
+                                              onClick={() => void handleApproveCampaign(camp)}
+                                              data-tahoe-tooltip="Approve & Send Campaign"
+                                              className="h-7 px-2 rounded-lg border border-teal-700/20 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                            >
+                                              <Check className="w-3 h-3 shrink-0" />
+                                              <span>Approve &amp; Send</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busyActionId === camp._id}
+                                              onClick={(e) => {
+                                                setRejectReason('');
+                                                setRejectPopoverState({
+                                                  campaign: camp,
+                                                  anchorEl: e.currentTarget,
+                                                });
+                                              }}
+                                              data-tahoe-tooltip="Reject Campaign"
+                                              className="h-7 px-2 rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                            >
+                                              <X className="w-3 h-3 shrink-0" />
+                                              <span>Reject</span>
+                                            </button>
+                                          </>
+                                        )}
+                                        {canPause && (
+                                          <button
+                                            type="button"
+                                            disabled={busyActionId === camp._id}
+                                            onClick={() => void handleTogglePause(camp)}
+                                            data-tahoe-tooltip="Pause Campaign"
+                                            aria-label="Pause Campaign"
+                                            className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 transition cursor-pointer disabled:opacity-40"
+                                          >
+                                            <Pause className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        {canResume && (
+                                          <button
+                                            type="button"
+                                            disabled={busyActionId === camp._id}
+                                            onClick={() => void handleTogglePause(camp)}
+                                            data-tahoe-tooltip="Resume Campaign"
+                                            aria-label="Resume Campaign"
+                                            className="w-7 h-7 rounded-lg border border-teal-500/25 bg-teal-50/80 hover:bg-teal-100/80 dark:bg-teal-500/12 dark:hover:bg-teal-500/20 inline-flex items-center justify-center text-teal-700 dark:text-teal-300 transition cursor-pointer disabled:opacity-40"
+                                          >
+                                            <Play className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        {canCancel && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) =>
+                                              setCancelConfirmState({
+                                                campaign: camp,
+                                                anchorEl: e.currentTarget,
+                                              })
+                                            }
+                                            data-tahoe-tooltip="Cancel Campaign"
+                                            aria-label="Cancel Campaign"
+                                            className="w-7 h-7 rounded-lg border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 transition cursor-pointer"
+                                          >
+                                            <X className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </RoleGuard>
+                                      <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                        <button
+                                          type="button"
+                                          disabled={busyActionId === camp._id}
+                                          onClick={() => void handleCloneCampaign(camp)}
+                                          data-tahoe-tooltip="Clone Campaign"
+                                          aria-label="Clone Campaign"
+                                          className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer disabled:opacity-40"
+                                        >
+                                          <Copy className="w-3.5 h-3.5" />
+                                        </button>
+                                      </RoleGuard>
+                                      <SalonViewActionButton
+                                        variant="boxed"
+                                        isSelected={isSelected}
+                                        onClick={() => handleToggleInspectCampaign(camp)}
+                                        label={`Inspect ${camp.name}`}
+                                        tooltip="Delivery Audit & Telemetry"
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Mobile Card View (< md) */}
+                      <div
+                        className={`md:hidden ${SALON_MOBILE_CARD_GRID_CLASS} flex-1 min-h-0 overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
+                      >
+                        {paginatedCampaigns.map((camp) => {
+                          const normStatus = normalizeCampaignStatus(camp.status);
+                          const statusMeta = CAMPAIGN_STATUS_META[normStatus];
+                          const totalRecipients = Number(camp.totalRecipients || 0);
+                          const deliveredCount = Number(camp.deliveredCount || 0);
+                          const deliveredPct =
+                            totalRecipients > 0
+                              ? Math.min(100, Math.round((deliveredCount / totalRecipients) * 100))
+                              : 0;
+                          const estimatedSpend =
+                            typeof camp.estimatedCost === 'number' &&
+                            Number.isFinite(camp.estimatedCost)
+                              ? camp.estimatedCost
+                              : 0;
+                          const isSelected =
+                            !isGroupsModalOpen &&
+                            selectedCampaignForAnalytics?._id === camp._id;
+                          return (
+                            <div
+                              key={`mobile-${camp._id}`}
+                              data-salon-selected={isSelected ? 'true' : undefined}
+                              onClick={() => handleToggleInspectCampaign(camp)}
+                              className={`p-3 rounded-2xl salon-tahoe-grid-card space-y-2 cursor-pointer ${
+                                isSelected ? 'salon-card-selected' : ''
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100 leading-snug break-words">
+                                    {camp.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                                    {camp.channelMode === 'ai_voice_broadcast'
+                                      ? 'AI Voice Broadcast'
+                                      : camp.templateName}
+                                  </div>
+                                </div>
+                                <span className={`shrink-0 ${statusMeta.badgeClass}`}>
+                                  {statusMeta.label}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                                <span>
+                                  {deliveredCount.toLocaleString('en-IN')}/
+                                  {totalRecipients.toLocaleString('en-IN')} delivered ({deliveredPct}
+                                  %)
+                                </span>
+                                <span className="font-semibold text-slate-900 dark:text-white">
+                                  ₹
+                                  {estimatedSpend.toLocaleString('en-IN', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </span>
+                              </div>
+                              <div
+                                className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <span className="text-[10.5px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                                  {formatDateTimeShort(camp.scheduledAt)}
+                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                    <button
+                                      type="button"
+                                      disabled={busyActionId === camp._id}
+                                      onClick={() => void handleCloneCampaign(camp)}
+                                      aria-label="Clone Campaign"
+                                      className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                    </button>
+                                  </RoleGuard>
+                                  <SalonViewActionButton
+                                    variant="boxed"
+                                    isSelected={isSelected}
+                                    onClick={() => handleToggleInspectCampaign(camp)}
+                                    label={`Inspect ${camp.name}`}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* ── ANALYTICS & DELIVERY AUDIT INSPECTOR (Non-Glass Surface) ── */}
+              {/* ── COMPLETE 3-TAB CAMPAIGN INSPECTOR + INLINE EDIT (`SalonSplitInspector` + `SalonPagedForm`) ── */}
               <SalonSplitInspector
-                isOpen={Boolean(selectedCampaignForAnalytics)}
+                isOpen={Boolean(selectedCampaignForAnalytics) && !isGroupsModalOpen}
                 panelKey={selectedCampaignForAnalytics?._id ?? null}
-                onClose={() => setSelectedCampaignForAnalytics(null)}
+                onClose={() => {
+                  setSelectedCampaignForAnalytics(null);
+                  setIsEditingCampaign(false);
+                }}
                 ariaLabel="Campaign Delivery Audit Inspector"
                 workspaceId="broadcast-workspace"
                 surface="slate"
                 size="wide"
+                heightClassName="h-full max-h-full"
               >
-                {selectedCampaignForAnalytics && inspectedStatusMeta && (
-                  <div className="flex flex-col h-full min-h-0 overflow-hidden">
+                {inspectedCampaign && inspectedStatusMeta && (
+                  <div className="flex flex-col h-full min-h-0 overflow-hidden select-none">
                     {/* Inspector Header */}
-                    <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2.5 shrink-0">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
+                    <div className="px-4 pt-3 pb-2.5 border-b border-slate-200/80 dark:border-white/10 space-y-2.5 shrink-0">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
                           <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug break-words">
-                            {selectedCampaignForAnalytics.name}
+                            {inspectedCampaign.name}
                           </h2>
+                          <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-zinc-400">
+                            <span className="break-words">
+                              {inspectedCampaign.channelMode === 'ai_voice_broadcast'
+                                ? 'AI Voice Broadcast'
+                                : inspectedCampaign.templateName}
+                            </span>
+                            <span className={inspectedStatusMeta.badgeClass}>
+                              {inspectedStatusMeta.label}
+                            </span>
+                          </div>
                         </div>
-                        <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-zinc-400">
-                          <span className="break-words">
-                            {selectedCampaignForAnalytics.templateName}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${inspectedStatusMeta.badgeClass}`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${inspectedStatusMeta.dotClass}`}
-                            />
-                            <span>{inspectedStatusMeta.label}</span>
-                          </span>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCampaignForAnalytics(null);
+                            setIsEditingCampaign(false);
+                          }}
+                          data-tahoe-tooltip="Close Inspector"
+                          aria-label="Close Inspector"
+                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCampaignForAnalytics(null)}
-                        data-tahoe-tooltip="Close Inspector"
-                        aria-label="Close Inspector"
-                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+
+                      {isEditingCampaign ? (
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5">
+                            <Pencil className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                            <span>Edit Campaign Configuration</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingCampaign(false)}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer"
+                          >
+                            Back to View
+                          </button>
+                        </div>
+                      ) : (
+                        <SalonSegmentedControl<CampaignInspectorTab>
+                          layoutId="broadcast-campaign-inspector-tabs"
+                          ariaLabel="Campaign inspector view"
+                          shape="rect"
+                          compact={false}
+                          equalWidth={true}
+                          className="w-full"
+                          buttonClassName="px-1.5 text-[11px]"
+                          value={inspectorTab}
+                          onChange={setInspectorTab}
+                          options={[
+                            { value: 'overview', label: 'Overview' },
+                            {
+                              value: 'recipients',
+                              label: `Recipients (${Number(
+                                campaignAuditData?.recipients?.length ??
+                                  inspectedCampaign.totalRecipients ??
+                                  0
+                              ).toLocaleString('en-IN')})`,
+                            },
+                            { value: 'config', label: 'Config & A/B' },
+                          ]}
+                        />
+                      )}
                     </div>
 
                     {/* Inspector Body */}
-                    <div
-                      className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 ${styles.tahoeScrollbar}`}
-                    >
-                      {/* Failure or rejection reason banner */}
-                      {selectedCampaignForAnalytics.failureReason && (
-                        <div className="p-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                          <span className="break-words">
-                            {selectedCampaignForAnalytics.failureReason}
-                          </span>
-                        </div>
-                      )}
-                      {selectedCampaignForAnalytics.rejectedReason && (
-                        <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-800 dark:text-rose-200 flex items-start gap-2">
-                          <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                          <span className="break-words">
-                            Rejected: {selectedCampaignForAnalytics.rejectedReason}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Maker-Checker Admin Approval Controls */}
-                      {normalizeCampaignStatus(selectedCampaignForAnalytics.status) ===
-                        'pending_approval' && (
-                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-                          <div className="p-3 rounded-xl bg-amber-50/85 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 space-y-2.5">
-                            <div className="space-y-0.5">
-                              <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
-                                <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                                <span>Pending Admin Approval</span>
-                              </div>
-                              <p className="text-[11px] text-amber-800/90 dark:text-amber-200/85 leading-snug">
-                                Review audience size and template before dispatching this agent-created campaign
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={busyActionId === selectedCampaignForAnalytics._id}
-                                onClick={() =>
-                                  void handleApproveCampaign(selectedCampaignForAnalytics)
-                                }
-                                className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Approve &amp; Send</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyActionId === selectedCampaignForAnalytics._id}
-                                onClick={(e) => {
-                                  setRejectReason('');
-                                  setRejectPopoverState({
-                                    campaign: selectedCampaignForAnalytics,
-                                    anchorEl: e.currentTarget,
-                                  });
-                                }}
-                                className="h-8 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                                <span>Reject</span>
-                              </button>
-                            </div>
+                    {isEditingCampaign ? (
+                      <SalonPagedForm
+                        blocks={buildEditCampaignBlocks()}
+                        resetKey={`edit-camp-${inspectedCampaign._id}`}
+                        onSubmit={() => {
+                          void handleSaveCampaignEdit();
+                        }}
+                        onCancel={() => setIsEditingCampaign(false)}
+                        submitLabel="Save Campaign"
+                        submittingLabel="Saving..."
+                        isSubmitting={isSavingCampaignEdit}
+                        submitDisabled={!editCampaignName.trim()}
+                        footerClassName="!bg-transparent !border-t-0"
+                      />
+                    ) : inspectorTab === 'overview' ? (
+                      <div
+                        className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3.5 ${styles.tahoeScrollbar}`}
+                      >
+                        {inspectedCampaign.failureReason && (
+                          <div className="p-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <span className="break-words">{inspectedCampaign.failureReason}</span>
                           </div>
-                        </RoleGuard>
-                      )}
-
-                      {/* 1. Delivery & Engagement Funnel */}
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                            Delivery Funnel
-                          </span>
-                          {normalizeCampaignStatus(selectedCampaignForAnalytics.status) ===
-                            'running' && (
-                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
-                              <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
-                              Live updates every 6s
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                              Targeted
-                            </div>
-                            <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                              {Number(
-                                campaignAuditData?.totalRecipients ??
-                                  selectedCampaignForAnalytics.totalRecipients ??
-                                  0
-                              ).toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                              Delivered
-                            </div>
-                            <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
-                              {Number(
-                                campaignAuditData?.deliveredCount ??
-                                  selectedCampaignForAnalytics.deliveredCount ??
-                                  0
-                              ).toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                              Read
-                            </div>
-                            <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-0.5 tabular-nums">
-                              {Number(
-                                campaignAuditData?.readCount ??
-                                  selectedCampaignForAnalytics.readCount ??
-                                  0
-                              ).toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                              Failed
-                            </div>
-                            <div className="text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
-                              {Number(
-                                campaignAuditData?.failedCount ??
-                                  selectedCampaignForAnalytics.failedCount ??
-                                  0
-                              ).toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                        </div>
-
-                        {selectedCampaignForAnalytics.liveStats && (
-                          <div className="px-2.5 py-2 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                            <span>
-                              Sent:{' '}
-                              <strong className="text-slate-900 dark:text-white">
-                                {selectedCampaignForAnalytics.liveStats.sentCount.toLocaleString(
-                                  'en-IN'
-                                )}
-                              </strong>
-                            </span>
-                            <span>
-                              Pending:{' '}
-                              <strong className="text-slate-900 dark:text-white">
-                                {selectedCampaignForAnalytics.liveStats.pendingCount.toLocaleString(
-                                  'en-IN'
-                                )}
-                              </strong>
-                            </span>
-                            <span>
-                              Failed:{' '}
-                              <strong className="text-rose-600 dark:text-rose-400">
-                                {selectedCampaignForAnalytics.liveStats.failedCount.toLocaleString(
-                                  'en-IN'
-                                )}
-                              </strong>
+                        )}
+                        {inspectedCampaign.rejectedReason && (
+                          <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                            <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                            <span className="break-words">
+                              Rejected: {inspectedCampaign.rejectedReason}
                             </span>
                           </div>
                         )}
-                      </div>
 
-                      {/* 2. In-Flight Controls (normalized status check + TahoeConfirmPopover) */}
-                      {(() => {
-                        const st = normalizeCampaignStatus(selectedCampaignForAnalytics.status);
-                        if (st !== 'running' && st !== 'paused' && st !== 'scheduled') {
-                          return null;
-                        }
-                        return (
+                        {normalizeCampaignStatus(inspectedCampaign.status) ===
+                          'pending_approval' && (
                           <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-                            <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 space-y-2">
-                              <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                                In-Flight Controls
+                            <div className="p-3 rounded-xl bg-amber-50/85 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 space-y-2.5">
+                              <div className="space-y-0.5">
+                                <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
+                                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                  <span>Pending Admin Approval</span>
+                                </div>
+                                <p className="text-[11px] text-amber-800/90 dark:text-amber-200/85 leading-snug">
+                                  Review audience size and template before dispatching this agent campaign
+                                </p>
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                {(st === 'running' || st === 'scheduled') && (
-                                  <button
-                                    type="button"
-                                    disabled={busyActionId === selectedCampaignForAnalytics._id}
-                                    onClick={() =>
-                                      void handleTogglePause(selectedCampaignForAnalytics)
-                                    }
-                                    className="h-8 px-3 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
-                                  >
-                                    <Pause className="w-3.5 h-3.5" />
-                                    <span>Pause Dispatch</span>
-                                  </button>
-                                )}
-                                {st === 'paused' && (
-                                  <button
-                                    type="button"
-                                    disabled={busyActionId === selectedCampaignForAnalytics._id}
-                                    onClick={() =>
-                                      void handleTogglePause(selectedCampaignForAnalytics)
-                                    }
-                                    className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
-                                  >
-                                    <Play className="w-3.5 h-3.5" />
-                                    <span>Resume Dispatch</span>
-                                  </button>
-                                )}
                                 <button
                                   type="button"
-                                  onClick={(e) =>
-                                    setCancelConfirmState({
-                                      campaign: selectedCampaignForAnalytics,
-                                      anchorEl: e.currentTarget,
-                                    })
-                                  }
-                                  className="h-8 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer inline-flex items-center gap-1.5"
+                                  disabled={busyActionId === inspectedCampaign._id}
+                                  onClick={() => void handleApproveCampaign(inspectedCampaign)}
+                                  className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Cancel Remaining</span>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Approve &amp; Send</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyActionId === inspectedCampaign._id}
+                                  onClick={(e) => {
+                                    setRejectReason('');
+                                    setRejectPopoverState({
+                                      campaign: inspectedCampaign,
+                                      anchorEl: e.currentTarget,
+                                    });
+                                  }}
+                                  className="h-8 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-45"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Reject</span>
                                 </button>
                               </div>
                             </div>
                           </RoleGuard>
-                        );
-                      })()}
+                        )}
 
-                      {/* 2.5 Smart Broadcast Retargeting */}
-                      <div className="p-3.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] space-y-2.5">
-                        <div>
-                          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                            <span>Smart Retargeting</span>
+                        {/* 1. Delivery & Engagement Funnel */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                              Delivery &amp; Engagement Funnel
+                            </span>
+                            {normalizeCampaignStatus(inspectedCampaign.status) === 'running' && (
+                              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
+                                <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
+                                Live updates every 6s
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                            Launch follow-ups sliced by read &amp; reply state to cut wasted template spend
-                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                                Targeted
+                              </div>
+                              <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                                {Number(inspectedCampaign.totalRecipients || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                                Delivered
+                              </div>
+                              <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                                {Number(inspectedCampaign.deliveredCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                                Read
+                              </div>
+                              <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-0.5 tabular-nums">
+                                {Number(inspectedCampaign.readCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                                Failed
+                              </div>
+                              <div className="text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
+                                {Number(inspectedCampaign.failedCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] tabular-nums">
+                            <div className="px-2 py-1.5 rounded-lg bg-white/75 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08]">
+                              <div className="text-slate-500 dark:text-zinc-400">Queued</div>
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {Number(inspectedCampaign.queuedCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <div className="px-2 py-1.5 rounded-lg bg-white/75 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08]">
+                              <div className="text-slate-500 dark:text-zinc-400">Replied</div>
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {Number(inspectedCampaign.repliedCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <div className="px-2 py-1.5 rounded-lg bg-white/75 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08]">
+                              <div className="text-slate-500 dark:text-zinc-400">Clicked</div>
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {Number(inspectedCampaign.buttonClickCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <div className="px-2 py-1.5 rounded-lg bg-white/75 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08]">
+                              <div className="text-slate-500 dark:text-zinc-400">Opt-Outs</div>
+                              <div className="font-semibold text-rose-600 dark:text-rose-400">
+                                {Number(inspectedCampaign.optOutCount || 0).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          </div>
+
+                          {inspectedCampaign.liveStats && (
+                            <div className="px-2.5 py-2 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                              <span>
+                                Sent:{' '}
+                                <strong className="text-slate-900 dark:text-white">
+                                  {inspectedCampaign.liveStats.sentCount.toLocaleString('en-IN')}
+                                </strong>
+                              </span>
+                              <span>
+                                Pending:{' '}
+                                <strong className="text-slate-900 dark:text-white">
+                                  {inspectedCampaign.liveStats.pendingCount.toLocaleString('en-IN')}
+                                </strong>
+                              </span>
+                              <span>
+                                Failed:{' '}
+                                <strong className="text-rose-600 dark:text-rose-400">
+                                  {inspectedCampaign.liveStats.failedCount.toLocaleString('en-IN')}
+                                </strong>
+                              </span>
+                            </div>
+                          )}
                         </div>
 
-                        {isLoadingRetarget ? (
-                          <div className="text-[11px] text-slate-400 py-1.5">Analyzing recipient engagement</div>
-                        ) : retargetSegments.length === 0 ? (
-                          <div className="text-[11px] text-slate-400 py-1">No retargetable audience data yet</div>
-                        ) : (
-                          <div className="grid grid-cols-1 gap-1.5">
-                            {retargetSegments.map((seg) => {
-                              const displayLabel =
-                                seg.label ||
-                                (seg.key === 'button_clicked'
-                                  ? 'Button Clicked'
-                                  : seg.key === 'not_replied'
-                                    ? 'All Non-Repliers'
-                                    : seg.key);
-                              return (
-                                <div
-                                  key={seg.key}
-                                  className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
-                                      <span>{displayLabel}</span>
-                                      <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md bg-white dark:bg-white/10 text-slate-700 dark:text-zinc-200 tabular-nums">
-                                        {seg.count}
-                                      </span>
-                                    </div>
-                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                                      {seg.description}
-                                    </div>
-                                  </div>
+                        {/* Campaign Metadata Summary */}
+                        <SalonInspectorOverviewCard title="Campaign Details & Actors">
+                          <SalonInspectorKvRow
+                            label="Description"
+                            value={inspectedCampaign.description || '—'}
+                          />
+                          <SalonInspectorKvRow
+                            label="Channel"
+                            value={
+                              inspectedCampaign.channelMode === 'ai_voice_broadcast'
+                                ? 'AI Voice Broadcast'
+                                : 'WhatsApp Template'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Category & Lang"
+                            value={`${
+                              inspectedCampaign.templateCategory ||
+                              inspectedCampaign.category ||
+                              'MARKETING'
+                            } (${inspectedCampaign.templateLanguage || 'en'})`}
+                          />
+                          <SalonInspectorKvRow
+                            label="Scheduled"
+                            value={
+                              inspectedCampaign.scheduledAt
+                                ? `${formatDateTimeShort(inspectedCampaign.scheduledAt)} (${
+                                    inspectedCampaign.timezone || 'Asia/Kolkata'
+                                  })`
+                                : 'Immediate'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Wallet At Creation"
+                            value={
+                              typeof inspectedCampaign.walletBalanceAtCreation === 'number'
+                                ? `₹${inspectedCampaign.walletBalanceAtCreation.toLocaleString(
+                                    'en-IN',
+                                    { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                                  )}`
+                                : '—'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Created By"
+                            value={inspectedCampaign.createdBy || 'System'}
+                          />
+                          {inspectedCampaign.approvedBy && (
+                            <SalonInspectorKvRow
+                              label="Approved By"
+                              value={`${inspectedCampaign.approvedBy}${
+                                inspectedCampaign.approvedAt
+                                  ? ` · ${formatDateTimeShort(inspectedCampaign.approvedAt)}`
+                                  : ''
+                              }`}
+                            />
+                          )}
+                          {inspectedCampaign.rejectedBy && (
+                            <SalonInspectorKvRow
+                              label="Rejected By"
+                              value={`${inspectedCampaign.rejectedBy}${
+                                inspectedCampaign.rejectedAt
+                                  ? ` · ${formatDateTimeShort(inspectedCampaign.rejectedAt)}`
+                                  : ''
+                              }`}
+                            />
+                          )}
+                        </SalonInspectorOverviewCard>
+
+                        {/* 2. In-Flight Controls */}
+                        {(() => {
+                          const st = normalizeCampaignStatus(inspectedCampaign.status);
+                          if (st !== 'running' && st !== 'paused' && st !== 'scheduled') {
+                            return null;
+                          }
+                          return (
+                            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                              <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 space-y-2">
+                                <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                                  In-Flight Controls
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {(st === 'running' || st === 'scheduled') && (
+                                    <button
+                                      type="button"
+                                      disabled={busyActionId === inspectedCampaign._id}
+                                      onClick={() => void handleTogglePause(inspectedCampaign)}
+                                      className="h-8 px-3 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
+                                    >
+                                      <Pause className="w-3.5 h-3.5" />
+                                      <span>Pause Dispatch</span>
+                                    </button>
+                                  )}
+                                  {st === 'paused' && (
+                                    <button
+                                      type="button"
+                                      disabled={busyActionId === inspectedCampaign._id}
+                                      onClick={() => void handleTogglePause(inspectedCampaign)}
+                                      className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
+                                    >
+                                      <Play className="w-3.5 h-3.5" />
+                                      <span>Resume Dispatch</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
-                                    disabled={seg.count === 0}
-                                    onClick={() => handleOpenRetargetComposer({ ...seg, label: displayLabel })}
-                                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-[#0f766e] hover:bg-[#0d655e] disabled:opacity-40 disabled:cursor-not-allowed shrink-0 transition cursor-pointer"
+                                    onClick={(e) =>
+                                      setCancelConfirmState({
+                                        campaign: inspectedCampaign,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                    className="h-8 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer inline-flex items-center gap-1.5"
                                   >
-                                    Retarget
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Cancel Remaining</span>
                                   </button>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
+                              </div>
+                            </RoleGuard>
+                          );
+                        })()}
 
-                      {/* 3. Recipient Delivery Telemetry Audit */}
-                      <div className="space-y-2.5">
+                        {/* 2.5 Smart Broadcast Retargeting */}
+                        <div className="p-3.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] space-y-2.5">
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                              <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                              <span>Smart Retargeting</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                              Launch follow-ups sliced by read, click &amp; reply state to cut wasted spend
+                            </p>
+                          </div>
+
+                          {isLoadingRetarget ? (
+                            <div className="text-[11px] text-slate-400 py-1.5">
+                              Analyzing recipient engagement
+                            </div>
+                          ) : retargetSegments.length === 0 ? (
+                            <div className="text-[11px] text-slate-400 py-1">
+                              No retargetable audience data yet
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 gap-1.5">
+                              {retargetSegments.map((seg) => {
+                                const displayLabel =
+                                  seg.label ||
+                                  (seg.key === 'button_clicked'
+                                    ? 'Button Clicked'
+                                    : seg.key === 'not_replied'
+                                      ? 'All Non-Repliers'
+                                      : seg.key);
+                                return (
+                                  <div
+                                    key={seg.key}
+                                    className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                                        <span>{displayLabel}</span>
+                                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md bg-white dark:bg-white/10 text-slate-700 dark:text-zinc-200 tabular-nums">
+                                          {seg.count}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                                        {seg.description}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={seg.count === 0}
+                                      onClick={() =>
+                                        handleOpenRetargetComposer({ ...seg, label: displayLabel })
+                                      }
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-[#0f766e] hover:bg-[#0d655e] disabled:opacity-40 disabled:cursor-not-allowed shrink-0 transition cursor-pointer"
+                                    >
+                                      Retarget
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : inspectorTab === 'recipients' ? (
+                      <div
+                        className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 ${styles.tahoeScrollbar}`}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 tabular-nums">
                             Recipient Audit ({filteredAuditRecipients.length.toLocaleString('en-IN')})
@@ -3742,12 +6109,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           </button>
                         </div>
 
-                        {/* Tahoe Search Well (null-safe filter) */}
+                        {(campaignAuditData?.recipients?.length || 0) >= 500 && (
+                          <div className="px-2.5 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-[10.5px] text-sky-900 dark:text-sky-200">
+                            Showing latest 500 delivery logs inline. Use Export CSV for full audit history.
+                          </div>
+                        )}
+
                         <div className="relative flex items-center h-8 rounded-xl salon-tahoe-search-well">
                           <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 dark:text-zinc-400 pointer-events-none" />
                           <input
                             type="text"
-                            placeholder="Filter by phone, status, or error"
+                            placeholder="Filter by phone, WAMID, button, or error"
                             value={auditSearchQuery}
                             onChange={(e) => {
                               setAuditSearchQuery(e.target.value);
@@ -3771,15 +6143,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           )}
                         </div>
 
-                        {/* Quick Audit Status Filter Chips */}
+                        {/* Quick Audit Status Filter Chips (including Sent & Cancelled) */}
                         <div className="flex items-center gap-1 flex-wrap">
                           {(
                             [
                               { id: 'all', label: 'All' },
+                              { id: 'sent', label: 'Sent' },
                               { id: 'delivered', label: 'Delivered' },
                               { id: 'read', label: 'Read' },
                               { id: 'failed', label: 'Failed' },
                               { id: 'pending', label: 'Pending' },
+                              { id: 'cancelled', label: 'Cancelled' },
                             ] as const
                           ).map((chip) => {
                             const active = auditStatusFilter === chip.id;
@@ -3791,19 +6165,18 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                   setAuditStatusFilter(chip.id);
                                   setAuditPage(1);
                                 }}
-                                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer ${
+                                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer tabular-nums ${
                                   active
                                     ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] border-slate-300 dark:border-white/25 text-slate-900 dark:text-white'
                                     : 'bg-white/70 dark:bg-white/[0.04] border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
-                                {chip.label}
+                                {chip.label} ({auditStatusCounts[chip.id].toLocaleString('en-IN')})
                               </button>
                             );
                           })}
                         </div>
 
-                        {/* Scrollable Paginated Audit Table (all rows accessible, visible error details) */}
                         <div className="rounded-xl bg-white/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 overflow-hidden">
                           {isLoadingAudit ? (
                             <div className="p-6 text-center text-xs text-slate-400 dark:text-zinc-500">
@@ -3815,7 +6188,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             </div>
                           ) : (
                             <div
-                              className={`max-h-[300px] overflow-y-auto overflow-x-auto ${styles.tahoeScrollbar}`}
+                              className={`max-h-[380px] overflow-y-auto overflow-x-auto ${styles.tahoeScrollbar}`}
                             >
                               <table
                                 data-tahoe-grid-table="true"
@@ -3824,13 +6197,13 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#181920]/95">
                                   <tr className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
                                     <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
-                                      Recipient
+                                      Recipient &amp; Trace
                                     </th>
                                     <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
                                       Status
                                     </th>
                                     <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
-                                      Time
+                                      Timeline
                                     </th>
                                   </tr>
                                 </thead>
@@ -3842,25 +6215,47 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                         key={`${r.phone || 'row'}-${safeAuditPage}-${idx}`}
                                         className="hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.04]"
                                       >
-                                        <td className="py-2 px-2.5 align-middle text-left">
+                                        <td className="py-2 px-2.5 align-top text-left">
                                           <div className="font-medium text-slate-800 dark:text-zinc-100 tabular-nums whitespace-nowrap">
-                                            {r.phone || 'Unknown'}
+                                            {r.phone ? <SalonPhoneInline phone={r.phone} /> : 'Unknown'}
                                           </div>
+                                          {r.clickedButtonText && (
+                                            <div className="text-[10px] text-teal-700 dark:text-teal-300 mt-0.5 break-words">
+                                              Button: {r.clickedButtonText}
+                                            </div>
+                                          )}
+                                          {r.wamid && (
+                                            <div className="text-[9.5px] font-mono text-slate-400 dark:text-zinc-500 mt-0.5 break-all">
+                                              {r.wamid}
+                                            </div>
+                                          )}
                                           {r.error && (
                                             <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 break-words leading-snug">
                                               {r.error}
                                             </div>
                                           )}
                                         </td>
-                                        <td className="py-2 px-2.5 align-middle text-center whitespace-nowrap">
-                                          <span
-                                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${badge.badgeClass}`}
-                                          >
-                                            {badge.label}
-                                          </span>
+                                        <td className="py-2 px-2.5 align-top text-center whitespace-nowrap">
+                                          <span className={badge.badgeClass}>{badge.label}</span>
                                         </td>
-                                        <td className="py-2 px-2.5 align-middle text-center text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                                          {r.timestamp ? formatDateTimeShort(r.timestamp) : '—'}
+                                        <td className="py-2 px-2.5 align-top text-right text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap text-[10px] space-y-0.5">
+                                          <div>{r.timestamp ? formatDateTimeShort(r.timestamp) : '—'}</div>
+                                          {r.deliveredAt && (
+                                            <div>Del: {formatDateTimeShort(r.deliveredAt)}</div>
+                                          )}
+                                          {r.readAt && (
+                                            <div>Read: {formatDateTimeShort(r.readAt)}</div>
+                                          )}
+                                          {r.repliedAt && (
+                                            <div className="text-emerald-700 dark:text-emerald-300">
+                                              Rep: {formatDateTimeShort(r.repliedAt)}
+                                            </div>
+                                          )}
+                                          {r.clickedAt && (
+                                            <div className="text-sky-700 dark:text-sky-300">
+                                              Clk: {formatDateTimeShort(r.clickedAt)}
+                                            </div>
+                                          )}
                                         </td>
                                       </tr>
                                     );
@@ -3870,14 +6265,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             </div>
                           )}
 
-                          {/* Audit Pagination Bar */}
                           {filteredAuditRecipients.length > AUDIT_PAGE_SIZE && (
                             <div className="px-2.5 py-1.5 border-t border-slate-200/75 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
                               <span>
-                                {((safeAuditPage - 1) * AUDIT_PAGE_SIZE + 1).toLocaleString(
-                                  'en-IN'
-                                )}
-                                –
+                                {((safeAuditPage - 1) * AUDIT_PAGE_SIZE + 1).toLocaleString('en-IN')}–
                                 {Math.min(
                                   safeAuditPage * AUDIT_PAGE_SIZE,
                                   filteredAuditRecipients.length
@@ -3900,9 +6291,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 <button
                                   type="button"
                                   disabled={safeAuditPage >= totalAuditPages}
-                                  onClick={() =>
-                                    setAuditPage((p) => Math.min(totalAuditPages, p + 1))
-                                  }
+                                  onClick={() => setAuditPage((p) => Math.min(totalAuditPages, p + 1))}
                                   aria-label="Next audit page"
                                   className="w-6 h-6 rounded-md inline-flex items-center justify-center hover:bg-slate-900/[0.06] dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
                                 >
@@ -3913,47 +6302,331 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           )}
                         </div>
                       </div>
-                    </div>
+                    ) : (
+                      /* ── TAB 3: COMPLETE CONFIGURATION & A/B EXPERIMENT DETAILS ── */
+                      <div
+                        className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 ${styles.tahoeScrollbar}`}
+                      >
+                        <SalonInspectorOverviewCard title="Template, Media & Channel">
+                          <SalonInspectorKvRow
+                            label="Template"
+                            value={inspectedCampaign.templateName || '—'}
+                          />
+                          <SalonInspectorKvRow
+                            label="Category & Language"
+                            value={`${
+                              inspectedCampaign.templateCategory ||
+                              inspectedCampaign.category ||
+                              'MARKETING'
+                            } · ${inspectedCampaign.templateLanguage || 'en'}`}
+                          />
+                          <SalonInspectorKvRow
+                            label="Template Variables"
+                            value={
+                              Array.isArray(inspectedCampaign.templateParams) &&
+                              inspectedCampaign.templateParams.length > 0
+                                ? inspectedCampaign.templateParams.join(' | ')
+                                : 'None'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Media Header URL"
+                            value={inspectedCampaign.mediaHeaderUrl || '—'}
+                          />
+                          <SalonInspectorKvRow
+                            label="Channel Mode"
+                            value={
+                              inspectedCampaign.channelMode === 'ai_voice_broadcast'
+                                ? 'AI Voice Broadcast'
+                                : 'WhatsApp Template'
+                            }
+                          />
+                          {inspectedCampaign.voiceScript && (
+                            <SalonInspectorKvRow
+                              label="AI Voice Script"
+                              value={inspectedCampaign.voiceScript}
+                            />
+                          )}
+                          <SalonInspectorKvRow
+                            label="Sender Routing"
+                            value={inspectedCampaign.senderMode || 'single_channel'}
+                          />
+                          <SalonInspectorKvRow
+                            label="Channel Phone ID"
+                            value={inspectedCampaign.channelPhoneNumberId || 'Primary Default'}
+                          />
+                        </SalonInspectorOverviewCard>
+
+                        <SalonInspectorOverviewCard title="Dispatch Pacing & Timeline">
+                          <SalonInspectorKvRow
+                            label="Rate Limit"
+                            value={`${Number(inspectedCampaign.pacing?.ratePerSecond || 80)} msg/sec`}
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Quiet Hours (9 PM–8 AM)"
+                            value={
+                              (inspectedCampaign.pacing?.quietHoursEnabled ?? true)
+                                ? 'Enabled'
+                                : 'Disabled'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Frequency Cap"
+                            value={
+                              inspectedCampaign.frequencyCapHours
+                                ? `${inspectedCampaign.frequencyCapHours}h cooldown`
+                                : 'Off'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Timezone"
+                            value={inspectedCampaign.timezone || 'Asia/Kolkata'}
+                          />
+                          <SalonInspectorKvRow
+                            label="Scheduled At"
+                            value={
+                              inspectedCampaign.scheduledAt
+                                ? formatDateTimeShort(inspectedCampaign.scheduledAt)
+                                : 'Immediate'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Started At"
+                            value={
+                              inspectedCampaign.startedAt
+                                ? formatDateTimeShort(inspectedCampaign.startedAt)
+                                : '—'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Completed At"
+                            value={
+                              inspectedCampaign.completedAt
+                                ? formatDateTimeShort(inspectedCampaign.completedAt)
+                                : '—'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Created At"
+                            value={
+                              inspectedCampaign.createdAt
+                                ? formatDateTimeShort(inspectedCampaign.createdAt)
+                                : '—'
+                            }
+                            tabular
+                          />
+                        </SalonInspectorOverviewCard>
+
+                        <SalonInspectorOverviewCard title="A/B Split Test & Attribution">
+                          <SalonInspectorKvRow
+                            label="A/B Test Status"
+                            value={inspectedCampaign.abTest?.enabled ? 'Enabled' : 'Disabled'}
+                          />
+                          {inspectedCampaign.abTest?.enabled && (
+                            <>
+                              <SalonInspectorKvRow
+                                label="Variant B Template"
+                                value={inspectedCampaign.abTest.variantBTemplateName || '—'}
+                              />
+                              <SalonInspectorKvRow
+                                label="Traffic Split / Metric"
+                                value={`${inspectedCampaign.abTest.splitPercent ?? 50}% · ${
+                                  inspectedCampaign.abTest.metric || 'reply_rate'
+                                }`}
+                              />
+                              <SalonInspectorKvRow
+                                label="Winner"
+                                value={inspectedCampaign.abTest.winner || 'Evaluating'}
+                              />
+                              {inspectedCampaign.abTest.stats && (
+                                <SalonInspectorKvRow
+                                  label="A vs B Reads / Replies"
+                                  value={`A: ${
+                                    inspectedCampaign.abTest.stats.aReads ?? 0
+                                  }/${inspectedCampaign.abTest.stats.aSent ?? 0} sent (${
+                                    inspectedCampaign.abTest.stats.aReplies ?? 0
+                                  } rep) · B: ${
+                                    inspectedCampaign.abTest.stats.bReads ?? 0
+                                  }/${inspectedCampaign.abTest.stats.bSent ?? 0} sent (${
+                                    inspectedCampaign.abTest.stats.bReplies ?? 0
+                                  } rep)`}
+                                  tabular
+                                />
+                              )}
+                            </>
+                          )}
+                          <SalonInspectorKvRow
+                            label="Retarget Origin"
+                            value={
+                              inspectedCampaign.retargetFromCampaignId
+                                ? `${inspectedCampaign.retargetFromCampaignId}${
+                                    inspectedCampaign.retargetSegment
+                                      ? ` (${inspectedCampaign.retargetSegment})`
+                                      : ''
+                                  }`
+                                : 'Direct Campaign'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Vertical Context"
+                            value={
+                              inspectedCampaign.vertical ||
+                              inspectedCampaign.domainContext?.industry ||
+                              activeDomain
+                            }
+                          />
+                        </SalonInspectorOverviewCard>
+
+                        <SalonInspectorOverviewCard title="Audience & Segment Filters">
+                          <SalonInspectorKvRow
+                            label="Broadcast Group"
+                            value={
+                              inspectedCampaign.broadcastGroupId ||
+                              inspectedCampaign.segmentFilters?.broadcastGroupId
+                                ? broadcastGroups.find(
+                                    (g) =>
+                                      g._id ===
+                                      (inspectedCampaign.broadcastGroupId ||
+                                        inspectedCampaign.segmentFilters?.broadcastGroupId)
+                                  )?.name ||
+                                  inspectedCampaign.broadcastGroupId ||
+                                  inspectedCampaign.segmentFilters?.broadcastGroupId ||
+                                  '—'
+                                : 'Custom / CSV'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Tags"
+                            value={
+                              (inspectedCampaign.segmentFilters?.tags || inspectedCampaign.tags || [])
+                                .join(', ') || 'All'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Lead Stages"
+                            value={
+                              (inspectedCampaign.segmentFilters?.leadStages || []).join(', ') || 'All'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Explicit Contacts"
+                            value={
+                              inspectedCampaign.segmentFilters?.customerIds?.length
+                                ? `${inspectedCampaign.segmentFilters.customerIds.length} selected`
+                                : 'None'
+                            }
+                            tabular
+                          />
+                          <SalonInspectorKvRow
+                            label="Dormancy Filter"
+                            value={
+                              inspectedCampaign.segmentFilters?.lastInteractionBeforeDays
+                                ? `${inspectedCampaign.segmentFilters.lastInteractionBeforeDays}+ days inactive`
+                                : 'Any activity'
+                            }
+                          />
+                          <SalonInspectorKvRow
+                            label="Dynamic Rules"
+                            value={
+                              inspectedCampaign.segmentFilters?.dynamicRules &&
+                              Array.isArray(inspectedCampaign.segmentFilters.dynamicRules.conditions) &&
+                              inspectedCampaign.segmentFilters.dynamicRules.conditions.length > 0
+                                ? `${inspectedCampaign.segmentFilters.dynamicRules.conditions.length} rules (${
+                                    inspectedCampaign.segmentFilters.dynamicRules.logic ||
+                                    ('match' in inspectedCampaign.segmentFilters.dynamicRules
+                                      ? inspectedCampaign.segmentFilters.dynamicRules.match
+                                      : 'AND')
+                                  })`
+                                : 'None'
+                            }
+                          />
+                          {inspectedCampaign.domainContext?.filters && (
+                            <SalonInspectorKvRow
+                              label="OS Connectors"
+                              value={
+                                [
+                                  ...(inspectedCampaign.domainContext.filters.dentalTreatments || []),
+                                  ...(inspectedCampaign.domainContext.filters.salonServices || []),
+                                  ...(inspectedCampaign.domainContext.filters.propertyTags || []),
+                                  inspectedCampaign.domainContext.filters.membershipExpiring
+                                    ? 'Membership Expiring'
+                                    : '',
+                                  inspectedCampaign.domainContext.filters.hasPendingBalance
+                                    ? 'Pending Balance'
+                                    : '',
+                                  inspectedCampaign.domainContext.filters.budgetTier || '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ') || 'None'
+                              }
+                            />
+                          )}
+                        </SalonInspectorOverviewCard>
+                      </div>
+                    )}
 
                     {/* Inspector Footer */}
-                    <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs shrink-0">
-                      <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
-                        Estimate ₹
-                        {Number(selectedCampaignForAnalytics.estimatedCost || 0).toLocaleString(
-                          'en-IN',
-                          { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-                        )}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                    {!isEditingCampaign && (
+                      <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 text-xs shrink-0">
+                        <span className="text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                          Est. ₹
+                          {Number(inspectedCampaign.estimatedCost || 0).toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        <div className="flex items-center gap-1.5 flex-nowrap">
                           <button
                             type="button"
-                            onClick={() => void handleCloneCampaign(selectedCampaignForAnalytics)}
-                            className="h-8 px-3 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                            onClick={() => void handleCloneCampaign(inspectedCampaign)}
+                            className="h-8 px-2.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                           >
                             <Copy className="w-3.5 h-3.5" />
                             <span>Clone</span>
                           </button>
-                        </RoleGuard>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCampaignForAnalytics(null)}
-                          className="h-8 px-3 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 transition cursor-pointer"
-                        >
-                          Close
-                        </button>
+                          {canEditInspectedCampaign && (
+                            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                              <button
+                                type="button"
+                                onClick={handleStartEditCampaign}
+                                className="h-8 px-2.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                            </RoleGuard>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCampaignForAnalytics(null);
+                              setIsEditingCampaign(false);
+                            }}
+                            className="h-8 px-2.5 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 transition cursor-pointer whitespace-nowrap"
+                          >
+                            Close
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
               </SalonSplitInspector>
+
+              {renderGroupsSplitInspector('pipeline')}
             </div>
           </div>
         ) : (
           /* ══════════════════════════════════════════════════════════════════
              VIEW MODE 2: @CONTAINER SPLIT-PANE BROADCAST CAMPAIGN STUDIO
              ══════════════════════════════════════════════════════════════════ */
-          <div className="flex-1 min-h-0 overflow-y-auto @[920px]:overflow-hidden px-3 sm:px-5 pt-3 pb-24 lg:pb-3">
+          <div className="relative flex-1 min-h-0 flex items-stretch overflow-hidden min-w-0 px-3 sm:px-5 pt-3 pb-24 lg:pb-3">
+            <div className="flex-1 min-w-0 min-h-0 overflow-y-auto @[920px]:overflow-hidden">
             <div className="min-h-full @[920px]:h-full min-h-0 grid grid-cols-1 @[920px]:grid-cols-[1.15fr_390px] gap-3">
               {/* ── LEFT PANE: COMPOSER & ADAPTIVE TARGETING ── */}
               <form
@@ -4006,6 +6679,23 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       className={INPUT_CLASS}
                       required
                     />
+
+                    <div>
+                      <label
+                        htmlFor="broadcast-campaign-description"
+                        className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1"
+                      >
+                        Campaign Description (Optional)
+                      </label>
+                      <input
+                        id="broadcast-campaign-description"
+                        type="text"
+                        placeholder="Brief internal note on offer, recall target, or audience"
+                        value={campaignDescription}
+                        onChange={(e) => setCampaignDescription(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
 
                     {/* 1-Click Vertical Smart Presets */}
                     <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
@@ -4570,6 +7260,38 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               )}
                             </div>
 
+                            {/* Contact Lead Stages */}
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1.5">
+                                Filter by Lead Stage
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {LEAD_STAGE_OPTIONS.map((stage) => {
+                                  const isSelected = targetLeadStages.includes(stage.value);
+                                  return (
+                                    <button
+                                      key={stage.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setTargetLeadStages((prev) =>
+                                          isSelected
+                                            ? prev.filter((item) => item !== stage.value)
+                                            : [...prev, stage.value]
+                                        );
+                                      }}
+                                      className={`px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-teal-700 border-teal-700 dark:bg-teal-600 dark:border-teal-600 text-white font-semibold'
+                                          : 'bg-white/90 dark:bg-[#14161c] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/25'
+                                      }`}
+                                    >
+                                      {stage.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
                             {/* Dormancy Window */}
                             <div>
                               <label
@@ -4748,6 +7470,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           aria-label="Dispatch rate limit"
                           className={SELECT_CLASS}
                         >
+                          <option value="15">15 msg/sec (CoEx Cap)</option>
                           <option value="40">40 msg/sec (Conservative)</option>
                           <option value="80">80 msg/sec (Recommended)</option>
                           <option value="120">120 msg/sec (High Volume)</option>
@@ -4925,9 +7648,29 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       />
 
                       {scheduleType === 'later' && (
-                        <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2">
-                          <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                            Broadcast Schedule (Asia/Kolkata)
+                        <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                              Broadcast Schedule ({campaignTimezone})
+                            </span>
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                              Timezone
+                            </label>
+                            <SalonSelect
+                              value={campaignTimezone}
+                              onValueChange={setCampaignTimezone}
+                              hoverHighlightTone="default"
+                              aria-label="Broadcast schedule timezone"
+                              className={SELECT_CLASS}
+                            >
+                              {TIMEZONE_OPTIONS.map((tz) => (
+                                <option key={tz.value} value={tz.value}>
+                                  {tz.label}
+                                </option>
+                              ))}
+                            </SalonSelect>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
@@ -4977,7 +7720,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     type="submit"
                     disabled={
                       isSubmitting ||
-                      !selectedTemplateName ||
+                      (channelMode === 'ai_voice_broadcast'
+                        ? !voiceScript.trim()
+                        : !selectedTemplateName) ||
                       isCalculatingAudience ||
                       audienceCount === null ||
                       audienceCount === 0
@@ -5127,532 +7872,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 </div>
               </div>
             </div>
+            </div>
+            {renderGroupsSplitInspector('composer')}
           </div>
         )}
-
-        {/* ── BROADCAST RECIPIENT GROUPS & DYNAMIC SAVED SEGMENTS MODAL ── */}
-        <AnimatePresence>
-          {isGroupsModalOpen && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.24] select-none"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setIsGroupsModalOpen(false);
-              }}
-            >
-              <motion.div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="broadcast-groups-modal-title"
-                initial={{ opacity: 0, scale: 0.985, y: 6 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.985, y: 6 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="relative w-full max-w-[980px] h-[min(86dvh,720px)] flex flex-col rounded-[24px] salon-liquid-glass overflow-hidden"
-              >
-                {/* Modal Header */}
-                <div className="px-6 py-4 border-b border-slate-200/75 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                  <div className="min-w-0">
-                    <h3
-                      id="broadcast-groups-modal-title"
-                      className="font-semibold text-base text-slate-900 dark:text-white leading-tight flex items-center gap-2"
-                    >
-                      <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                      <span>Broadcast Groups &amp; Dynamic Segments</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                      Build static recipient lists or rule-based dynamic segments with optional team access controls
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={startNewGroupDraft}
-                      className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>New Group</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsGroupsModalOpen(false)}
-                      aria-label="Close Broadcast Groups"
-                      data-tahoe-tooltip="Close"
-                      className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Split Modal Body: Left List + Right Editor */}
-                <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[300px_1fr] overflow-hidden">
-                  {/* Left: Saved Groups & Segments */}
-                  <div
-                    className={`border-b md:border-b-0 md:border-r border-slate-200/75 dark:border-white/10 p-3.5 overflow-y-auto overscroll-contain space-y-2 ${styles.tahoeScrollbar}`}
-                  >
-                    <div className="flex items-center justify-between px-1 pb-1">
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                        Saved Groups ({broadcastGroups.length})
-                      </span>
-                      {isLoadingGroups && (
-                        <RotateCw className="w-3 h-3 animate-spin text-teal-600 dark:text-teal-400" />
-                      )}
-                    </div>
-
-                    {broadcastGroups.length === 0 ? (
-                      <div className="p-4 rounded-xl salon-tahoe-inset-well text-center text-xs text-slate-500 dark:text-zinc-400">
-                        No broadcast groups or dynamic segments yet
-                      </div>
-                    ) : (
-                      broadcastGroups.map((grp) => {
-                        const isSelected = activeGroupId === grp._id;
-                        const count = grp.memberCount ?? grp.customerIds?.length ?? 0;
-                        return (
-                          <div
-                            key={grp._id}
-                            onClick={() => selectGroupForEdit(grp)}
-                            className={`p-3 rounded-xl border transition cursor-pointer space-y-1.5 ${
-                              isSelected
-                                ? 'bg-teal-500/10 border-teal-600/35 dark:bg-teal-400/12 dark:border-teal-400/35'
-                                : 'bg-white/75 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-white/[0.07]'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-semibold text-slate-900 dark:text-white break-words leading-snug">
-                                  {grp.name}
-                                </div>
-                                {grp.description && (
-                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words">
-                                    {grp.description}
-                                  </div>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDeleteGroupConfirm({
-                                    group: grp,
-                                    anchorEl: e.currentTarget,
-                                  });
-                                }}
-                                aria-label={`Delete ${grp.name}`}
-                                data-tahoe-tooltip="Delete group"
-                                className="relative w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums">
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold ${
-                                  grp.type === 'dynamic'
-                                    ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
-                                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                }`}
-                              >
-                                {grp.type === 'dynamic' ? (
-                                  <SlidersHorizontal className="w-2.5 h-2.5" />
-                                ) : (
-                                  <Users className="w-2.5 h-2.5" />
-                                )}
-                                <span>{grp.type === 'dynamic' ? 'Dynamic' : 'Static'}</span>
-                              </span>
-                              <span className="text-slate-500 dark:text-zinc-400 font-medium">
-                                {count.toLocaleString('en-IN')} contacts
-                                {grp.restrictedToTeams ? ' · Restricted' : ''}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {/* Right: Create / Edit Group, Members & Team Access */}
-                  <div
-                    className={`p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-5 ${styles.tahoeScrollbar}`}
-                  >
-                    <form onSubmit={handleSaveBroadcastGroup} className="space-y-4">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {activeGroupId === '__new__'
-                            ? 'Create Broadcast Group or Dynamic Segment'
-                            : `Edit "${groupName || 'Group'}"`}
-                        </h4>
-                        {activeGroupId !== '__new__' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedBroadcastGroupId(activeGroupId);
-                              setIsGroupsModalOpen(false);
-                              setViewMode('composer');
-                            }}
-                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-teal-500/12 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20 transition cursor-pointer"
-                          >
-                            Use in Composer
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
-                            Group / Segment Name
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={groupName}
-                            onChange={(e) => setGroupName(e.target.value)}
-                            placeholder="e.g. VIP Repeat Clients"
-                            className={INPUT_CLASS}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
-                            Audience Mode
-                          </label>
-                          <SalonSegmentedControl<BroadcastGroupType>
-                            layoutId="broadcast-group-type"
-                            ariaLabel="Broadcast group type"
-                            compact={false}
-                            equalWidth={true}
-                            className="w-full"
-                            value={groupType}
-                            onChange={setGroupType}
-                            options={[
-                              { value: 'static', label: 'Static List' },
-                              { value: 'dynamic', label: 'Dynamic Rules' },
-                            ]}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
-                          Description (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={groupDescription}
-                          onChange={(e) => setGroupDescription(e.target.value)}
-                          placeholder="Notes on who belongs in this audience"
-                          className={INPUT_CLASS}
-                        />
-                      </div>
-
-                      {/* Dynamic Rule Builder */}
-                      {groupType === 'dynamic' && (
-                        <div className="p-3.5 rounded-xl salon-tahoe-inset-well space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
-                              <Filter className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                              <span>Dynamic Segment Rules</span>
-                            </span>
-                            <SalonSegmentedControl<DynamicRuleMatch>
-                              layoutId="broadcast-group-rule-match"
-                              ariaLabel="Rule match logic"
-                              compact={false}
-                              equalWidth={false}
-                              buttonClassName="px-2.5 text-[11px]"
-                              value={groupRuleMatch}
-                              onChange={setGroupRuleMatch}
-                              options={[
-                                { value: 'all', label: 'Match All (AND)' },
-                                { value: 'any', label: 'Match Any (OR)' },
-                              ]}
-                            />
-                          </div>
-
-                          <div className="space-y-2">
-                            {groupRuleConditions.map((cond, idx) => (
-                              <div
-                                key={idx}
-                                className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center"
-                              >
-                                <SalonSelect
-                                  value={
-                                    DYNAMIC_RULE_FIELD_OPTIONS.some((o) => o.value === cond.field)
-                                      ? cond.field
-                                      : 'tags'
-                                  }
-                                  onValueChange={(val) => {
-                                    setGroupRuleConditions((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, field: val } : item
-                                      )
-                                    );
-                                  }}
-                                  hoverHighlightTone="default"
-                                  aria-label={`Condition ${idx + 1} field`}
-                                  className={SELECT_CLASS}
-                                >
-                                  {DYNAMIC_RULE_FIELD_OPTIONS.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </SalonSelect>
-
-                                <SalonSelect
-                                  value={cond.operator}
-                                  onValueChange={(val) => {
-                                    setGroupRuleConditions((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx
-                                          ? { ...item, operator: val as DynamicRuleOperator }
-                                          : item
-                                      )
-                                    );
-                                  }}
-                                  hoverHighlightTone="default"
-                                  aria-label={`Condition ${idx + 1} operator`}
-                                  className={SELECT_CLASS}
-                                >
-                                  {DYNAMIC_RULE_OPERATOR_OPTIONS.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </SalonSelect>
-
-                                <input
-                                  type="text"
-                                  value={cond.value ?? ''}
-                                  onChange={(e) => {
-                                    const nextVal = e.target.value;
-                                    setGroupRuleConditions((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, value: nextVal } : item
-                                      )
-                                    );
-                                  }}
-                                  placeholder={
-                                    cond.operator === 'exists'
-                                      ? 'true or false'
-                                      : cond.operator === 'in'
-                                        ? 'vip, repeat'
-                                        : 'Value'
-                                  }
-                                  className={INPUT_CLASS}
-                                />
-
-                                <button
-                                  type="button"
-                                  disabled={groupRuleConditions.length <= 1}
-                                  onClick={() =>
-                                    setGroupRuleConditions((prev) =>
-                                      prev.filter((_, i) => i !== idx)
-                                    )
-                                  }
-                                  aria-label={`Remove rule ${idx + 1}`}
-                                  data-tahoe-tooltip="Remove condition"
-                                  className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer disabled:opacity-35"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setGroupRuleConditions((prev) => [
-                                ...prev,
-                                { field: 'tags', operator: 'equals', value: '' },
-                              ])
-                            }
-                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 hover:bg-white dark:hover:bg-white/12 transition cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>Add Condition</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Save Group Button */}
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="submit"
-                          disabled={isSavingGroup || !groupName.trim()}
-                          className="h-8 px-4 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition cursor-pointer disabled:opacity-45"
-                        >
-                          {isSavingGroup
-                            ? 'Saving'
-                            : activeGroupId === '__new__'
-                              ? 'Create Group'
-                              : 'Save Changes'}
-                        </button>
-                      </div>
-                    </form>
-
-                    {/* Static Members Manager */}
-                    {groupType === 'static' && (
-                      <div className="p-3.5 rounded-xl salon-tahoe-inset-well space-y-3">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5 tabular-nums">
-                            <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                            <span>
-                              Static Members ({groupCustomerIds.length.toLocaleString('en-IN')})
-                            </span>
-                          </span>
-                          {isMutatingGroupMember && (
-                            <span className="text-[11px] text-teal-700 dark:text-teal-300">
-                              Updating members
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="relative flex items-center h-8 rounded-xl salon-tahoe-search-well">
-                          <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 dark:text-zinc-400 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={groupContactSearch}
-                            onChange={(e) => setGroupContactSearch(e.target.value)}
-                            placeholder="Search contacts by name or phone to add/remove"
-                            aria-label="Search contacts for group"
-                            className="w-full h-full pl-8 pr-7 bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
-                          />
-                          {groupContactSearch && (
-                            <button
-                              type="button"
-                              onClick={() => setGroupContactSearch('')}
-                              aria-label="Clear contact search"
-                              data-tahoe-tooltip="Clear search"
-                              className="absolute right-1.5 w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <X className="w-2.5 h-2.5" />
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="max-h-48 overflow-y-auto rounded-xl bg-white/85 dark:bg-[#14161c] border border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
-                          {isLoadingGroupContacts ? (
-                            <div className="p-4 text-center text-xs text-slate-400 dark:text-zinc-500">
-                              Loading contacts
-                            </div>
-                          ) : groupContacts.length === 0 ? (
-                            <div className="p-4 text-center text-xs text-slate-400 dark:text-zinc-500">
-                              No matching active contacts found
-                            </div>
-                          ) : (
-                            groupContacts.map((contact) => {
-                              const isMember = groupCustomerIds.includes(contact._id);
-                              return (
-                                <div
-                                  key={contact._id}
-                                  className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="font-medium text-slate-900 dark:text-zinc-100 truncate">
-                                      {contact.name || contact.phone}
-                                    </div>
-                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                      {contact.phone}
-                                      {contact.leadStage ? ` · ${contact.leadStage}` : ''}
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={isMutatingGroupMember}
-                                    onClick={() =>
-                                      void (isMember
-                                        ? handleRemoveStaticMember(contact._id)
-                                        : handleAddStaticMember(contact._id))
-                                    }
-                                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 disabled:opacity-45 ${
-                                      isMember
-                                        ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20'
-                                        : 'bg-teal-500/12 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20'
-                                    }`}
-                                  >
-                                    {isMember ? 'Remove' : 'Add'}
-                                  </button>
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Team Access Controls */}
-                    <div className="p-3.5 rounded-xl salon-tahoe-inset-well space-y-3">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
-                          <UserCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                          <span>Team Access Controls</span>
-                        </span>
-                        {activeGroupId !== '__new__' && (
-                          <button
-                            type="button"
-                            disabled={isSavingGroupAccess}
-                            onClick={() => void handleSaveGroupAccess()}
-                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/12 text-slate-800 dark:text-zinc-100 hover:bg-white dark:hover:bg-white/14 transition cursor-pointer disabled:opacity-45"
-                          >
-                            {isSavingGroupAccess ? 'Saving' : 'Save Team Access'}
-                          </button>
-                        )}
-                      </div>
-
-                      <TahoeSwitchRow
-                        checked={groupRestrictedToTeams}
-                        onChange={setGroupRestrictedToTeams}
-                        title="Restrict to Specific Team Members"
-                        description="When enabled, only selected team members and workspace admins can target this group"
-                        size="mini"
-                        accent="teal"
-                      />
-
-                      {groupRestrictedToTeams && (
-                        <div className="space-y-1.5 pt-1">
-                          <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                            Allowed Team Members ({groupAllowedUserIds.length} selected)
-                          </div>
-                          {teamMembers.length === 0 ? (
-                            <p className="text-xs text-slate-400 dark:text-zinc-500">
-                              No active team members found
-                            </p>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                              {teamMembers.map((member) => {
-                                const isAllowed = groupAllowedUserIds.includes(member._id);
-                                return (
-                                  <button
-                                    key={member._id}
-                                    type="button"
-                                    onClick={() =>
-                                      setGroupAllowedUserIds((prev) =>
-                                        isAllowed
-                                          ? prev.filter((id) => id !== member._id)
-                                          : [...prev, member._id]
-                                      )
-                                    }
-                                    className={`px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer ${
-                                      isAllowed
-                                        ? 'bg-teal-700 border-teal-700 dark:bg-teal-600 dark:border-teal-600 text-white font-semibold'
-                                        : 'bg-white/90 dark:bg-[#14161c] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/25'
-                                    }`}
-                                  >
-                                    {member.name}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
       </div>
     </MotionConfig>
   );

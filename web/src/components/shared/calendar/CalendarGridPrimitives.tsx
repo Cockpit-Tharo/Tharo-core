@@ -534,13 +534,13 @@ function CalendarMonthDayCellBase<T>({
                 title={`${getStartTimeLabel(item)} (${formatCompactDurationLabel(durationMin)}) · ${getTitle(item)}`}
                 className={`w-full text-left px-1 @[72px]:px-1.5 py-0.5 rounded-md text-[10px] @[110px]:text-[11px] leading-tight border flex flex-col items-start gap-0 @[110px]:flex-row @[110px]:items-center @[110px]:gap-1 min-w-0 overflow-hidden transition hover:brightness-95 dark:hover:brightness-110 cursor-pointer ${tone}`}
               >
-                <span className="font-semibold tabular-nums shrink-0 opacity-85 text-[9.5px] @[110px]:text-[11px]">
+                <span className="font-semibold tabular-nums shrink-0 opacity-95 text-[9.5px] @[110px]:text-[11px]">
                   {getStartTimeLabel(item)}
                 </span>
                 <span className="font-semibold truncate w-full @[110px]:w-auto @[110px]:flex-1 min-w-0">
                   {getTitle(item)}
                 </span>
-                <span className="hidden @[135px]:inline text-[10px] tabular-nums opacity-70 shrink-0">
+                <span className="hidden @[135px]:inline text-[10px] tabular-nums opacity-90 shrink-0">
                   {formatCompactDurationLabel(durationMin)}
                 </span>
               </button>
@@ -832,7 +832,7 @@ function CalendarMonthGridBase<T>({
                           <div className="min-w-0 flex-1">
                             <div className="font-semibold truncate">{getTitle(item)}</div>
                             {getSubtitle?.(item) && (
-                              <div className="text-[11px] opacity-75 truncate mt-0.5">
+                              <div className="text-[11px] opacity-90 truncate mt-0.5">
                                 {getSubtitle(item)}
                               </div>
                             )}
@@ -841,7 +841,7 @@ function CalendarMonthGridBase<T>({
                             <div className="text-[11px] font-semibold">
                               {getStartTimeLabel(item)}
                             </div>
-                            <div className="text-[10.5px] opacity-75">
+                            <div className="text-[10.5px] opacity-90">
                               {formatCompactDurationLabel(durationMin)}
                             </div>
                           </div>

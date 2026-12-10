@@ -126,10 +126,10 @@ export function appendAtlasViewOption<
   return options.map((opt) =>
     opt.value === 'grid'
       ? {
-          ...opt,
-          title: 'Grid View (Double-click for Atlas Zoom)',
-          enableAtlasDoubleClick: true,
-        }
+        ...opt,
+        title: 'Grid View (Double-click for Atlas Zoom)',
+        enableAtlasDoubleClick: true,
+      }
       : opt
   );
 }
@@ -299,6 +299,13 @@ export function useSalonAnchorPage<T>({
   const prevPageSizeRef = useRef<number>(pageSize);
   const prevPageRef = useRef<number>(currentPage);
   const lastTrackedActiveIdRef = useRef<string | null>(null);
+  const getItemIdRef = useRef(getItemId);
+  const onPageChangeRef = useRef(onPageChange);
+
+  useLayoutEffect(() => {
+    getItemIdRef.current = getItemId;
+    onPageChangeRef.current = onPageChange;
+  });
 
   useLayoutEffect(() => {
     const prevSize = prevPageSizeRef.current;
@@ -310,30 +317,124 @@ export function useSalonAnchorPage<T>({
 
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
     const safeCurrent = Math.min(Math.max(1, currentPage), totalPages);
+    const sizeChanged = prevSize !== pageSize && prevSize > 0;
 
     if (activeId) {
-      const idx = items.findIndex((item, i) => getItemId(item, i) === activeId);
+      const idx = items.findIndex((item, i) => getItemIdRef.current(item, i) === activeId);
+      const activeJustActivated = lastTrackedActiveIdRef.current !== activeId;
+      lastTrackedActiveIdRef.current = activeId;
+
       if (idx >= 0) {
         const targetPage = Math.floor(idx / pageSize) + 1;
-        const sizeChanged = prevSize !== pageSize;
-        const activeJustActivated = lastTrackedActiveIdRef.current !== activeId;
-        lastTrackedActiveIdRef.current = activeId;
-        if ((sizeChanged || activeJustActivated) && targetPage !== safeCurrent) {
-          onPageChange(targetPage);
+        if (activeJustActivated) {
+          if (targetPage !== safeCurrent) {
+            onPageChangeRef.current(targetPage);
+            return;
+          }
+        } else if (sizeChanged) {
+          const prevStart = Math.max(0, (prevPage - 1) * prevSize);
+          const prevEnd = prevPage * prevSize;
+          if (idx >= prevStart && idx < prevEnd) {
+            if (targetPage !== safeCurrent) {
+              onPageChangeRef.current(targetPage);
+            }
+            return;
+          }
+          const anchorIndex = Math.min(items.length - 1, prevStart);
+          const fallbackPage = Math.floor(anchorIndex / pageSize) + 1;
+          if (fallbackPage !== safeCurrent) {
+            onPageChangeRef.current(fallbackPage);
+          }
           return;
         }
       }
     } else {
       lastTrackedActiveIdRef.current = null;
-      if (prevSize !== pageSize && prevSize > 0) {
+      if (sizeChanged) {
         const anchorIndex = Math.min(items.length - 1, Math.max(0, (prevPage - 1) * prevSize));
         const targetPage = Math.floor(anchorIndex / pageSize) + 1;
         if (targetPage !== safeCurrent) {
-          onPageChange(targetPage);
+          onPageChangeRef.current(targetPage);
+          return;
         }
       }
     }
-  }, [activeId, currentPage, getItemId, isActive, items, onPageChange, pageSize]);
+
+    if (safeCurrent !== currentPage) {
+      onPageChangeRef.current(safeCurrent);
+    }
+  }, [activeId, currentPage, isActive, items, pageSize]);
+}
+
+/**
+ * Smoothly keeps a selected grid card (`data-salon-selected="true"`) inside the scroll
+ * container's visible bounds whenever drawer reflow moves cards across rows.
+ */
+export function useSalonScrollSelectedIntoView(
+  containerRef: React.RefObject<HTMLElement | null>,
+  selectedKey: string | null | undefined,
+  isActive: boolean = true
+): void {
+  const lastScrolledKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isActive || !selectedKey) {
+      lastScrolledKeyRef.current = null;
+      return;
+    }
+    if (lastScrolledKeyRef.current === selectedKey) return;
+    lastScrolledKeyRef.current = selectedKey;
+
+    const scrollSelectedIntoView = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      const selectedEl = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-salon-selected="true"]')
+      ).find((el) => el.offsetParent !== null && el.getBoundingClientRect().height > 0);
+      if (!selectedEl) return;
+
+      // Resolve the nearest actual scrollable container up to (and including) containerRef
+      let scrollHost: HTMLElement | null = null;
+      let cursor: HTMLElement | null = selectedEl.parentElement;
+      while (cursor) {
+        if (cursor.scrollHeight > cursor.clientHeight + 2) {
+          const ovY = window.getComputedStyle(cursor).overflowY;
+          if (ovY === 'auto' || ovY === 'scroll') {
+            scrollHost = cursor;
+            break;
+          }
+        }
+        if (cursor === container) break;
+        cursor = cursor.parentElement;
+      }
+      if (!scrollHost && container.scrollHeight > container.clientHeight + 2) {
+        scrollHost = container;
+      }
+      if (!scrollHost) return;
+
+      const cRect = scrollHost.getBoundingClientRect();
+      const eRect = selectedEl.getBoundingClientRect();
+      if (eRect.height <= 0) return;
+      if (eRect.top < cRect.top + 6) {
+        scrollHost.scrollTo({
+          top: Math.max(0, scrollHost.scrollTop + (eRect.top - cRect.top) - 8),
+          behavior: 'smooth',
+        });
+      } else if (eRect.bottom > cRect.bottom - 6) {
+        scrollHost.scrollTo({
+          top: scrollHost.scrollTop + (eRect.bottom - cRect.bottom) + 12,
+          behavior: 'smooth',
+        });
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(scrollSelectedIntoView);
+    const timerId = window.setTimeout(scrollSelectedIntoView, 235);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [containerRef, isActive, selectedKey]);
 }
 
 export interface UseSalonGridZoomGestureOptions {
@@ -565,9 +666,54 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     }
   };
 
+  const atlasRootRef = useRef<HTMLDivElement>(null);
+  const selectedAtlasItemKey = useMemo(
+    () => items.find((it) => it.isSelected)?.id ?? null,
+    [items]
+  );
+
+  useEffect(() => {
+    if (!selectedAtlasItemKey) return;
+    const scrollTile = () => {
+      const root = atlasRootRef.current;
+      const selectedEl = root?.querySelector<HTMLElement>('[data-salon-selected="true"]');
+      if (!selectedEl) return;
+      let cursor: HTMLElement | null = selectedEl.parentElement;
+      while (cursor && cursor !== document.body) {
+        if (cursor.scrollHeight > cursor.clientHeight + 2) {
+          const ovY = window.getComputedStyle(cursor).overflowY;
+          if (ovY === 'auto' || ovY === 'scroll') {
+            const cRect = cursor.getBoundingClientRect();
+            const eRect = selectedEl.getBoundingClientRect();
+            if (eRect.top < cRect.top + 6) {
+              cursor.scrollTo({
+                top: Math.max(0, cursor.scrollTop + (eRect.top - cRect.top) - 16),
+                behavior: 'smooth',
+              });
+            } else if (eRect.bottom > cRect.bottom - 6) {
+              cursor.scrollTo({
+                top: cursor.scrollTop + (eRect.bottom - cRect.bottom) + 16,
+                behavior: 'smooth',
+              });
+            }
+            return;
+          }
+        }
+        cursor = cursor.parentElement;
+      }
+    };
+    const rafId = window.requestAnimationFrame(scrollTile);
+    const timerId = window.setTimeout(scrollTile, 220);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [selectedAtlasItemKey, effectiveGroupBy]);
+
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
+        ref={atlasRootRef}
         key={`${layoutId}-atlas-canvas`}
         initial={{ opacity: 0, scale: 1.03 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -618,7 +764,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 min-[340px]:grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 min-w-0">
+                <div className="grid grid-cols-1 min-[340px]:grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 p-0.5 min-w-0">
                   {visibleItems.map((item) => {
                     const targetPage = computeAtlasTargetPage(item.index, gridPageSize);
                     const isDomainRedundant =
@@ -634,16 +780,14 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                       <button
                         key={`${item.id}-${item.index}`}
                         type="button"
+                        data-salon-selected={item.isSelected ? 'true' : undefined}
                         onClick={() => onSelectItem(item, targetPage)}
                         style={{
                           contentVisibility: 'auto',
                           containIntrinsicSize: '74px',
                         }}
-                        className={`group rounded-xl p-2.5 text-left cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 salon-tahoe-atlas-tile ${
-                          item.isSelected
-                            ? 'ring-1 ring-slate-900/25 dark:ring-white/30 border-slate-400/80 dark:border-white/30'
-                            : ''
-                        }`}
+                        className={`group rounded-xl p-2.5 text-left cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 salon-tahoe-atlas-tile ${item.isSelected ? 'salon-card-selected' : ''
+                          }`}
                       >
                         <div className="space-y-0.5 min-w-0">
                           {item.titleClassName ? (

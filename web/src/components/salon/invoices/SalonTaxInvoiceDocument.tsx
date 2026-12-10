@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { SalonInvoice, SalonInvoiceSalonSnapshot } from '@/types/salon';
+import { SalonClientTierName } from '../shared/SalonClientTierBadge';
 
 export interface ResolvedSalonMeta {
   branchName: string;
@@ -638,8 +639,12 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
           <span className="block text-[10px] font-semibold text-slate-400 dark:text-slate-500">
             Billed To
           </span>
-          <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-            {invoice.clientName}
+          <div className="mt-0.5">
+            <SalonClientTierName
+              name={invoice.clientName}
+              tier={invoice.membershipTier}
+              variant="card"
+            />
           </div>
           <div className="text-slate-600 dark:text-slate-400 tabular-nums">
             {invoice.clientPhone}

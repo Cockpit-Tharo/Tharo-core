@@ -138,6 +138,22 @@ function exportSignaturePng(strokes: Stroke[]): string {
   return offscreen.toDataURL('image/png');
 }
 
+function renderCompletedStrokeBuffer(
+  strokes: Stroke[],
+  logicalW: number,
+  logicalH: number,
+  dpr: number
+): HTMLCanvasElement | null {
+  const buf = document.createElement('canvas');
+  buf.width = Math.floor(logicalW * dpr);
+  buf.height = Math.floor(logicalH * dpr);
+  const bCtx = buf.getContext('2d');
+  if (!bCtx) return null;
+  bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  renderStrokes(bCtx, strokes, logicalW, logicalH);
+  return buf;
+}
+
 export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProps> = ({
   value,
   onChange,
@@ -275,21 +291,10 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     const { w, h, dpr } = bufferMetaRef.current;
     if (w <= 0 || h <= 0) return;
 
-    let buf = bufferCanvasRef.current;
-    if (!buf) {
-      buf = document.createElement('canvas');
-      bufferCanvasRef.current = buf;
+    const nextBuf = renderCompletedStrokeBuffer(completedStrokes, w, h, dpr);
+    if (nextBuf) {
+      bufferCanvasRef.current = nextBuf;
     }
-    const targetW = Math.floor(w * dpr);
-    const targetH = Math.floor(h * dpr);
-    if (buf.width !== targetW || buf.height !== targetH) {
-      buf.width = targetW;
-      buf.height = targetH;
-    }
-    const bCtx = buf.getContext('2d');
-    if (!bCtx) return;
-    bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    renderStrokes(bCtx, completedStrokes, w, h);
   }, []);
 
   const scheduleFramePaint = useCallback(() => {

@@ -959,6 +959,31 @@ select:focus-visible,
     0 6px 16px -6px rgba(0, 0, 0, 0.55);
 }
 
+/* Layer 3 Selected State: High-Contrast Crisp Black (Light) / White (Dark) Selection Perimeter */
+.salon-tahoe-grid-card.salon-card-selected,
+.salon-tahoe-grid-card.salon-card-selected:hover,
+.salon-tahoe-atlas-tile.salon-card-selected,
+.salon-tahoe-atlas-tile.salon-card-selected:hover {
+  background-color: rgba(255, 255, 255, 0.99);
+  border-color: #09090b;
+  box-shadow:
+    inset 0 0 0 1px #09090b,
+    0 0 0 1px #09090b,
+    0 10px 24px -10px rgba(9, 9, 11, 0.24);
+}
+
+.dark .salon-tahoe-grid-card.salon-card-selected,
+.dark .salon-tahoe-grid-card.salon-card-selected:hover,
+.dark .salon-tahoe-atlas-tile.salon-card-selected,
+.dark .salon-tahoe-atlas-tile.salon-card-selected:hover {
+  background-color: rgba(32, 34, 42, 0.96);
+  border-color: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(255, 255, 255, 0.92),
+    0 14px 28px -12px rgba(0, 0, 0, 0.68);
+}
+
 /* Layer 3: Recessed Neutral Metadata Tray Inside Grid Cards */
 .salon-tahoe-inset-well {
   background-color: rgba(15, 23, 42, 0.028);
@@ -1092,6 +1117,28 @@ select:focus-visible,
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: rgba(255, 255, 255, 0.24);
+  }
+
+  .salon-tahoe-grid-card.salon-card-selected,
+  .salon-tahoe-grid-card.salon-card-selected:hover,
+  .salon-tahoe-atlas-tile.salon-card-selected,
+  .salon-tahoe-atlas-tile.salon-card-selected:hover {
+    background-color: #ffffff;
+    border-color: #09090b;
+    box-shadow:
+      inset 0 0 0 1.5px #09090b,
+      0 0 0 1px #09090b;
+  }
+
+  .dark .salon-tahoe-grid-card.salon-card-selected,
+  .dark .salon-tahoe-grid-card.salon-card-selected:hover,
+  .dark .salon-tahoe-atlas-tile.salon-card-selected,
+  .dark .salon-tahoe-atlas-tile.salon-card-selected:hover {
+    background-color: #1f2128;
+    border-color: #ffffff;
+    box-shadow:
+      inset 0 0 0 1.5px #ffffff,
+      0 0 0 1px #ffffff;
   }
 
   .dark .salon-tahoe-header {
@@ -1394,22 +1441,47 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
 /* ── SALON ATLAS TARGET CARD ZOOM-IN PULSE ── */
 @keyframes salonAtlasTargetPulse {
   0% {
-    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.36);
+    outline: 3px solid rgba(9, 9, 11, 0.48);
+    outline-offset: 2px;
   }
 
   100% {
-    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
+    outline: 0px solid rgba(9, 9, 11, 0);
+    outline-offset: 0px;
+  }
+}
+
+@keyframes salonAtlasTargetPulseDark {
+  0% {
+    outline: 3px solid rgba(255, 255, 255, 0.65);
+    outline-offset: 2px;
+  }
+
+  100% {
+    outline: 0px solid rgba(255, 255, 255, 0);
+    outline-offset: 0px;
   }
 }
 
 .salon-atlas-target-ring {
-  animation: salonAtlasTargetPulse 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: salonAtlasTargetPulse 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .salon-atlas-target-ring {
+  animation: salonAtlasTargetPulseDark 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .salon-atlas-target-ring {
     animation: none;
-    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
+    outline: 2px solid rgba(9, 9, 11, 0.65);
+    outline-offset: 1px;
+  }
+
+  .dark .salon-atlas-target-ring {
+    animation: none;
+    outline: 2px solid rgba(255, 255, 255, 0.75);
+    outline-offset: 1px;
   }
 }
 

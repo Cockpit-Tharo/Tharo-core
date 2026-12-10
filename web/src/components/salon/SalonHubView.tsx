@@ -1422,14 +1422,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             />
           )}
 
-          {/* Unified Header Date Stepper + Picker (replaces schedule-level date stepper) */}
-          <div
-            className={
-              ['services', 'clients', 'loyalty', 'reviews', 'forms', 'inventory'].includes(currentSubTab)
-                ? 'hidden sm:flex items-center gap-1.5'
-                : 'flex items-center gap-1.5'
-            }
-          >
+          {/* Unified Header Date Stepper + Picker (strictly on Dashboard & Schedule where header date drives view data) */}
+          {['dashboard', 'schedule'].includes(currentSubTab) && (
+          <div className="flex items-center gap-1.5">
             <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200">
               <button
                 type="button"
@@ -1481,6 +1476,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </button>
             </div>
           </div>
+          )}
 
           {/* Contextual Action (Widgets Toggle when on sub-modules) */}
           {currentSubTab !== 'dashboard' && (() => {

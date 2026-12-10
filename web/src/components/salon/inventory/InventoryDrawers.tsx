@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   Edit2,
   FlaskConical,
   History,
+  Layers,
   Package,
   Plus,
   ShoppingBag,
@@ -17,32 +20,59 @@ import {
   X,
 } from 'lucide-react';
 import {
+  SalonCommissionBasis,
+  SalonContentUnit,
+  SalonInventoryBatch,
+  SalonInventorySettings,
   SalonProduct,
+  SalonProductStatistics,
   SalonPurchaseOrder,
+  SalonRetailEconomics,
   SalonServiceConsumable,
   SalonServiceRecipeSummary,
   SalonStockAudit,
+  SalonStockAuditEntry,
   SalonStockMovementRecord,
   SalonSupplier,
+  SalonValuationMethod,
 } from '@/types/salon';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import {
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  useInspectorSubpageSize,
+} from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+  getInventoryAuditStatusMeta,
+} from '../shared/SalonStatusTheme';
+import { SalonListPagination, paginateSalonItems } from '../shared/SalonToolbarPrimitives';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
-  GST_RATE_OPTIONS,
+  DEFAULT_INVENTORY_SETTINGS,
   PAYMENT_TERM_OPTIONS,
   UNIT_OF_MEASURE_OPTIONS,
   USAGE_REASON_OPTIONS,
+  calculateBatchHierarchy,
+  calculateLandedCostPerPiece,
+  computeProductEconomics,
+  convertRecipeQtyToBatchUnits,
   formatDateTime,
   formatInr,
+  formatProductUnitSummary,
   formatShortDate,
   getExpiryMeta,
   getMovementTypeMeta,
   getPoStatusMeta,
   getStockVisualMeta,
   getSuggestedOrderQty,
+  inferNetContentFromVolume,
+  round2,
+  round4,
 } from './inventoryHelpers';
 
 export interface StaffOption {
@@ -56,10 +86,10 @@ export type PoPaymentMethod = SalonPurchaseOrder['paymentMethod'];
 export type PoPaymentStatus = SalonPurchaseOrder['paymentStatus'];
 
 const INPUT_CLS =
-  'w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition-colors';
+  'w-full min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-base sm:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition-colors';
 
 const TEXTAREA_CLS =
-  'w-full px-3 py-2 rounded-xl text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition-colors resize-none';
+  'w-full px-3 py-2 rounded-xl text-base sm:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition-colors resize-none';
 
 const LABEL_CLS = 'block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1';
 
@@ -73,276 +103,922 @@ const DrawerHeader: React.FC<{
   title: string;
   subtitle?: string;
   badge?: React.ReactNode;
+  leadingAction?: React.ReactNode;
+  headerActions?: React.ReactNode;
   onClose: () => void;
-}> = ({ title, subtitle, badge, onClose }) => (
+}> = ({ title, subtitle, badge, leadingAction, headerActions, onClose }) => (
   <div className="shrink-0 px-4 pt-3.5 pb-2 flex items-start justify-between gap-2">
-    <div className="min-w-0">
-      <div className="flex items-center gap-2 flex-wrap">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-          {title}
-        </h3>
-        {badge}
+    <div className="flex items-start gap-2 min-w-0">
+      {leadingAction}
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+            {title}
+          </h3>
+          {badge}
+        </div>
+        {subtitle && (
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug">
+            {subtitle}
+          </p>
+        )}
       </div>
-      {subtitle && (
-        <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug">
-          {subtitle}
-        </p>
-      )}
     </div>
-    <button
-      type="button"
-      onClick={onClose}
-      aria-label="Close drawer"
-      className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
-    >
-      <X className="w-4 h-4" />
-    </button>
+    <div className="flex items-center gap-0.5 shrink-0">
+      {headerActions}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close drawer"
+        className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
   </div>
 );
 
 /* ──────────────────────────────────────────────────────────────────────────
- * 1. PRODUCT INSPECTOR DRAWER (Overview + Uncapped Ledger)
+ * 1. PRODUCT INSPECTOR DRAWER (Overview + Batches + Statistics + Ledger)
  * ────────────────────────────────────────────────────────────────────────── */
+export interface AddBatchPayload {
+  batchCount: number;
+  piecesPerBatch: number;
+  purchaseUnitCost: number;
+  discountPerPiece?: number;
+  freightPerPiece?: number;
+  gstRate: number;
+  taxInclusivePurchase: boolean;
+  batchNumber?: string;
+  expiryDate?: string;
+  recordExpense?: boolean;
+  paymentMethod?: PoPaymentMethod;
+  notes?: string;
+}
+
 interface ProductInspectorDrawerProps {
   product: SalonProduct;
   movements: SalonStockMovementRecord[];
   movementsLoading: boolean;
+  batches?: SalonInventoryBatch[];
+  batchesLoading?: boolean;
+  statistics?: SalonProductStatistics;
+  economics?: SalonRetailEconomics;
+  settings?: SalonInventorySettings;
   onOrderQty: number;
+  isSubmitting?: boolean;
   onClose: () => void;
   onEdit: (product: SalonProduct) => void;
   onAdjustStock: (product: SalonProduct) => void;
   onCreatePo: (product: SalonProduct) => void;
   onSellInPos?: (product: SalonProduct) => void;
-  onDelete: (product: SalonProduct, anchorEl?: HTMLElement | null) => void;
+  onAddBatch?: (product: SalonProduct, payload: AddBatchPayload) => Promise<void>;
+  onToggleBatchStatus?: (batchId: string, status: 'active' | 'quarantined') => Promise<void>;
+  onDelete: (product: SalonProduct, anchorEl?: HTMLElement | null, anchorRect?: DOMRect | null) => void;
 }
+
+const BATCH_STATUS_BADGE: Record<SalonInventoryBatch['status'], { label: string; cls: string }> = {
+  active: {
+    label: 'Active',
+    cls: 'inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25',
+  },
+  expired: {
+    label: 'Expired',
+    cls: 'inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/25',
+  },
+  quarantined: {
+    label: 'Quarantined',
+    cls: 'inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30',
+  },
+  depleted: {
+    label: 'Depleted',
+    cls: 'inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-slate-500/10 text-slate-600 dark:text-zinc-400 border border-slate-500/20',
+  },
+};
 
 export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
   product,
   movements,
   movementsLoading,
+  batches = [],
+  batchesLoading = false,
+  statistics: statisticsProp,
+  economics: economicsProp,
+  settings: settingsProp,
   onOrderQty,
+  isSubmitting = false,
   onClose,
   onEdit,
   onAdjustStock,
   onCreatePo,
   onSellInPos,
+  onAddBatch,
+  onToggleBatchStatus,
   onDelete,
 }) => {
-  const [tab, setTab] = useState<'overview' | 'ledger'>('overview');
+  const [view, setView] = useState<'overview' | 'batches' | 'stats' | 'ledger' | 'add-batch'>('overview');
+  const [prevProductId, setPrevProductId] = useState(product._id);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [batchesPage, setBatchesPage] = useState(1);
+  const ledgerBodyRef = useRef<HTMLDivElement>(null);
+  const batchesBodyRef = useRef<HTMLDivElement>(null);
+
+  const settings = settingsProp || DEFAULT_INVENTORY_SETTINGS;
+
+  // Add-batch form state
+  const [abBatchCount, setAbBatchCount] = useState('1');
+  const [abPcsPerBatch, setAbPcsPerBatch] = useState(String(product.defaultPiecesPerBatch || 1));
+  const [abUnitCost, setAbUnitCost] = useState(String(product.costPrice || 0));
+  const [abDiscountPerPc, setAbDiscountPerPc] = useState('0');
+  const [abFreightPerPc, setAbFreightPerPc] = useState('0');
+  const [abGstRate, setAbGstRate] = useState(String(product.gstRate ?? settings.defaultGstRate ?? 18));
+  const [abTaxIncl, setAbTaxIncl] = useState(false);
+  const [abBatchNo, setAbBatchNo] = useState('');
+  const [abExpiry, setAbExpiry] = useState('');
+  const [abRecordExpense, setAbRecordExpense] = useState(false);
+  const [abPayMethod, setAbPayMethod] = useState<PoPaymentMethod>('bank_transfer');
+
+  if (prevProductId !== product._id) {
+    setPrevProductId(product._id);
+    setView('overview');
+    setLedgerPage(1);
+    setBatchesPage(1);
+    setAbBatchCount('1');
+    setAbPcsPerBatch(String(product.defaultPiecesPerBatch || 1));
+    setAbUnitCost(String(product.costPrice || 0));
+    setAbDiscountPerPc('0');
+    setAbFreightPerPc('0');
+    setAbGstRate(String(product.gstRate ?? settings.defaultGstRate ?? 18));
+    setAbTaxIncl(false);
+    setAbBatchNo('');
+    setAbExpiry('');
+    setAbRecordExpense(false);
+  }
+
+  const ledgerSubpageSize = useInspectorSubpageSize(
+    view === 'ledger',
+    ledgerBodyRef,
+    72,
+    2,
+    8,
+    4
+  );
+  const batchesSubpageSize = useInspectorSubpageSize(
+    view === 'batches',
+    batchesBodyRef,
+    98,
+    2,
+    6,
+    3
+  );
+  const pagedMovements = useMemo(
+    () => paginateSalonItems(movements, ledgerPage, ledgerSubpageSize).pagedItems,
+    [movements, ledgerPage, ledgerSubpageSize]
+  );
+  const pagedBatches = useMemo(
+    () => paginateSalonItems(batches, batchesPage, batchesSubpageSize).pagedItems,
+    [batches, batchesPage, batchesSubpageSize]
+  );
+
   const isRetail = product.category === 'Retail';
   const stockMeta = getStockVisualMeta(product.stockLevel, product.lowStockThreshold, product.parLevel);
   const expiryMeta = getExpiryMeta(product.expiryDate);
-  const unitMargin = isRetail ? Math.max(0, product.price - product.costPrice) : 0;
-  const marginPct =
-    isRetail && product.price > 0
-      ? Math.round(((product.price - product.costPrice) / product.price) * 100)
-      : 0;
+  const inferred = inferNetContentFromVolume(product.volume, product.unitOfMeasure);
+  const netContentPerPc =
+    Number(product.netContentValue || 0) > 0
+      ? Number(product.netContentValue)
+      : inferred.netContentPerPiece;
+  const contentUnit = product.contentUnit || inferred.contentUnit;
+  const pcsPerBatch = Math.max(1, Number(product.defaultPiecesPerBatch || 1));
+  const econ = useMemo(
+    () => economicsProp || product.economics || computeProductEconomics(product, settings.commissionBasis),
+    [economicsProp, product, settings.commissionBasis]
+  );
+  const stats = statisticsProp || product.analytics;
+  const activeBatches = useMemo(
+    () => batches.filter((b) => b.status === 'active' || b.status === 'expired'),
+    [batches]
+  );
+  const activeBatchCount = Math.max(product.activeBatchCount ?? 0, activeBatches.length);
+  const totalBatchValue = round2(
+    batches.length > 0
+      ? activeBatches.reduce((sum, b) => sum + Number(b.remainingValue || 0), 0)
+      : product.totalBatchValue ?? product.stockLevel * product.costPrice
+  );
+  const costPerContent = round4(
+    product.costPerContentUnit ?? product.costPrice / Math.max(0.001, netContentPerPc)
+  );
+  const gstSlabOptions = useMemo(() => {
+    const base = settings.availableGstRates?.length ? settings.availableGstRates : [0, 5, 12, 18, 28];
+    const current = Number(abGstRate);
+    const merged = Number.isFinite(current) && !base.includes(current) ? [...base, current] : [...base];
+    return Array.from(new Set(merged)).sort((a, b) => a - b);
+  }, [settings.availableGstRates, abGstRate]);
+
+  const addBatchPreview = useMemo(() => {
+    const landed = calculateLandedCostPerPiece({
+      purchaseUnitCost: Number(abUnitCost || 0),
+      discountPerPiece: Number(abDiscountPerPc || 0),
+      freightPerPiece: Number(abFreightPerPc || 0),
+      gstRate: Number(abGstRate || 0),
+      taxInclusivePurchase: abTaxIncl,
+      gstInputCreditEligible: settings.gstInputCreditEligible,
+    });
+    const hierarchy = calculateBatchHierarchy({
+      batchCount: Math.max(1, Number(abBatchCount || 1)),
+      piecesPerBatch: Math.max(1, Number(abPcsPerBatch || 1)),
+      netContentPerPiece: netContentPerPc,
+      contentUnit,
+      landedCostPerPiece: landed.landedCostPerPiece,
+    });
+    return { landed, hierarchy };
+  }, [
+    abUnitCost,
+    abDiscountPerPc,
+    abFreightPerPc,
+    abGstRate,
+    abTaxIncl,
+    abBatchCount,
+    abPcsPerBatch,
+    netContentPerPc,
+    contentUnit,
+    settings.gstInputCreditEligible,
+  ]);
+
+  const addBatchBlocks: SalonPagedFormBlock[] = useMemo(
+    () => [
+      {
+        id: 'ab-qty',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="ab-batch-count">
+                Cartons / Batches *
+              </label>
+              <input
+                id="ab-batch-count"
+                type="number"
+                min="1"
+                step="1"
+                required
+                value={abBatchCount}
+                onChange={(e) => setAbBatchCount(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="ab-pcs-batch">
+                Pcs per Batch *
+              </label>
+              <input
+                id="ab-pcs-batch"
+                type="number"
+                min="1"
+                step="1"
+                required
+                value={abPcsPerBatch}
+                onChange={(e) => setAbPcsPerBatch(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'ab-cost-gst',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="ab-unit-cost">
+                Purchase Cost / pc (₹) *
+              </label>
+              <input
+                id="ab-unit-cost"
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                value={abUnitCost}
+                onChange={(e) => setAbUnitCost(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS}>GST Rate</label>
+              <SalonSelect value={abGstRate} onValueChange={setAbGstRate} className={INPUT_CLS}>
+                {gstSlabOptions.map((r) => (
+                  <option key={r} value={String(r)}>{r}% GST</option>
+                ))}
+              </SalonSelect>
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'ab-disc-freight',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="ab-disc">
+                Trade Discount / pc (₹)
+              </label>
+              <input
+                id="ab-disc"
+                type="number"
+                min="0"
+                step="0.01"
+                value={abDiscountPerPc}
+                onChange={(e) => setAbDiscountPerPc(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="ab-freight">
+                Freight Allocated / pc (₹)
+              </label>
+              <input
+                id="ab-freight"
+                type="number"
+                min="0"
+                step="0.01"
+                value={abFreightPerPc}
+                onChange={(e) => setAbFreightPerPc(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'ab-lot-expiry',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="ab-lot-no">Lot / Batch #</label>
+              <input
+                id="ab-lot-no"
+                value={abBatchNo}
+                onChange={(e) => setAbBatchNo(e.target.value)}
+                placeholder="Auto if blank"
+                className={`${INPUT_CLS} font-mono placeholder:normal-case placeholder:font-sans`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS}>Expiry Date</label>
+              <SalonDatePicker
+                value={abExpiry}
+                onValueChange={setAbExpiry}
+                placeholder="Optional"
+                className={INPUT_CLS}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'ab-switches',
+        content: (
+          <div className={`${CARD_CLS} !p-3 space-y-2`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700 dark:text-zinc-200">
+                Purchase price includes GST
+              </span>
+              <TahoeSwitch
+                checked={abTaxIncl}
+                onChange={setAbTaxIncl}
+                label="Purchase price includes GST"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700 dark:text-zinc-200">
+                Record Expense Entry
+              </span>
+              <TahoeSwitch
+                checked={abRecordExpense}
+                onChange={setAbRecordExpense}
+                label="Record Expense Entry"
+              />
+            </div>
+            {abRecordExpense && (
+              <SalonSelect
+                value={abPayMethod}
+                onValueChange={(v) => setAbPayMethod(v as PoPaymentMethod)}
+                className={INPUT_CLS}
+              >
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="upi">UPI</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="petty_cash">Petty Cash</option>
+              </SalonSelect>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'ab-preview',
+        content: (
+          <div className={`${CARD_CLS} !p-3 space-y-1 text-xs tabular-nums`}>
+            <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+              <span>Total Units ({addBatchPreview.hierarchy.batchCount} × {addBatchPreview.hierarchy.piecesPerBatch})</span>
+              <span className="font-semibold text-slate-900 dark:text-white">
+                {addBatchPreview.hierarchy.totalPieces} {product.unitOfMeasure || 'pcs'}
+              </span>
+            </div>
+            <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+              <span>Landed Cost / pc ({settings.gstInputCreditEligible ? 'Ex-GST ITC' : 'Composition'})</span>
+              <span className="font-semibold text-slate-900 dark:text-white">
+                {formatInr(addBatchPreview.landed.landedCostPerPiece, 'exact')}
+              </span>
+            </div>
+            <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+              <span>Single Batch Cost</span>
+              <span>{formatInr(addBatchPreview.hierarchy.singleBatchCost)}</span>
+            </div>
+            <div className="flex justify-between font-semibold text-slate-900 dark:text-white pt-1 border-t border-slate-200/70 dark:border-white/10">
+              <span>Total New Batch Value</span>
+              <span>{formatInr(addBatchPreview.hierarchy.batchTotalCost)}</span>
+            </div>
+          </div>
+        ),
+      },
+    ],
+    [
+      abBatchCount,
+      abPcsPerBatch,
+      abUnitCost,
+      abGstRate,
+      abDiscountPerPc,
+      abFreightPerPc,
+      abBatchNo,
+      abExpiry,
+      abTaxIncl,
+      abRecordExpense,
+      abPayMethod,
+      gstSlabOptions,
+      addBatchPreview,
+      product.unitOfMeasure,
+      settings.gstInputCreditEligible,
+    ]
+  );
+
+  const handleAddBatchSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!onAddBatch) return;
+    await onAddBatch(product, {
+      batchCount: Math.max(1, Number(abBatchCount || 1)),
+      piecesPerBatch: Math.max(1, Math.round(Number(abPcsPerBatch || 1))),
+      purchaseUnitCost: Math.max(0, Number(abUnitCost || 0)),
+      discountPerPiece: Math.max(0, Number(abDiscountPerPc || 0)),
+      freightPerPiece: Math.max(0, Number(abFreightPerPc || 0)),
+      gstRate: Number(abGstRate || 0),
+      taxInclusivePurchase: abTaxIncl,
+      batchNumber: abBatchNo.trim() || undefined,
+      expiryDate: abExpiry || undefined,
+      recordExpense: abRecordExpense,
+      paymentMethod: abPayMethod,
+    });
+    setView('batches');
+  };
 
   return (
-    <div className="flex flex-col flex-initial h-full min-h-0 max-h-full overflow-hidden">
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
       <DrawerHeader
         title={product.name}
         subtitle={`${product.brand || 'Unbranded'} · ${product.subCategory || (isRetail ? 'Retail' : 'Backbar')} · SKU ${product.sku}`}
         badge={
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${stockMeta.badgeCls}`}>
+          <span className={stockMeta.badgeCls}>
             {stockMeta.label}
           </span>
+        }
+        leadingAction={
+          view === 'add-batch' ? (
+            <button
+              type="button"
+              onClick={() => setView('batches')}
+              aria-label="Back to batches"
+              className="tahoe-touch-target relative mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          ) : undefined
         }
         onClose={onClose}
       />
 
-      {/* Segmented Inspector Sub-Tabs */}
-      <div className="shrink-0 px-4 pt-1 pb-2.5">
-        <SalonSegmentedControl<'overview' | 'ledger'>
-          layoutId={`inv-product-inspector-${product._id}`}
-          ariaLabel="Product inspector sections"
-          compact={false}
-          equalWidth={true}
-          className="w-full"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'overview', label: 'Overview' },
-            {
-              value: 'ledger',
-              label: (
-                <span className="inline-flex items-center gap-1.5">
-                  <History className="w-3.5 h-3.5 shrink-0" />
-                  <span>Stock Ledger</span>
-                  <span className="tabular-nums text-[10.5px] opacity-75">({movements.length})</span>
-                </span>
-              ),
-            },
-          ]}
-        />
-      </div>
+      {view !== 'add-batch' && (
+        <div className="px-4 pb-2.5 shrink-0">
+          <SalonSegmentedControl<'overview' | 'batches' | 'stats' | 'ledger'>
+            layoutId={`inv-product-tabs-${product._id}`}
+            ariaLabel="Product inspector sections"
+            compact={false}
+            shape="rect"
+            equalWidth={false}
+            className="w-full overflow-x-auto overscroll-x-contain scrollbar-none"
+            buttonClassName="flex-1 min-w-fit px-2 text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
+            value={view}
+            onChange={(nextView) => {
+              if (nextView === 'batches') setBatchesPage(1);
+              if (nextView === 'ledger') setLedgerPage(1);
+              setView(nextView);
+            }}
+            options={[
+              { value: 'overview', label: 'Overview' },
+              { value: 'batches', label: 'Batches' },
+              { value: 'stats', label: 'Forecast' },
+              { value: 'ledger', label: 'Ledger' },
+            ]}
+          />
+        </div>
+      )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-2 space-y-3">
-        {tab === 'overview' ? (
-          <>
-            {/* Stock & Par Meter Card */}
-            <div className={CARD_CLS}>
-              <div className="flex items-end justify-between gap-2 mb-2">
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-zinc-400">On-Hand Stock</span>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className={`text-2xl font-semibold tabular-nums ${stockMeta.textCls}`}>
-                      {product.stockLevel}
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-zinc-400">
-                      {product.unitOfMeasure || 'pcs'}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-right text-xs text-slate-500 dark:text-zinc-400 tabular-nums space-y-0.5">
-                  <div>
-                    Reorder limit:{' '}
-                    <span className="font-medium text-slate-800 dark:text-zinc-200">
-                      {product.lowStockThreshold}
-                    </span>
-                  </div>
-                  <div>
-                    Par level:{' '}
-                    <span className="font-medium text-slate-800 dark:text-zinc-200">
-                      {stockMeta.par}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="h-2 rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${stockMeta.barCls}`}
-                  style={{ width: `${stockMeta.fillPct}%` }}
+      {view === 'overview' ? (
+        <>
+          <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+            <SalonInspectorOverviewCard
+              title="Accounting & Stock Overview"
+              className="shrink-0"
+              footerRows={
+                <SalonInspectorKvRow
+                  label="Total All-Batch Cost"
+                  value={`${formatInr(totalBatchValue)} (${activeBatchCount} ${activeBatchCount === 1 ? 'lot' : 'lots'})`}
+                  emphasis
+                  tabular
                 />
-              </div>
-              {onOrderQty > 0 && (
-                <div className="mt-2.5 flex items-center justify-between text-xs text-teal-700 dark:text-teal-300 bg-teal-50/80 dark:bg-teal-500/10 border border-teal-200/70 dark:border-teal-500/20 rounded-xl px-2.5 py-1.5">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Truck className="w-3.5 h-3.5" />
-                    On open purchase orders
+              }
+            >
+              <SalonInspectorKvRow
+                label="On-Hand Stock"
+                value={
+                  <span className="tabular-nums">
+                    <span className={`font-bold ${stockMeta.textCls}`}>
+                      {product.stockLevel} {product.unitOfMeasure || 'pcs'}
+                    </span>{' '}
+                    <span className="text-slate-400 dark:text-zinc-500">
+                      (Min {product.lowStockThreshold} · Par {stockMeta.par})
+                    </span>
                   </span>
-                  <span className="font-semibold tabular-nums">+{onOrderQty} units</span>
-                </div>
-              )}
-            </div>
-
-            {/* Pricing & Margin */}
-            <div className={CARD_CLS}>
-              <div className="text-xs font-medium text-slate-500 dark:text-zinc-400 mb-2.5">
-                Valuation & Tax
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <div className="text-slate-500 dark:text-zinc-400">Weighted Avg Cost</div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                    {formatInr(product.costPrice)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-500 dark:text-zinc-400">
-                    {isRetail ? 'Retail MRP' : 'Channel'}
-                  </div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                    {isRetail ? formatInr(product.price) : 'Backbar Supply'}
-                  </div>
-                </div>
-                {isRetail && (
-                  <>
-                    <div>
-                      <div className="text-slate-500 dark:text-zinc-400">Unit Margin</div>
-                      <div className="font-medium text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
-                        {formatInr(unitMargin)} ({marginPct}%)
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500 dark:text-zinc-400">Staff Commission</div>
-                      <div className="font-medium text-slate-800 dark:text-zinc-200 tabular-nums mt-0.5">
-                        {product.commissionRate ?? 0}%
-                      </div>
-                    </div>
-                  </>
-                )}
-                <div>
-                  <div className="text-slate-500 dark:text-zinc-400">On-Hand Cost Value</div>
-                  <div className="font-medium text-slate-800 dark:text-zinc-200 tabular-nums mt-0.5">
-                    {formatInr(product.stockLevel * product.costPrice)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-500 dark:text-zinc-400">GST / HSN</div>
-                  <div className="font-medium text-slate-800 dark:text-zinc-200 tabular-nums mt-0.5">
-                    {product.gstRate ?? 18}% · {product.hsnCode || '3305'}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Sourcing, Batch & Expiry */}
-            <div className={CARD_CLS}>
-              <div className="text-xs font-medium text-slate-500 dark:text-zinc-400 mb-2.5">
-                Sourcing & Batch Details
-              </div>
-              <dl className="space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Supplier</dt>
-                  <dd className="font-medium text-slate-800 dark:text-zinc-200 text-right">
-                    {product.supplierName || 'Not assigned'}
-                  </dd>
-                </div>
-                {product.barcode && (
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-zinc-400">Barcode</dt>
-                    <dd className="font-mono text-slate-800 dark:text-zinc-200 tabular-nums">
-                      {product.barcode}
-                    </dd>
-                  </div>
-                )}
-                {product.volume && (
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-zinc-400">Pack Size</dt>
-                    <dd className="font-medium text-slate-800 dark:text-zinc-200">{product.volume}</dd>
-                  </div>
-                )}
-                {product.batchNumber && (
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-zinc-400">Batch Number</dt>
-                    <dd className="font-mono text-slate-800 dark:text-zinc-200">{product.batchNumber}</dd>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Expiry Date</dt>
-                  <dd>
-                    {expiryMeta ? (
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${expiryMeta.cls}`}>
-                        {expiryMeta.label}
+                }
+              />
+              <SalonInspectorKvRow
+                label="Unit / Carton"
+                value={`${formatProductUnitSummary(product)} · ${pcsPerBatch} pcs/batch`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Landed Cost / Piece"
+                value={
+                  contentUnit !== 'pcs' && netContentPerPc > 1
+                    ? `${formatInr(product.costPrice, 'exact')} (${formatInr(costPerContent, 'exact')}/${contentUnit})`
+                    : formatInr(product.costPrice, 'exact')
+                }
+                tabular
+              />
+              {isRetail ? (
+                <>
+                  <SalonInspectorKvRow
+                    label="MRP → Selling"
+                    value={
+                      econ.discountAmount > 0 ? (
+                        <span className="tabular-nums">
+                          <span className="line-through text-slate-400 mr-1.5">{formatInr(econ.mrp)}</span>
+                          <span>{formatInr(econ.sellingPrice)}</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 ml-1">(-{econ.discountPct}%)</span>
+                        </span>
+                      ) : (
+                        formatInr(econ.sellingPrice)
+                      )
+                    }
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Margin / Comm (Ex-GST)"
+                    value={
+                      <span className="tabular-nums">
+                        <span className={econ.isNegativeMargin ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}>
+                          {formatInr(econ.grossMargin, 'exact')} ({econ.grossMarginPct}%)
+                        </span>
+                        <span className="text-slate-400 mx-1">|</span>
+                        <span>Comm {econ.appliedCommissionRate}% ({formatInr(econ.commissionPerPiece, 'exact')})</span>
                       </span>
-                    ) : (
-                      <span className="text-slate-400 dark:text-zinc-500">Not tracked</span>
-                    )}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Last Restocked</dt>
-                  <dd className="text-slate-700 dark:text-zinc-300 tabular-nums">
-                    {formatShortDate(product.lastRestockedAt)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Last Audited</dt>
-                  <dd className="text-slate-700 dark:text-zinc-300 tabular-nums">
-                    {formatShortDate(product.lastAuditedAt)}
-                  </dd>
-                </div>
-              </dl>
-              {product.description && (
-                <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-white/10 text-xs text-slate-600 dark:text-zinc-300">
-                  {product.description}
-                </div>
+                    }
+                    tabular
+                  />
+                </>
+              ) : (
+                <SalonInspectorKvRow
+                  label="Open PO / Channel"
+                  value={onOrderQty > 0 ? `+${onOrderQty} on order | Backbar` : 'Backbar Supply'}
+                />
               )}
+              <SalonInspectorKvRow
+                label="GST / Policy"
+                value={`${product.gstRate ?? settings.defaultGstRate}% ${product.taxInclusive !== false ? 'Incl' : 'Excl'} · ${settings.valuationMethod.toUpperCase()} (${settings.gstInputCreditEligible ? 'ITC' : 'Comp'}) · HSN ${product.hsnCode || '3305'}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Supplier / Expiry"
+                value={`${product.supplierName || 'No supplier'}${product.batchNumber ? ` · Lot ${product.batchNumber}` : ''} · ${expiryMeta ? expiryMeta.label : 'No expiry'}`}
+              />
+              {product.barcode && (
+                <SalonInspectorKvRow
+                  label="Barcode / EAN"
+                  value={<span className="font-mono">{product.barcode}</span>}
+                  tabular
+                />
+              )}
+              {(product.lastRestockedAt || product.lastAuditedAt) && (
+                <SalonInspectorKvRow
+                  label="Audit & Restock"
+                  value={`${product.lastRestockedAt ? `Restocked ${formatShortDate(product.lastRestockedAt)}` : 'Not restocked'} · ${product.lastAuditedAt ? `Audited ${formatShortDate(product.lastAuditedAt)}` : 'Not audited'}`}
+                  tabular
+                />
+              )}
+              {product.description && (
+                <SalonInspectorKvRow label="Internal Notes" value={product.description} />
+              )}
+            </SalonInspectorOverviewCard>
+          </div>
+
+          {/* Directly Visible 2-Row Tahoe Action Footer */}
+          <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2 !bg-transparent !border-t-0">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onAdjustStock(product)}
+                className="min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Adjust Stock</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onCreatePo(product)}
+                className="min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>Order Stock</span>
+              </button>
             </div>
-          </>
-        ) : (
-          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onEdit(product)}
+                className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </button>
+              {isRetail && onSellInPos && (
+                <button
+                  type="button"
+                  disabled={product.stockLevel <= 0}
+                  onClick={() => onSellInPos(product)}
+                  className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Sell in POS</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => onDelete(product, e.currentTarget, null)}
+                aria-label="Remove product"
+                data-tahoe-tooltip="Remove SKU"
+                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center transition shrink-0 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </>
+      ) : view === 'batches' ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {onAddBatch && (
+            <div className="shrink-0 px-4 pb-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
+                {activeBatches.length} active lot{activeBatches.length === 1 ? '' : 's'} · {formatInr(totalBatchValue)} remaining
+              </span>
+              <button
+                type="button"
+                onClick={() => setView('add-batch')}
+                className="min-h-[30px] px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Batch</span>
+              </button>
+            </div>
+          )}
+          <div
+            ref={batchesBodyRef}
+            className="flex-1 min-h-0 overflow-hidden px-4 pb-2 space-y-2"
+          >
+            {batchesLoading ? (
+              <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+                Loading batch lots
+              </div>
+            ) : batches.length === 0 ? (
+              <div className={`${CARD_CLS} text-center py-8`}>
+                <Layers className="w-6 h-6 text-slate-400 dark:text-zinc-500 mx-auto mb-2" />
+                <p className="text-xs font-medium text-slate-700 dark:text-zinc-300">No batch lots recorded yet</p>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                  Receive a PO via GRN or add a batch lot directly.
+                </p>
+              </div>
+            ) : (
+              pagedBatches.map((b) => {
+                const st = BATCH_STATUS_BADGE[b.status] || BATCH_STATUS_BADGE.active;
+                const singleBatchCost = round2(b.piecesPerBatch * b.landedCostPerPiece);
+                return (
+                  <div key={b._id} className={`${CARD_CLS} !p-3 space-y-1.5`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-semibold font-mono text-slate-900 dark:text-white">
+                            {b.batchNumber}
+                          </span>
+                          <span className={st.cls}>{st.label}</span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300">
+                            {b.itcApplied ? 'ITC' : 'Comp'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                          {b.batchCount >= 1 && Math.abs(b.batchCount - Math.round(b.batchCount)) < 0.001
+                            ? `${Math.round(b.batchCount)} batch × ${b.piecesPerBatch} pcs = ${b.totalPieces} ${b.unitOfMeasure}`
+                            : `${b.totalPieces} ${b.unitOfMeasure} (${b.piecesPerBatch}/batch)`}
+                          {' · '}
+                          <span className="font-semibold text-slate-700 dark:text-zinc-200">
+                            Rem {b.remainingPieces} pcs
+                          </span>
+                          {b.contentUnit !== 'pcs' ? ` (${round2(b.remainingContent)} ${b.contentUnit})` : ''}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 tabular-nums">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                          {formatInr(b.landedCostPerPiece, 'exact')}/pc
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Lot {formatInr(b.remainingValue)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="pt-1.5 border-t border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                      <span>
+                        1 Batch {formatInr(singleBatchCost)} · Exp {b.expiryDate ? formatShortDate(b.expiryDate) : 'None'}
+                      </span>
+                      {onToggleBatchStatus && b.status !== 'depleted' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onToggleBatchStatus(
+                              b._id,
+                              b.status === 'quarantined' ? 'active' : 'quarantined'
+                            )
+                          }
+                          className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          {b.status === 'quarantined' ? 'Restore' : 'Quarantine'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          {batches.length > batchesSubpageSize && (
+            <div className="shrink-0 px-4 py-2.5 flex items-center justify-end gap-2">
+              <SalonListPagination
+                totalItems={batches.length}
+                currentPage={batchesPage}
+                pageSize={batchesSubpageSize}
+                onPageChange={setBatchesPage}
+              />
+            </div>
+          )}
+        </div>
+      ) : view === 'stats' ? (
+        <div className="flex-1 min-h-0 flex flex-col justify-between overflow-hidden">
+          <div className="px-4 pb-2 flex-1 min-h-0 space-y-2.5 overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonInspectorOverviewCard title="Statistical Velocity & Reorder">
+              <SalonInspectorKvRow
+                label="ABC Value Tier"
+                value={
+                  stats ? (
+                    <span>
+                      Class {stats.abcClass} ·{' '}
+                      <span
+                        className={
+                          stats.velocityStatus === 'dead_stock'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : stats.velocityStatus === 'slow_moving'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }
+                      >
+                        {stats.velocityStatus.replace('_', ' ')}
+                      </span>
+                    </span>
+                  ) : (
+                    'Computing'
+                  )
+                }
+              />
+              <SalonInspectorKvRow
+                label="30d Daily Burn"
+                value={
+                  stats
+                    ? `${stats.avgDailyUsage30d} pcs/day (${stats.consumption30dUnits} pcs · ${formatInr(stats.consumption30dCost)})`
+                    : '0 pcs/day'
+                }
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Days of Stock Left"
+                value={
+                  stats?.daysOfStockLeft !== null && stats?.daysOfStockLeft !== undefined
+                    ? `${stats.daysOfStockLeft} days`
+                    : 'No recent burn'
+                }
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Dynamic Reorder Pt"
+                value={
+                  stats
+                    ? `${stats.statisticalReorderPoint} pcs (Lead ${settings.defaultLeadTimeDays}d + Safety ${settings.defaultSafetyStockDays}d)`
+                    : `${product.lowStockThreshold} pcs`
+                }
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Suggested Replenish"
+                value={
+                  stats
+                    ? `${stats.suggestedOrderPieces} pcs (${stats.suggestedOrderBatches} batches)`
+                    : `${getSuggestedOrderQty(product, onOrderQty)} pcs`
+                }
+                emphasis
+                tabular
+              />
+            </SalonInspectorOverviewCard>
+
+            {isRetail && (
+              <SalonInspectorOverviewCard title="Retail Economics (Per Piece)">
+                <SalonInspectorKvRow
+                  label="Net Ex-GST Selling"
+                  value={`${formatInr(econ.netExTaxSellingPrice, 'exact')} (+ GST ${formatInr(econ.outputGstAmount, 'exact')})`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Gross Margin"
+                  value={
+                    <span className={econ.isNegativeMargin ? 'text-rose-600 dark:text-rose-400' : ''}>
+                      {formatInr(econ.grossMargin, 'exact')} ({econ.grossMarginPct}%)
+                    </span>
+                  }
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Net After Comm"
+                  value={`${formatInr(econ.netMarginAfterCommission, 'exact')} (${econ.netMarginPct}%) · ${settings.commissionBasis.replace(/_/g, ' ')}`}
+                  emphasis
+                  tabular
+                />
+              </SalonInspectorOverviewCard>
+            )}
+          </div>
+          <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+            <button
+              type="button"
+              onClick={() => onCreatePo(product)}
+              className="min-h-[40px] sm:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>Create PO</span>
+            </button>
+          </div>
+        </div>
+      ) : view === 'add-batch' ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <SalonPagedForm
+            blocks={addBatchBlocks}
+            resetKey={`add-batch-${product._id}`}
+            onSubmit={handleAddBatchSubmit}
+            onCancel={() => setView('batches')}
+            cancelLabel="Back"
+            submitLabel="Add Batch Lot"
+            isSubmitting={isSubmitting}
+            bodyClassName="!pt-2"
+            footerClassName="!bg-transparent !border-t-0"
+          />
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div
+            ref={ledgerBodyRef}
+            className="flex-1 min-h-0 overflow-hidden px-4 pb-2 space-y-2"
+          >
             {movementsLoading ? (
               <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
                 Loading stock ledger
@@ -356,7 +1032,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                 </p>
               </div>
             ) : (
-              movements.map((m) => {
+              pagedMovements.map((m) => {
                 const meta = getMovementTypeMeta(m.type);
                 const isPos = m.delta >= 0;
                 return (
@@ -366,7 +1042,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${meta.cls}`}>
                           {meta.label}
                         </span>
-                        <p className="text-xs text-slate-700 dark:text-zinc-200 mt-1.5 leading-snug">
+                        <p className="text-xs text-slate-700 dark:text-zinc-200 mt-1 leading-snug whitespace-normal break-words">
                           {m.reason || 'Stock movement'}
                         </p>
                       </div>
@@ -383,74 +1059,36 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                       <span>{m.staffName || m.performedBy || 'Staff'}</span>
-                      <span>{formatDateTime(m.createdAt)}</span>
+                      <span>
+                        {m.unitCost ? `${formatInr(m.unitCost, 'exact')}/pc · ` : ''}
+                        {formatDateTime(m.createdAt)}
+                      </span>
                     </div>
                   </div>
                 );
               })
             )}
           </div>
-        )}
-      </div>
-
-      {/* Action Footer */}
-      <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onAdjustStock(product)}
-            className="min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            Adjust Stock
-          </button>
-          <button
-            type="button"
-            onClick={() => onCreatePo(product)}
-            className="min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            <Truck className="w-3.5 h-3.5" />
-            Order Stock
-          </button>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onEdit(product)}
-            className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            <Edit2 className="w-3.5 h-3.5" />
-            Edit
-          </button>
-          {isRetail && onSellInPos && (
-            <button
-              type="button"
-              disabled={product.stockLevel <= 0}
-              onClick={() => onSellInPos(product)}
-              className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              Sell in POS
-            </button>
+          {movements.length > ledgerSubpageSize && (
+            <div className="shrink-0 px-4 py-2.5 flex items-center justify-end gap-2">
+              <SalonListPagination
+                totalItems={movements.length}
+                currentPage={ledgerPage}
+                pageSize={ledgerSubpageSize}
+                onPageChange={setLedgerPage}
+              />
+            </div>
           )}
-          <button
-            type="button"
-            onClick={(e) => onDelete(product, e.currentTarget)}
-            aria-label="Remove product"
-            className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center transition shrink-0 cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
         </div>
-      </div>
+      )}
     </div>
   );
 };
 
 /* ──────────────────────────────────────────────────────────────────────────
- * 2. PRODUCT ADD / EDIT FORM DRAWER (Zero hardcoded fake defaults)
+ * 2. PRODUCT ADD / EDIT FORM DRAWER (Batch Hierarchy, MRP/Sell, Dynamic GST)
  * ────────────────────────────────────────────────────────────────────────── */
 export interface ProductFormPayload {
   name: string;
@@ -460,6 +1098,8 @@ export interface ProductFormPayload {
   sku: string;
   barcode?: string;
   costPrice: number;
+  mrp?: number;
+  sellingPrice?: number;
   price: number;
   commissionRate: number;
   hsnCode: string;
@@ -467,6 +1107,11 @@ export interface ProductFormPayload {
   taxInclusive: boolean;
   unitOfMeasure: SalonProduct['unitOfMeasure'];
   volume?: string;
+  defaultPiecesPerBatch?: number;
+  netContentValue?: number;
+  contentUnit?: SalonContentUnit;
+  initialBatchCount?: number;
+  taxInclusivePurchase?: boolean;
   stockLevel?: number;
   lowStockThreshold: number;
   parLevel: number;
@@ -482,6 +1127,7 @@ interface ProductFormDrawerProps {
   initialProduct?: SalonProduct | null;
   categories: string[];
   suppliers: SalonSupplier[];
+  settings?: SalonInventorySettings;
   isSubmitting: boolean;
   onClose: () => void;
   onSubmit: (payload: ProductFormPayload) => Promise<void>;
@@ -492,10 +1138,13 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
   initialProduct,
   categories,
   suppliers,
+  settings: settingsProp,
   isSubmitting,
   onClose,
   onSubmit,
 }) => {
+  const settings = settingsProp || DEFAULT_INVENTORY_SETTINGS;
+  const inferred = inferNetContentFromVolume(initialProduct?.volume, initialProduct?.unitOfMeasure);
   const [name, setName] = useState(initialProduct?.name || '');
   const [brand, setBrand] = useState(initialProduct?.brand || '');
   const [subCategory, setSubCategory] = useState(
@@ -509,29 +1158,56 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
   const [costPrice, setCostPrice] = useState(
     initialProduct ? String(initialProduct.costPrice) : ''
   );
-  const [price, setPrice] = useState(
-    initialProduct && initialProduct.category === 'Retail' ? String(initialProduct.price) : ''
+  const [mrp, setMrp] = useState(
+    initialProduct && initialProduct.category === 'Retail'
+      ? String(initialProduct.mrp || initialProduct.price || '')
+      : ''
+  );
+  const [sellingPrice, setSellingPrice] = useState(
+    initialProduct && initialProduct.category === 'Retail'
+      ? String(initialProduct.sellingPrice || initialProduct.price || '')
+      : ''
   );
   const [commissionRate, setCommissionRate] = useState(
     initialProduct ? String(initialProduct.commissionRate ?? 10) : '10'
   );
-  const [hsnCode, setHsnCode] = useState(initialProduct?.hsnCode || '3305');
-  const [gstRate, setGstRate] = useState(String(initialProduct?.gstRate ?? 18));
+  const [hsnCode, setHsnCode] = useState(
+    initialProduct?.hsnCode || settings.defaultHsnCode || '3305'
+  );
+  const [gstRate, setGstRate] = useState(
+    String(initialProduct?.gstRate ?? settings.defaultGstRate ?? 18)
+  );
   const [taxInclusive, setTaxInclusive] = useState(initialProduct?.taxInclusive ?? true);
+  const [taxInclusivePurchase, setTaxInclusivePurchase] = useState(false);
   const [unitOfMeasure, setUnitOfMeasure] = useState<SalonProduct['unitOfMeasure']>(
     initialProduct?.unitOfMeasure || 'pcs'
   );
   const [volume, setVolume] = useState(initialProduct?.volume || '');
+  const [defaultPiecesPerBatch, setDefaultPiecesPerBatch] = useState(
+    String(initialProduct?.defaultPiecesPerBatch ?? 1)
+  );
+  const [netContentValue, setNetContentValue] = useState(
+    String(initialProduct?.netContentValue ?? inferred.netContentPerPiece ?? 1)
+  );
+  const [contentUnit, setContentUnit] = useState<SalonContentUnit>(
+    initialProduct?.contentUnit || inferred.contentUnit || 'pcs'
+  );
+  const [initialBatchCount, setInitialBatchCount] = useState('1');
   const [openingStock, setOpeningStock] = useState(
     mode === 'create' ? '0' : String(initialProduct?.stockLevel ?? 0)
   );
   const [lowStockThreshold, setLowStockThreshold] = useState(
-    initialProduct ? String(initialProduct.lowStockThreshold) : '5'
+    initialProduct
+      ? String(initialProduct.lowStockThreshold)
+      : String(settings.lowStockDefaultThreshold ?? 5)
   );
   const [parLevel, setParLevel] = useState(
     initialProduct
-      ? String(initialProduct.parLevel ?? Math.max(10, (initialProduct.lowStockThreshold || 5) * 3))
-      : '15'
+      ? String(
+          initialProduct.parLevel ??
+            Math.max(settings.parDefaultQuantity ?? 20, (initialProduct.lowStockThreshold || 5) * 3)
+        )
+      : String(settings.parDefaultQuantity ?? 20)
   );
   const [supplierId, setSupplierId] = useState(initialProduct?.supplierId || '');
   const [supplierName, setSupplierName] = useState(initialProduct?.supplierName || '');
@@ -540,6 +1216,71 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
     initialProduct?.expiryDate ? initialProduct.expiryDate.slice(0, 10) : ''
   );
   const [description, setDescription] = useState(initialProduct?.description || '');
+
+  const gstSlabOptions = useMemo(() => {
+    const base = settings.availableGstRates?.length ? settings.availableGstRates : [0, 5, 12, 18, 28];
+    const current = Number(gstRate);
+    const merged = Number.isFinite(current) && !base.includes(current) ? [...base, current] : [...base];
+    return Array.from(new Set(merged)).sort((a, b) => a - b);
+  }, [settings.availableGstRates, gstRate]);
+
+  const handleBatchOrPcsChange = useCallback(
+    (nextBatchesStr: string, nextPcsStr: string) => {
+      setInitialBatchCount(nextBatchesStr);
+      setDefaultPiecesPerBatch(nextPcsStr);
+      if (mode === 'create') {
+        const b = Math.max(0, Number(nextBatchesStr || 0));
+        const p = Math.max(1, Math.round(Number(nextPcsStr || 1)));
+        setOpeningStock(String(Math.round(b * p)));
+      }
+    },
+    [mode]
+  );
+
+  const retailEconomicsPreview = useMemo(() => {
+    if (channel !== 'Retail') return null;
+    const rawCost = Math.max(0, Number(costPrice || 0));
+    const landedCost =
+      mode === 'create'
+        ? calculateLandedCostPerPiece({
+            purchaseUnitCost: rawCost,
+            gstRate: Number(gstRate || 0),
+            taxInclusivePurchase,
+            gstInputCreditEligible: settings.gstInputCreditEligible,
+          }).landedCostPerPiece
+        : rawCost;
+    const sellNum = Math.max(0, Number(sellingPrice || mrp || 0));
+    const mrpNum = Math.max(sellNum, Number(mrp || sellNum));
+    return computeProductEconomics(
+      {
+        category: 'Retail',
+        costPrice: landedCost,
+        mrp: mrpNum,
+        sellingPrice: sellNum,
+        price: sellNum,
+        gstRate: Number(gstRate || 0),
+        taxInclusive,
+        commissionRate: Number(commissionRate || 0),
+      },
+      settings.commissionBasis
+    );
+  }, [
+    channel,
+    costPrice,
+    mode,
+    gstRate,
+    taxInclusivePurchase,
+    settings.gstInputCreditEligible,
+    settings.commissionBasis,
+    sellingPrice,
+    mrp,
+    taxInclusive,
+    commissionRate,
+  ]);
+
+  const openingTotalPieces = Math.max(0, Number(openingStock || 0));
+  const openingUnitCostVal = Math.max(0, Number(costPrice || 0));
+  const openingBatchTotalVal = round2(openingTotalPieces * openingUnitCostVal);
 
   const handleSupplierSelect = useCallback(
     (id: string) => {
@@ -554,9 +1295,12 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const parsedCost = Math.max(0, Number(costPrice || 0));
-    const parsedRetail = channel === 'Retail' ? Math.max(0, Number(price || 0)) : 0;
+    const parsedSell = channel === 'Retail' ? Math.max(0, Number(sellingPrice || mrp || 0)) : 0;
+    const parsedMrp = channel === 'Retail' ? Math.max(parsedSell, Number(mrp || parsedSell)) : 0;
     const parsedLow = Math.max(0, Math.floor(Number(lowStockThreshold || 0)));
     const parsedPar = Math.max(parsedLow, Math.floor(Number(parLevel || parsedLow)));
+    const parsedPcsPerBatch = Math.max(1, Math.round(Number(defaultPiecesPerBatch || 1)));
+    const parsedContentVal = Math.max(0.01, Number(netContentValue || 1));
 
     await onSubmit({
       name: name.trim(),
@@ -566,16 +1310,25 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       sku: sku.trim().toUpperCase(),
       barcode: barcode.trim() || undefined,
       costPrice: parsedCost,
-      price: parsedRetail,
+      mrp: parsedMrp,
+      sellingPrice: parsedSell,
+      price: parsedSell,
       commissionRate:
         channel === 'Retail' ? Math.min(100, Math.max(0, Number(commissionRate || 0))) : 0,
-      hsnCode: hsnCode.trim() || '3305',
-      gstRate: Number(gstRate || 18),
-      taxInclusive,
+      hsnCode: hsnCode.trim() || settings.defaultHsnCode || '3305',
+      gstRate: Number(gstRate ?? settings.defaultGstRate ?? 18),
+      taxInclusive: channel === 'Retail' ? taxInclusive : false,
       unitOfMeasure: unitOfMeasure || 'pcs',
       volume: volume.trim() || undefined,
+      defaultPiecesPerBatch: parsedPcsPerBatch,
+      netContentValue: parsedContentVal,
+      contentUnit,
       ...(mode === 'create'
-        ? { stockLevel: Math.max(0, Math.floor(Number(openingStock || 0))) }
+        ? {
+            stockLevel: Math.max(0, round4(Number(openingStock || 0))),
+            initialBatchCount: Math.max(0, Number(initialBatchCount || 0)),
+            taxInclusivePurchase,
+          }
         : {}),
       lowStockThreshold: parsedLow,
       parLevel: parsedPar,
@@ -605,21 +1358,21 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
               options={[
                 {
                   value: 'Retail',
-                  ariaLabel: 'Retail',
+                  ariaLabel: settings.retailLabel || 'Retail',
                   label: (
                     <span className="inline-flex items-center justify-center gap-1.5">
                       <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                      <span>Retail</span>
+                      <span>{settings.retailLabel || 'Retail'}</span>
                     </span>
                   ),
                 },
                 {
                   value: 'Professional_Supply',
-                  ariaLabel: 'Backbar',
+                  ariaLabel: settings.backbarLabel || 'Backbar',
                   label: (
                     <span className="inline-flex items-center justify-center gap-1.5">
                       <FlaskConical className="w-3.5 h-3.5 shrink-0" />
-                      <span>Backbar</span>
+                      <span>{settings.backbarLabel || 'Backbar'}</span>
                     </span>
                   ),
                 },
@@ -709,12 +1462,89 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
         ),
       },
       {
-        id: 'sku-pricing-main',
+        id: 'sku-pack-hierarchy',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS}>Unit of Measure</label>
+              <SalonSelect
+                value={unitOfMeasure || 'pcs'}
+                onValueChange={(v) => setUnitOfMeasure(v as SalonProduct['unitOfMeasure'])}
+                className={INPUT_CLS}
+              >
+                {UNIT_OF_MEASURE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="inv-pcs-batch">
+                Pieces per Batch / Carton
+              </label>
+              <input
+                id="inv-pcs-batch"
+                type="number"
+                min="1"
+                step="1"
+                value={defaultPiecesPerBatch}
+                onChange={(e) => handleBatchOrPcsChange(initialBatchCount, e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'sku-net-content',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="inv-net-val">
+                Net Content / Piece
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="inv-net-val"
+                  type="number"
+                  min="0.01"
+                  step="0.5"
+                  value={netContentValue}
+                  onChange={(e) => setNetContentValue(e.target.value)}
+                  className={`${INPUT_CLS} tabular-nums`}
+                />
+                <SalonSelect
+                  value={contentUnit}
+                  onValueChange={(v) => setContentUnit(v as SalonContentUnit)}
+                  className={`${INPUT_CLS} !w-20 shrink-0`}
+                >
+                  <option value="pcs">pcs</option>
+                  <option value="ml">ml</option>
+                  <option value="g">g</option>
+                </SalonSelect>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="inv-vol-label">
+                Pack Display Label
+              </label>
+              <input
+                id="inv-vol-label"
+                value={volume}
+                onChange={(e) => setVolume(e.target.value)}
+                placeholder="e.g. 250 ml"
+                className={INPUT_CLS}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'sku-cost-batches',
         content: (
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-cost-price">
-                Cost Price (₹) *
+                Cost per Piece (₹) *
               </label>
               <input
                 id="inv-cost-price"
@@ -728,40 +1558,122 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
                 className={`${INPUT_CLS} tabular-nums`}
               />
             </div>
-            {channel === 'Retail' ? (
+            {mode === 'create' ? (
               <div className="min-w-0">
-                <label className={LABEL_CLS} htmlFor="inv-retail-price">
-                  Retail MRP (₹) *
+                <label className={LABEL_CLS} htmlFor="inv-batch-total-calc">
+                  Batch Cost / Opening Pcs
                 </label>
-                <input
-                  id="inv-retail-price"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="0"
-                  className={`${INPUT_CLS} tabular-nums`}
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="inv-opening-batches"
+                    type="number"
+                    min="0"
+                    step="1"
+                    title="Opening batches"
+                    value={initialBatchCount}
+                    onChange={(e) => handleBatchOrPcsChange(e.target.value, defaultPiecesPerBatch)}
+                    className={`${INPUT_CLS} !w-14 !px-2 text-center tabular-nums shrink-0`}
+                  />
+                  <input
+                    id="inv-batch-total-calc"
+                    type="number"
+                    min="0"
+                    step="1"
+                    title="Total batch cost (₹)"
+                    value={openingTotalPieces > 0 ? openingBatchTotalVal : ''}
+                    placeholder={`${openingTotalPieces} pcs`}
+                    onChange={(e) => {
+                      const tot = Math.max(0, Number(e.target.value || 0));
+                      if (openingTotalPieces > 0) {
+                        setCostPrice(String(round2(tot / openingTotalPieces)));
+                      }
+                    }}
+                    className={`${INPUT_CLS} tabular-nums`}
+                  />
+                </div>
               </div>
             ) : (
               <div className="min-w-0">
-                <label className={LABEL_CLS}>Unit of Measure</label>
-                <SalonSelect
-                  value={unitOfMeasure || 'pcs'}
-                  onValueChange={(v) => setUnitOfMeasure(v as SalonProduct['unitOfMeasure'])}
-                  className={INPUT_CLS}
-                >
-                  {UNIT_OF_MEASURE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </SalonSelect>
+                <label className={LABEL_CLS}>Current Total Stock</label>
+                <div className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl bg-white/60 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 flex items-center justify-between text-xs font-semibold tabular-nums text-slate-800 dark:text-zinc-200">
+                  <span>{initialProduct?.stockLevel ?? 0} {unitOfMeasure || 'pcs'}</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    {formatInr((initialProduct?.stockLevel ?? 0) * Number(costPrice || 0))}
+                  </span>
+                </div>
               </div>
             )}
           </div>
         ),
       },
+      ...(channel === 'Retail'
+        ? [
+            {
+              id: 'sku-retail-mrp-sell',
+              content: (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+                    <div className="min-w-0">
+                      <label className={LABEL_CLS} htmlFor="inv-retail-mrp">
+                        Retail MRP (₹) *
+                      </label>
+                      <input
+                        id="inv-retail-mrp"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        required
+                        value={mrp}
+                        onChange={(e) => {
+                          const nextMrp = e.target.value;
+                          setMrp(nextMrp);
+                          if (!sellingPrice || sellingPrice === mrp) {
+                            setSellingPrice(nextMrp);
+                          }
+                        }}
+                        placeholder="0"
+                        className={`${INPUT_CLS} tabular-nums`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className={LABEL_CLS} htmlFor="inv-retail-sell">
+                        Selling Price (₹) *
+                      </label>
+                      <input
+                        id="inv-retail-sell"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        required
+                        value={sellingPrice}
+                        onChange={(e) => setSellingPrice(e.target.value)}
+                        placeholder="Discounted / billing price"
+                        className={`${INPUT_CLS} tabular-nums`}
+                      />
+                    </div>
+                  </div>
+                  {retailEconomicsPreview && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 flex items-center justify-between text-[11px] tabular-nums">
+                      <span className="text-slate-500 dark:text-zinc-400">
+                        Gross Margin (Ex-GST)
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          retailEconomicsPreview.isNegativeMargin
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatInr(retailEconomicsPreview.grossMargin, 'exact')} ({retailEconomicsPreview.grossMarginPct}%) · Net{' '}
+                        {formatInr(retailEconomicsPreview.netMarginAfterCommission, 'exact')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+          ]
+        : []),
       {
         id: 'sku-tax-hsn',
         content: (
@@ -774,7 +1686,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
                 id="inv-hsn"
                 value={hsnCode}
                 onChange={(e) => setHsnCode(e.target.value)}
-                placeholder="3305"
+                placeholder={settings.defaultHsnCode || '3305'}
                 className={`${INPUT_CLS} tabular-nums`}
               />
             </div>
@@ -785,122 +1697,60 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
                 onValueChange={setGstRate}
                 className={INPUT_CLS}
               >
-                {GST_RATE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                {gstSlabOptions.map((r) => (
+                  <option key={r} value={String(r)}>{r}%</option>
                 ))}
               </SalonSelect>
             </div>
           </div>
         ),
       },
-      {
-        id: 'sku-channel-extra',
-        content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
-            {channel === 'Retail' ? (
-              <>
-                <div className="min-w-0">
-                  <label className={LABEL_CLS} htmlFor="inv-comm">
-                    Staff Comm %
-                  </label>
-                  <input
-                    id="inv-comm"
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={commissionRate}
-                    onChange={(e) => setCommissionRate(e.target.value)}
-                    className={`${INPUT_CLS} tabular-nums`}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label className={LABEL_CLS}>Unit of Measure</label>
-                  <SalonSelect
-                    value={unitOfMeasure || 'pcs'}
-                    onValueChange={(v) => setUnitOfMeasure(v as SalonProduct['unitOfMeasure'])}
-                    className={INPUT_CLS}
-                  >
-                    {UNIT_OF_MEASURE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </SalonSelect>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="min-w-0">
-                  <label className={LABEL_CLS} htmlFor="inv-vol-b">
-                    Pack Size
-                  </label>
-                  <input
-                    id="inv-vol-b"
-                    value={volume}
-                    onChange={(e) => setVolume(e.target.value)}
-                    placeholder="e.g. 1000 ml"
-                    className={INPUT_CLS}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label className={LABEL_CLS} htmlFor="inv-opening-backbar">
-                    Opening Qty
-                  </label>
-                  {mode === 'create' ? (
-                    <input
-                      id="inv-opening-backbar"
-                      type="number"
-                      min="0"
-                      value={openingStock}
-                      onChange={(e) => setOpeningStock(e.target.value)}
-                      className={`${INPUT_CLS} tabular-nums`}
-                    />
-                  ) : (
-                    <div className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl bg-white/60 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 flex items-center text-xs font-semibold tabular-nums text-slate-800 dark:text-zinc-200">
-                      {initialProduct?.stockLevel ?? 0} {unitOfMeasure || 'pcs'}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        ),
-      },
-      ...(channel === 'Retail'
+      ...(channel === 'Retail' || mode === 'create'
         ? [
             {
-              id: 'sku-retail-stock-pack',
+              id: 'sku-channel-extra',
               content: (
                 <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
-                  <div className="min-w-0">
-                    <label className={LABEL_CLS} htmlFor="inv-vol-r">
-                      Pack Size
-                    </label>
-                    <input
-                      id="inv-vol-r"
-                      value={volume}
-                      onChange={(e) => setVolume(e.target.value)}
-                      placeholder="e.g. 250 ml"
-                      className={INPUT_CLS}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className={LABEL_CLS} htmlFor="inv-opening-qty">
-                      {mode === 'create' ? 'Opening Qty' : 'Current Stock'}
-                    </label>
-                    {mode === 'create' ? (
+                  {channel === 'Retail' && (
+                    <div className="min-w-0">
+                      <label className={LABEL_CLS} htmlFor="inv-comm">
+                        Staff Comm %
+                      </label>
+                      <input
+                        id="inv-comm"
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={commissionRate}
+                        onChange={(e) => setCommissionRate(e.target.value)}
+                        className={`${INPUT_CLS} tabular-nums`}
+                      />
+                    </div>
+                  )}
+                  {mode === 'create' ? (
+                    <div className="min-w-0">
+                      <label className={LABEL_CLS} htmlFor="inv-opening-qty">
+                        Opening Pieces
+                      </label>
                       <input
                         id="inv-opening-qty"
                         type="number"
                         min="0"
+                        step={channel === 'Professional_Supply' ? '0.5' : '1'}
                         value={openingStock}
                         onChange={(e) => setOpeningStock(e.target.value)}
                         className={`${INPUT_CLS} tabular-nums`}
                       />
-                    ) : (
+                    </div>
+                  ) : (
+                    <div className="min-w-0">
+                      <label className={LABEL_CLS}>Active Lots</label>
                       <div className="min-h-[44px] md:min-h-[34px] px-3 rounded-xl bg-white/60 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 flex items-center text-xs font-semibold tabular-nums text-slate-800 dark:text-zinc-200">
-                        {initialProduct?.stockLevel ?? 0} {unitOfMeasure || 'pcs'}
+                        {initialProduct?.activeBatchCount ?? 1} lot{(initialProduct?.activeBatchCount ?? 1) === 1 ? '' : 's'}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               ),
             },
@@ -963,7 +1813,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-batch">
-                Batch / Lot #
+                Initial Lot / Batch #
               </label>
               <input
                 id="inv-batch"
@@ -985,26 +1835,53 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
           </div>
         ),
       },
-      {
-        id: 'sku-tax-switch',
-        content: (
-          <div className="flex items-center justify-between gap-3 pt-0.5">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-700 dark:text-zinc-200">
-                Tax-inclusive pricing
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                MRP includes GST for POS billing
-              </div>
-            </div>
-            <TahoeSwitch
-              checked={taxInclusive}
-              onChange={setTaxInclusive}
-              label="Tax-inclusive pricing"
-            />
-          </div>
-        ),
-      },
+      ...(channel === 'Retail' || mode === 'create'
+        ? [
+            {
+              id: 'sku-tax-switch',
+              content: (
+                <div className="space-y-2 pt-0.5">
+                  {channel === 'Retail' && (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-700 dark:text-zinc-200">
+                          Tax-inclusive POS billing
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          MRP & selling price already include {gstRate}% GST
+                        </div>
+                      </div>
+                      <TahoeSwitch
+                        checked={taxInclusive}
+                        onChange={setTaxInclusive}
+                        label="Tax-inclusive POS billing"
+                      />
+                    </div>
+                  )}
+                  {mode === 'create' && (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-700 dark:text-zinc-200">
+                          Purchase cost includes GST
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          {settings.gstInputCreditEligible
+                            ? 'Extract GST for ITC input credit valuation'
+                            : 'Non-ITC composition: capitalize GST into cost'}
+                        </div>
+                      </div>
+                      <TahoeSwitch
+                        checked={taxInclusivePurchase}
+                        onChange={setTaxInclusivePurchase}
+                        label="Purchase cost includes GST"
+                      />
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+          ]
+        : []),
       {
         id: 'sku-notes',
         content: (
@@ -1031,25 +1908,41 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       categories,
       channel,
       commissionRate,
+      contentUnit,
       costPrice,
+      defaultPiecesPerBatch,
       description,
       expiryDate,
       gstRate,
+      gstSlabOptions,
+      handleBatchOrPcsChange,
       handleSupplierSelect,
       hsnCode,
+      initialBatchCount,
       initialProduct?._id,
+      initialProduct?.activeBatchCount,
       initialProduct?.stockLevel,
       lowStockThreshold,
       mode,
+      mrp,
       name,
+      netContentValue,
+      openingBatchTotalVal,
       openingStock,
+      openingTotalPieces,
       parLevel,
-      price,
+      retailEconomicsPreview,
+      sellingPrice,
+      settings.backbarLabel,
+      settings.defaultHsnCode,
+      settings.gstInputCreditEligible,
+      settings.retailLabel,
       sku,
       subCategory,
       supplierId,
       suppliers,
       taxInclusive,
+      taxInclusivePurchase,
       unitOfMeasure,
       volume,
     ]
@@ -1059,7 +1952,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       <DrawerHeader
         title={mode === 'create' ? 'Add Product SKU' : 'Edit Product SKU'}
-        subtitle={mode === 'create' ? 'Add a retail or backbar item to this branch' : initialProduct?.sku}
+        subtitle={mode === 'create' ? 'Configure pack hierarchy, costing & tax' : initialProduct?.sku}
         onClose={onClose}
       />
       <SalonPagedForm
@@ -1092,6 +1985,7 @@ export interface StockAdjustPayload {
 
 interface StockAdjustDrawerProps {
   product: SalonProduct;
+  settings?: SalonInventorySettings;
   isSubmitting: boolean;
   onClose: () => void;
   onSubmit: (payload: StockAdjustPayload) => Promise<void>;
@@ -1099,10 +1993,12 @@ interface StockAdjustDrawerProps {
 
 export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
   product,
+  settings: settingsProp,
   isSubmitting,
   onClose,
   onSubmit,
 }) => {
+  const settings = settingsProp || DEFAULT_INVENTORY_SETTINGS;
   const [mode, setMode] = useState<'add' | 'deduct' | 'set'>('add');
   const [qtyInput, setQtyInput] = useState('1');
   const [reason, setReason] = useState('Supplier stock delivery');
@@ -1113,14 +2009,14 @@ export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PoPaymentMethod>('upi');
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const parsedNum = Math.max(0, Math.floor(Number(qtyInput || 0)));
+  const parsedNum = Math.max(0, round4(Number(qtyInput || 0)));
   const computedDelta =
     mode === 'add'
       ? parsedNum
       : mode === 'deduct'
       ? -Math.min(parsedNum, product.stockLevel)
-      : parsedNum - product.stockLevel;
-  const projectedStock = Math.max(0, product.stockLevel + computedDelta);
+      : round4(parsedNum - product.stockLevel);
+  const projectedStock = Math.max(0, round4(product.stockLevel + computedDelta));
 
   const handleModeSwitch = useCallback(
     (nextMode: 'add' | 'deduct' | 'set') => {
@@ -1222,7 +2118,9 @@ export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
               <input
                 id="adj-qty"
                 type="number"
-                min={mode === 'set' ? 0 : 1}
+                min={mode === 'set' ? 0 : 0.01}
+                max={mode === 'deduct' ? product.stockLevel : undefined}
+                step={product.unitOfMeasure === 'ml' || product.unitOfMeasure === 'g' ? '0.5' : 'any'}
                 required
                 value={qtyInput}
                 onChange={(e) => {
@@ -1312,7 +2210,15 @@ export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
                         Record Expense Entry
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                        Log {formatInr(Math.max(0, parsedNum * Number(unitCost || 0)))} in Salon Expenses
+                        Log{' '}
+                        {formatInr(
+                          round2(
+                            parsedNum *
+                              Number(unitCost || 0) *
+                              (settings.gstInputCreditEligible ? 1 + Number(product.gstRate ?? 0) / 100 : 1)
+                          )
+                        )}{' '}
+                        in Salon Expenses
                       </div>
                     </div>
                     <TahoeSwitch
@@ -1352,12 +2258,14 @@ export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
       parsedNum,
       paymentMethod,
       product._id,
+      product.gstRate,
       product.stockLevel,
       product.unitOfMeasure,
       projectedStock,
       qtyInput,
       reason,
       recordExpense,
+      settings.gstInputCreditEligible,
       unitCost,
     ]
   );
@@ -1392,8 +2300,11 @@ interface PoDraftLine {
   productId: string;
   productName: string;
   sku: string;
+  batchCount: number;
+  piecesPerBatch: number;
   orderedQty: number;
   unitCost: number;
+  unitCostTaxInclusive: boolean;
   gstRate: number;
 }
 
@@ -1402,6 +2313,9 @@ export interface CreatePoPayload {
   supplierName: string;
   status: 'draft' | 'ordered';
   expectedDeliveryDate?: string;
+  discountType?: 'fixed' | 'percent';
+  discountValue?: number;
+  freightCharges?: number;
   paymentMethod: PoPaymentMethod;
   paymentStatus: PoPaymentStatus;
   notes?: string;
@@ -1411,6 +2325,7 @@ export interface CreatePoPayload {
 interface PurchaseOrderFormDrawerProps {
   products: SalonProduct[];
   suppliers: SalonSupplier[];
+  settings?: SalonInventorySettings;
   onOrderMap: Record<string, number>;
   initialSupplierId?: string;
   initialProducts?: SalonProduct[];
@@ -1422,6 +2337,7 @@ interface PurchaseOrderFormDrawerProps {
 export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = ({
   products,
   suppliers,
+  settings: settingsProp,
   onOrderMap,
   initialSupplierId,
   initialProducts,
@@ -1429,26 +2345,51 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
   onClose,
   onSubmit,
 }) => {
-  const defaultSupplier = suppliers.find((s) => s._id === initialSupplierId) || suppliers[0];
-  const [supplierId, setSupplierId] = useState(defaultSupplier?._id || '');
+  const settings = settingsProp || DEFAULT_INVENTORY_SETTINGS;
+  const resolvedDefaultSupplier =
+    (initialSupplierId ? suppliers.find((s) => s._id === initialSupplierId) : undefined) ||
+    (initialProducts?.[0]?.supplierId
+      ? suppliers.find((s) => s._id === initialProducts[0].supplierId)
+      : undefined) ||
+    (!initialProducts?.[0]?.supplierName ? suppliers[0] : undefined);
+
+  const [supplierId, setSupplierId] = useState(resolvedDefaultSupplier?._id || '');
   const [supplierName, setSupplierName] = useState(
-    defaultSupplier?.name || initialProducts?.[0]?.supplierName || ''
+    resolvedDefaultSupplier?.name || initialProducts?.[0]?.supplierName || ''
   );
   const [status, setStatus] = useState<'draft' | 'ordered'>('ordered');
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PoPaymentMethod>('bank_transfer');
+  const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
+  const [discountValue, setDiscountValue] = useState('0');
+  const [freightCharges, setFreightCharges] = useState('0');
   const [notes, setNotes] = useState('');
   const [pickerProductId, setPickerProductId] = useState('');
+
+  const buildDraftLine = useCallback(
+    (p: SalonProduct): PoDraftLine => {
+      const pcsPerBatch = Math.max(1, Number(p.defaultPiecesPerBatch || 1));
+      const suggested = Math.max(1, getSuggestedOrderQty(p, onOrderMap[p._id] || 0));
+      const batches = Math.max(1, Math.ceil(suggested / pcsPerBatch));
+      const orderedQty = batches * pcsPerBatch;
+      return {
+        productId: p._id,
+        productName: p.name,
+        sku: p.sku,
+        batchCount: batches,
+        piecesPerBatch: pcsPerBatch,
+        orderedQty,
+        unitCost: p.costPrice || 0,
+        unitCostTaxInclusive: false,
+        gstRate: p.gstRate ?? settings.defaultGstRate ?? 18,
+      };
+    },
+    [onOrderMap, settings.defaultGstRate]
+  );
+
   const [lines, setLines] = useState<PoDraftLine[]>(() => {
     const seed = initialProducts && initialProducts.length > 0 ? initialProducts : [];
-    return seed.map((p) => ({
-      productId: p._id,
-      productName: p.name,
-      sku: p.sku,
-      orderedQty: getSuggestedOrderQty(p, onOrderMap[p._id] || 0),
-      unitCost: p.costPrice || 0,
-      gstRate: p.gstRate ?? 18,
-    }));
+    return seed.map((p) => buildDraftLine(p));
   });
   const [lineError, setLineError] = useState<string | null>(null);
 
@@ -1460,32 +2401,46 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
       setLineError(null);
       setLines((prev) => {
         if (prev.some((l) => l.productId === p._id)) return prev;
-        return [
-          ...prev,
-          {
-            productId: p._id,
-            productName: p.name,
-            sku: p.sku,
-            orderedQty: getSuggestedOrderQty(p, onOrderMap[p._id] || 0),
-            unitCost: p.costPrice || 0,
-            gstRate: p.gstRate ?? 18,
-          },
-        ];
+        return [...prev, buildDraftLine(p)];
       });
     },
-    [products, onOrderMap]
+    [products, buildDraftLine]
   );
 
   const totals = useMemo(() => {
-    let subtotal = 0;
+    let rawSubtotalExTax = 0;
+    for (const l of lines) {
+      const exUnit = l.unitCostTaxInclusive
+        ? round4(l.unitCost / (1 + Number(l.gstRate || 0) / 100))
+        : l.unitCost;
+      rawSubtotalExTax = round2(rawSubtotalExTax + l.orderedQty * exUnit);
+    }
+    const discVal = Math.max(0, Number(discountValue || 0));
+    const discountAmount =
+      discountType === 'percent'
+        ? round2((rawSubtotalExTax * Math.min(100, discVal)) / 100)
+        : round2(Math.min(rawSubtotalExTax, discVal));
     let taxAmount = 0;
     for (const l of lines) {
-      const lineSub = l.orderedQty * l.unitCost;
-      subtotal += lineSub;
-      taxAmount += (lineSub * l.gstRate) / 100;
+      const exUnit = l.unitCostTaxInclusive
+        ? round4(l.unitCost / (1 + Number(l.gstRate || 0) / 100))
+        : l.unitCost;
+      const lineSub = round2(l.orderedQty * exUnit);
+      const share = rawSubtotalExTax > 0 ? lineSub / rawSubtotalExTax : 0;
+      const taxableLine = Math.max(0, round2(lineSub - discountAmount * share));
+      taxAmount = round2(taxAmount + (taxableLine * l.gstRate) / 100);
     }
-    return { subtotal, taxAmount, total: subtotal + taxAmount };
-  }, [lines]);
+    const freight = Math.max(0, round2(Number(freightCharges || 0)));
+    const netSubtotal = Math.max(0, round2(rawSubtotalExTax - discountAmount));
+    return {
+      subtotal: rawSubtotalExTax,
+      discountAmount,
+      netSubtotal,
+      taxAmount,
+      freight,
+      total: round2(netSubtotal + taxAmount + freight),
+    };
+  }, [lines, discountType, discountValue, freightCharges]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -1503,6 +2458,9 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
       supplierName: supplierName.trim(),
       status,
       expectedDeliveryDate: expectedDeliveryDate || undefined,
+      discountType,
+      discountValue: Math.max(0, Number(discountValue || 0)),
+      freightCharges: Math.max(0, Number(freightCharges || 0)),
       paymentMethod,
       paymentStatus: 'pending',
       notes: notes.trim() || undefined,
@@ -1511,6 +2469,10 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
   };
 
   const availableProducts = products.filter((p) => !lines.some((l) => l.productId === p._id));
+  const gstRates = useMemo(
+    () => (settings.availableGstRates?.length ? settings.availableGstRates : [0, 5, 12, 18, 28]),
+    [settings.availableGstRates]
+  );
 
   const blocks: SalonPagedFormBlock[] = useMemo(
     () => [
@@ -1527,7 +2489,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
                 onValueChange={(id) => {
                   setSupplierId(id);
                   const s = suppliers.find((item) => item._id === id);
-                  if (s) setSupplierName(s.name);
+                  setSupplierName(s ? s.name : '');
                 }}
                 className={INPUT_CLS}
               >
@@ -1571,6 +2533,46 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
                 onValueChange={setExpectedDeliveryDate}
                 placeholder="Select ETA"
                 className={INPUT_CLS}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'po-discount-freight',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS}>Vendor Discount</label>
+              <div className="flex items-center gap-1.5">
+                <SalonSelect
+                  value={discountType}
+                  onValueChange={(v) => setDiscountType(v as 'fixed' | 'percent')}
+                  className={`${INPUT_CLS} !w-20 shrink-0`}
+                >
+                  <option value="fixed">₹</option>
+                  <option value="percent">%</option>
+                </SalonSelect>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={discountValue}
+                  onChange={(e) => setDiscountValue(e.target.value)}
+                  className={`${INPUT_CLS} tabular-nums`}
+                />
+              </div>
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="po-freight">Freight / Shipping (₹)</label>
+              <input
+                id="po-freight"
+                type="number"
+                min="0"
+                step="0.01"
+                value={freightCharges}
+                onChange={(e) => setFreightCharges(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
               />
             </div>
           </div>
@@ -1631,106 +2633,170 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
           </div>
         ),
       },
-      {
-        id: 'po-lines',
-        content: (
-          <div className="space-y-2.5">
-            {lines.length === 0 ? (
-              <div className={`${CARD_CLS} text-center py-5`}>
-                <Package className="w-5 h-5 text-slate-400 mx-auto mb-1.5" />
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Select products above to build this purchase order.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-[210px] overflow-y-auto overscroll-contain scrollbar-none">
-                {lines.map((line, idx) => (
-                  <div key={line.productId} className={`${CARD_CLS} !p-2.5 space-y-2`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-slate-900 dark:text-white leading-snug">
-                          {line.productName}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
-                          {line.sku}
-                        </div>
+      ...(lines.length === 0
+        ? [
+            {
+              id: 'po-lines-empty',
+              content: (
+                <div className={`${CARD_CLS} text-center py-5`}>
+                  <Package className="w-5 h-5 text-slate-400 mx-auto mb-1.5" />
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Select products above to build this purchase order.
+                  </p>
+                </div>
+              ),
+            },
+          ]
+        : lines.map((line, idx) => {
+            const lineRates = Array.from(new Set([...gstRates, line.gstRate])).sort((a, b) => a - b);
+            return {
+              id: `po-line-${line.productId}`,
+              content: (
+                <div className={`${CARD_CLS} !p-2.5 space-y-2`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-slate-900 dark:text-white leading-snug">
+                        {line.productName}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                        className="tahoe-touch-target relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
-                        aria-label="Remove line"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 tabular-nums">
+                        {line.sku} · Total {line.orderedQty} pcs
+                      </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="min-w-0">
-                        <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Qty</label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={line.orderedQty}
-                          onChange={(e) => {
-                            const val = Math.max(1, Math.floor(Number(e.target.value || 1)));
-                            setLines((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, orderedQty: val } : item))
-                            );
-                          }}
-                          className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 tabular-nums`}
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Unit ₹</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={line.unitCost}
-                          onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value || 0));
-                            setLines((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, unitCost: val } : item))
-                            );
-                          }}
-                          className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 tabular-nums`}
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">GST %</label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="28"
-                          value={line.gstRate}
-                          onChange={(e) => {
-                            const val = Math.min(28, Math.max(0, Number(e.target.value || 0)));
-                            setLines((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, gstRate: val } : item))
-                            );
-                          }}
-                          className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 tabular-nums`}
-                        />
-                      </div>
+                    <button
+                      type="button"
+                      onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                      className="tahoe-touch-target relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                      aria-label="Remove line"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <div className="min-w-0">
+                      <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Batches</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={line.batchCount}
+                        onChange={(e) => {
+                          const bc = Math.max(1, Math.floor(Number(e.target.value || 1)));
+                          setLines((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, batchCount: bc, orderedQty: bc * item.piecesPerBatch }
+                                : item
+                            )
+                          );
+                        }}
+                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Pcs/Bch</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={line.piecesPerBatch}
+                        onChange={(e) => {
+                          const ppb = Math.max(1, Math.floor(Number(e.target.value || 1)));
+                          setLines((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, piecesPerBatch: ppb, orderedQty: item.batchCount * ppb }
+                                : item
+                            )
+                          );
+                        }}
+                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Cost/pc ₹</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={line.unitCost}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value || 0));
+                          setLines((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, unitCost: val } : item))
+                          );
+                        }}
+                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">GST %</label>
+                      <SalonSelect
+                        value={String(line.gstRate)}
+                        onValueChange={(v) => {
+                          const val = Math.min(100, Math.max(0, Number(v || 0)));
+                          setLines((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, gstRate: val } : item))
+                          );
+                        }}
+                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-1.5 tabular-nums`}
+                      >
+                        {lineRates.map((r) => (
+                          <option key={r} value={String(r)}>{r}%</option>
+                        ))}
+                      </SalonSelect>
                     </div>
                   </div>
-                ))}
+                  <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                    <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
+                      Batch cost: {formatInr(line.piecesPerBatch * line.unitCost)} · Line: {formatInr(line.orderedQty * line.unitCost)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLines((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, unitCostTaxInclusive: !item.unitCostTaxInclusive } : item
+                          )
+                        )
+                      }
+                      className={`px-1.5 py-0.5 rounded-md font-medium cursor-pointer transition ${
+                        line.unitCostTaxInclusive
+                          ? 'bg-teal-600/15 text-teal-700 dark:text-teal-300'
+                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      {line.unitCostTaxInclusive ? 'Incl GST' : 'Excl GST'}
+                    </button>
+                  </div>
+                </div>
+              ),
+            };
+          })),
+      {
+        id: 'po-totals',
+        content: (
+          <div className={`${CARD_CLS} !p-3 space-y-1 text-xs tabular-nums`}>
+            <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+              <span>Subtotal (Ex-GST)</span>
+              <span>{formatInr(totals.subtotal)}</span>
+            </div>
+            {totals.discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                <span>Trade Discount</span>
+                <span>-{formatInr(totals.discountAmount)}</span>
               </div>
             )}
-
-            <div className={`${CARD_CLS} !p-3 space-y-1 text-xs tabular-nums`}>
+            <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+              <span>Estimated GST</span>
+              <span>{formatInr(totals.taxAmount)}</span>
+            </div>
+            {totals.freight > 0 && (
               <div className="flex justify-between text-slate-500 dark:text-zinc-400">
-                <span>Subtotal</span>
-                <span>{formatInr(totals.subtotal)}</span>
+                <span>Freight Charges</span>
+                <span>+{formatInr(totals.freight)}</span>
               </div>
-              <div className="flex justify-between text-slate-500 dark:text-zinc-400">
-                <span>Estimated Tax</span>
-                <span>{formatInr(totals.taxAmount)}</span>
-              </div>
-              <div className="flex justify-between font-semibold text-slate-900 dark:text-white pt-1 border-t border-slate-200/70 dark:border-white/10">
-                <span>Total Order Value</span>
-                <span>{formatInr(totals.total)}</span>
-              </div>
+            )}
+            <div className="flex justify-between font-semibold text-slate-900 dark:text-white pt-1 border-t border-slate-200/70 dark:border-white/10">
+              <span>Total Order Value</span>
+              <span>{formatInr(totals.total)}</span>
             </div>
           </div>
         ),
@@ -1738,7 +2804,11 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
     ],
     [
       availableProducts,
+      discountType,
+      discountValue,
       expectedDeliveryDate,
+      freightCharges,
+      gstRates,
       handleAddLine,
       lines,
       notes,
@@ -1756,7 +2826,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       <DrawerHeader
         title="New Purchase Order"
-        subtitle="Generate a vendor order with par-level quantities"
+        subtitle="Generate carton/batch POs with freight & trade discounts"
         onClose={onClose}
       />
       <SalonPagedForm
@@ -1779,13 +2849,19 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
  * ────────────────────────────────────────────────────────────────────────── */
 export interface GrnReceivePayload {
   items: Array<{
+    lineIndex: number;
     productId: string;
     receivedQty: number;
     damagedQty: number;
     unitCost: number;
+    unitCostTaxInclusive?: boolean;
+    batchCount?: number;
+    piecesPerBatch?: number;
     batchNumber?: string;
     expiryDate?: string;
   }>;
+  discountAmount?: number;
+  freightCharges?: number;
   paymentMethod: PoPaymentMethod;
   paymentStatus: PoPaymentStatus;
   vendorInvoiceNumber?: string;
@@ -1793,87 +2869,161 @@ export interface GrnReceivePayload {
 
 interface PurchaseOrderInspectorDrawerProps {
   order: SalonPurchaseOrder;
+  settings?: SalonInventorySettings;
   isSubmitting: boolean;
   onClose: () => void;
   onUpdateStatus: (orderId: string, status: 'ordered' | 'cancelled') => Promise<void>;
+  onRequestCancelOrder?: (order: SalonPurchaseOrder, anchorRect: DOMRect | null) => void;
   onReceiveGrn: (orderId: string, payload: GrnReceivePayload) => Promise<void>;
   initialReceiveMode?: boolean;
 }
 
 export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawerProps> = ({
   order,
+  settings: settingsProp,
   isSubmitting,
   onClose,
   onUpdateStatus,
+  onRequestCancelOrder,
   onReceiveGrn,
   initialReceiveMode = false,
 }) => {
+  const settings = settingsProp || DEFAULT_INVENTORY_SETTINGS;
   const canReceive = order.status !== 'received' && order.status !== 'cancelled';
   const [receiveMode, setReceiveMode] = useState(initialReceiveMode && canReceive);
+  const [view, setView] = useState<'overview' | 'items'>('overview');
+  const [itemsPage, setItemsPage] = useState(1);
+  const itemsBodyRef = useRef<HTMLDivElement>(null);
   const [paymentMethod, setPaymentMethod] = useState<PoPaymentMethod>(
     order.paymentMethod || 'bank_transfer'
   );
   const [paymentStatus, setPaymentStatus] = useState<PoPaymentStatus>('paid');
   const [vendorInvoiceNumber, setVendorInvoiceNumber] = useState('');
-  const [grnLines, setGrnLines] = useState(() =>
-    order.items.map((item) => {
-      const remaining = Math.max(0, item.orderedQty - (item.receivedQty || 0));
-      return {
-        productId: item.productId,
-        productName: item.productName,
-        sku: item.sku,
-        orderedQty: item.orderedQty,
-        alreadyReceived: item.receivedQty || 0,
-        receivedQty: remaining,
-        damagedQty: 0,
-        unitCost: item.unitCost,
-        batchNumber: item.batchNumber || '',
-        expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : '',
-      };
-    })
-  );
+  const [grnDiscountAmount, setGrnDiscountAmount] = useState(String(order.discountAmount ?? 0));
+  const [grnFreightCharges, setGrnFreightCharges] = useState(String(order.freightCharges ?? 0));
+  const [grnError, setGrnError] = useState<string | null>(null);
 
-  const currentOrderSyncKey = `${order._id}-${order.status}-${initialReceiveMode ? '1' : '0'}`;
-  const [prevOrderSyncKey, setPrevOrderSyncKey] = useState(currentOrderSyncKey);
-  if (prevOrderSyncKey !== currentOrderSyncKey) {
-    setPrevOrderSyncKey(currentOrderSyncKey);
-    setReceiveMode(initialReceiveMode && order.status !== 'received' && order.status !== 'cancelled');
-    setGrnLines(
+  const buildGrnLines = useCallback(
+    () =>
       order.items.map((item) => {
-        const remaining = Math.max(0, item.orderedQty - (item.receivedQty || 0));
+        const alreadyReceived = Number(item.receivedQty || 0);
+        const alreadyDamaged = Number(item.damagedQty || 0);
+        const remaining = Math.max(0, Number(item.orderedQty || 0) - alreadyReceived - alreadyDamaged);
+        const piecesPerBatch = Math.max(1, Number(item.piecesPerBatch || 1));
         return {
           productId: item.productId,
           productName: item.productName,
           sku: item.sku,
           orderedQty: item.orderedQty,
-          alreadyReceived: item.receivedQty || 0,
+          alreadyReceived,
+          alreadyDamaged,
+          remainingAllowed: remaining,
+          piecesPerBatch,
+          batchCount: Math.max(1, round4(remaining / piecesPerBatch)),
           receivedQty: remaining,
           damagedQty: 0,
           unitCost: item.unitCost,
+          unitCostTaxInclusive: Boolean(item.unitCostTaxInclusive),
+          gstRate: Number(item.gstRate ?? settings.defaultGstRate ?? 18),
           batchNumber: item.batchNumber || '',
           expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : '',
         };
-      })
-    );
+      }),
+    [order.items, settings.defaultGstRate]
+  );
+
+  const [grnLines, setGrnLines] = useState(buildGrnLines);
+
+  const currentOrderSyncKey = `${order._id}-${order.status}-${order.items.map((i) => `${i.receivedQty}:${i.damagedQty}`).join(',')}-${initialReceiveMode ? '1' : '0'}`;
+  const [prevOrderSyncKey, setPrevOrderSyncKey] = useState(currentOrderSyncKey);
+  if (prevOrderSyncKey !== currentOrderSyncKey) {
+    setPrevOrderSyncKey(currentOrderSyncKey);
+    setView('overview');
+    setItemsPage(1);
+    setReceiveMode(initialReceiveMode && order.status !== 'received' && order.status !== 'cancelled');
+    setPaymentMethod(order.paymentMethod || 'bank_transfer');
+    setPaymentStatus('paid');
+    setVendorInvoiceNumber('');
+    setGrnDiscountAmount(String(order.discountAmount ?? 0));
+    setGrnFreightCharges(String(order.freightCharges ?? 0));
+    setGrnError(null);
+    setGrnLines(buildGrnLines());
   }
 
+  const itemsSubpageSize = useInspectorSubpageSize(
+    !receiveMode && view === 'items',
+    itemsBodyRef,
+    68,
+    2,
+    8,
+    4
+  );
+  const pagedOrderItems = useMemo(
+    () => paginateSalonItems(order.items, itemsPage, itemsSubpageSize).pagedItems,
+    [order.items, itemsPage, itemsSubpageSize]
+  );
+
   const statusMeta = getPoStatusMeta(order.status);
+  const totalOrderedUnits = order.items.reduce((s, item) => s + Number(item.orderedQty || 0), 0);
+  const totalReceivedUnits = order.items.reduce((s, item) => s + Number(item.receivedQty || 0), 0);
+  const totalDamagedUnits = order.items.reduce((s, item) => s + Number(item.damagedQty || 0), 0);
+
+  const grnPreview = useMemo(() => {
+    let subEx = 0;
+    for (const l of grnLines) {
+      if (l.receivedQty <= 0) continue;
+      const exUnit = l.unitCostTaxInclusive
+        ? round4(l.unitCost / (1 + l.gstRate / 100))
+        : l.unitCost;
+      subEx = round2(subEx + l.receivedQty * exUnit);
+    }
+    const disc = Math.max(0, round2(Number(grnDiscountAmount || 0)));
+    const freight = Math.max(0, round2(Number(grnFreightCharges || 0)));
+    let tax = 0;
+    for (const l of grnLines) {
+      if (l.receivedQty <= 0) continue;
+      const exUnit = l.unitCostTaxInclusive
+        ? round4(l.unitCost / (1 + l.gstRate / 100))
+        : l.unitCost;
+      const lineSub = round2(l.receivedQty * exUnit);
+      const share = subEx > 0 ? lineSub / subEx : 0;
+      const taxable = Math.max(0, round2(lineSub - disc * share));
+      tax = round2(tax + (taxable * l.gstRate) / 100);
+    }
+    const netSub = Math.max(0, round2(subEx - disc));
+    return {
+      subtotal: netSub,
+      taxAmount: tax,
+      freightCharges: freight,
+      total: round2(netSub + tax + freight),
+    };
+  }, [grnLines, grnDiscountAmount, grnFreightCharges]);
 
   const handleGrnSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const activeLines = grnLines
-      .filter((l) => l.receivedQty > 0 || l.damagedQty > 0)
-      .map((l) => ({
+      .map((l, idx) => ({ l, idx }))
+      .filter(({ l }) => l.receivedQty > 0 || l.damagedQty > 0);
+    if (activeLines.length === 0) {
+      setGrnError('Enter at least 1 received or damaged unit to post this GRN.');
+      return;
+    }
+    setGrnError(null);
+    await onReceiveGrn(order._id, {
+      items: activeLines.map(({ l, idx }) => ({
+        lineIndex: idx,
         productId: l.productId,
         receivedQty: l.receivedQty,
         damagedQty: l.damagedQty,
         unitCost: l.unitCost,
+        unitCostTaxInclusive: l.unitCostTaxInclusive,
+        batchCount: Math.max(1, round4(Math.max(1, l.receivedQty) / l.piecesPerBatch)),
+        piecesPerBatch: l.piecesPerBatch,
         batchNumber: l.batchNumber.trim() || undefined,
         expiryDate: l.expiryDate || undefined,
-      }));
-    if (activeLines.length === 0) return;
-    await onReceiveGrn(order._id, {
-      items: activeLines,
+      })),
+      discountAmount: Math.max(0, Number(grnDiscountAmount || 0)),
+      freightCharges: Math.max(0, Number(grnFreightCharges || 0)),
       paymentMethod,
       paymentStatus,
       vendorInvoiceNumber: vendorInvoiceNumber.trim() || undefined,
@@ -1886,96 +3036,134 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
         id: 'grn-intro',
         content: (
           <p className="text-xs text-slate-600 dark:text-zinc-300 leading-snug">
-            Confirm actual units delivered. Receiving updates Weighted Average Cost and logs an expense.
+            Confirm delivered units. Receiving creates active batch lots, allocates freight/discounts, and writes an independent expense receipt.
           </p>
         ),
       },
-      {
-        id: 'grn-lines',
+      ...grnLines.map((line, idx) => ({
+        id: `grn-line-${idx}-${line.productId}`,
         content: (
-          <div className="space-y-2 max-h-[250px] overflow-y-auto overscroll-contain scrollbar-none">
-            {grnLines.map((line, idx) => (
-              <div key={line.productId} className={`${CARD_CLS} !p-3 space-y-2`}>
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-                    {line.productName}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                    Ordered {line.orderedQty} · Prev received {line.alreadyReceived}
-                  </div>
+          <div className={`${CARD_CLS} !p-3 space-y-2`}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                  {line.productName}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="min-w-0">
-                    <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Good Qty</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={line.receivedQty}
-                      onChange={(e) => {
-                        const v = Math.max(0, Math.floor(Number(e.target.value || 0)));
-                        setGrnLines((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, receivedQty: v } : item))
-                        );
-                      }}
-                      className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 tabular-nums`}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Damaged</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={line.damagedQty}
-                      onChange={(e) => {
-                        const v = Math.max(0, Math.floor(Number(e.target.value || 0)));
-                        setGrnLines((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, damagedQty: v } : item))
-                        );
-                      }}
-                      className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 tabular-nums`}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Unit ₹</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={line.unitCost}
-                      onChange={(e) => {
-                        const v = Math.max(0, Number(e.target.value || 0));
-                        setGrnLines((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, unitCost: v } : item))
-                        );
-                      }}
-                      className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 tabular-nums`}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
-                  <input
-                    value={line.batchNumber}
-                    onChange={(e) =>
-                      setGrnLines((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, batchNumber: e.target.value } : item))
-                      )
-                    }
-                    placeholder="Batch #"
-                    className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2 font-mono placeholder:normal-case placeholder:font-sans`}
-                  />
-                  <SalonDatePicker
-                    value={line.expiryDate}
-                    onValueChange={(val) =>
-                      setGrnLines((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, expiryDate: val } : item))
-                      )
-                    }
-                    placeholder="Expiry date"
-                    className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px] !px-2`}
-                  />
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                  Ordered {line.orderedQty} · Received {line.alreadyReceived} · Pending {line.remainingAllowed}
                 </div>
               </div>
-            ))}
+              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums">
+                {line.piecesPerBatch} pcs/batch
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="min-w-0">
+                <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Good Qty</label>
+                <input
+                  type="number"
+                  min="0"
+                  max={line.remainingAllowed}
+                  value={line.receivedQty}
+                  onChange={(e) => {
+                    const maxGood = Math.max(0, line.remainingAllowed - line.damagedQty);
+                    const v = Math.min(maxGood, Math.max(0, Math.floor(Number(e.target.value || 0))));
+                    setGrnError(null);
+                    setGrnLines((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, receivedQty: v } : item))
+                    );
+                  }}
+                  className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Damaged</label>
+                <input
+                  type="number"
+                  min="0"
+                  max={line.remainingAllowed}
+                  value={line.damagedQty}
+                  onChange={(e) => {
+                    const maxDam = Math.max(0, line.remainingAllowed - line.receivedQty);
+                    const v = Math.min(maxDam, Math.max(0, Math.floor(Number(e.target.value || 0))));
+                    setGrnError(null);
+                    setGrnLines((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, damagedQty: v } : item))
+                    );
+                  }}
+                  className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Unit ₹</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={line.unitCost}
+                  onChange={(e) => {
+                    const v = Math.max(0, Number(e.target.value || 0));
+                    setGrnLines((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, unitCost: v } : item))
+                    );
+                  }}
+                  className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+              <input
+                value={line.batchNumber}
+                onChange={(e) =>
+                  setGrnLines((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, batchNumber: e.target.value } : item))
+                  )
+                }
+                placeholder="Batch / Lot #"
+                className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 font-mono placeholder:normal-case placeholder:font-sans`}
+              />
+              <SalonDatePicker
+                value={line.expiryDate}
+                onValueChange={(val) =>
+                  setGrnLines((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, expiryDate: val } : item))
+                  )
+                }
+                placeholder="Expiry date"
+                className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2`}
+              />
+            </div>
+          </div>
+        ),
+      })),
+      {
+        id: 'grn-disc-freight',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="grn-disc">Invoice Discount (₹)</label>
+              <input
+                id="grn-disc"
+                type="number"
+                min="0"
+                step="0.01"
+                value={grnDiscountAmount}
+                onChange={(e) => setGrnDiscountAmount(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="grn-freight">Freight Allocated (₹)</label>
+              <input
+                id="grn-freight"
+                type="number"
+                min="0"
+                step="0.01"
+                value={grnFreightCharges}
+                onChange={(e) => setGrnFreightCharges(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
           </div>
         ),
       },
@@ -2012,28 +3200,48 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
         ),
       },
       {
-        id: 'grn-invoice',
+        id: 'grn-invoice-summary',
         content: (
-          <div>
-            <label className={LABEL_CLS} htmlFor="grn-note">Vendor Invoice / Challan #</label>
-            <input
-              id="grn-note"
-              value={vendorInvoiceNumber}
-              onChange={(e) => setVendorInvoiceNumber(e.target.value)}
-              placeholder="Supplier GST invoice reference"
-              className={INPUT_CLS}
-            />
+          <div className="space-y-2">
+            <div>
+              <label className={LABEL_CLS} htmlFor="grn-note">Vendor Invoice / Challan #</label>
+              <input
+                id="grn-note"
+                value={vendorInvoiceNumber}
+                onChange={(e) => setVendorInvoiceNumber(e.target.value)}
+                placeholder="Supplier GST invoice reference"
+                className={INPUT_CLS}
+              />
+            </div>
+            <div className={`${CARD_CLS} !p-2.5 flex items-center justify-between text-xs tabular-nums`}>
+              <span className="text-slate-500 dark:text-zinc-400">
+                GRN Payable (Net + GST + Freight)
+              </span>
+              <span className="font-semibold text-slate-900 dark:text-white">
+                {formatInr(grnPreview.total)}
+              </span>
+            </div>
           </div>
         ),
       },
     ];
 
     return (
-      <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 max-h-full overflow-hidden">
         <DrawerHeader
           title={`Receive GRN · ${order.poNumber}`}
           subtitle={order.supplierName}
-          onClose={() => setReceiveMode(false)}
+          leadingAction={
+            <button
+              type="button"
+              onClick={() => setReceiveMode(false)}
+              aria-label="Back to purchase order"
+              className="tahoe-touch-target relative mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          }
+          onClose={onClose}
         />
         <SalonPagedForm
           blocks={grnBlocks}
@@ -2043,6 +3251,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
           cancelLabel="Back"
           submitLabel="Post GRN"
           isSubmitting={isSubmitting}
+          topBanner={grnError ? <div className={AMBER_BANNER_CLS}>{grnError}</div> : undefined}
           bodyClassName="!pt-2"
           footerClassName="!bg-transparent !border-t-0"
         />
@@ -2051,109 +3260,197 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
   }
 
   return (
-    <div className="flex flex-col flex-initial h-full min-h-0 max-h-full overflow-hidden">
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
       <DrawerHeader
         title={order.poNumber}
         subtitle={order.supplierName}
         badge={
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusMeta.cls}`}>
+          <span className={statusMeta.cls}>
             {statusMeta.label}
           </span>
         }
         onClose={onClose}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-2 space-y-3">
-        <div className={`${CARD_CLS} grid grid-cols-2 gap-3 text-xs`}>
-          <div>
-            <div className="text-slate-500 dark:text-zinc-400">Total Order Value</div>
-            <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
-              {formatInr(order.totalAmount)}
-            </div>
-          </div>
-          <div>
-            <div className="text-slate-500 dark:text-zinc-400">Expected Delivery</div>
-            <div className="font-medium text-slate-800 dark:text-zinc-200 tabular-nums mt-0.5">
-              {formatShortDate(order.expectedDeliveryDate)}
-            </div>
-          </div>
-          <div>
-            <div className="text-slate-500 dark:text-zinc-400">Payment</div>
-            <div className="font-medium text-slate-800 dark:text-zinc-200 capitalize mt-0.5">
-              {order.paymentStatus} · {order.paymentMethod.replace('_', ' ')}
-            </div>
-          </div>
-          <div>
-            <div className="text-slate-500 dark:text-zinc-400">Created</div>
-            <div className="font-medium text-slate-800 dark:text-zinc-200 tabular-nums mt-0.5">
-              {formatShortDate(order.createdAt)}
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-slate-600 dark:text-zinc-300">
-            Line Items ({order.items.length})
-          </div>
-          {order.items.map((item) => (
-            <div key={item.productId} className={`${CARD_CLS} !p-3 flex items-start justify-between gap-2`}>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-                  {item.productName}
-                </div>
-                <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5">
-                  {item.sku} · {formatInr(item.unitCost)}/unit
-                </div>
-              </div>
-              <div className="text-right shrink-0 tabular-nums">
-                <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                  {item.receivedQty || 0} / {item.orderedQty}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">received</div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {order.notes && (
-          <div className={`${CARD_CLS} text-xs text-slate-600 dark:text-zinc-300`}>
-            {order.notes}
-          </div>
-        )}
+      <div className="px-4 pb-2.5 shrink-0">
+        <SalonSegmentedControl<'overview' | 'items'>
+          layoutId={`inv-po-tabs-${order._id}`}
+          ariaLabel="Purchase order inspector sections"
+          compact={false}
+          shape="rect"
+          equalWidth={true}
+          className="w-full"
+          buttonClassName="text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
+          value={view}
+          onChange={(nextView) => {
+            if (nextView === 'items') setItemsPage(1);
+            setView(nextView);
+          }}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'items', label: `Line Items (${order.items.length})` },
+          ]}
+        />
       </div>
 
-      <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2">
-        {canReceive && (
-          <button
-            type="button"
-            onClick={() => setReceiveMode(true)}
-            className="w-full min-h-[40px] md:min-h-0 md:h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+      {view === 'overview' ? (
+        <>
+          <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+            <SalonInspectorOverviewCard
+              title="Order Overview"
+              className="shrink-0"
+              footerRows={
+                <SalonInspectorKvRow
+                  label="Total Order Value"
+                  value={formatInr(order.totalAmount)}
+                  emphasis
+                  tabular
+                />
+              }
+            >
+              <SalonInspectorKvRow label="Supplier" value={order.supplierName} />
+              {order.vendorInvoiceNumber && (
+                <SalonInspectorKvRow
+                  label="Vendor Invoice #"
+                  value={<span className="font-mono">{order.vendorInvoiceNumber}</span>}
+                  tabular
+                />
+              )}
+              <SalonInspectorKvRow
+                label="Units Received"
+                value={
+                  totalDamagedUnits > 0
+                    ? `${totalReceivedUnits} / ${totalOrderedUnits} units (${totalDamagedUnits} damaged)`
+                    : `${totalReceivedUnits} / ${totalOrderedUnits} units`
+                }
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Subtotal"
+                value={formatInr(order.subtotal)}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="GST / Disc / Freight"
+                value={`${formatInr(order.taxAmount)} tax${Number(order.discountAmount || 0) > 0 ? ` · -${formatInr(order.discountAmount)} disc` : ''}${Number(order.freightCharges || 0) > 0 ? ` · +${formatInr(order.freightCharges)} frt` : ''}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Expected Delivery"
+                value={formatShortDate(order.expectedDeliveryDate)}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Payment & GRN"
+                value={`${order.paymentStatus} · ${order.paymentMethod.replace('_', ' ')}${order.grnReceipts?.length ? ` (${order.grnReceipts.length} GRN)` : ''}`}
+              />
+              <SalonInspectorKvRow
+                label="Created"
+                value={`${formatShortDate(order.createdAt)}${order.createdBy ? ` · ${order.createdBy}` : ''}`}
+                tabular
+              />
+              {order.receivedAt && (
+                <SalonInspectorKvRow
+                  label="Received On"
+                  value={formatShortDate(order.receivedAt)}
+                  tabular
+                />
+              )}
+              {order.linkedExpenseId && (
+                <SalonInspectorKvRow label="Expense Ledger" value="Linked" />
+              )}
+              {order.notes && <SalonInspectorKvRow label="Notes" value={order.notes} />}
+            </SalonInspectorOverviewCard>
+          </div>
+
+          <div className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-between gap-2 !bg-transparent !border-t-0">
+            <div className="flex items-center gap-1.5">
+              {(order.status === 'draft' || order.status === 'ordered') && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (onRequestCancelOrder) onRequestCancelOrder(order, rect);
+                    else void onUpdateStatus(order._id, 'cancelled');
+                  }}
+                  className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Cancel PO</span>
+                </button>
+              )}
+              {order.status === 'draft' && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void onUpdateStatus(order._id, 'ordered')}
+                  className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>Mark Ordered</span>
+                </button>
+              )}
+            </div>
+            {canReceive ? (
+              <button
+                type="button"
+                onClick={() => setReceiveMode(true)}
+                className="min-h-[40px] sm:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer ml-auto"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Receive Goods (GRN)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[40px] sm:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer ml-auto"
+              >
+                <span>Done</span>
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div
+            ref={itemsBodyRef}
+            className="flex-1 min-h-0 overflow-hidden px-4 pb-2 space-y-2"
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            Receive Goods (GRN)
-          </button>
-        )}
-        {order.status === 'draft' && (
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => onUpdateStatus(order._id, 'ordered')}
-            className="w-full min-h-[38px] md:min-h-0 md:h-8 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold transition cursor-pointer"
-          >
-            Mark as Ordered
-          </button>
-        )}
-        {(order.status === 'draft' || order.status === 'ordered') && (
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => onUpdateStatus(order._id, 'cancelled')}
-            className="w-full min-h-[38px] md:min-h-0 md:h-8 rounded-xl bg-rose-50/90 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/75 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-medium transition cursor-pointer"
-          >
-            Cancel Purchase Order
-          </button>
-        )}
-      </div>
+            {pagedOrderItems.map((item, idx) => (
+              <div key={`${item.productId}-${idx}`} className={`${CARD_CLS} !p-3 flex items-start justify-between gap-2`}>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
+                    {item.productName}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                    {item.sku} · {formatInr(item.unitCost, 'exact')}/pc ({item.batchCount || 1} × {item.piecesPerBatch || 1}) · GST {item.gstRate}%
+                  </div>
+                </div>
+                <div className="text-right shrink-0 tabular-nums">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                    {item.receivedQty || 0} / {item.orderedQty}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    {item.damagedQty ? `${item.damagedQty} damaged` : formatInr(item.lineTotal)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {order.items.length > itemsSubpageSize && (
+            <div className="shrink-0 px-4 py-2.5 flex items-center justify-end gap-2">
+              <SalonListPagination
+                totalItems={order.items.length}
+                currentPage={itemsPage}
+                pageSize={itemsSubpageSize}
+                onPageChange={setItemsPage}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -2383,6 +3680,7 @@ export interface UsageLogPayload {
   productId: string;
   type: 'backbar_usage' | 'wastage';
   quantity: number;
+  unit?: string;
   staffId?: string;
   staffName?: string;
   reason: string;
@@ -2406,22 +3704,60 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
 }) => {
   const inStockProducts = useMemo(() => products.filter((p) => p.stockLevel > 0), [products]);
   const [usageType, setUsageType] = useState<'backbar_usage' | 'wastage'>('backbar_usage');
-  const [productId, setProductId] = useState(inStockProducts[0]?._id || '');
+  const [productIdState, setProductIdState] = useState('');
+  const productId = productIdState || inStockProducts[0]?._id || '';
+  const selectedProduct = products.find((p) => p._id === productId);
   const [quantity, setQuantity] = useState('1');
+  const [unitState, setUnitState] = useState<string>('');
+  const unit = unitState || selectedProduct?.unitOfMeasure || 'pcs';
   const [staffId, setStaffId] = useState('');
   const [reason, setReason] = useState<string>(USAGE_REASON_OPTIONS[0]);
   const [notes, setNotes] = useState('');
 
-  const selectedProduct = products.find((p) => p._id === productId);
+  const availableUnits = useMemo(() => {
+    if (!selectedProduct) return ['pcs'];
+    const inferred = inferNetContentFromVolume(selectedProduct.volume, selectedProduct.unitOfMeasure);
+    const cUnit = selectedProduct.contentUnit || inferred.contentUnit;
+    const uom = selectedProduct.unitOfMeasure || 'pcs';
+    return Array.from(new Set([uom, ...(cUnit !== 'pcs' ? [cUnit] : [])]));
+  }, [selectedProduct]);
+
+  const conversion = useMemo(() => {
+    if (!selectedProduct) return { piecesRequired: 0, contentRequired: 0 };
+    return convertRecipeQtyToBatchUnits({
+      qty: Math.max(0, Number(quantity || 0)),
+      recipeUnit: unit,
+      product: selectedProduct,
+    });
+  }, [quantity, unit, selectedProduct]);
+
+  const exceedsStock = Boolean(
+    selectedProduct && conversion.piecesRequired > selectedProduct.stockLevel + 0.0005
+  );
+
+  const handleProductChange = useCallback(
+    (pid: string) => {
+      setProductIdState(pid);
+      const next = products.find((p) => p._id === pid);
+      if (next) {
+        const inferred = inferNetContentFromVolume(next.volume, next.unitOfMeasure);
+        const cUnit = next.contentUnit || inferred.contentUnit;
+        setUnitState(cUnit !== 'pcs' && next.category === 'Professional_Supply' ? cUnit : next.unitOfMeasure || 'pcs');
+        setQuantity(cUnit !== 'pcs' && next.category === 'Professional_Supply' ? '30' : '1');
+      }
+    },
+    [products]
+  );
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!productId) return;
+    if (!productId || exceedsStock) return;
     const staffMatch = staffList.find((s) => s._id === staffId);
     await onSubmit({
       productId,
       type: usageType,
-      quantity: Math.max(1, Math.floor(Number(quantity || 1))),
+      quantity: Math.max(0.01, round4(Number(quantity || 1))),
+      unit,
       staffId: staffId || undefined,
       staffName: staffMatch?.name,
       reason,
@@ -2462,8 +3798,10 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
           <div>
             <label className={LABEL_CLS}>Product *</label>
             <SalonSelect
+              required
+              data-field-label="Product"
               value={productId}
-              onValueChange={setProductId}
+              onValueChange={handleProductChange}
               className={INPUT_CLS}
             >
               <option value="">Select in-stock product</option>
@@ -2477,23 +3815,38 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
         ),
       },
       {
-        id: 'usage-qty-staff',
+        id: 'usage-qty-unit',
         content: (
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="usage-qty">
                 Quantity *
               </label>
-              <input
-                id="usage-qty"
-                type="number"
-                min="1"
-                max={selectedProduct?.stockLevel || 999}
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                className={`${INPUT_CLS} tabular-nums`}
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="usage-qty"
+                  type="number"
+                  min="0.01"
+                  step="0.5"
+                  required
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                  className={`${INPUT_CLS} tabular-nums`}
+                />
+                {availableUnits.length > 1 ? (
+                  <SalonSelect
+                    value={unit}
+                    onValueChange={setUnitState}
+                    className={`${INPUT_CLS} !w-20 shrink-0`}
+                  >
+                    {availableUnits.map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+                  </SalonSelect>
+                ) : (
+                  <span className="text-xs text-slate-500 dark:text-zinc-400 px-2 shrink-0">{unit}</span>
+                )}
+              </div>
             </div>
             <div className="min-w-0">
               <label className={LABEL_CLS}>Stylist / Staff</label>
@@ -2549,25 +3902,48 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
             {
               id: 'usage-impact',
               content: (
-                <div className={`${CARD_CLS} !p-3 flex items-center justify-between text-xs tabular-nums`}>
-                  <span className="text-slate-500 dark:text-zinc-400">Estimated Cost Impact</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">
-                    {formatInr(Number(quantity || 0) * selectedProduct.costPrice)}
-                  </span>
+                <div className={`${CARD_CLS} !p-3 space-y-1 text-xs tabular-nums`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 dark:text-zinc-400">Stock Equivalent</span>
+                    <span className={exceedsStock ? 'font-semibold text-rose-600 dark:text-rose-400' : 'font-medium text-slate-800 dark:text-zinc-200'}>
+                      {conversion.piecesRequired} / {selectedProduct.stockLevel} {selectedProduct.unitOfMeasure || 'pcs'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 dark:text-zinc-400">Estimated COGS Impact</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {formatInr(round2(conversion.piecesRequired * selectedProduct.costPrice), 'exact')}
+                    </span>
+                  </div>
                 </div>
               ),
             },
           ]
         : []),
     ],
-    [inStockProducts, notes, productId, quantity, reason, selectedProduct, staffId, staffList, usageType]
+    [
+      availableUnits,
+      conversion.piecesRequired,
+      exceedsStock,
+      handleProductChange,
+      inStockProducts,
+      notes,
+      productId,
+      quantity,
+      reason,
+      selectedProduct,
+      staffId,
+      staffList,
+      unit,
+      usageType,
+    ]
   );
 
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       <DrawerHeader
         title="Log Usage or Wastage"
-        subtitle="Deducts stock and writes a verified ledger record"
+        subtitle="Deducts FEFO/FIFO lot content and logs COGS impact"
         onClose={onClose}
       />
       <SalonPagedForm
@@ -2576,7 +3952,14 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
         onSubmit={handleSubmit}
         onCancel={onClose}
         submitLabel={usageType === 'wastage' ? 'Log Wastage' : 'Log Backbar Use'}
-        submitDisabled={!productId || inStockProducts.length === 0}
+        submitDisabled={!productId || inStockProducts.length === 0 || exceedsStock}
+        topBanner={
+          exceedsStock && selectedProduct ? (
+            <div className={AMBER_BANNER_CLS}>
+              Requested {conversion.piecesRequired} {selectedProduct.unitOfMeasure || 'pcs'} exceeds {selectedProduct.stockLevel} available.
+            </div>
+          ) : undefined
+        }
         isSubmitting={isSubmitting}
         bodyClassName="!pt-2"
         footerClassName="!bg-transparent !border-t-0"
@@ -2620,17 +4003,37 @@ export const ServiceRecipeDrawer: React.FC<ServiceRecipeDrawerProps> = ({
     setPickerId('');
     const p = products.find((item) => item._id === pid);
     if (!p) return;
+    const inferred = inferNetContentFromVolume(p.volume, p.unitOfMeasure);
+    const cUnit = p.contentUnit || inferred.contentUnit;
+    const defaultUnit = cUnit !== 'pcs' ? cUnit : p.unitOfMeasure || 'pcs';
     setConsumables((prev) => [
       ...prev,
       {
         productId: p._id,
         productName: p.name,
         sku: p.sku,
-        qtyPerService: 1,
-        unit: p.unitOfMeasure || 'pcs',
+        qtyPerService: cUnit !== 'pcs' ? 30 : 1,
+        unit: defaultUnit,
       },
     ]);
   };
+
+  const productLoadTotal = useMemo(() => {
+    let load = 0;
+    for (const item of consumables) {
+      const prod = products.find((p) => p._id === item.productId);
+      if (!prod) continue;
+      const conv = convertRecipeQtyToBatchUnits({
+        qty: item.qtyPerService,
+        recipeUnit: item.unit,
+        product: prod,
+      });
+      load = round2(load + conv.piecesRequired * Number(prod.costPrice || 0));
+    }
+    return load;
+  }, [consumables, products]);
+
+  const serviceNetMargin = round2(Number(recipe.price || 0) - productLoadTotal);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -2639,11 +4042,24 @@ export const ServiceRecipeDrawer: React.FC<ServiceRecipeDrawerProps> = ({
 
   const blocks: SalonPagedFormBlock[] = [
     {
-      id: 'recipe-intro',
+      id: 'recipe-summary',
       content: (
-        <p className="text-xs text-slate-600 dark:text-zinc-300 leading-snug">
-          Linked backbar items auto-deduct whenever an appointment for this service is completed.
-        </p>
+        <div className={`${CARD_CLS} !p-3 space-y-1 text-xs tabular-nums`}>
+          <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+            <span>Service Price</span>
+            <span>{formatInr(recipe.price)}</span>
+          </div>
+          <div className="flex justify-between text-slate-500 dark:text-zinc-400">
+            <span>Estimated Backbar Product Load</span>
+            <span className="font-semibold text-slate-900 dark:text-white">{formatInr(productLoadTotal, 'exact')}</span>
+          </div>
+          <div className="flex justify-between font-semibold pt-1 border-t border-slate-200/70 dark:border-white/10">
+            <span className="text-slate-700 dark:text-zinc-300">Net Contribution (After Product Load)</span>
+            <span className={serviceNetMargin < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}>
+              {formatInr(serviceNetMargin, 'exact')}
+            </span>
+          </div>
+        </div>
       ),
     },
     {
@@ -2662,57 +4078,89 @@ export const ServiceRecipeDrawer: React.FC<ServiceRecipeDrawerProps> = ({
         </div>
       ),
     },
-    {
-      id: 'recipe-items',
-      content: (
-        <div>
-          {consumables.length === 0 ? (
-            <div className={`${CARD_CLS} text-center py-6 text-xs text-slate-500 dark:text-zinc-400`}>
-              No consumables linked yet.
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-[260px] overflow-y-auto overscroll-contain scrollbar-none">
-              {consumables.map((item, idx) => (
-                <div key={item.productId} className={`${CARD_CLS} !p-3 flex items-center justify-between gap-2`}>
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-slate-900 dark:text-white leading-snug">
-                      {item.productName}
+    ...(consumables.length === 0
+      ? [
+          {
+            id: 'recipe-empty',
+            content: (
+              <div className={`${CARD_CLS} text-center py-6 text-xs text-slate-500 dark:text-zinc-400`}>
+                No consumables linked yet.
+              </div>
+            ),
+          },
+        ]
+      : Array.from({ length: Math.ceil(consumables.length / 2) }, (_, chunkIdx) => {
+          const sliceStart = chunkIdx * 2;
+          const pair = consumables.slice(sliceStart, sliceStart + 2);
+          return {
+            id: `recipe-chunk-${chunkIdx}`,
+            content: (
+              <div className="space-y-2">
+                {pair.map((item, offset) => {
+                  const idx = sliceStart + offset;
+                  const prod = products.find((p) => p._id === item.productId);
+                  const inferred = prod ? inferNetContentFromVolume(prod.volume, prod.unitOfMeasure) : null;
+                  const cUnit = prod?.contentUnit || inferred?.contentUnit || 'pcs';
+                  const uom = prod?.unitOfMeasure || 'pcs';
+                  const unitOptions = Array.from(new Set([item.unit || uom, uom, ...(cUnit !== 'pcs' ? [cUnit] : [])]));
+                  const conv = prod
+                    ? convertRecipeQtyToBatchUnits({ qty: item.qtyPerService, recipeUnit: item.unit, product: prod })
+                    : { piecesRequired: item.qtyPerService };
+                  const lineCost = round2(conv.piecesRequired * Number(prod?.costPrice || 0));
+
+                  return (
+                    <div key={item.productId} className={`${CARD_CLS} !p-3 flex items-center justify-between gap-2`}>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-900 dark:text-white leading-snug">
+                          {item.productName}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 tabular-nums">
+                          {item.sku || 'SKU'} · {formatInr(lineCost, 'exact')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="number"
+                          min="0.1"
+                          step="0.5"
+                          value={item.qtyPerService}
+                          onChange={(e) => {
+                            const v = Math.max(0.1, Number(e.target.value || 1));
+                            setConsumables((prev) =>
+                              prev.map((c, i) => (i === idx ? { ...c, qtyPerService: v } : c))
+                            );
+                          }}
+                          className={`${INPUT_CLS} !w-14 !min-h-[38px] sm:!min-h-[32px] !px-2 text-right tabular-nums`}
+                        />
+                        <SalonSelect
+                          value={item.unit || uom}
+                          onValueChange={(u) =>
+                            setConsumables((prev) =>
+                              prev.map((c, i) => (i === idx ? { ...c, unit: u } : c))
+                            )
+                          }
+                          className={`${INPUT_CLS} !w-16 !min-h-[38px] sm:!min-h-[32px] !px-1.5`}
+                        >
+                          {unitOptions.map((u) => (
+                            <option key={u} value={u}>{u}</option>
+                          ))}
+                        </SalonSelect>
+                        <button
+                          type="button"
+                          onClick={() => setConsumables((prev) => prev.filter((_, i) => i !== idx))}
+                          className="tahoe-touch-target relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
+                          aria-label="Remove consumable"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
-                      {item.sku || 'SKU'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <input
-                      type="number"
-                      min="0.1"
-                      step="0.5"
-                      value={item.qtyPerService}
-                      onChange={(e) => {
-                        const v = Math.max(0.1, Number(e.target.value || 1));
-                        setConsumables((prev) =>
-                          prev.map((c, i) => (i === idx ? { ...c, qtyPerService: v } : c))
-                        );
-                      }}
-                      className={`${INPUT_CLS} !w-16 !min-h-[36px] md:!min-h-[30px] !px-2 text-right tabular-nums`}
-                    />
-                    <span className="text-xs text-slate-500 dark:text-zinc-400 w-8">{item.unit || 'pcs'}</span>
-                    <button
-                      type="button"
-                      onClick={() => setConsumables((prev) => prev.filter((_, i) => i !== idx))}
-                      className="tahoe-touch-target relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
-                      aria-label="Remove consumable"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ),
-    },
+                  );
+                })}
+              </div>
+            ),
+          };
+        })),
   ];
 
   return (
@@ -2879,12 +4327,22 @@ export const BulkUpdateDrawer: React.FC<BulkUpdateDrawerProps> = ({
   const [lowStockThreshold, setLowStockThreshold] = useState('');
   const [parLevel, setParLevel] = useState('');
   const [subCategory, setSubCategory] = useState('');
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   const hasChanges = Boolean(lowStockThreshold !== '' || parLevel !== '' || subCategory !== '');
+  const conflictParBelowLow =
+    lowStockThreshold !== '' &&
+    parLevel !== '' &&
+    Math.floor(Number(parLevel)) < Math.floor(Number(lowStockThreshold));
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!hasChanges) return;
+    if (conflictParBelowLow) {
+      setBulkError('Par level cannot be lower than the Reorder Point.');
+      return;
+    }
+    setBulkError(null);
     await onSubmit({
       ...(lowStockThreshold !== ''
         ? { lowStockThreshold: Math.max(0, Math.floor(Number(lowStockThreshold))) }
@@ -2914,7 +4372,10 @@ export const BulkUpdateDrawer: React.FC<BulkUpdateDrawerProps> = ({
               type="number"
               min="0"
               value={lowStockThreshold}
-              onChange={(e) => setLowStockThreshold(e.target.value)}
+              onChange={(e) => {
+                setLowStockThreshold(e.target.value);
+                setBulkError(null);
+              }}
               placeholder="No change"
               className={`${INPUT_CLS} tabular-nums`}
             />
@@ -2926,7 +4387,10 @@ export const BulkUpdateDrawer: React.FC<BulkUpdateDrawerProps> = ({
               type="number"
               min="0"
               value={parLevel}
-              onChange={(e) => setParLevel(e.target.value)}
+              onChange={(e) => {
+                setParLevel(e.target.value);
+                setBulkError(null);
+              }}
               placeholder="No change"
               className={`${INPUT_CLS} tabular-nums`}
             />
@@ -2963,7 +4427,14 @@ export const BulkUpdateDrawer: React.FC<BulkUpdateDrawerProps> = ({
         onSubmit={handleSubmit}
         onCancel={onClose}
         submitLabel={`Apply (${selectedCount})`}
-        submitDisabled={!hasChanges}
+        submitDisabled={!hasChanges || conflictParBelowLow}
+        topBanner={
+          bulkError || conflictParBelowLow ? (
+            <div className={AMBER_BANNER_CLS}>
+              {bulkError || 'Par level cannot be lower than the Reorder Point.'}
+            </div>
+          ) : undefined
+        }
         isSubmitting={isSubmitting}
         bodyClassName="!pt-2"
         footerClassName="!bg-transparent !border-t-0"
@@ -2996,6 +4467,7 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
   const [newCat, setNewCat] = useState('');
   const [editingCat, setEditingCat] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+  const [catError, setCatError] = useState<string | null>(null);
 
   const countsByCategory = useMemo(() => {
     const map: Record<string, number> = {};
@@ -3006,126 +4478,1273 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
     return map;
   }, [products]);
 
-  const handleAdd = async (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newCat.trim();
-    if (!trimmed || categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) return;
+    if (!trimmed) {
+      setCatError('Enter a category name to add');
+      return;
+    }
+    if (categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      setCatError(`"${trimmed}" already exists`);
+      return;
+    }
+    setCatError(null);
     await onSaveCategories([...categories, trimmed]);
     setNewCat('');
   };
 
-  const handleRenameCommit = async (from: string) => {
-    const trimmed = editValue.trim();
-    setEditingCat(null);
-    if (!trimmed || trimmed === from) return;
-    const next = categories.map((c) => (c === from ? trimmed : c));
-    await onSaveCategories(Array.from(new Set(next)), { from, to: trimmed });
-  };
+  const handleRenameCommit = useCallback(
+    async (from: string) => {
+      const trimmed = editValue.trim();
+      setEditingCat(null);
+      if (!trimmed || trimmed === from) return;
+      const next = categories.map((c) => (c === from ? trimmed : c));
+      await onSaveCategories(Array.from(new Set(next)), { from, to: trimmed });
+    },
+    [categories, editValue, onSaveCategories]
+  );
 
-  const handleDelete = async (cat: string) => {
-    if (categories.length <= 1) return;
-    await onSaveCategories(categories.filter((c) => c !== cat));
-  };
+  const handleDelete = useCallback(
+    async (cat: string) => {
+      if (categories.length <= 1) return;
+      await onSaveCategories(categories.filter((c) => c !== cat));
+    },
+    [categories, onSaveCategories]
+  );
+
+  const blocks = useMemo<SalonPagedFormBlock[]>(() => {
+    const chunkedCategories: SalonPagedFormBlock[] = [];
+    for (let i = 0; i < categories.length; i += 2) {
+      const pair = categories.slice(i, i + 2);
+      chunkedCategories.push({
+        id: `cat-chunk-${i}`,
+        content: (
+          <div className="space-y-1.5">
+            {pair.map((cat) => {
+              const count = countsByCategory[cat] || 0;
+              const isEditing = editingCat === cat;
+              return (
+                <div
+                  key={cat}
+                  className={`${CARD_CLS} !p-2.5 flex items-center justify-between gap-2`}
+                >
+                  {isEditing ? (
+                    <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                      <input
+                        value={editValue}
+                        onChange={(e) => setEditValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleRenameCommit(cat);
+                          } else if (e.key === 'Escape') {
+                            setEditingCat(null);
+                          }
+                        }}
+                        autoFocus
+                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px]`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRenameCommit(cat)}
+                        className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-teal-700 text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+                        aria-label="Save rename"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="min-w-0 flex items-center gap-2">
+                        <Tag className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+                        <span className="text-xs font-medium text-slate-800 dark:text-zinc-100 leading-snug truncate">
+                          {cat}
+                        </span>
+                        <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums shrink-0">
+                          {count}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCat(cat);
+                            setEditValue(cat);
+                          }}
+                          className="tahoe-touch-target relative w-8 h-8 sm:w-7 sm:h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center transition cursor-pointer"
+                          aria-label={`Rename ${cat}`}
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={categories.length <= 1 || isSubmitting}
+                          onClick={() => void handleDelete(cat)}
+                          className="tahoe-touch-target relative w-8 h-8 sm:w-7 sm:h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 inline-flex items-center justify-center transition disabled:opacity-30 cursor-pointer"
+                          aria-label={`Delete ${cat}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ),
+      });
+    }
+
+    return [
+      {
+        id: 'cat-add-input',
+        content: (
+          <div>
+            <label className={LABEL_CLS} htmlFor="inv-new-cat">
+              New Category Name
+            </label>
+            <input
+              id="inv-new-cat"
+              value={newCat}
+              onChange={(e) => {
+                setNewCat(e.target.value);
+                if (catError) setCatError(null);
+              }}
+              placeholder="e.g. Keratin Care"
+              className={INPUT_CLS}
+            />
+          </div>
+        ),
+      },
+      ...chunkedCategories,
+    ];
+  }, [
+    catError,
+    categories,
+    countsByCategory,
+    editValue,
+    editingCat,
+    handleDelete,
+    handleRenameCommit,
+    isSubmitting,
+    newCat,
+  ]);
 
   return (
-    <div className="flex flex-col flex-initial h-full min-h-0 max-h-full overflow-hidden">
+    <div className="flex flex-col flex-1 min-h-0 max-h-full overflow-hidden">
       <DrawerHeader
         title="Manage Categories"
         subtitle="Add, rename, or remove inventory product categories"
         onClose={onClose}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-4 space-y-3">
-        <form onSubmit={handleAdd} className="flex items-center gap-2">
-          <input
-            value={newCat}
-            onChange={(e) => setNewCat(e.target.value)}
-            placeholder="New category name"
-            className={INPUT_CLS}
-          />
-          <button
-            type="submit"
-            disabled={isSubmitting || !newCat.trim()}
-            className="min-h-[44px] md:min-h-0 md:h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 disabled:opacity-40 transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add
-          </button>
-        </form>
+      <SalonPagedForm
+        blocks={blocks}
+        resetKey="inventory-categories"
+        onSubmit={handleAdd}
+        onCancel={onClose}
+        cancelLabel="Done"
+        submitLabel="Add Category"
+        submitIcon={<Plus className="w-3.5 h-3.5" />}
+        submitDisabled={!newCat.trim()}
+        isSubmitting={isSubmitting}
+        topBanner={catError ? <div className={AMBER_BANNER_CLS}>{catError}</div> : undefined}
+        bodyClassName="!pt-2"
+        footerClassName="!bg-transparent !border-t-0"
+      />
+    </div>
+  );
+};
 
-        <div className="space-y-1.5">
-          {categories.map((cat) => {
-            const count = countsByCategory[cat] || 0;
-            const isEditing = editingCat === cat;
-            return (
-              <div
-                key={cat}
-                className={`${CARD_CLS} !p-2.5 flex items-center justify-between gap-2`}
+/* ──────────────────────────────────────────────────────────────────────────
+ * 12. INVENTORY ACCOUNTING & POLICY SETTINGS DRAWER (Full CRUD)
+ * ────────────────────────────────────────────────────────────────────────── */
+export interface InventorySettingsPayload {
+  valuationMethod: SalonValuationMethod;
+  gstInputCreditEligible: boolean;
+  availableGstRates: number[];
+  defaultGstRate: number;
+  defaultHsnCode: string;
+  commissionBasis: SalonCommissionBasis;
+  deductBackbarFromServiceCommission: boolean;
+  defaultLeadTimeDays: number;
+  defaultSafetyStockDays: number;
+  deadStockThresholdDays: number;
+  lowStockDefaultThreshold: number;
+  parDefaultQuantity: number;
+  retailLabel: string;
+  backbarLabel: string;
+}
+
+interface InventorySettingsDrawerProps {
+  settings: SalonInventorySettings;
+  isSubmitting: boolean;
+  onClose: () => void;
+  onSubmit: (payload: InventorySettingsPayload) => Promise<void>;
+}
+
+export const InventorySettingsDrawer: React.FC<InventorySettingsDrawerProps> = ({
+  settings,
+  isSubmitting,
+  onClose,
+  onSubmit,
+}) => {
+  const [valuationMethod, setValuationMethod] = useState<SalonValuationMethod>(
+    settings.valuationMethod || 'fefo'
+  );
+  const [gstInputCreditEligible, setGstInputCreditEligible] = useState<boolean>(
+    settings.gstInputCreditEligible !== false
+  );
+  const [availableGstRates, setAvailableGstRates] = useState<number[]>(
+    settings.availableGstRates?.length ? settings.availableGstRates : [0, 5, 12, 18, 28]
+  );
+  const [newSlabInput, setNewSlabInput] = useState('');
+  const [defaultGstRate, setDefaultGstRate] = useState(String(settings.defaultGstRate ?? 18));
+  const [defaultHsnCode, setDefaultHsnCode] = useState(settings.defaultHsnCode || '3305');
+  const [commissionBasis, setCommissionBasis] = useState<SalonCommissionBasis>(
+    settings.commissionBasis || 'net_ex_gst'
+  );
+  const [deductBackbar, setDeductBackbar] = useState<boolean>(
+    Boolean(settings.deductBackbarFromServiceCommission)
+  );
+  const [leadTimeDays, setLeadTimeDays] = useState(String(settings.defaultLeadTimeDays ?? 7));
+  const [safetyDays, setSafetyDays] = useState(String(settings.defaultSafetyStockDays ?? 5));
+  const [deadDays, setDeadDays] = useState(String(settings.deadStockThresholdDays ?? 60));
+  const [lowDefault, setLowDefault] = useState(String(settings.lowStockDefaultThreshold ?? 5));
+  const [parDefault, setParDefault] = useState(String(settings.parDefaultQuantity ?? 20));
+  const [retailLabel, setRetailLabel] = useState(settings.retailLabel || 'Retail');
+  const [backbarLabel, setBackbarLabel] = useState(settings.backbarLabel || 'Backbar');
+
+  const handleAddSlab = useCallback(() => {
+    const val = Number(newSlabInput);
+    if (!Number.isFinite(val) || val < 0 || val > 100) return;
+    const rounded = round2(val);
+    setAvailableGstRates((prev) =>
+      Array.from(new Set([...prev, rounded])).sort((a, b) => a - b)
+    );
+    setNewSlabInput('');
+  }, [newSlabInput]);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleanedRates = availableGstRates.length > 0 ? availableGstRates : [0, 5, 12, 18, 28];
+    const resolvedDefaultRate = Number(defaultGstRate);
+    await onSubmit({
+      valuationMethod,
+      gstInputCreditEligible,
+      availableGstRates: cleanedRates,
+      defaultGstRate: cleanedRates.includes(resolvedDefaultRate)
+        ? resolvedDefaultRate
+        : cleanedRates[0],
+      defaultHsnCode: defaultHsnCode.trim() || '3305',
+      commissionBasis,
+      deductBackbarFromServiceCommission: deductBackbar,
+      defaultLeadTimeDays: Math.max(0, Math.round(Number(leadTimeDays || 7))),
+      defaultSafetyStockDays: Math.max(0, Math.round(Number(safetyDays || 5))),
+      deadStockThresholdDays: Math.max(1, Math.round(Number(deadDays || 60))),
+      lowStockDefaultThreshold: Math.max(0, Math.round(Number(lowDefault || 5))),
+      parDefaultQuantity: Math.max(1, Math.round(Number(parDefault || 20))),
+      retailLabel: retailLabel.trim() || 'Retail',
+      backbarLabel: backbarLabel.trim() || 'Backbar',
+    });
+  };
+
+  const blocks: SalonPagedFormBlock[] = useMemo(
+    () => [
+      {
+        id: 'set-valuation-itc',
+        content: (
+          <div className="space-y-2.5">
+            <div>
+              <label className={LABEL_CLS}>Stock Consumption & Costing Method</label>
+              <SalonSelect
+                value={valuationMethod}
+                onValueChange={(v) => setValuationMethod(v as SalonValuationMethod)}
+                className={INPUT_CLS}
               >
-                {isEditing ? (
-                  <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                    <input
-                      value={editValue}
-                      onChange={(e) => setEditValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleRenameCommit(cat);
-                        } else if (e.key === 'Escape') {
-                          setEditingCat(null);
-                        }
-                      }}
-                      autoFocus
-                      className={`${INPUT_CLS} !min-h-[36px] md:!min-h-[30px]`}
-                    />
+                <option value="fefo">FEFO (Earliest Expiry First — Recommended)</option>
+                <option value="fifo">FIFO (Oldest Received Batch First)</option>
+                <option value="wac">WAC (Weighted Average Cost Blending)</option>
+              </SalonSelect>
+            </div>
+            <div className={`${CARD_CLS} !p-3 flex items-center justify-between gap-2`}>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-800 dark:text-zinc-100">
+                  GST Input Tax Credit (ITC Eligible)
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  On: value stock Ex-GST · Off: Composition (capitalize GST)
+                </div>
+              </div>
+              <TahoeSwitch
+                checked={gstInputCreditEligible}
+                onChange={setGstInputCreditEligible}
+                label="GST Input Tax Credit Eligible"
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'set-gst-slabs',
+        content: (
+          <div className={`${CARD_CLS} !p-3 space-y-2`}>
+            <label className={LABEL_CLS}>Configured GST Slabs (%)</label>
+            <div className="flex flex-wrap gap-1.5">
+              {availableGstRates.map((rate) => (
+                <span
+                  key={rate}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 tabular-nums"
+                >
+                  <span>{rate}%</span>
+                  {availableGstRates.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => handleRenameCommit(cat)}
-                      className="w-8 h-8 md:w-7 md:h-7 rounded-lg bg-teal-700 text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
-                      aria-label="Save rename"
+                      onClick={() =>
+                        setAvailableGstRates((prev) => prev.filter((r) => r !== rate))
+                      }
+                      className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                      aria-label={`Remove ${rate}% slab`}
                     >
-                      <Check className="w-3.5 h-3.5" />
+                      <X className="w-3 h-3" />
                     </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="min-w-0 flex items-center gap-2">
-                      <Tag className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
-                      <span className="text-xs font-medium text-slate-800 dark:text-zinc-100 leading-snug truncate">
-                        {cat}
-                      </span>
-                      <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums shrink-0">
-                        {count}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCat(cat);
-                          setEditValue(cat);
-                        }}
-                        className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center transition cursor-pointer"
-                        aria-label={`Rename ${cat}`}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={categories.length <= 1 || isSubmitting}
-                        onClick={() => handleDelete(cat)}
-                        className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 inline-flex items-center justify-center transition disabled:opacity-30 cursor-pointer"
-                        aria-label={`Delete ${cat}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </>
-                )}
+                  )}
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                value={newSlabInput}
+                onChange={(e) => setNewSlabInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddSlab();
+                  }
+                }}
+                placeholder="Custom slab e.g. 2.5"
+                className={`${INPUT_CLS} !min-h-[34px] tabular-nums`}
+              />
+              <button
+                type="button"
+                onClick={handleAddSlab}
+                className="min-h-[34px] px-3 rounded-xl bg-white/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer shrink-0"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'set-default-tax',
+        content: (
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS}>Default GST Rate</label>
+              <SalonSelect
+                value={defaultGstRate}
+                onValueChange={setDefaultGstRate}
+                className={INPUT_CLS}
+              >
+                {availableGstRates.map((r) => (
+                  <option key={r} value={String(r)}>{r}%</option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-hsn">Default HSN</label>
+              <input
+                id="set-hsn"
+                value={defaultHsnCode}
+                onChange={(e) => setDefaultHsnCode(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'set-commission',
+        content: (
+          <div className="space-y-2.5">
+            <div>
+              <label className={LABEL_CLS}>Commission Calculation Basis</label>
+              <SalonSelect
+                value={commissionBasis}
+                onValueChange={(v) => setCommissionBasis(v as SalonCommissionBasis)}
+                className={INPUT_CLS}
+              >
+                <option value="net_ex_gst">Net Ex-GST (After Discounts — Recommended)</option>
+                <option value="net_after_discount">Net Selling Price (After Discounts, Incl Tax)</option>
+                <option value="gross_selling">Gross Catalog Price</option>
+              </SalonSelect>
+            </div>
+            <div className={`${CARD_CLS} !p-3 flex items-center justify-between gap-2`}>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-800 dark:text-zinc-100">
+                  Deduct Backbar Load from Service Comm
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Pay stylist commission on Service Net after recipe cost
+                </div>
               </div>
-            );
-          })}
+              <TahoeSwitch
+                checked={deductBackbar}
+                onChange={setDeductBackbar}
+                label="Deduct Backbar Load from Service Commission"
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'set-forecast-windows',
+        content: (
+          <div className="grid grid-cols-3 gap-2">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-lead">Lead (days)</label>
+              <input
+                id="set-lead"
+                type="number"
+                min="0"
+                value={leadTimeDays}
+                onChange={(e) => setLeadTimeDays(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-safety">Safety (d)</label>
+              <input
+                id="set-safety"
+                type="number"
+                min="0"
+                value={safetyDays}
+                onChange={(e) => setSafetyDays(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-dead">Dead (d)</label>
+              <input
+                id="set-dead"
+                type="number"
+                min="1"
+                value={deadDays}
+                onChange={(e) => setDeadDays(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'set-defaults-labels',
+        content: (
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-low-def">Default Low Alert</label>
+              <input
+                id="set-low-def"
+                type="number"
+                min="0"
+                value={lowDefault}
+                onChange={(e) => setLowDefault(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-par-def">Default Par Level</label>
+              <input
+                id="set-par-def"
+                type="number"
+                min="1"
+                value={parDefault}
+                onChange={(e) => setParDefault(e.target.value)}
+                className={`${INPUT_CLS} tabular-nums`}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-ret-lbl">Retail Channel Label</label>
+              <input
+                id="set-ret-lbl"
+                value={retailLabel}
+                onChange={(e) => setRetailLabel(e.target.value)}
+                className={INPUT_CLS}
+              />
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="set-bb-lbl">Backbar Label</label>
+              <input
+                id="set-bb-lbl"
+                value={backbarLabel}
+                onChange={(e) => setBackbarLabel(e.target.value)}
+                className={INPUT_CLS}
+              />
+            </div>
+          </div>
+        ),
+      },
+    ],
+    [
+      availableGstRates,
+      backbarLabel,
+      commissionBasis,
+      deadDays,
+      deductBackbar,
+      defaultGstRate,
+      defaultHsnCode,
+      gstInputCreditEligible,
+      handleAddSlab,
+      leadTimeDays,
+      lowDefault,
+      newSlabInput,
+      parDefault,
+      retailLabel,
+      safetyDays,
+      valuationMethod,
+    ]
+  );
+
+  return (
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+      <DrawerHeader
+        title="Inventory Accounting & Policy"
+        subtitle="Configure costing, ITC tax credit, GST slabs & forecasting"
+        onClose={onClose}
+      />
+      <SalonPagedForm
+        blocks={blocks}
+        resetKey={`inv-settings-${settings.updatedAt || 'init'}`}
+        onSubmit={handleSubmit}
+        onCancel={onClose}
+        submitLabel="Save Policy"
+        isSubmitting={isSubmitting}
+        bodyClassName="!pt-2"
+        footerClassName="!bg-transparent !border-t-0"
+      />
+    </div>
+  );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 12. SUPPLIER VIEWING DRAWER
+ * ────────────────────────────────────────────────────────────────────────── */
+interface SupplierInspectorDrawerProps {
+  supplier: SalonSupplier;
+  ordersCount: number;
+  totalOrderSpend: number;
+  onClose: () => void;
+  onCreatePo: (supplier: SalonSupplier) => void;
+  onEdit: (supplier: SalonSupplier) => void;
+  onDelete: (supplier: SalonSupplier, anchorEl: HTMLElement) => void;
+}
+
+export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = ({
+  supplier,
+  ordersCount,
+  totalOrderSpend,
+  onClose,
+  onCreatePo,
+  onEdit,
+  onDelete,
+}) => {
+  const paymentTermsLabel = supplier.paymentTerms
+    .replace('_', ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const statusBadgeClass = supplier.isActive
+    ? `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.sage}`
+    : `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`;
+
+  return (
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
+      <DrawerHeader
+        title={supplier.name}
+        subtitle={supplier.contactPerson || 'Wholesale Supplier'}
+        badge={<span className={statusBadgeClass}>{supplier.isActive ? 'Active' : 'Archived'}</span>}
+        onClose={onClose}
+      />
+
+      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+        <SalonInspectorOverviewCard
+          title="Supplier Overview"
+          className="shrink-0"
+          footerRows={
+            <SalonInspectorKvRow
+              label="Total Order Spend"
+              value={`${formatInr(totalOrderSpend)} (${ordersCount} PO${ordersCount === 1 ? '' : 's'})`}
+              emphasis
+              tabular
+            />
+          }
+        >
+          <SalonInspectorKvRow
+            label="Contact Person"
+            value={supplier.contactPerson || 'Not specified'}
+          />
+          <SalonInspectorKvRow
+            label="Phone"
+            value={
+              supplier.phone ? (
+                <a href={`tel:${supplier.phone.replace(/\s+/g, '')}`} className="hover:underline">
+                  {supplier.phone}
+                </a>
+              ) : (
+                'Not provided'
+              )
+            }
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Email"
+            value={
+              supplier.email ? (
+                <a href={`mailto:${supplier.email}`} className="hover:underline break-all">
+                  {supplier.email}
+                </a>
+              ) : (
+                'Not provided'
+              )
+            }
+          />
+          <SalonInspectorKvRow
+            label="GSTIN"
+            value={
+              supplier.gstin ? (
+                <span className="font-mono">{supplier.gstin}</span>
+              ) : (
+                'Not provided'
+              )
+            }
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Payment Terms"
+            value={paymentTermsLabel}
+          />
+          <SalonInspectorKvRow
+            label="Delivery Lead"
+            value={`${supplier.leadTimeDays} day${supplier.leadTimeDays === 1 ? '' : 's'}`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Categories"
+            value={supplier.categories?.length ? supplier.categories.join(', ') : 'All Categories'}
+          />
+          <SalonInspectorKvRow
+            label="Address"
+            value={supplier.address || 'Not provided'}
+          />
+          <SalonInspectorKvRow
+            label="Internal Notes"
+            value={supplier.notes || 'None'}
+          />
+        </SalonInspectorOverviewCard>
+      </div>
+
+      <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2 !bg-transparent !border-t-0">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onCreatePo(supplier)}
+            className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+          >
+            <Truck className="w-3.5 h-3.5" />
+            <span>Create PO</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(supplier)}
+            className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+            <span>Edit Supplier</span>
+          </button>
         </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => onDelete(supplier, e.currentTarget)}
+            className="flex-1 min-h-[38px] sm:min-h-[34px] px-3 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Archive Supplier</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 13. STOCK LEDGER MOVEMENT VIEWING DRAWER
+ * ────────────────────────────────────────────────────────────────────────── */
+interface MovementInspectorDrawerProps {
+  movement: SalonStockMovementRecord;
+  product: SalonProduct | null;
+  onClose: () => void;
+  onInspectProduct?: (product: SalonProduct) => void;
+}
+
+export const MovementInspectorDrawer: React.FC<MovementInspectorDrawerProps> = ({
+  movement: m,
+  product,
+  onClose,
+  onInspectProduct,
+}) => {
+  const meta = getMovementTypeMeta(m.type);
+  const isPos = m.delta >= 0;
+  const linkedRef = [
+    m.invoiceId ? `Invoice ${m.invoiceId}` : '',
+    m.purchaseOrderId ? `PO ${m.purchaseOrderId}` : '',
+    m.appointmentId ? `Appt ${m.appointmentId}` : '',
+    m.auditSessionId ? `Audit ${m.auditSessionId}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
+      <DrawerHeader
+        title={m.productName}
+        subtitle={m.sku}
+        badge={
+          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.cls}`}>
+            {meta.label}
+          </span>
+        }
+        onClose={onClose}
+      />
+
+      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+        <SalonInspectorOverviewCard
+          title="Movement Overview"
+          className="shrink-0"
+          footerRows={
+            <SalonInspectorKvRow
+              label="Total Cost Impact"
+              value={
+                m.totalCostImpact !== 0
+                  ? `${m.totalCostImpact > 0 ? '+' : '-'}${formatInr(Math.abs(m.totalCostImpact), 'exact')}`
+                  : '₹0.00'
+              }
+              emphasis
+              tabular
+            />
+          }
+        >
+          <SalonInspectorKvRow
+            label="Channel"
+            value={m.category === 'Retail' ? 'Retail' : 'Backbar / Supply'}
+          />
+          <SalonInspectorKvRow
+            label="Quantity Change"
+            value={
+              <span
+                className={`font-semibold ${
+                  isPos ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {isPos ? `+${m.delta}` : m.delta} units
+              </span>
+            }
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Stock Balance"
+            value={`${m.previousStock} -> ${m.newStock} units`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Landed Unit Cost"
+            value={m.unitCost > 0 ? `${formatInr(m.unitCost, 'exact')} / unit` : '—'}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Batch Lot"
+            value={m.batchNumber ? <span className="font-mono">{m.batchNumber}</span> : '—'}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Batch Expiry"
+            value={m.expiryDate ? formatShortDate(m.expiryDate) : 'None'}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Staff / Actor"
+            value={m.staffName || m.performedBy || 'System'}
+          />
+          <SalonInspectorKvRow
+            label="Reason"
+            value={m.reason || 'Stock movement'}
+          />
+          <SalonInspectorKvRow
+            label="Reference"
+            value={linkedRef || 'Direct / Manual'}
+          />
+          <SalonInspectorKvRow
+            label="Notes"
+            value={m.notes || 'None'}
+          />
+          <SalonInspectorKvRow
+            label="Recorded At"
+            value={formatDateTime(m.createdAt)}
+            tabular
+          />
+        </SalonInspectorOverviewCard>
+      </div>
+
+      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+        {product && onInspectProduct && (
+          <button
+            type="button"
+            onClick={() => onInspectProduct(product)}
+            className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>View Product SKU</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className={`${product && onInspectProduct ? '' : 'ml-auto'} min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer`}
+        >
+          <span>Done</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 14. SERVICE RECIPE VIEWING DRAWER
+ * ────────────────────────────────────────────────────────────────────────── */
+interface ServiceRecipeInspectorDrawerProps {
+  recipe: SalonServiceRecipeSummary;
+  products: SalonProduct[];
+  onClose: () => void;
+  onEditRecipe: (recipe: SalonServiceRecipeSummary) => void;
+}
+
+export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawerProps> = ({
+  recipe,
+  products,
+  onClose,
+  onEditRecipe,
+}) => {
+  const consumables = useMemo(() => recipe.consumables || [], [recipe.consumables]);
+  const consumablesBodyRef = useRef<HTMLDivElement>(null);
+  const consumablesSubpageSize = useInspectorSubpageSize(true, consumablesBodyRef, 42, 2, 6, 4);
+  const [consumablesPage, setConsumablesPage] = useState(1);
+  const [prevRecipeId, setPrevRecipeId] = useState(recipe._id);
+  if (prevRecipeId !== recipe._id) {
+    setPrevRecipeId(recipe._id);
+    setConsumablesPage(1);
+  }
+
+  const productMap = useMemo(() => {
+    const map = new Map<string, SalonProduct>();
+    for (const p of products) map.set(p._id, p);
+    return map;
+  }, [products]);
+
+  const computedTotalLoad = useMemo(() => {
+    if (consumables.length === 0) return Number(recipe.productLoadCost || 0);
+    let total = 0;
+    for (const c of consumables) {
+      const p = productMap.get(c.productId);
+      if (!p) continue;
+      const unitsConsumed = convertRecipeQtyToBatchUnits({
+        qty: c.qtyPerService,
+        recipeUnit: c.unit,
+        product: p,
+      }).piecesRequired;
+      total += unitsConsumed * Number(p.costPrice || 0);
+    }
+    return total > 0 ? round2(total) : round2(Number(recipe.productLoadCost || 0));
+  }, [consumables, productMap, recipe.productLoadCost]);
+
+  const grossContribution = round2(Math.max(0, recipe.price - computedTotalLoad));
+  const marginPct = recipe.price > 0 ? round2((grossContribution / recipe.price) * 100) : 0;
+
+  const { pagedItems: pagedConsumables, totalPages } = useMemo(
+    () => paginateSalonItems(consumables, consumablesPage, consumablesSubpageSize),
+    [consumables, consumablesPage, consumablesSubpageSize]
+  );
+
+  return (
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
+      <DrawerHeader
+        title={recipe.name}
+        subtitle={recipe.category}
+        badge={
+          <span className={`${SALON_STATUS_BADGE_BASE} ${consumables.length > 0 ? SALON_BENTO_STATUS_SURFACES.sage : SALON_BENTO_STATUS_SURFACES.slate}`}>
+            {consumables.length} {consumables.length === 1 ? 'SKU' : 'SKUs'}
+          </span>
+        }
+        onClose={onClose}
+      />
+
+      <div className="px-4 pb-2 flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+        <SalonInspectorOverviewCard
+          title="Service Economics"
+          className="shrink-0"
+          footerRows={
+            <SalonInspectorKvRow
+              label="Total Backbar Load"
+              value={formatInr(computedTotalLoad, 'exact')}
+              emphasis
+              tabular
+            />
+          }
+        >
+          <SalonInspectorKvRow
+            label="Menu Price"
+            value={formatInr(recipe.price)}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Duration"
+            value={`${recipe.durationMinutes} mins`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Base Cost"
+            value={formatInr(Number(recipe.costPrice || 0), 'exact')}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Contribution"
+            value={`${formatInr(grossContribution, 'exact')} (${marginPct}%)`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Commission Rate"
+            value={`${Number(recipe.commissionRate ?? 0)}%`}
+            tabular
+          />
+        </SalonInspectorOverviewCard>
+
+        <SalonInspectorOverviewCard
+          title={`Linked Backbar Consumables (${consumables.length})`}
+          className={consumables.length > 4 ? 'flex-1 min-h-0 flex flex-col' : 'shrink-0'}
+        >
+          <div ref={consumablesBodyRef} className={consumables.length > 4 ? 'flex-1 min-h-0 overflow-hidden' : ''}>
+            {consumables.length === 0 ? (
+              <div className="py-3 text-xs text-slate-500 dark:text-zinc-400">
+                No backbar consumables linked to this treatment yet.
+              </div>
+            ) : (
+              pagedConsumables.map((c, idx) => {
+                const prod = productMap.get(c.productId);
+                const unitsConsumed = prod
+                  ? convertRecipeQtyToBatchUnits({
+                      qty: c.qtyPerService,
+                      recipeUnit: c.unit,
+                      product: prod,
+                    }).piecesRequired
+                  : 0;
+                const estCost = prod ? round2(unitsConsumed * Number(prod.costPrice || 0)) : 0;
+                return (
+                  <div
+                    key={`${c.productId}-${idx}`}
+                    className="py-2 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-medium text-slate-900 dark:text-zinc-100 leading-snug whitespace-normal break-words">
+                        {c.productName}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                        {c.sku}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums whitespace-nowrap">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        {c.qtyPerService} {c.unit}
+                      </div>
+                      {estCost > 0 && (
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                          {formatInr(estCost, 'exact')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          {totalPages > 1 && (
+            <div className="pt-2 flex items-center justify-end">
+              <SalonListPagination
+                totalItems={consumables.length}
+                currentPage={consumablesPage}
+                pageSize={consumablesSubpageSize}
+                onPageChange={setConsumablesPage}
+              />
+            </div>
+          )}
+        </SalonInspectorOverviewCard>
+      </div>
+
+      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+        <button
+          type="button"
+          onClick={() => onEditRecipe(recipe)}
+          className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          <span>{consumables.length > 0 ? 'Edit Recipe' : 'Map Stock'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
+        >
+          <span>Close</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 15. AUDIT SESSION VIEWING DRAWER
+ * ────────────────────────────────────────────────────────────────────────── */
+interface AuditSessionInspectorDrawerProps {
+  audit: SalonStockAudit;
+  onClose: () => void;
+  onOpenCountSheet: (audit: SalonStockAudit) => void;
+}
+
+export const AuditSessionInspectorDrawer: React.FC<AuditSessionInspectorDrawerProps> = ({
+  audit,
+  onClose,
+  onOpenCountSheet,
+}) => {
+  const statusMeta = getInventoryAuditStatusMeta(audit.status);
+  const scopeLabel =
+    audit.scope === 'all'
+      ? 'Full Inventory'
+      : audit.scope === 'Retail'
+      ? 'Retail Only'
+      : audit.scope === 'Professional_Supply'
+      ? 'Backbar Only'
+      : audit.scopeCategory || 'Category';
+
+  const entries = audit.entries || [];
+  const matchedCount = entries.filter((e) => Number(e.varianceQty || 0) === 0).length;
+  const shortageCount = entries.filter((e) => Number(e.varianceQty || 0) < 0).length;
+  const excessCount = entries.filter((e) => Number(e.varianceQty || 0) > 0).length;
+
+  return (
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
+      <DrawerHeader
+        title={audit.auditCode}
+        subtitle={`${scopeLabel} · ${audit.totalSkusCounted} ${audit.totalSkusCounted === 1 ? 'SKU' : 'SKUs'}`}
+        badge={<span className={statusMeta.badgeClass}>{statusMeta.label}</span>}
+        onClose={onClose}
+      />
+
+      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+        <SalonInspectorOverviewCard
+          title="Audit Session Overview"
+          className="shrink-0"
+          footerRows={
+            <SalonInspectorKvRow
+              label="Net Variance Value"
+              value={
+                audit.totalVarianceValue === 0
+                  ? '₹0.00'
+                  : `${audit.totalVarianceValue < 0 ? '-' : '+'}${formatInr(Math.abs(audit.totalVarianceValue), 'exact')}`
+              }
+              emphasis
+              tabular
+            />
+          }
+        >
+          <SalonInspectorKvRow label="Count Scope" value={scopeLabel} />
+          <SalonInspectorKvRow
+            label="SKUs Counted"
+            value={`${audit.totalSkusCounted} ${audit.totalSkusCounted === 1 ? 'SKU' : 'SKUs'} (${matchedCount} matched)`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Variance Split"
+            value={`${shortageCount} short · ${excessCount} excess`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Unit Variance"
+            value={`${audit.totalVarianceUnits > 0 ? `+${audit.totalVarianceUnits}` : audit.totalVarianceUnits} ${Math.abs(audit.totalVarianceUnits) === 1 ? 'unit' : 'units'}`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Auditor"
+            value={audit.performedBy || 'Salon Manager'}
+          />
+          <SalonInspectorKvRow
+            label="Started At"
+            value={formatDateTime(audit.createdAt)}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Completed At"
+            value={audit.completedAt ? formatDateTime(audit.completedAt) : 'In Progress'}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Session Notes"
+            value={audit.notes || 'None'}
+          />
+        </SalonInspectorOverviewCard>
+      </div>
+
+      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+        <button
+          type="button"
+          onClick={() => onOpenCountSheet(audit)}
+          className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>{audit.status === 'in_progress' ? 'Continue Counting' : 'Open Count Sheet'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
+        >
+          <span>Close</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 16. AUDIT COUNT ENTRY VIEWING DRAWER
+ * ────────────────────────────────────────────────────────────────────────── */
+interface AuditEntryInspectorDrawerProps {
+  audit: SalonStockAudit;
+  entry: SalonStockAuditEntry;
+  product: SalonProduct | null;
+  onClose: () => void;
+  onInspectProduct?: (product: SalonProduct) => void;
+}
+
+export const AuditEntryInspectorDrawer: React.FC<AuditEntryInspectorDrawerProps> = ({
+  audit,
+  entry,
+  product,
+  onClose,
+  onInspectProduct,
+}) => {
+  const auditStatusMeta = getInventoryAuditStatusMeta(audit.status);
+  const v = Number(entry.varianceQty || 0);
+  const entryBadgeClass =
+    v === 0
+      ? `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.sage}`
+      : v < 0
+      ? `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`
+      : `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.mint}`;
+
+  return (
+    <div className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden">
+      <DrawerHeader
+        title={entry.productName}
+        subtitle={`${entry.sku} · ${audit.auditCode}`}
+        badge={
+          <span className={entryBadgeClass}>
+            {v === 0 ? 'Matched' : v > 0 ? `+${v} Excess` : `${v} Short`}
+          </span>
+        }
+        onClose={onClose}
+      />
+
+      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+        <SalonInspectorOverviewCard
+          title="Count & Variance Overview"
+          className="shrink-0"
+          footerRows={
+            <SalonInspectorKvRow
+              label="Variance Value Impact"
+              value={
+                entry.varianceValue === 0
+                  ? '₹0.00'
+                  : `${entry.varianceValue < 0 ? '-' : '+'}${formatInr(Math.abs(entry.varianceValue), 'exact')}`
+              }
+              emphasis
+              tabular
+            />
+          }
+        >
+          <SalonInspectorKvRow
+            label="Channel"
+            value={entry.category === 'Retail' ? 'Retail' : 'Backbar / Supply'}
+          />
+          <SalonInspectorKvRow
+            label="System Book Qty"
+            value={`${entry.systemQty} ${product?.unitOfMeasure || 'pcs'}`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Physical Count"
+            value={`${entry.countedQty} ${product?.unitOfMeasure || 'pcs'}`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Unit Variance"
+            value={`${v > 0 ? `+${v}` : v} ${Math.abs(v) === 1 ? 'unit' : 'units'}`}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Landed Unit Cost"
+            value={formatInr(entry.unitCost, 'exact')}
+            tabular
+          />
+          <SalonInspectorKvRow
+            label="Reason Code"
+            value={v === 0 ? 'Matched' : entry.reason || 'Counting Correction'}
+          />
+          {product && (
+            <SalonInspectorKvRow
+              label="Current Live Stock"
+              value={`${product.stockLevel} ${product.unitOfMeasure || 'pcs'}`}
+              tabular
+            />
+          )}
+          <SalonInspectorKvRow
+            label="Audit Session"
+            value={`${audit.auditCode} (${auditStatusMeta.label})`}
+          />
+        </SalonInspectorOverviewCard>
+      </div>
+
+      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+        {product && onInspectProduct && (
+          <button
+            type="button"
+            onClick={() => onInspectProduct(product)}
+            className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>View Product SKU</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className={`${product && onInspectProduct ? '' : 'ml-auto'} min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer`}
+        >
+          <span>Done</span>
+        </button>
       </div>
     </div>
   );

@@ -917,7 +917,7 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { status, category, search } = req.query;
+    const { status, category, search, language, sort } = req.query;
     const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
     const vertical =
       rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
@@ -927,6 +927,8 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       status: status as string,
       category: category as string,
       search: search as string,
+      language: language as string,
+      sort: sort as string,
       vertical
     });
 
@@ -1119,13 +1121,21 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       });
     }
 
-    if (trimmedFooter) {
+    const parsedCodeExpiration = Number(codeExpirationMinutes);
+    const hasAuthCodeExpiration =
+      requestedCat === 'AUTHENTICATION' &&
+      Number.isFinite(parsedCodeExpiration) &&
+      parsedCodeExpiration > 0;
+
+    if (hasAuthCodeExpiration) {
+      components.push({
+        type: 'FOOTER',
+        code_expiration_minutes: Math.round(parsedCodeExpiration),
+      });
+    } else if (trimmedFooter) {
       components.push({
         type: 'FOOTER',
         text: trimmedFooter,
-        ...(requestedCat === 'AUTHENTICATION' && Number(codeExpirationMinutes) > 0
-          ? { code_expiration_minutes: Number(codeExpirationMinutes) }
-          : {}),
       });
     }
 
@@ -1529,6 +1539,8 @@ app.patch('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_A
         : 'Template updated in local library.',
       template: result.template,
       liveMetaUpdated: result.liveMetaUpdated,
+      categoryWarning: result.template?.categoryWarning || null,
+      categoryAutoAdjusted: Boolean(result.template?.categoryAutoAdjusted),
     });
   } catch (err: any) {
     return res.status(err.status || 500).json({ error: err.message });
@@ -1581,8 +1593,12 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
 
     if (liveChannel) {
       try {
+        const hsmParam =
+          tpl.metaTemplateId && String(tpl.metaTemplateId).trim()
+            ? `&hsm_id=${encodeURIComponent(String(tpl.metaTemplateId).trim())}`
+            : '';
         await axios.delete(
-          `https://graph.facebook.com/v22.0/${liveChannel.wabaId}/message_templates?name=${encodeURIComponent(tpl.name)}`,
+          `https://graph.facebook.com/v22.0/${liveChannel.wabaId}/message_templates?name=${encodeURIComponent(tpl.name)}${hsmParam}`,
           {
             headers: { Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}` },
             timeout: 8000

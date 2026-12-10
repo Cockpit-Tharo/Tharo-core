@@ -2,13 +2,24 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { SalonClientTierName, getClientTierLabel } from '../shared/SalonClientTierBadge';
 import { Tenant } from '@/types';
-import { SalonService, SalonAppointment, SalonStaff } from '@/types/salon';
+import { SalonService, SalonAppointment, SalonStaff, SalonClient } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import {
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '../shared/SalonStatusTheme';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -24,14 +35,17 @@ import {
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortState,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
   paginateSalonItems,
+  toggleSalonSortState,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
@@ -43,41 +57,85 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
   SALON_STYLISTS,
   ALL_SALON_SERVICES,
-  SERVICE_GROUPS,
   OPERATING_HOURS,
   getDemoAppointments
 } from '../schedule/SalonScheduleView';
 import {
   Scissors,
   Plus,
-  Clock,
-  CreditCard,
   CheckCircle2,
   X,
   Edit2,
   Trash2,
-  Sparkles,
   ArrowLeft,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   RotateCw,
-  Tag,
   Calendar,
   CalendarDays,
-  Send,
   Share2,
-  UserCheck,
   MessageSquare,
   Check,
-  User,
-  Phone,
-  FileText,
   PanelLeftClose,
   List,
   LayoutGrid,
 } from 'lucide-react';
+
+type ServiceSortField = 'default' | 'name' | 'durationMinutes' | 'price' | 'yield';
+type ServiceTableSortField = 'name' | 'durationMinutes' | 'price';
+
+function toLocalIsoDateString(raw?: string | Date | null): string {
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  const parsed = raw ? (raw instanceof Date ? raw : new Date(raw)) : new Date();
+  const safe = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return `${safe.getFullYear()}-${String(safe.getMonth() + 1).padStart(2, '0')}-${String(safe.getDate()).padStart(2, '0')}`;
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  return fallback;
+}
+
+function computeBusyHoursForStylistDate(
+  appointments: SalonAppointment[],
+  stylistName: string,
+  targetDate: string
+): Set<number> {
+  const busy = new Set<number>();
+  if (!stylistName || !targetDate) return busy;
+
+  for (const appt of appointments) {
+    if (appt.status === 'cancelled' || appt.status === 'no_show') continue;
+    if (appt.stylistName !== stylistName) continue;
+
+    const apptDate = new Date(appt.scheduledTime);
+    if (Number.isNaN(apptDate.getTime())) continue;
+    if (toLocalIsoDateString(apptDate) !== targetDate) continue;
+
+    const apptStartMin = apptDate.getHours() * 60 + apptDate.getMinutes();
+    const apptEndMin = apptStartMin + (appt.durationMinutes || 45);
+    for (const hour of OPERATING_HOURS) {
+      const slotStartMin = hour * 60;
+      const slotEndMin = slotStartMin + 60;
+      if (slotStartMin < apptEndMin && slotEndMin > apptStartMin) {
+        busy.add(hour);
+      }
+    }
+  }
+  return busy;
+}
 
 interface SalonServicesViewProps {
   tenant: Tenant | null;
@@ -267,35 +325,41 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   onNavigateToChats,
   onBack
 }) => {
+  void isDarkMode;
   const [services, setServices] = useState<SalonService[]>(INITIAL_DEMO_SERVICES);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
   const [durationScope, setDurationScope] = useState<'all' | 'quick' | 'extended'>('all');
-  const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc' | 'duration_asc' | 'name_asc'>('default');
-
-  useEffect(() => {
-    if (searchQuery.trim() === '') {
-      setDebouncedSearchQuery('');
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDebouncedSearchQuery(searchQuery);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [searchQuery]);
+  const [sortState, setSortState] = useState<SalonSortState<ServiceSortField>>({
+    field: 'default',
+    direction: 'desc',
+  });
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingService, setEditingService] = useState<SalonService | null>(null);
+  const [viewingService, setViewingService] = useState<SalonService | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isSavingService, setIsSavingService] = useState<boolean>(false);
+  const [serviceFormError, setServiceFormError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<SalonViewMode>('grid');
   const [currentPage, setCurrentPage] = useState<number>(1);
+
+  useEffect(() => {
+    const delay = searchQuery.trim() === '' ? 0 : 180;
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [openFilterSections, setOpenFilterSections] = useState({
     categories: true,
+    status: true,
     duration: false,
     sort: true,
   });
 
-  const toggleFilterSection = (key: 'duration' | 'categories' | 'sort') => {
+  const toggleFilterSection = (key: 'duration' | 'categories' | 'status' | 'sort') => {
     setOpenFilterSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
@@ -303,14 +367,17 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const [isDirectBookOpen, setIsDirectBookOpen] = useState<boolean>(false);
   const [selectedServiceForBooking, setSelectedServiceForBooking] = useState<SalonService | null>(null);
   const [isBookingSubmitting, setIsBookingSubmitting] = useState<boolean>(false);
+  const [directBookError, setDirectBookError] = useState<string | null>(null);
   const [deleteTargetService, setDeleteTargetService] = useState<{
     id: string;
     anchorEl: HTMLElement | null;
+    anchorRect: DOMRect | null;
   } | null>(null);
   const [isDeletingService, setIsDeletingService] = useState<boolean>(false);
   const [liveStylists, setLiveStylists] = useState<Array<{ id: string; name: string; specialty: string; status?: string }>>(
     SALON_STYLISTS.map(s => ({ id: s.id, name: s.name, specialty: s.specialty, status: s.status }))
   );
+  const [clientsCatalog, setClientsCatalog] = useState<SalonClient[]>([]);
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     showScheduleBtn?: boolean;
@@ -322,25 +389,28 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     return getDemoAppointments();
   });
 
-  const [directBookForm, setDirectBookForm] = useState({
+  const [directBookForm, setDirectBookForm] = useState(() => ({
+    clientId: '',
     clientName: '',
     clientPhone: '+91 ',
-    stylistName: 'Rahul M.',
-    stylistId: 'Rahul M.',
+    stylistName: SALON_STYLISTS[0]?.name || 'Rahul M.',
+    stylistId: SALON_STYLISTS[0]?.id || 'Rahul M.',
     chairNumber: 'Floor Chair',
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalIsoDateString(),
     timeStr: '10:00',
     notes: ''
-  });
+  }));
 
   // Form State for Add / Edit Service Catalog
   const [formData, setFormData] = useState({
     name: '',
     category: 'Haircuts & Styling',
     description: '',
-    durationMinutes: 45,
-    price: 850,
-    commissionRate: 0,
+    durationMinutes: '45',
+    price: '850',
+    costPrice: '0',
+    commissionRate: '0',
+    bufferTimeMinutes: '5',
     isActive: true
   });
 
@@ -360,7 +430,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     };
   }, []);
 
-  const fetchLiveStylists = async () => {
+  const fetchLiveStylists = useCallback(async () => {
     try {
       const res = await apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff');
       if (res?.staff?.length) {
@@ -378,23 +448,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     } catch {
       // Fallback retains defaults
     }
-  };
-
-  useEffect(() => {
-    fetchLiveStylists();
-    const onDataSync = () => {
-      fetchServices();
-      fetchLiveStylists();
-    };
-    window.addEventListener('salon-data-updated', onDataSync);
-    window.addEventListener('salon-staff-updated', fetchLiveStylists);
-    return () => {
-      window.removeEventListener('salon-data-updated', onDataSync);
-      window.removeEventListener('salon-staff-updated', fetchLiveStylists);
-    };
   }, []);
 
-  const fetchServices = async () => {
+  const fetchServices = useCallback(async () => {
     setIsLoading(true);
     try {
       const res = await apiClient<{ services: SalonService[] }>('/api/salon/services');
@@ -406,9 +462,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     try {
       const res = await apiClient<{ appointments: SalonAppointment[] }>('/api/salon/appointments');
       if (res && res.appointments && res.appointments.length > 0) {
@@ -417,72 +473,136 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     } catch {
       // Keep demo appointments
     }
-  };
-
-  useEffect(() => {
-    fetchServices();
-    fetchAppointments();
   }, []);
 
-  // Pre-indexed busy hours set for Direct Booking slot grid (O(1) per hour)
-  const directBookBusyHours = useMemo(() => {
-    const busy = new Set<number>();
-    const targetStylist = directBookForm.stylistName;
-    const targetDate = directBookForm.date;
-    if (!targetStylist || !targetDate) return busy;
-
-    for (const appt of appointments) {
-      if (appt.status === 'cancelled' || appt.status === 'no_show') continue;
-      if (appt.stylistName !== targetStylist) continue;
-
-      const apptDate = new Date(appt.scheduledTime);
-      if (Number.isNaN(apptDate.getTime())) continue;
-      const apptDateStr = apptDate.toISOString().split('T')[0];
-      if (apptDateStr !== targetDate) continue;
-
-      const apptStartMin = apptDate.getHours() * 60 + apptDate.getMinutes();
-      const apptEndMin = apptStartMin + (appt.durationMinutes || 45);
-      for (const hour of OPERATING_HOURS) {
-        const slotStartMin = hour * 60;
-        const slotEndMin = slotStartMin + 60;
-        if (slotStartMin < apptEndMin && slotEndMin > apptStartMin) {
-          busy.add(hour);
-        }
+  const fetchClientsCatalog = useCallback(async () => {
+    try {
+      const res = await apiClient<{ clients?: SalonClient[] }>('/api/salon/clients');
+      if (res?.clients && Array.isArray(res.clients)) {
+        setClientsCatalog(res.clients);
       }
+    } catch {
+      // Fallback gracefully when offline
     }
-    return busy;
-  }, [appointments, directBookForm.stylistName, directBookForm.date]);
+  }, []);
+
+  useEffect(() => {
+    const bootTimer = window.setTimeout(() => {
+      void fetchServices();
+      void fetchAppointments();
+      void fetchLiveStylists();
+      void fetchClientsCatalog();
+    }, 0);
+
+    const onDataSync = () => {
+      void fetchServices();
+      void fetchAppointments();
+      void fetchLiveStylists();
+      void fetchClientsCatalog();
+    };
+    const onStaffSync = () => {
+      void fetchLiveStylists();
+    };
+
+    window.addEventListener('salon-data-updated', onDataSync);
+    window.addEventListener('salon-staff-updated', onStaffSync);
+    return () => {
+      window.clearTimeout(bootTimer);
+      window.removeEventListener('salon-data-updated', onDataSync);
+      window.removeEventListener('salon-staff-updated', onStaffSync);
+    };
+  }, [fetchServices, fetchAppointments, fetchLiveStylists, fetchClientsCatalog]);
+
+  // Pre-indexed busy hours set for Direct Booking slot grid (O(1) per hour)
+  const directBookBusyHours = useMemo(
+    () => computeBusyHoursForStylistDate(appointments, directBookForm.stylistName, directBookForm.date),
+    [appointments, directBookForm.stylistName, directBookForm.date]
+  );
+
+  const sortedClientsCatalog = useMemo(
+    () => [...clientsCatalog].sort((a, b) => a.name.localeCompare(b.name)),
+    [clientsCatalog]
+  );
+
+  const matchedBookingClient = useMemo(() => {
+    if (clientsCatalog.length === 0) return null;
+    if (directBookForm.clientId) {
+      const byId = clientsCatalog.find((c) => c._id === directBookForm.clientId);
+      if (byId) return byId;
+    }
+    const rawDigits = directBookForm.clientPhone.replace(/\D/g, '');
+    const tenDigits = rawDigits.length >= 10 ? rawDigits.slice(-10) : '';
+    if (tenDigits) {
+      const byPhone = clientsCatalog.find((c) => {
+        const cDigits = String(c.phone || '').replace(/\D/g, '');
+        const cTen = cDigits.length >= 10 ? cDigits.slice(-10) : cDigits;
+        return cTen === tenDigits;
+      });
+      if (byPhone) return byPhone;
+    }
+    const cleanName = directBookForm.clientName.trim().toLowerCase();
+    if (cleanName.length >= 3) {
+      const byName = clientsCatalog.find((c) => c.name.trim().toLowerCase() === cleanName);
+      if (byName) return byName;
+    }
+    return null;
+  }, [clientsCatalog, directBookForm.clientId, directBookForm.clientPhone, directBookForm.clientName]);
+
+  const resetServiceFormState = useCallback(
+    (categoryOverride?: string) => {
+      setFormData({
+        name: '',
+        category: categoryOverride || (selectedCategory === 'All' ? 'Haircuts & Styling' : selectedCategory),
+        description: '',
+        durationMinutes: '45',
+        price: '850',
+        costPrice: '0',
+        commissionRate: '0',
+        bufferTimeMinutes: '5',
+        isActive: true,
+      });
+    },
+    [selectedCategory]
+  );
 
   const handleOpenAdd = () => {
     if (isModalOpen && !editingService) {
       setIsModalOpen(false);
       return;
     }
+    setViewingService(null);
     setIsDirectBookOpen(false);
     setEditingService(null);
-    setFormData({
-      name: '',
-      category: selectedCategory === 'All' ? 'Haircuts & Styling' : selectedCategory,
-      description: '',
-      durationMinutes: 45,
-      price: 850,
-      commissionRate: 0,
-      isActive: true
-    });
+    setServiceFormError(null);
+    resetServiceFormState();
     setIsModalOpen(true);
   };
 
+  const handleOpenViewService = (srv: SalonService) => {
+    if (viewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen) {
+      setViewingService(null);
+      return;
+    }
+    setIsModalOpen(false);
+    setIsDirectBookOpen(false);
+    setViewingService(srv);
+  };
+
   const handleOpenEdit = (srv: SalonService) => {
+    setViewingService(null);
     setIsDirectBookOpen(false);
     setEditingService(srv);
+    setServiceFormError(null);
     setFormData({
       name: srv.name,
       category: srv.category,
       description: srv.description || '',
-      durationMinutes: srv.durationMinutes,
-      price: srv.price,
-      commissionRate: srv.commissionRate,
-      isActive: srv.isActive
+      durationMinutes: String(srv.durationMinutes ?? 45),
+      price: String(srv.price ?? 0),
+      costPrice: String(srv.costPrice ?? 0),
+      commissionRate: String(srv.commissionRate ?? 0),
+      bufferTimeMinutes: String(srv.bufferTimeMinutes ?? 5),
+      isActive: srv.isActive !== false
     });
     setIsModalOpen(true);
   };
@@ -493,7 +613,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       setIsDirectBookOpen(false);
       return;
     }
+    setViewingService(null);
     setIsModalOpen(false);
+    setDirectBookError(null);
     setSelectedServiceForBooking(srv);
 
     // Auto-select specialized stylist based on treatment category
@@ -511,14 +633,30 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       suggestedStylist = 'Arjun P.';
     }
 
+    const activeStylists = liveStylists.filter((st) => st.status !== 'off_duty');
+    const matchedStylist =
+      activeStylists.find((st) => st.name === suggestedStylist) ||
+      activeStylists.find((st) => st.specialty.toLowerCase().includes(cat.split(' ')[0] || '')) ||
+      activeStylists[0] ||
+      liveStylists[0];
+    const resolvedStylistName = matchedStylist?.name || '';
+    const resolvedStylistId = matchedStylist?.id || '';
+
+    const todayLocal = toLocalIsoDateString();
+    const initialBusy = computeBusyHoursForStylistDate(appointments, resolvedStylistName, todayLocal);
+    const defaultHour = !initialBusy.has(10)
+      ? 10
+      : OPERATING_HOURS.find((h) => !initialBusy.has(h)) ?? 10;
+
     setDirectBookForm({
+      clientId: '',
       clientName: '',
       clientPhone: '+91 ',
-      stylistName: suggestedStylist,
-      stylistId: suggestedStylist,
+      stylistName: resolvedStylistName,
+      stylistId: resolvedStylistId,
       chairNumber: 'Floor Chair',
-      date: new Date().toISOString().split('T')[0],
-      timeStr: '10:00',
+      date: todayLocal,
+      timeStr: `${String(defaultHour).padStart(2, '0')}:00`,
       notes: ''
     });
 
@@ -541,26 +679,40 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   // Confirm Direct Booking Submission
   const handleConfirmDirectBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!directBookForm.clientName.trim()) {
-      showToast('Please enter the client name before confirming', false, undefined, true);
-      return;
-    }
-    const phoneDigits = directBookForm.clientPhone.replace(/\D/g, '');
-    if (phoneDigits.length < 10) {
-      showToast('Please enter a valid 10-digit WhatsApp phone number', false, undefined, true);
-      return;
-    }
-
     if (!selectedServiceForBooking) return;
 
+    const cleanName = directBookForm.clientName.trim();
+    const cleanPhone = directBookForm.clientPhone.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, '');
+    if (!cleanName || phoneDigits.length < 10 || !directBookForm.date || !directBookForm.stylistName) {
+      setDirectBookError('Complete all required client, stylist, and date fields before booking.');
+      return;
+    }
+
+    const selectedHour = Number(directBookForm.timeStr.split(':')[0]);
+    if (Number.isFinite(selectedHour) && directBookBusyHours.has(selectedHour)) {
+      setDirectBookError(
+        `${directBookForm.stylistName} already has a booking at ${directBookForm.timeStr}. Choose an open time slot.`
+      );
+      return;
+    }
+
+    const parsedDateTime = new Date(`${directBookForm.date}T${directBookForm.timeStr}:00`);
+    if (Number.isNaN(parsedDateTime.getTime())) {
+      setDirectBookError('Choose a valid appointment date and time.');
+      return;
+    }
+
+    setDirectBookError(null);
     setIsBookingSubmitting(true);
 
     try {
-      const scheduledDateTime = new Date(`${directBookForm.date}T${directBookForm.timeStr}:00`).toISOString();
+      const scheduledDateTime = parsedDateTime.toISOString();
 
       const bookingPayload = {
-        clientName: directBookForm.clientName.trim(),
-        clientPhone: directBookForm.clientPhone.trim(),
+        clientId: matchedBookingClient?._id || directBookForm.clientId || undefined,
+        clientName: cleanName,
+        clientPhone: cleanPhone,
         serviceId: selectedServiceForBooking._id,
         serviceName: selectedServiceForBooking.name,
         serviceCategory: selectedServiceForBooking.category,
@@ -584,12 +736,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
       setIsDirectBookOpen(false);
       showToast(
-        `Appointment confirmed for ${directBookForm.clientName} (${selectedServiceForBooking.name})`,
+        `Appointment confirmed for ${cleanName} (${selectedServiceForBooking.name})`,
         true,
-        directBookForm.clientPhone
+        cleanPhone
       );
-    } catch (err: any) {
-      showToast(err?.message || 'Unable to book slot. Check stylist availability and try again.', false, undefined, true);
+    } catch (err: unknown) {
+      setDirectBookError(
+        getErrorMessage(err, 'Unable to book slot. Check stylist availability and try again.')
+      );
     } finally {
       setIsBookingSubmitting(false);
     }
@@ -597,44 +751,93 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim()) return;
+    const cleanName = formData.name.trim();
+    if (!cleanName || !formData.category) {
+      setServiceFormError('Enter a service name and select a category.');
+      return;
+    }
 
-    if (editingService) {
-      const updated = services.map(s =>
-        s._id === editingService._id
-          ? { ...s, ...formData }
-          : s
-      );
-      setServices(updated);
-      try {
-        await apiClient(`/api/salon/services/${editingService._id}`, {
-          method: 'PUT',
-          body: JSON.stringify(formData)
-        });
-        showToast(`Updated service "${formData.name}"`);
-      } catch (err: any) {
-        showToast(err?.message || 'Failed to save changes', false, undefined, true);
-      }
-    } else {
-      try {
+    const parsedDuration = Number(formData.durationMinutes);
+    const parsedPrice = Number(formData.price);
+    const parsedCost = formData.costPrice.trim() === '' ? 0 : Number(formData.costPrice);
+    const parsedCommission = formData.commissionRate.trim() === '' ? 0 : Number(formData.commissionRate);
+    const parsedBuffer = formData.bufferTimeMinutes.trim() === '' ? 0 : Number(formData.bufferTimeMinutes);
+
+    if (!Number.isFinite(parsedDuration) || parsedDuration < 5) {
+      setServiceFormError('Duration must be at least 5 minutes.');
+      return;
+    }
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setServiceFormError('Price must be 0 or higher.');
+      return;
+    }
+    if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+      setServiceFormError('Cost price cannot be negative.');
+      return;
+    }
+    if (!Number.isFinite(parsedCommission) || parsedCommission < 0 || parsedCommission > 100) {
+      setServiceFormError('Commission rate must be between 0% and 100%.');
+      return;
+    }
+    if (!Number.isFinite(parsedBuffer) || parsedBuffer < 0) {
+      setServiceFormError('Buffer time cannot be negative.');
+      return;
+    }
+
+    const payload = {
+      name: cleanName,
+      category: formData.category,
+      description: formData.description.trim(),
+      durationMinutes: Math.round(parsedDuration),
+      price: parsedPrice,
+      costPrice: parsedCost,
+      commissionRate: parsedCommission,
+      bufferTimeMinutes: Math.round(parsedBuffer),
+      isActive: formData.isActive,
+    };
+
+    setServiceFormError(null);
+    setIsSavingService(true);
+
+    try {
+      if (editingService) {
+        const res = await apiClient<{ success?: boolean; service?: SalonService }>(
+          `/api/salon/services/${editingService._id}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        );
+        const merged = res?.service ? res.service : { ...editingService, ...payload };
+        setServices(prev => prev.map(s => (s._id === editingService._id ? merged : s)));
+        showToast(`Updated service "${cleanName}"`);
+      } else {
         const res = await apiClient<{ success?: boolean; service?: SalonService }>('/api/salon/services', {
           method: 'POST',
-          body: JSON.stringify(formData)
+          body: JSON.stringify(payload),
         });
         if (res?.service?._id) {
           setServices(prev => [res.service!, ...prev]);
           showToast(`Created service "${res.service.name}"`);
         }
-      } catch (err: any) {
-        showToast(err?.message || 'Failed to create service', false, undefined, true);
-        return;
       }
+      setIsModalOpen(false);
+    } catch (err: unknown) {
+      setServiceFormError(
+        getErrorMessage(err, editingService ? 'Failed to save changes' : 'Failed to create service')
+      );
+    } finally {
+      setIsSavingService(false);
     }
-    setIsModalOpen(false);
   };
 
   const handleDeleteService = (id: string, e?: React.MouseEvent<HTMLElement>) => {
-    setDeleteTargetService({ id, anchorEl: e?.currentTarget ?? null });
+    const anchorEl = e?.currentTarget ?? null;
+    setDeleteTargetService({
+      id,
+      anchorEl,
+      anchorRect: anchorEl?.getBoundingClientRect() ?? null,
+    });
   };
 
   const confirmDeleteService = async () => {
@@ -644,21 +847,71 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     try {
       await apiClient(`/api/salon/services/${targetId}`, { method: 'DELETE' });
       setServices(prev => prev.filter(s => s._id !== targetId));
+      if (viewingService?._id === targetId) setViewingService(null);
+      if (selectedServiceForBooking?._id === targetId) setIsDirectBookOpen(false);
       setDeleteTargetService(null);
       showToast('Service removed from catalog');
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to delete service', false, undefined, true);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to delete service'), false, undefined, true);
     } finally {
       setIsDeletingService(false);
     }
   };
 
+  const handleSelectCategory = (cat: string) => {
+    setSelectedCategory(cat);
+    setCurrentPage(1);
+  };
+
+  const handleSelectStatusFilter = (nextStatus: 'all' | 'active' | 'paused') => {
+    setStatusFilter(nextStatus);
+    setCurrentPage(1);
+  };
+
+  const handleSelectDurationScope = (scope: 'all' | 'quick' | 'extended') => {
+    setDurationScope(scope);
+    setCurrentPage(1);
+  };
+
+  const handleSortColumn = (field: ServiceSortField) => {
+    if (field === 'default') {
+      setSortState({ field: 'default', direction: 'desc' });
+    } else {
+      setSortState((prev) =>
+        toggleSalonSortState(
+          prev,
+          field,
+          field === 'name' || field === 'durationMinutes' ? 'asc' : 'desc'
+        )
+      );
+    }
+    setCurrentPage(1);
+  };
+
+  const renderSortIcon = (field: ServiceTableSortField) => {
+    if (sortState.field !== field) {
+      return <ArrowUpDown className="w-3 h-3 text-slate-400 dark:text-zinc-500" />;
+    }
+    return sortState.direction === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+    );
+  };
+
   // Filtered & Sorted Services (debounced search + memoized)
   const filteredServices = useMemo(() => {
     const q = debouncedSearchQuery.trim().toLowerCase();
+    const dir = sortState.direction === 'asc' ? 1 : -1;
     return services
       .filter(srv => {
         const matchesCat = selectedCategory === 'All' || srv.category === selectedCategory;
+        const matchesStatus =
+          statusFilter === 'all'
+            ? true
+            : statusFilter === 'active'
+            ? srv.isActive !== false
+            : srv.isActive === false;
         const matchesSearch =
           !q ||
           srv.name.toLowerCase().includes(q) ||
@@ -670,22 +923,29 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             : durationScope === 'quick'
             ? srv.durationMinutes <= 45
             : srv.durationMinutes > 45;
-        return matchesCat && matchesSearch && matchesDuration;
+        return matchesCat && matchesStatus && matchesSearch && matchesDuration;
       })
       .sort((a, b) => {
-        if (sortBy === 'price_asc') return a.price - b.price;
-        if (sortBy === 'price_desc') return b.price - a.price;
-        if (sortBy === 'duration_asc') return a.durationMinutes - b.durationMinutes;
-        if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+        if (sortState.field === 'price') return (a.price - b.price) * dir;
+        if (sortState.field === 'durationMinutes') return (a.durationMinutes - b.durationMinutes) * dir;
+        if (sortState.field === 'name') return a.name.localeCompare(b.name) * dir;
+        if (sortState.field === 'yield') {
+          const aYield = a.price / Math.max(1, a.durationMinutes || 1);
+          const bYield = b.price / Math.max(1, b.durationMinutes || 1);
+          return (aYield - bYield) * dir;
+        }
         return 0;
       });
-  }, [services, selectedCategory, debouncedSearchQuery, durationScope, sortBy]);
+  }, [services, selectedCategory, statusFilter, debouncedSearchQuery, durationScope, sortState]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearchQuery, selectedCategory, durationScope, sortBy]);
+  const liveViewingService = useMemo(() => {
+    if (!viewingService) return null;
+    return services.find(s => s._id === viewingService._id) || viewingService;
+  }, [services, viewingService]);
 
-  const isAnyServicePanelOpen = Boolean((isDirectBookOpen && selectedServiceForBooking) || isModalOpen);
+  const isAnyServicePanelOpen = Boolean(
+    (isDirectBookOpen && selectedServiceForBooking) || isModalOpen || liveViewingService
+  );
   const [highlightedServiceId, triggerServicePulse] = useSalonAtlasReturnPulse();
   const servicesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
@@ -701,29 +961,38 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     onZoomIn: () => setViewMode('grid'),
   });
   const dynamicPageSize = useSalonDynamicPageSize({
+    layoutKey: 'services',
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isAnyServicePanelOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
-    tableRowHeight: 58,
-    gridCardHeight: 118,
-    mobileCardHeight: 102,
+    tableRowHeight: 60,
+    gridCardHeight: 204,
+    mobileCardHeight: 128,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
     maxGridCols: 4,
     containerRef: servicesCanvasRef,
     gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
+    deterministicTransition: true,
+    rightInspectorSize: isDirectBookOpen ? 'wide' : 'standard',
   });
+  const activeAnchorServiceId = isDirectBookOpen
+    ? selectedServiceForBooking?._id
+    : isModalOpen
+    ? editingService?._id
+    : liveViewingService?._id || null;
   useSalonAnchorPage({
     items: filteredServices,
     getItemId: (srv) => srv._id,
-    activeId:
-      highlightedServiceId ||
-      (isDirectBookOpen ? selectedServiceForBooking?._id : isModalOpen ? editingService?._id : null),
+    activeId: activeAnchorServiceId,
     pageSize: dynamicPageSize,
     currentPage,
     onPageChange: setCurrentPage,
     isActive: viewMode !== 'atlas',
   });
-  const { pagedItems: paginatedServices } = paginateSalonItems(
+  useSalonScrollSelectedIntoView(servicesCanvasRef, activeAnchorServiceId, viewMode === 'grid');
+  const { pagedItems: paginatedServices, safePage: safeServicePage } = paginateSalonItems(
     filteredServices,
     currentPage,
     dynamicPageSize
@@ -757,47 +1026,135 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         secondaryBadge: `${srv.durationMinutes}m`,
         statusTone: 'teal' as const,
         domainGroup: srv.category || 'General',
-        isSelected: selectedServiceForBooking?._id === srv._id && isDirectBookOpen,
+        isSelected:
+          (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
+          (isModalOpen && editingService?._id === srv._id) ||
+          (liveViewingService?._id === srv._id),
       })),
-    [filteredServices, selectedServiceForBooking?._id, isDirectBookOpen]
+    [filteredServices, selectedServiceForBooking?._id, isDirectBookOpen, isModalOpen, editingService?._id, liveViewingService?._id]
   );
 
   const directBookBlocks = useMemo(() => {
     if (!selectedServiceForBooking) return [];
     const serviceGroups = Array.from(new Set(services.map(s => s.category)));
     return [
+      ...(sortedClientsCatalog.length > 0
+        ? [
+            {
+              id: 'book-crm-client',
+              content: (
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    CRM Client (Optional)
+                  </label>
+                  <SalonSelect
+                    aria-label="CRM Client"
+                    value={directBookForm.clientId}
+                    onChange={(e) => {
+                      setDirectBookError(null);
+                      const pickedId = e.target.value;
+                      if (!pickedId) {
+                        setDirectBookForm((prev) => ({ ...prev, clientId: '' }));
+                        return;
+                      }
+                      const client = sortedClientsCatalog.find((c) => c._id === pickedId);
+                      if (client) {
+                        setDirectBookForm((prev) => ({
+                          ...prev,
+                          clientId: client._id,
+                          clientName: client.name,
+                          clientPhone: client.phone || '+91 ',
+                        }));
+                      }
+                    }}
+                    className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Walk-in / Manual Entry</option>
+                    {sortedClientsCatalog.map((c) => (
+                      <option key={c._id} value={c._id}>
+                        {c.name}
+                        {c.membershipTier && c.membershipTier !== 'None' ? ` · ${c.membershipTier}` : ''} ({c.phone})
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </div>
+              ),
+            },
+          ]
+        : []),
       {
         id: 'book-client',
         content: (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                Client Name *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Priya Sharma"
-                value={directBookForm.clientName}
-                onChange={e => setDirectBookForm(prev => ({ ...prev, clientName: e.target.value }))}
-                className="w-full min-h-[42px] md:min-h-0 px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-              />
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="min-w-0">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Client Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Priya Sharma"
+                  value={directBookForm.clientName}
+                  onChange={e => {
+                    const nextName = e.target.value;
+                    setDirectBookError(null);
+                    setDirectBookForm(prev => ({
+                      ...prev,
+                      clientId: '',
+                      clientName: nextName,
+                    }));
+                  }}
+                  className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  WhatsApp Phone *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  data-salon-phone="true"
+                  placeholder="+91 98765 43210"
+                  value={directBookForm.clientPhone}
+                  onChange={e => {
+                    const nextPhone = e.target.value;
+                    setDirectBookError(null);
+                    setDirectBookForm(prev => ({
+                      ...prev,
+                      clientId: '',
+                      clientPhone: nextPhone,
+                    }));
+                  }}
+                  className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums text-slate-900 dark:text-white"
+                />
+              </div>
             </div>
 
-            <div className="min-w-0">
-              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                WhatsApp Phone *
-              </label>
-              <input
-                type="tel"
-                required
-                data-salon-phone="true"
-                placeholder="+91 98765 43210"
-                value={directBookForm.clientPhone}
-                onChange={e => setDirectBookForm(prev => ({ ...prev, clientPhone: e.target.value }))}
-                className="w-full min-h-[42px] md:min-h-0 px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums text-slate-900 dark:text-white"
-              />
-            </div>
+            {matchedBookingClient && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/75 dark:border-white/10 text-[11px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-slate-500 dark:text-zinc-400 shrink-0">CRM Match:</span>
+                  <SalonClientTierName
+                    name={matchedBookingClient.name}
+                    tier={matchedBookingClient.membershipTier}
+                    variant="compact"
+                  />
+                  {matchedBookingClient.membershipTier && matchedBookingClient.membershipTier !== 'None' && (
+                    <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      · {getClientTierLabel(matchedBookingClient.membershipTier)}
+                    </span>
+                  )}
+                </div>
+                {matchedBookingClient.patchTestAlert?.trim() && (
+                  <span className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300 truncate">
+                    Alert: {matchedBookingClient.patchTestAlert.trim()}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         ),
       },
@@ -815,8 +1172,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </span>
               </div>
               <SalonSelect
+                required
+                aria-label="Service"
                 value={selectedServiceForBooking._id}
                 onChange={e => {
+                  setDirectBookError(null);
                   const matchedLive = services.find(s => s._id === e.target.value);
                   if (matchedLive) {
                     setSelectedServiceForBooking(matchedLive);
@@ -844,7 +1204,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     }));
                   }
                 }}
-                className="w-full min-h-[42px] md:min-h-0 px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
               >
                 {serviceGroups.map(group => (
                   <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
@@ -863,8 +1223,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 Stylist *
               </label>
               <SalonSelect
+                required
+                aria-label="Stylist"
                 value={directBookForm.stylistName}
                 onChange={e => {
+                  setDirectBookError(null);
                   const matched = liveStylists.find(st => st.name === e.target.value);
                   setDirectBookForm(prev => ({
                     ...prev,
@@ -872,7 +1235,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     stylistId: matched?.id || e.target.value
                   }));
                 }}
-                className="w-full min-h-[42px] md:min-h-0 px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
               >
                 {liveStylists.map(s => (
                   <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
@@ -896,8 +1259,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const today = new Date().toISOString().split('T')[0];
-                    setDirectBookForm(prev => ({ ...prev, date: today }));
+                    setDirectBookError(null);
+                    setDirectBookForm(prev => ({ ...prev, date: toLocalIsoDateString() }));
                   }}
                   className="tahoe-touch-target relative min-h-[30px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 text-[10.5px] md:text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                 >
@@ -906,9 +1269,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setDirectBookError(null);
                     const tomorrow = new Date();
                     tomorrow.setDate(tomorrow.getDate() + 1);
-                    setDirectBookForm(prev => ({ ...prev, date: tomorrow.toISOString().split('T')[0] }));
+                    setDirectBookForm(prev => ({ ...prev, date: toLocalIsoDateString(tomorrow) }));
                   }}
                   className="tahoe-touch-target relative min-h-[30px] md:min-h-0 px-2.5 md:px-2 py-0.5 rounded bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 text-[10.5px] md:text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                 >
@@ -918,9 +1282,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
             <SalonDatePicker
               required
+              aria-label="Date"
               value={directBookForm.date}
-              onChange={e => setDirectBookForm(prev => ({ ...prev, date: e.target.value }))}
-              className="w-full min-h-[42px] md:min-h-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums cursor-pointer"
+              onChange={e => {
+                setDirectBookError(null);
+                setDirectBookForm(prev => ({ ...prev, date: e.target.value }));
+              }}
+              className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums cursor-pointer"
             />
           </div>
         ),
@@ -933,8 +1301,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                 Time Slot *
               </label>
-              <span className="text-[10px] text-slate-400">
-                Busy slots dimmed
+              <span className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                {directBookForm.timeStr} · {directBookForm.stylistName || 'Stylist'} · Busy dimmed
               </span>
             </div>
 
@@ -960,7 +1328,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   <button
                     key={hour}
                     type="button"
-                    onClick={() => setDirectBookForm(prev => ({ ...prev, timeStr }))}
+                    onClick={() => {
+                      setDirectBookError(null);
+                      setDirectBookForm(prev => ({ ...prev, timeStr }));
+                    }}
                     className={`min-h-[40px] md:min-h-0 py-1.5 px-2 rounded-lg text-center text-[11px] md:text-[10.5px] tabular-nums font-semibold transition cursor-pointer border flex items-center justify-center ${
                       isSelected
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 shadow-2xs'
@@ -976,14 +1347,6 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         ),
       },
       {
-        id: 'book-slot-summary',
-        content: (
-          <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
-            Selected: <span className="tabular-nums font-semibold text-slate-700 dark:text-slate-300">{directBookForm.timeStr}</span> with {directBookForm.stylistName} on {directBookForm.date}
-          </p>
-        ),
-      },
-      {
         id: 'book-notes',
         content: (
           <div>
@@ -995,13 +1358,22 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               placeholder="Notes, formula, scalp sensitivity"
               value={directBookForm.notes}
               onChange={e => setDirectBookForm(prev => ({ ...prev, notes: e.target.value }))}
-              className="w-full min-h-[42px] md:min-h-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none"
+              className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none"
             />
           </div>
         ),
       },
     ];
-  }, [selectedServiceForBooking, services, directBookForm, directBookBusyHours, liveStylists, tenant?.id]);
+  }, [
+    selectedServiceForBooking,
+    services,
+    sortedClientsCatalog,
+    matchedBookingClient,
+    directBookForm,
+    directBookBusyHours,
+    liveStylists,
+    tenant?.id,
+  ]);
 
   const serviceFormBlocks = useMemo(
     () => [
@@ -1017,30 +1389,57 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               required
               placeholder="e.g. Keratin Smooth Therapy"
               value={formData.name}
-              onChange={e => setFormData(prev => ({ ...prev, name: e.target.value }))}
-              className="w-full h-10 md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-medium"
+              onChange={e => {
+                setServiceFormError(null);
+                setFormData(prev => ({ ...prev, name: e.target.value }));
+              }}
+              className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-medium"
             />
           </div>
         ),
       },
       {
-        id: 'srv-category-commission',
+        id: 'srv-category-buffer',
         content: (
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Category *
-            </label>
-            <SalonSelect
-              value={formData.category}
-              onChange={e => setFormData(prev => ({ ...prev, category: e.target.value }))}
-              className="w-full h-10 md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
-            >
-              {allCategories.map(cat => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </SalonSelect>
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                Category *
+              </label>
+              <SalonSelect
+                required
+                aria-label="Category"
+                value={formData.category}
+                onChange={e => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, category: e.target.value }));
+                }}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+              >
+                {allCategories.map(cat => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className="min-w-0">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                Buffer (Mins)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                step={5}
+                value={formData.bufferTimeMinutes}
+                onChange={e => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, bufferTimeMinutes: e.target.value }));
+                }}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
           </div>
         ),
       },
@@ -1055,11 +1454,15 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               <input
                 type="number"
                 min={5}
+                max={480}
                 step={5}
                 required
                 value={formData.durationMinutes}
-                onChange={e => setFormData(prev => ({ ...prev, durationMinutes: parseInt(e.target.value) || 30 }))}
-                className="w-full h-10 md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                onChange={e => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, durationMinutes: e.target.value }));
+                }}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
               />
             </div>
             <div className="min-w-0">
@@ -1069,11 +1472,54 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               <input
                 type="number"
                 min={0}
-                step={50}
+                step="any"
                 required
                 value={formData.price}
-                onChange={e => setFormData(prev => ({ ...prev, price: parseFloat(e.target.value) || 0 }))}
-                className="w-full h-10 md:h-9 px-3 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums font-bold"
+                onChange={e => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, price: e.target.value }));
+                }}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums font-bold"
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'srv-cost-commission',
+        content: (
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                Cost Price (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={formData.costPrice}
+                onChange={e => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, costPrice: e.target.value }));
+                }}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                Commission (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="any"
+                value={formData.commissionRate}
+                onChange={e => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, commissionRate: e.target.value }));
+                }}
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
               />
             </div>
           </div>
@@ -1090,8 +1536,28 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               rows={2}
               placeholder="Includes consultation, deep wash, organic serum application"
               value={formData.description}
-              onChange={e => setFormData(prev => ({ ...prev, description: e.target.value }))}
+              onChange={e => {
+                setServiceFormError(null);
+                setFormData(prev => ({ ...prev, description: e.target.value }));
+              }}
               className="w-full px-3 py-2 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white resize-none"
+            />
+          </div>
+        ),
+      },
+      {
+        id: 'srv-active-status',
+        content: (
+          <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10">
+            <TahoeSwitchRow
+              checked={formData.isActive}
+              onChange={(next) => {
+                setServiceFormError(null);
+                setFormData(prev => ({ ...prev, isActive: next }));
+              }}
+              title="Active on Service Menu"
+              description="Available for floor & online booking"
+              size="mini"
             />
           </div>
         ),
@@ -1166,14 +1632,17 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   }, [services, allCategories]);
   const activeFilterCount =
     (selectedCategory !== 'All' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
     (durationScope !== 'all' ? 1 : 0) +
-    (sortBy !== 'default' ? 1 : 0);
+    (sortState.field !== 'default' ? 1 : 0);
 
   const servicePanelKey = isModalOpen
     ? `service-form-${editingService?._id || 'new'}`
     : isDirectBookOpen && selectedServiceForBooking
       ? `service-book-${selectedServiceForBooking._id}`
-      : null;
+      : liveViewingService
+        ? `service-detail-${liveViewingService._id}`
+        : null;
 
   const handleCloseFilterDrawer = () => {
     if (filterController.mode === 'docked') {
@@ -1183,11 +1652,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     }
   };
 
-  const handleResetFilters = () => {
+  const handleResetServiceFilters = () => {
     setSelectedCategory('All');
+    setStatusFilter('all');
     setDurationScope('all');
-    setSortBy('default');
+    setSortState({ field: 'default', direction: 'desc' });
     setSearchQuery('');
+    setCurrentPage(1);
   };
 
   const getFilterRowClass = (isActive: boolean) =>
@@ -1274,10 +1745,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             />
           }
           onClick={() => {
-            setSortBy((prev) => (prev === 'price_desc' ? 'default' : 'price_desc'));
+            setSortState((prev) =>
+              prev.field === 'yield' && prev.direction === 'desc'
+                ? { field: 'default', direction: 'desc' }
+                : { field: 'yield', direction: 'desc' }
+            );
             setCurrentPage(1);
           }}
-          isActive={sortBy === 'price_desc'}
+          isActive={sortState.field === 'yield' && sortState.direction === 'desc'}
         />
         <SalonKpiCard
           label="Net Service Margin"
@@ -1296,13 +1771,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               tone={serviceKpiStats.lowMarginCount > 0 ? 'amber' : 'purple'}
             />
           }
-          onClick={() => {
-            setSelectedCategory('All');
-            setDurationScope('all');
-            setSortBy('default');
-            setSearchQuery('');
-            setCurrentPage(1);
-          }}
+          onClick={handleResetServiceFilters}
         />
         <SalonKpiCard
           label="Express vs Extended"
@@ -1345,7 +1814,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             />
           }
           onClick={() => {
+            setIsDirectBookOpen(false);
             setEditingService(null);
+            setServiceFormError(null);
+            resetServiceFormState();
             setIsModalOpen(true);
           }}
         />
@@ -1372,8 +1844,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
                     <button
                       type="button"
-                      onClick={handleResetFilters}
-                      className="tahoe-touch-target relative text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer px-1"
+                      onClick={handleResetServiceFilters}
+                      className="tahoe-touch-target relative text-[11.5px] font-semibold text-[#0f766e] dark:text-teal-300 hover:underline cursor-pointer px-1"
                     >
                       Reset
                     </button>
@@ -1418,7 +1890,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               >
                 <button
                   type="button"
-                  onClick={() => setSelectedCategory('All')}
+                  onClick={() => handleSelectCategory('All')}
                   className={getFilterRowClass(selectedCategory === 'All')}
                 >
                   <span className="truncate">All Categories</span>
@@ -1434,7 +1906,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setSelectedCategory(cat)}
+                      onClick={() => handleSelectCategory(cat)}
                       className={getFilterRowClass(isSelected)}
                       title={`Filter by ${cat} (${count} services)`}
                     >
@@ -1447,7 +1919,40 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 })}
               </SalonFilterDisclosureSection>
 
-              {/* 2. Duration Scope */}
+              {/* 2. Service Status */}
+              <SalonFilterDisclosureSection
+                title="Status"
+                isOpen={openFilterSections.status}
+                onToggle={() => toggleFilterSection('status')}
+                summary={
+                  !openFilterSections.status && statusFilter !== 'all'
+                    ? statusFilter === 'active'
+                      ? `Active (${serviceKpiStats.activeCount})`
+                      : `Paused (${serviceKpiStats.inactiveCount})`
+                    : undefined
+                }
+              >
+                {([
+                  { value: 'all', label: 'All Statuses', count: serviceKpiStats.count },
+                  { value: 'active', label: 'Active', count: serviceKpiStats.activeCount },
+                  { value: 'paused', label: 'Paused', count: serviceKpiStats.inactiveCount },
+                ] as const).map((opt) => {
+                  const isSelected = statusFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleSelectStatusFilter(opt.value)}
+                      className={getFilterRowClass(isSelected)}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      <span className={getFilterCountClass(isSelected)}>{opt.count}</span>
+                    </button>
+                  );
+                })}
+              </SalonFilterDisclosureSection>
+
+              {/* 3. Duration Scope */}
               <SalonFilterDisclosureSection
                 title="Duration"
                 isOpen={openFilterSections.duration}
@@ -1456,8 +1961,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   durationScope === 'all'
                     ? 'All'
                     : durationScope === 'quick'
-                    ? 'Quick ≤45m'
-                    : '60m+'
+                    ? '≤ 45m'
+                    : '45m+'
                 }
               >
                 <div className="px-1 pt-0.5 pb-1">
@@ -1468,54 +1973,32 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     className="w-fit self-start max-w-full"
                     buttonClassName="px-2.5 text-[11px] tahoe-touch-target"
                     value={durationScope}
-                    onChange={setDurationScope}
+                    onChange={handleSelectDurationScope}
                     options={[
                       { value: 'all', label: 'All' },
-                      { value: 'quick', label: 'Quick ≤45m' },
-                      { value: 'extended', label: '60m+' },
+                      { value: 'quick', label: '≤ 45m' },
+                      { value: 'extended', label: '45m+' },
                     ]}
                   />
                 </div>
               </SalonFilterDisclosureSection>
 
-              {/* 3. Sort (Open by default, collapsible) */}
-              <SalonFilterDisclosureSection
-                title="Sort"
+              {/* 4. Sort (Open by default, collapsible) */}
+              <SalonFilterSortSection
                 isOpen={openFilterSections.sort}
                 onToggle={() => toggleFilterSection('sort')}
-                summary={
-                  !openFilterSections.sort
-                    ? sortBy === 'price_asc'
-                      ? 'Price: Low to High'
-                      : sortBy === 'price_desc'
-                      ? 'Price: High to Low'
-                      : sortBy === 'duration_asc'
-                      ? 'Shortest First'
-                      : sortBy === 'name_asc'
-                      ? 'Name: A–Z'
-                      : 'Default Order'
-                    : undefined
-                }
-              >
-                <div className="space-y-0.5">
-                  {[
-                    { id: 'default' as const, label: 'Default Order' },
-                    { id: 'price_asc' as const, label: 'Price: Low to High' },
-                    { id: 'price_desc' as const, label: 'Price: High to Low' },
-                    { id: 'duration_asc' as const, label: 'Duration: Shortest First' },
-                    { id: 'name_asc' as const, label: 'Name: A–Z' },
-                  ].map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setSortBy(opt.id)}
-                      className={getFilterRowClass(sortBy === opt.id)}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </SalonFilterDisclosureSection>
+                activeValue={sortState.field}
+                activeDirection={sortState.field === 'default' ? null : sortState.direction}
+                defaultValue="default"
+                onSelect={handleSortColumn}
+                options={[
+                  { value: 'default', label: 'Default Order', direction: null },
+                  { value: 'name', label: 'Service Name' },
+                  { value: 'durationMinutes', label: 'Duration' },
+                  { value: 'price', label: 'Price' },
+                  { value: 'yield', label: 'Yield Rate (₹/min)' },
+                ]}
+              />
             </div>
           </div>
         </SalonAdaptiveFilterDrawer>
@@ -1525,6 +2008,17 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar compact={isAnyServicePanelOpen ? true : undefined} className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  title="Back"
+                  className="tahoe-touch-target relative w-8 h-8 flex items-center justify-center rounded-full text-slate-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
@@ -1537,7 +2031,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               {filterController.showToolbarSearch && (
                 <SalonToolbarSearch
                   value={searchQuery}
-                  onChange={setSearchQuery}
+                  onChange={(nextValue) => {
+                    setSearchQuery(nextValue);
+                    setCurrentPage(1);
+                  }}
                   placeholder="Search treatments"
                   compact={filterController.isSearchCompact}
                   enableSlashShortcut={false}
@@ -1549,7 +2046,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filteredServices.length}
-                currentPage={currentPage}
+                currentPage={safeServicePage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
@@ -1593,27 +2090,35 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
           </SalonToolbarBar>
 
-          {/* Service Catalog View (Grid Cards or Sticky Content-Hugging Table) */}
-          {filteredServices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
-              <Scissors className="w-8 h-8 text-slate-400 mb-2" />
-              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
-                No services found
-              </h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                No services matched &ldquo;{searchQuery}&rdquo; in category &ldquo;{selectedCategory}&rdquo;.
-              </p>
-              <button
-                type="button"
-                onClick={handleOpenAdd}
-                className="mt-3 px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create Service</span>
-              </button>
-            </div>
-          ) : viewMode === 'atlas' ? (
-            <div ref={servicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
+          {/* Service Catalog Canvas (Single Outer Ref for Deterministic Frame-0 Pagination) */}
+          <div
+            ref={servicesCanvasRef}
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
+              viewMode === 'table' && paginatedServices.length > 0
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+            }`}
+          >
+            {filteredServices.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
+                <Scissors className="w-8 h-8 text-slate-400 mb-2" />
+                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
+                  No services found
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 max-w-xs">
+                  No services matched &ldquo;{searchQuery}&rdquo; in category &ldquo;{selectedCategory}&rdquo;.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Service</span>
+                </button>
+              </div>
+            ) : viewMode === 'atlas' ? (
               <SalonSemanticAtlas
                 layoutId="salon-services-atlas"
                 domainLabel="Category"
@@ -1624,7 +2129,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   setCurrentPage(targetPage);
                   setViewMode('grid');
                   triggerServicePulse(item.id);
-                  if (target) handleOpenDirectBook(target);
+                  if (target) handleOpenViewService(target);
                 }}
                 onFocusGroup={(groupKey) => {
                   setSelectedCategory(groupKey);
@@ -1633,33 +2138,74 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 }}
                 onExitAtlas={() => setViewMode('grid')}
               />
-            </div>
-          ) : viewMode === 'table' ? (
-            <div ref={servicesCanvasRef} className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
-              <div className="h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
+            ) : viewMode === 'table' ? (
+              <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                 <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Treatment</th>
+                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleSortColumn('name')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Treatment</span>
+                            {renderSortIcon('name')}
+                          </button>
+                        </th>
                         <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
-                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Duration</th>
-                        <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Price</th>
+                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleSortColumn('durationMinutes')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Duration</span>
+                            {renderSortIcon('durationMinutes')}
+                          </button>
+                        </th>
+                        <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleSortColumn('price')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Price</span>
+                            {renderSortIcon('price')}
+                          </button>
+                        </th>
                         <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                      {paginatedServices.map(srv => (
+                      {paginatedServices.map(srv => {
+                        const isSelected =
+                          (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
+                          (isModalOpen && editingService?._id === srv._id) ||
+                          (liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen);
+                        return (
                           <tr
                             key={`tbl_${srv._id}`}
-                            onClick={() => handleOpenDirectBook(srv)}
-                            className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition cursor-pointer"
+                            onClick={() => handleOpenViewService(srv)}
+                            className={`transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-teal-50/70 dark:bg-teal-950/25'
+                                : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                            }`}
                           >
                             <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                              <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
-                                {srv.name}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
+                                  {srv.name}
+                                </span>
+                                {srv.isActive === false && (
+                                  <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+                                    Paused
+                                  </span>
+                                )}
                               </div>
-                              {srv.description && (
+                              {srv.description?.trim() && (
                                 <div
                                   className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
                                   title={srv.description}
@@ -1683,15 +2229,21 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                             <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-bold text-slate-950 dark:text-zinc-100 tabular-nums">
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
-                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle">
+                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
                               <div
-                                className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap"
+                                className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap"
                                 onClick={e => e.stopPropagation()}
                               >
+                                <SalonViewActionButton
+                                  variant="boxed"
+                                  isSelected={liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen}
+                                  onClick={() => handleOpenViewService(srv)}
+                                  label={`View service ${srv.name}`}
+                                />
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDirectBook(srv)}
-                                  className="tahoe-touch-target relative px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+                                  className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
                                   title={`Book ${srv.name}`}
                                 >
                                   <Calendar className="w-3 h-3 shrink-0" />
@@ -1700,218 +2252,254 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={e => handleCopyShareLink(srv, e)}
-                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
+                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg bg-white/85 hover:bg-teal-50/80 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 border border-slate-200/85 dark:border-white/[0.12] hover:border-teal-300/70 text-slate-600 hover:text-teal-700 dark:text-zinc-300 dark:hover:text-teal-300 transition cursor-pointer"
                                   title="Share direct booking link"
+                                  aria-label={`Share ${srv.name}`}
                                 >
                                   <Share2 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(srv)}
-                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg bg-white/85 hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.11] border border-slate-200/85 dark:border-white/[0.12] text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white transition cursor-pointer"
                                   title="Edit Service"
+                                  aria-label={`Edit ${srv.name}`}
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={(e) => handleDeleteService(srv._id, e)}
-                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg bg-white/85 hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 border border-slate-200/85 dark:border-white/[0.12] hover:border-rose-200 dark:hover:border-rose-500/40 text-rose-500 hover:text-rose-600 dark:text-rose-400 transition cursor-pointer"
                                   title="Delete Service"
+                                  aria-label={`Delete ${srv.name}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </td>
                           </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
                 {/* Mobile Table Cards (Zero Horizontal Overflow) */}
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
-                  {paginatedServices.map(srv => (
-                    <div
-                      key={`mob_tbl_${srv._id}`}
-                      onClick={() => handleOpenDirectBook(srv)}
-                      className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-start justify-between gap-1.5 min-w-0">
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                              {srv.category}
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
+                  {paginatedServices.map(srv => {
+                    const isSelected =
+                      (liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen) ||
+                      (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
+                      (isModalOpen && editingService?._id === srv._id);
+                    return (
+                      <div
+                        key={`mob_tbl_${srv._id}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleOpenViewService(srv)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleOpenViewService(srv);
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                          isSelected ? 'salon-card-selected' : ''
+                        } ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1.5 min-w-0">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                                {srv.category}
+                                {srv.isActive === false && (
+                                  <span className="ml-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                                    · Paused
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                                {srv.name}
+                              </div>
                             </div>
-                            <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                              {srv.name}
+                            <div className="text-right tabular-nums shrink-0">
+                              <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100">
+                                ₹{srv.price.toLocaleString('en-IN')}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                                {srv.durationMinutes}m
+                              </div>
                             </div>
                           </div>
-                          <div className="text-right tabular-nums shrink-0">
-                            <div className="text-[13px] font-bold text-slate-900 dark:text-zinc-100">
-                              ₹{srv.price.toLocaleString('en-IN')}
+
+                          {srv.description?.trim() && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
+                              {srv.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100/80 dark:border-white/[0.05]"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={e => handleCopyShareLink(srv, e)}
+                              className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
+                              title="Share direct booking link"
+                              aria-label={`Share ${srv.name}`}
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(srv)}
+                              className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                              title="Edit Service"
+                              aria-label={`Edit ${srv.name}`}
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={e => handleDeleteService(srv._id, e)}
+                              className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                              title="Delete Service"
+                              aria-label={`Delete ${srv.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDirectBook(srv)}
+                            className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer ml-auto"
+                          >
+                            <Calendar className="w-3 h-3 shrink-0" />
+                            <span>Book</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <SalonZoomCanvas modeKey="services-grid">
+                <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+                  {paginatedServices.map(srv => {
+                    const isSelected =
+                      (liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen) ||
+                      (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
+                      (isModalOpen && editingService?._id === srv._id);
+                    return (
+                      <div
+                        key={srv._id}
+                        role="button"
+                        tabIndex={0}
+                        data-salon-selected={isSelected ? 'true' : undefined}
+                        onClick={() => handleOpenViewService(srv)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleOpenViewService(srv);
+                          }
+                        }}
+                        className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 group min-w-0 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 transition ${
+                          isSelected ? 'salon-card-selected' : ''
+                        } ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-2 min-w-0">
+                            <h3
+                              className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
+                              title={srv.name}
+                            >
+                              {srv.name}
+                            </h3>
+                            {srv.isActive === false && (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">
+                                Paused
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                            <div className="text-slate-800 dark:text-zinc-200 truncate">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                              <span className="font-medium">{srv.category}</span>
                             </div>
-                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                              {srv.durationMinutes}m
+                            <div
+                              className="text-slate-800 dark:text-zinc-200 line-clamp-2 break-words"
+                              title={srv.description || ''}
+                            >
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Description: </span>
+                              <span>{srv.description?.trim() || 'Salon treatment service'}</span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Duration: </span>
+                              <span className="font-medium">{srv.durationMinutes} Mins</span>
+                            </div>
+                            <div className="text-slate-800 dark:text-zinc-200">
+                              <span className="text-slate-500 dark:text-zinc-400 font-normal">Price: </span>
+                              <span className="font-bold text-slate-950 dark:text-zinc-100">
+                                ₹{srv.price.toLocaleString('en-IN')}
+                              </span>
                             </div>
                           </div>
                         </div>
 
-                        {srv.description && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
-                            {srv.description}
-                          </p>
-                        )}
-                      </div>
-
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100/80 dark:border-white/[0.05]"
-                        onClick={e => e.stopPropagation()}
-                      >
-                        <div className="flex items-center gap-0.5">
+                        <div
+                          className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-4 gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <button
                             type="button"
-                            onClick={e => handleCopyShareLink(srv, e)}
-                            className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
-                            title="Share direct booking link"
+                            onClick={() => handleOpenDirectBook(srv)}
+                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            title={`Directly book ${srv.name}`}
+                          >
+                            Book
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleCopyShareLink(srv, e)}
+                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            title="Share direct booking link / WhatsApp"
                             aria-label={`Share ${srv.name}`}
                           >
-                            <Share2 className="w-3.5 h-3.5" />
+                            Share
                           </button>
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(srv)}
-                            className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                             title="Edit Service"
                             aria-label={`Edit ${srv.name}`}
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
+                            Edit
                           </button>
                           <button
                             type="button"
-                            onClick={e => handleDeleteService(srv._id, e)}
-                            className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            onClick={(e) => handleDeleteService(srv._id, e)}
+                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-950/35 border border-slate-200/80 dark:border-white/[0.12] text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                             title="Delete Service"
                             aria-label={`Delete ${srv.name}`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
                           </button>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDirectBook(srv)}
-                          className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer ml-auto"
-                        >
-                          <Calendar className="w-3 h-3 shrink-0" />
-                          <span>Book</span>
-                        </button>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
-              </div>
-            </div>
-          ) : (
-            <div ref={servicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
-              <SalonZoomCanvas modeKey="services-grid">
-              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
-                {paginatedServices.map(srv => (
-                    <div
-                      key={srv._id}
-                      onClick={() => handleOpenDirectBook(srv)}
-                      className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between group h-full min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
-                    >
-                      {/* Card Header & Description */}
-                      <div className="space-y-1">
-                        <div className="flex items-start justify-between gap-1.5">
-                          <div className="min-w-0 flex-1">
-                            <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 block whitespace-normal break-words leading-snug">
-                              {srv.category}
-                            </span>
-                    <h3
-                      className="text-[13px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
-                      title={srv.name}
-                    >
-                      {srv.name}
-                    </h3>
-                  </div>
-
-                  <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 transition shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => handleCopyShareLink(srv, e)}
-                      className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
-                      title="Share direct booking link / WhatsApp"
-                    >
-                      <Share2 className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenEdit(srv);
-                      }}
-                      className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                      title="Edit Service"
-                    >
-                      <Edit2 className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteService(srv._id, e);
-                      }}
-                      className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                      title="Delete Service"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                <p
-                  className="text-[11.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none"
-                  title={srv.description || 'Professional customized treatment session with consultation and premium salon care.'}
-                >
-                  {srv.description || 'Professional customized treatment session with consultation and premium salon care.'}
-                </p>
-              </div>
-
-              {/* Price, Duration & Direct Book Action Footer */}
-              <div className="pt-1.5 mt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 text-[10.5px] font-medium whitespace-nowrap shrink-0 tabular-nums">
-                  <Clock className="w-3 h-3 text-slate-400 dark:text-zinc-400 shrink-0" />
-                  <span>{srv.durationMinutes} mins</span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                  <div className="text-sm font-bold text-slate-950 dark:text-zinc-100 tabular-nums whitespace-nowrap leading-none">
-                    ₹{srv.price}
-                  </div>
-
-                  {/* 1-Tap Direct Book Button */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleOpenDirectBook(srv);
-                    }}
-                    className="tahoe-touch-target relative min-h-[34px] md:min-h-0 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] flex items-center gap-1 shadow-2xs hover:shadow-xs transition cursor-pointer shrink-0"
-                    title={`Directly book ${srv.name}`}
-                  >
-                    <Calendar className="w-3 h-3 shrink-0" />
-                    <span>Book</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-        ))}
-              </div>
               </SalonZoomCanvas>
-            </div>
-          )}
+            )}
+          </div>
 
       {/* Close Column B: Main Catalog Column */}
       </div>
@@ -1923,11 +2511,113 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         onClose={() => {
           setIsDirectBookOpen(false);
           setIsModalOpen(false);
+          setViewingService(null);
         }}
         ariaLabel="Service Inspector"
         surface="glass"
-        size={isDirectBookOpen ? 'wide' : 'compact'}
+        size={isDirectBookOpen ? 'wide' : 'standard'}
       >
+      {/* ── VIEW SERVICE INSPECTOR / SHEET (IMAGE 1 PATTERN) ── */}
+      {servicePanelKey?.startsWith('service-detail-') && liveViewingService && (() => {
+        const srv = liveViewingService;
+        const priceNum = Number(srv.price || 0);
+        const costNum = Number(srv.costPrice || 0);
+        const commPct = Number(srv.commissionRate || 0);
+        const commAmt = Math.round((priceNum * commPct) / 100);
+        const netMargin = Math.round(priceNum - costNum - commAmt);
+        const netMarginPct = priceNum > 0 ? Math.round((netMargin / priceNum) * 100) : 0;
+        const yieldPerMin = srv.durationMinutes > 0 ? Math.round(priceNum / srv.durationMinutes) : 0;
+        const isActiveSrv = srv.isActive !== false;
+
+        return (
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+            {/* Header: Service Name + Status Pill + Close X */}
+            <div className="shrink-0 px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-[15px] font-bold tracking-tight leading-snug text-slate-900 dark:text-white whitespace-normal break-words">
+                  {srv.name}
+                </h2>
+                <span
+                  className={`${SALON_STATUS_BADGE_BASE} ${
+                    isActiveSrv
+                      ? SALON_BENTO_STATUS_SURFACES.sage
+                      : SALON_BENTO_STATUS_SURFACES.pastelYellow
+                  }`}
+                >
+                  {isActiveSrv ? 'Active' : 'Paused'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingService(null)}
+                aria-label="Close service details"
+                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body: Sectioned Overview Cards */}
+            <div
+              data-testid="service-overview-body"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-3 space-y-2.5"
+            >
+              <SalonInspectorOverviewCard title="Treatment Overview">
+                <SalonInspectorKvRow label="Service Name" value={srv.name} emphasis />
+                <SalonInspectorKvRow label="Category" value={srv.category} />
+                <SalonInspectorKvRow
+                  label="Duration"
+                  value={`${srv.durationMinutes} mins`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Buffer Time"
+                  value={`${srv.bufferTimeMinutes ?? 0} mins`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Booking Status"
+                  value={isActiveSrv ? 'Active on Service Menu' : 'Paused from Booking'}
+                />
+                <SalonInspectorKvRow
+                  label="Description"
+                  value={srv.description?.trim() || null}
+                />
+              </SalonInspectorOverviewCard>
+
+              <SalonInspectorOverviewCard title="Pricing & Margin">
+                <SalonInspectorKvRow
+                  label="Service Price"
+                  value={`₹${priceNum.toLocaleString('en-IN')}`}
+                  emphasis
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Cost Price"
+                  value={`₹${costNum.toLocaleString('en-IN')}`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Commission"
+                  value={`${commPct}% (₹${commAmt.toLocaleString('en-IN')})`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Net Margin"
+                  value={`₹${netMargin.toLocaleString('en-IN')} (${netMarginPct}%)`}
+                  emphasis
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Yield Rate"
+                  value={`₹${yieldPerMin.toLocaleString('en-IN')}/min`}
+                  tabular
+                />
+              </SalonInspectorOverviewCard>
+            </div>
+          </div>
+        );
+      })()}
       {/* ── DIRECT BOOKING INSPECTOR / SHEET ── */}
       {servicePanelKey?.startsWith('service-book-') && selectedServiceForBooking && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
@@ -1937,7 +2627,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 Book Appointment
               </h3>
               <p
-                className="text-[11px] text-slate-500 whitespace-normal break-words leading-snug tabular-nums mt-0.5"
+                className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug tabular-nums mt-0.5"
                 title={`${selectedServiceForBooking.name} · ₹${selectedServiceForBooking.price} (${selectedServiceForBooking.durationMinutes}m)`}
               >
                 {selectedServiceForBooking.name} · ₹{selectedServiceForBooking.price} ({selectedServiceForBooking.durationMinutes}m)
@@ -1958,6 +2648,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             resetKey={`service-book-${selectedServiceForBooking._id}`}
             onSubmit={handleConfirmDirectBooking}
             onCancel={() => setIsDirectBookOpen(false)}
+            topBanner={
+              directBookError ? (
+                <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  {directBookError}
+                </div>
+              ) : undefined
+            }
             submitLabel={`Confirm ₹${selectedServiceForBooking.price}`}
             submittingLabel="Confirming..."
             isSubmitting={isBookingSubmitting}
@@ -1972,13 +2669,15 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Pinned Header */}
           <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center shrink-0">
-                <Scissors className="w-4 h-4" />
-              </div>
-              <h3 className="text-sm font-bold text-slate-950 dark:text-white whitespace-normal break-words leading-snug">
-                {editingService ? 'Edit Service' : 'Add New Salon Service'}
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-950 dark:text-white whitespace-normal break-words leading-snug">
+                {editingService ? 'Edit Service' : 'New Service'}
               </h3>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5">
+                {editingService
+                  ? `Updating ${editingService.name}`
+                  : 'Pricing, duration, cost, and commission'}
+              </p>
             </div>
             <button
               type="button"
@@ -1995,7 +2694,16 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             resetKey={`service-form-${editingService?._id || 'new'}`}
             onSubmit={handleSaveService}
             onCancel={() => setIsModalOpen(false)}
+            topBanner={
+              serviceFormError ? (
+                <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  {serviceFormError}
+                </div>
+              ) : undefined
+            }
             submitLabel={editingService ? 'Save Changes' : 'Create Service'}
+            submittingLabel="Saving..."
+            isSubmitting={isSavingService}
             footerClassName="!bg-transparent !border-t-0"
           />
         </div>
@@ -2009,6 +2717,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         confirmLabel="Remove"
         isBusy={isDeletingService}
         anchorEl={deleteTargetService?.anchorEl ?? null}
+        anchorRect={deleteTargetService?.anchorRect ?? null}
         onConfirm={confirmDeleteService}
         onCancel={() => setDeleteTargetService(null)}
       />

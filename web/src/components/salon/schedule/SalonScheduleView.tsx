@@ -8,10 +8,13 @@ import { SalonTimePicker } from '../shared/SalonTimePicker';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { useSalonAnchorPage } from '../shared/SalonSemanticAtlas';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -21,6 +24,21 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import {
+  SalonClientTierName,
+  getClientTierLabel,
+  resolveClientMembershipTier,
+} from '../shared/SalonClientTierBadge';
+import {
+  formatScheduleStatusLabel,
+  getScheduleStatusTheme,
+} from '../shared/SalonStatusTheme';
+import {
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+  useInspectorSubpageSize,
+} from '../shared/SalonInspectorPrimitives';
 import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
@@ -33,7 +51,6 @@ import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import {
   SalonValidationError,
   SalonValidationPopover,
-  validateSalonFormContainer,
 } from '../shared/SalonValidationPopover';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
@@ -41,7 +58,7 @@ import { Tenant } from '@/types';
 import {
   SalonAppointment,
   SalonClient,
-  SalonInvoice,
+  SalonClientTreatment,
   SalonProduct,
   SalonService,
   SalonStaff,
@@ -83,25 +100,16 @@ import {
   RefreshCw,
   Plus,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  ArrowLeft,
   ChevronDown,
-  ChevronUp,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   MessageSquare,
   X,
-  ListChecks,
-  Phone,
   Send,
   Copy,
   ExternalLink,
   CalendarOff,
   CalendarDays,
-  DollarSign,
-  UserCheck,
-  Users,
+  History,
   Trash2,
   Check,
   PanelLeftClose,
@@ -128,6 +136,28 @@ export interface SalonStylistConfig {
   role: string;
   specialty: string;
   status?: 'available' | 'in_chair' | 'break' | 'off_duty';
+}
+
+type StylistClusterFilter = 'all' | 'haircuts' | 'color_spa' | 'skin_nails';
+
+function stylistConfigMatchesCluster(
+  s: Pick<SalonStylistConfig, 'role' | 'specialty'>,
+  cluster: StylistClusterFilter
+): boolean {
+  if (cluster === 'all') return true;
+  if (cluster === 'haircuts') {
+    return (
+      /(hair|cut|precision|beard|groom|fade|stylist)/i.test(`${s.role} ${s.specialty}`) &&
+      !/(color|balayage|keratin|spa|blowout|skin|facial|nail|manicure)/i.test(s.specialty)
+    );
+  }
+  if (cluster === 'color_spa') {
+    return /(color|balayage|keratin|spa|blowout|highlight)/i.test(`${s.role} ${s.specialty}`);
+  }
+  if (cluster === 'skin_nails') {
+    return /(skin|facial|nail|manicure|pedicure|aesthetic|bridal|makeup)/i.test(`${s.role} ${s.specialty}`);
+  }
+  return true;
 }
 
 export const SALON_STYLISTS: SalonStylistConfig[] = [
@@ -357,13 +387,7 @@ const getScheduleApptSubtitle = (a: SalonAppointment) => `${a.serviceName} · ${
 const getScheduleApptStartTimeLabel = (a: SalonAppointment) =>
   new Date(a.scheduledTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const getScheduleMonthStripToneClass = (a: SalonAppointment) =>
-  a.status === 'confirmed'
-    ? 'border-l-2 border-l-teal-600 bg-slate-100/90 dark:bg-[#1c1e26] text-slate-800 dark:text-zinc-200 border-slate-200/70 dark:border-white/[0.1]'
-    : a.status === 'in_chair'
-      ? 'border-l-2 border-l-slate-900 dark:border-l-white bg-slate-200/80 dark:bg-white/[0.12] text-slate-900 dark:text-white border-slate-300 dark:border-white/20'
-      : a.status === 'cancelled'
-        ? 'border-l-2 border-l-slate-300 dark:border-l-zinc-600 bg-slate-100 dark:bg-[#16171d] text-slate-400 dark:text-zinc-500 line-through border-slate-200/60 dark:border-white/[0.08]'
-        : 'border-l-2 border-l-slate-400 dark:border-l-zinc-500 bg-slate-100 dark:bg-[#1c1e26] text-slate-600 dark:text-zinc-300 border-slate-200/70 dark:border-white/[0.1]';
+  getScheduleStatusTheme(a.status).monthStripClass;
 
 export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   tenant,
@@ -376,7 +400,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   onNavigateToChats,
   prefillClient,
   onConsumePrefillClient,
-  onBack
 }) => {
   // Main View Mode Toggle: 'table' (default) vs 'calendar'
   const [viewMode, setViewMode] = useState<'calendar' | 'table'>('table');
@@ -406,13 +429,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (!selectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) return;
-    if (toLocalIsoDate(currentCalendarDate) !== selectedDate) {
+  const [prevSelectedDateProp, setPrevSelectedDateProp] = useState(selectedDate);
+  if (selectedDate !== prevSelectedDateProp) {
+    setPrevSelectedDateProp(selectedDate);
+    if (selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
       const [y, m, d] = selectedDate.split('-').map(Number);
       setCurrentCalendarDate(new Date(y, m - 1, d));
     }
-  }, [selectedDate]);
+  }
 
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -440,7 +464,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   }, [currentCalendarDate]);
 
   // Stylist Group Filter for Matrix Columns: 'all' | 'haircuts' | 'color_spa' | 'skin_nails'
-  const [stylistCluster, setStylistCluster] = useState<'all' | 'haircuts' | 'color_spa' | 'skin_nails'>('all');
+  const [stylistCluster, setStylistCluster] = useState<StylistClusterFilter>('all');
 
   // Dynamic Stylists synced from /api/salon/staff (Staff & Shifts module)
   const [stylists, setStylists] = useState<SalonStylistConfig[]>(
@@ -452,16 +476,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState<string>('');
-  const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
 
   useEffect(() => {
-    if (searchTerm.trim() === '') {
-      setDebouncedSearchTerm('');
-      return;
-    }
+    const trimmed = searchTerm.trim();
     const timer = window.setTimeout(() => {
-      setDebouncedSearchTerm(searchTerm);
-    }, 180);
+      setDebouncedSearchTerm(trimmed ? searchTerm : '');
+    }, trimmed ? 180 : 0);
     return () => window.clearTimeout(timer);
   }, [searchTerm]);
   const [tablePage, setTablePage] = useState<number>(1);
@@ -482,29 +502,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  const renderScheduleSortIcon = (
-    field: 'scheduledTime' | 'clientName' | 'price' | 'status'
-  ) => {
-    if (scheduleSortField !== field) {
-      return <ArrowUpDown className="w-3 h-3 text-slate-400 dark:text-zinc-500" />;
-    }
-    return scheduleSortDirection === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-    ) : (
-      <ArrowDown className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-    );
-  };
   const [openFilterSections, setOpenFilterSections] = useState({
     status: true,
+    sort: true,
     cluster: false,
     stylist: false,
-    date: false,
-    operations: true,
   });
 
-  useEffect(() => {
+  const scheduleFilterResetKey = `${debouncedSearchTerm}|${statusFilter}|${stylistFilter}|${stylistCluster}`;
+  const [prevScheduleFilterResetKey, setPrevScheduleFilterResetKey] = useState(scheduleFilterResetKey);
+  if (scheduleFilterResetKey !== prevScheduleFilterResetKey) {
+    setPrevScheduleFilterResetKey(scheduleFilterResetKey);
     setTablePage(1);
-  }, [debouncedSearchTerm, statusFilter, stylistFilter, selectedDateFilter, stylistCluster]);
+  }
 
   // Quick Dispatch Booking Link Modal State
   const [isQuickDispatchOpen, setIsQuickDispatchOpen] = useState<boolean>(false);
@@ -518,7 +528,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [mobileSelectedStylist, setMobileSelectedStylist] = useState<string>('all');
   const [mobileStatusTarget, setMobileStatusTarget] = useState<string>('Rahul M.');
   const [mobileBookedOnly, setMobileBookedOnly] = useState<boolean>(false);
-  const [expandedMobileApptKey, setExpandedMobileApptKey] = useState<string | null>(null);
 
   // Appointments & Catalog State
   const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
@@ -554,7 +563,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [holidayValidationError, setHolidayValidationError] = useState<SalonValidationError | null>(null);
   const [deleteTargetAppt, setDeleteTargetAppt] = useState<{
     appt: SalonAppointment;
-    anchorEl: HTMLElement | null;
+    anchorEl?: HTMLElement | null;
+    anchorRect?: DOMRect | null;
   } | null>(null);
   const [isDeletingAppt, setIsDeletingAppt] = useState<boolean>(false);
   const [waitlistRecovery, setWaitlistRecovery] = useState<{
@@ -599,22 +609,18 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [rescheduleDuration, setRescheduleDuration] = useState<number>(45);
   const [isUpdatingSchedule, setIsUpdatingSchedule] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (selectedAppointment) {
-      setAssignStylistVal(selectedAppointment.stylistName || 'Rahul M.');
-      setRescheduleDate(toLocalIsoDate(selectedAppointment.scheduledTime));
-      setRescheduleTimeStr(formatMinutesToHHMM(parseLocalTimeMinutes(selectedAppointment.scheduledTime)));
-      setRescheduleDuration(Number(selectedAppointment.durationMinutes) || 45);
-    }
-  }, [selectedAppointment]);
-
-  const showToast = (msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
-    setNoticeToast({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      message: msg,
-      tone,
+  const showToast = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
+    setNoticeToast((prev) => {
+      const prevSeq = prev?.id?.startsWith('sch-toast-')
+        ? Number(prev.id.slice('sch-toast-'.length)) || 0
+        : 0;
+      return {
+        id: `sch-toast-${prevSeq + 1}`,
+        message: msg,
+        tone,
+      };
     });
-  };
+  }, []);
 
   // ── SALON HOLIDAYS & OFF-DAYS STATE ──
   const activeTenantId = tenant?.id || getStoredTenantId() || 'tharo-demo';
@@ -662,6 +668,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   // Unified Side Inspector Panel State (Split View beside Calendar, un-dimmed)
   const [detailsTab, setDetailsTab] = useState<'details' | 'reschedule'>('details');
+  const [detailsPage, setDetailsPage] = useState<'overview' | 'history'>('overview');
+  const [apptHistoryPage, setApptHistoryPage] = useState<number>(1);
+  const [fetchedHistoryMap, setFetchedHistoryMap] = useState<Record<string, SalonClientTreatment[]>>({});
+  const [loadingHistoryKey, setLoadingHistoryKey] = useState<string | null>(null);
+  const apptHistoryBodyRef = useRef<HTMLDivElement | null>(null);
   const [completingAppointment, setCompletingAppointment] = useState<SalonAppointment | null>(null);
   const [savedReviewUrl, setSavedReviewUrl] = useState('');
 
@@ -677,6 +688,28 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             ? 'dispatch'
             : null;
   const isAnyPanelOpen = activeSidePanel !== null;
+
+  const detailsSelectionKey =
+    activeSidePanel === 'details' && selectedAppointment ? selectedAppointment._id : null;
+  const [prevDetailsSelectionKey, setPrevDetailsSelectionKey] = useState<string | null>(null);
+  if (detailsSelectionKey !== prevDetailsSelectionKey) {
+    setPrevDetailsSelectionKey(detailsSelectionKey);
+    setDetailsPage('overview');
+    setApptHistoryPage(1);
+    if (selectedAppointment) {
+      setAssignStylistVal(selectedAppointment.stylistName || 'Rahul M.');
+      setRescheduleDate(toLocalIsoDate(selectedAppointment.scheduledTime));
+      setRescheduleTimeStr(
+        formatMinutesToHHMM(parseLocalTimeMinutes(selectedAppointment.scheduledTime))
+      );
+      setRescheduleDuration(Number(selectedAppointment.durationMinutes) || 45);
+    }
+  }
+
+  const apptHistoryPageSize = useInspectorSubpageSize(
+    activeSidePanel === 'details' && detailsTab === 'details' && detailsPage === 'history',
+    apptHistoryBodyRef
+  );
   const [openStylistStatusMenuId, setOpenStylistStatusMenuId] = useState<string | null>(null);
   const [stylistMenuCoords, setStylistMenuCoords] = useState<{ top: number; left: number } | null>(null);
 
@@ -728,13 +761,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     effectiveToolbarWidth < (isAnyPanelOpen ? 780 : 640);
   const scheduleCanvasRef = useRef<HTMLDivElement>(null);
   const dynamicPageSize = useSalonDynamicPageSize({
+    layoutKey: 'schedule',
     viewMode: 'table',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isAnyPanelOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     extraTopOffset: 0,
-    tableRowHeight: 56,
+    tableRowHeight: 58,
     mobileCardHeight: 96,
+    rowFillTolerance: 0.85,
+    tableFillTolerance: 0.85,
+    deterministicTransition: true,
+    rightInspectorSize:
+      activeSidePanel === 'booking' || activeSidePanel === 'complete' ? 'wide' : 'standard',
     containerRef: scheduleCanvasRef,
   });
   const handleCloseScheduleDrawer = () => {
@@ -745,30 +784,49 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
   const activeScheduleFilterCount =
-    (stylistCluster !== 'all' ? 1 : 0) +
+    ((viewMode === 'table' || calendarScale === 'day') &&
+    stylistFilter === 'all' &&
+    stylistCluster !== 'all'
+      ? 1
+      : 0) +
     (stylistFilter !== 'all' ? 1 : 0) +
     (statusFilter !== 'all' ? 1 : 0) +
-    (selectedDateFilter ? 1 : 0);
+    (viewMode === 'table' &&
+    (scheduleSortField !== 'scheduledTime' || scheduleSortDirection !== 'asc')
+      ? 1
+      : 0);
+
+  const handleSelectStylistFilter = useCallback((stylistName: string) => {
+    setStylistFilter(stylistName);
+    setMobileSelectedStylist(stylistName);
+    if (stylistName !== 'all') {
+      setMobileStatusTarget(stylistName);
+    }
+    setStylistCluster('all');
+  }, []);
 
   const handleResetScheduleFilters = () => {
     setStylistCluster('all');
     setStylistFilter('all');
+    setMobileSelectedStylist('all');
     setStatusFilter('all');
-    setSelectedDateFilter('');
     setSearchTerm('');
     setScheduleSortField('scheduledTime');
     setScheduleSortDirection('asc');
+    setTablePage(1);
   };
 
-  const closeAllPanels = () => {
+  const closeAllPanels = useCallback(() => {
     setIsBookingModalOpen(false);
     setBookingSubmitError(null);
     setSelectedAppointment(null);
     setDetailsTab('details');
+    setDetailsPage('overview');
+    setApptHistoryPage(1);
     setCompletingAppointment(null);
     setIsHolidayModalOpen(false);
     setIsQuickDispatchOpen(false);
-  };
+  }, []);
 
   const openHolidayPanel = (dateIso?: string) => {
     if (activeSidePanel === 'holidays') {
@@ -789,6 +847,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setIsQuickDispatchOpen(true);
   };
 
+  const loadClientHistoryById = useCallback(async (clientId: string) => {
+    if (!clientId || clientId.startsWith('cli-')) return;
+    setLoadingHistoryKey(clientId);
+    try {
+      const res = await apiClient<{ success?: boolean; history?: SalonClientTreatment[] }>(
+        `/api/salon/clients/${clientId}/history`
+      );
+      if (res && Array.isArray(res.history)) {
+        setFetchedHistoryMap((prev) => ({ ...prev, [clientId]: res.history! }));
+      }
+    } catch {
+      // Retain clientRecords.treatmentHistory fallback gracefully
+    } finally {
+      setLoadingHistoryKey((curr) => (curr === clientId ? null : curr));
+    }
+  }, []);
+
   const openDetailsPanel = (appt: SalonAppointment) => {
     if (activeSidePanel === 'details' && selectedAppointment?._id === appt._id) {
       closeAllPanels();
@@ -796,7 +871,24 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
     closeAllPanels();
     setDetailsTab('details');
+    setDetailsPage('overview');
+    setApptHistoryPage(1);
+    setAssignStylistVal(appt.stylistName || 'Rahul M.');
+    setRescheduleDate(toLocalIsoDate(appt.scheduledTime));
+    setRescheduleTimeStr(formatMinutesToHHMM(parseLocalTimeMinutes(appt.scheduledTime)));
+    setRescheduleDuration(Number(appt.durationMinutes) || 45);
     setSelectedAppointment(appt);
+
+    const cleanPhone = String(appt.clientPhone || '').replace(/\D/g, '').slice(-10);
+    const matched = clientsRecords.find(
+      (c) =>
+        (appt.clientId && c._id === appt.clientId) ||
+        (cleanPhone && c.phone.replace(/\D/g, '').slice(-10) === cleanPhone)
+    );
+    const targetClientId = appt.clientId || matched?._id || '';
+    if (targetClientId && !targetClientId.startsWith('cli-')) {
+      void loadClientHistoryById(targetClientId);
+    }
   };
 
   useEffect(() => {
@@ -808,7 +900,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAnyPanelOpen]);
+  }, [isAnyPanelOpen, closeAllPanels]);
 
   const saveHolidays = (
     updatedHolidays: SalonHoliday[],
@@ -839,7 +931,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }).catch(() => { });
   };
 
-  const fetchScheduleSettings = async () => {
+  const tenantBranchFallback = tenant?.name || 'Tharo Salon & Spa';
+
+  const fetchScheduleSettings = useCallback(async () => {
     try {
       const res = await apiClient<{
         success?: boolean;
@@ -863,7 +957,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         setSavedReviewUrl(loadedReview);
       }
       setSalonPosMeta({
-        branchName: s.branchName || tenant?.name || 'Tharo Salon & Spa',
+        branchName: s.branchName || tenantBranchFallback,
         gstin: s.gstin || '',
         address: s.address || '',
         upiVpa: s.upiVpa || '',
@@ -901,11 +995,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Retain cached holidays when offline
     }
-  };
+  }, [activeTenantId, tenantBranchFallback]);
 
   useEffect(() => {
-    void fetchScheduleSettings();
-  }, [activeTenantId]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void fetchScheduleSettings();
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchScheduleSettings]);
 
   // Memoized Holiday / Off-Day lookup per holiday configuration
   const isDateHoliday = useCallback(
@@ -944,7 +1044,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   const minBookingDate = hasAnyOpenSlotToday ? todayIso : tomorrowIso;
 
-  const getNextBookableDate = (preferredIso?: string): string => {
+  const getNextBookableDate = useCallback((preferredIso?: string): string => {
     const startIso =
       preferredIso && /^\d{4}-\d{2}-\d{2}$/.test(preferredIso) && preferredIso >= minBookingDate
         ? preferredIso
@@ -958,7 +1058,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       cursor.setDate(cursor.getDate() + 1);
     }
     return startIso;
-  };
+  }, [isDateHoliday, minBookingDate]);
 
   const getPickerDateStatus = (dateIso: string) => {
     if (!dateIso || dateIso < todayIso) return null;
@@ -1017,14 +1117,27 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     const scopeEl =
       (e.currentTarget.closest?.('[data-holiday-add-block="true"]') as HTMLElement | null) ||
       (e.currentTarget as HTMLElement);
-    const err = validateSalonFormContainer(scopeEl);
-    if (err) {
-      err.anchorEl?.focus({ preventScroll: true });
-      setHolidayValidationError(err);
+    const dateTriggerEl =
+      scopeEl?.querySelector<HTMLElement>('[data-date-picker-trigger="true"]') || null;
+    if (!newHolidayDate || !/^\d{4}-\d{2}-\d{2}$/.test(newHolidayDate)) {
+      dateTriggerEl?.focus({ preventScroll: true });
+      setHolidayValidationError({
+        anchorEl: dateTriggerEl,
+        fieldLabel: 'Holiday Date',
+        message: 'Select Holiday Date',
+      });
+      return;
+    }
+    if (newHolidayDate < todayIso) {
+      dateTriggerEl?.focus({ preventScroll: true });
+      setHolidayValidationError({
+        anchorEl: dateTriggerEl,
+        fieldLabel: 'Holiday Date',
+        message: 'Choose today or an upcoming date',
+      });
       return;
     }
     setHolidayValidationError(null);
-    if (!newHolidayDate) return;
     const name = newHolidayName.trim() || 'Salon Holiday';
     const nextEntry: SalonHoliday = newHolidayFullDay
       ? { date: newHolidayDate, name, isFullDay: true }
@@ -1062,14 +1175,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   // Current selected day's holiday status (selectedDayHoliday tracks full-day closures; half-days block only closed hours)
   const selectedDayClosure = useMemo(() => {
     return isDateHoliday(selectedDayIso);
-  }, [selectedDayIso, holidays, weeklyOffDays, holidayExceptions]);
+  }, [selectedDayIso, isDateHoliday]);
 
   const selectedDayHoliday = useMemo(() => {
     return selectedDayClosure?.isFullDay ? selectedDayClosure : null;
   }, [selectedDayClosure]);
 
   // Fetch active stylists & services strictly via authenticated apiClient
-  const fetchStylists = async () => {
+  const fetchStylists = useCallback(async () => {
     try {
       const mergedMap = new Map<string, SalonStylistConfig>();
 
@@ -1108,9 +1221,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Retain existing stylists list on failure
     }
-  };
+  }, []);
 
-  const fetchServicesCatalog = async () => {
+  const fetchServicesCatalog = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; services?: SalonService[] }>('/api/salon/services');
       if (res?.services && res.services.length > 0) {
@@ -1128,9 +1241,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Fallback retains default catalog
     }
-  };
+  }, [stylists]);
 
-  const fetchProductsCatalog = async () => {
+  const fetchProductsCatalog = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; products?: SalonProduct[] }>('/api/salon/products');
       if (res?.products) {
@@ -1139,9 +1252,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Retain existing retail catalog
     }
-  };
+  }, []);
 
-  const fetchKnownClients = async () => {
+  const fetchKnownClients = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; clients?: SalonClient[] }>('/api/salon/clients');
       if (res?.clients && Array.isArray(res.clients)) {
@@ -1155,7 +1268,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Fallback gracefully to scheduled appointment client directory
     }
-  };
+  }, []);
 
   const clientDirectoryOptions = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; phone: string }>();
@@ -1188,7 +1301,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   };
 
   // Fetch appointments scoped for current day / week / month
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     setIsLoading(true);
     try {
       let queryStr = `date=${selectedDayIso}`;
@@ -1217,7 +1330,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [selectedDayIso, calendarScale, currentCalendarDate]);
 
   const handleRefreshAll = async () => {
     await Promise.all([
@@ -1231,20 +1344,24 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   };
 
   useEffect(() => {
-    fetchStylists();
-    fetchServicesCatalog();
-    fetchProductsCatalog();
-    fetchKnownClients();
-    const onStaffUpdated = () => fetchStylists();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      void fetchStylists();
+      void fetchServicesCatalog();
+      void fetchProductsCatalog();
+      void fetchKnownClients();
+    });
+    const onStaffUpdated = () => void fetchStylists();
     const onInventoryUpdated = () => {
       void fetchProductsCatalog();
     };
     const onSalonDataUpdated = () => {
-      fetchAppointments();
-      fetchStylists();
-      fetchServicesCatalog();
-      fetchProductsCatalog();
-      fetchKnownClients();
+      void fetchAppointments();
+      void fetchStylists();
+      void fetchServicesCatalog();
+      void fetchProductsCatalog();
+      void fetchKnownClients();
       void fetchScheduleSettings();
     };
     window.addEventListener('salon-staff-updated', onStaffUpdated);
@@ -1252,65 +1369,32 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     window.addEventListener('salon-data-updated', onSalonDataUpdated);
     window.addEventListener('focus', onStaffUpdated);
     return () => {
+      active = false;
       window.removeEventListener('salon-staff-updated', onStaffUpdated);
       window.removeEventListener('salon-inventory-updated', onInventoryUpdated);
       window.removeEventListener('salon-data-updated', onSalonDataUpdated);
       window.removeEventListener('focus', onStaffUpdated);
     };
-  }, []);
+  }, [
+    fetchAppointments,
+    fetchKnownClients,
+    fetchProductsCatalog,
+    fetchScheduleSettings,
+    fetchServicesCatalog,
+    fetchStylists,
+  ]);
 
   const currentMonthKey = `${currentCalendarDate.getFullYear()}-${currentCalendarDate.getMonth()}`;
 
   useEffect(() => {
-    fetchAppointments();
-  }, [selectedDayIso, calendarScale, currentMonthKey]);
-
-  const findFirstOpenBookingSlot = (
-    stylistName: string,
-    dateStr: string,
-    durationMin: number = 30
-  ): string | null => {
-    for (const hour of OPERATING_HOURS) {
-      const open = getFirstOpenQuarterInHour(hour, stylistName, dateStr, durationMin);
-      if (open) return open;
-    }
-    return null;
-  };
-
-  useEffect(() => {
-    if (!prefillClient) return;
-    const activeStylists = stylists.filter(s => s.status !== 'off_duty');
-    const defaultSrv = liveServices[0] || ALL_SALON_SERVICES[0];
-    const resolvedDate = getNextBookableDate(selectedDayIso);
-    let chosenStylist = activeStylists[0]?.name || stylists[0]?.name || 'Rahul M.';
-    let chosenTime = findFirstOpenBookingSlot(chosenStylist, resolvedDate, defaultSrv.durationMinutes);
-    if (!chosenTime) {
-      for (const s of activeStylists) {
-        const candidateSlot = findFirstOpenBookingSlot(s.name, resolvedDate, defaultSrv.durationMinutes);
-        if (candidateSlot) {
-          chosenStylist = s.name;
-          chosenTime = candidateSlot;
-          break;
-        }
-      }
-    }
-    setBookingForm({
-      clientName: prefillClient.name || '',
-      clientPhone: prefillClient.phone || '+91 ',
-      serviceId: defaultSrv.id,
-      serviceName: defaultSrv.name,
-      price: defaultSrv.price,
-      durationMinutes: defaultSrv.durationMinutes,
-      stylistName: chosenStylist,
-      date: resolvedDate,
-      timeStr: chosenTime || '10:00',
-      notes: ''
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void fetchAppointments();
     });
-    closeAllPanels();
-    setBookingSubmitError(null);
-    setIsBookingModalOpen(true);
-    onConsumePrefillClient?.();
-  }, [prefillClient]);
+    return () => {
+      active = false;
+    };
+  }, [selectedDayIso, calendarScale, currentMonthKey, fetchAppointments]);
 
   // Calendar Day Labels (Desktop full vs Mobile compact; Today indicator handled inline only when away from today)
   const dayHeadingLabel = useMemo(() => {
@@ -1425,12 +1509,25 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       setQuickClientName('');
       setQuickClientPhone('+91 ');
       setIsQuickDispatchOpen(false);
-    } catch (err: any) {
-      showToast(`Could not send WhatsApp link: ${err?.message || 'Error'}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error';
+      showToast(`Could not send WhatsApp link: ${msg}`);
     } finally {
       setIsSendingLink(false);
     }
   };
+
+  const matchesStylistCluster = useCallback(
+    (stylistName: string, cluster: StylistClusterFilter): boolean => {
+      if (cluster === 'all') return true;
+      const matchedStylist = stylists.find(
+        (s) => s.name === stylistName || s.id === stylistName
+      );
+      if (!matchedStylist) return false;
+      return stylistConfigMatchesCluster(matchedStylist, cluster);
+    },
+    [stylists]
+  );
 
   // Determine Stylists columns to display in Matrix View (from live Staff & Shifts roster)
   const displayedStylists = useMemo(() => {
@@ -1438,27 +1535,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       const single = stylists.find(s => s.name === stylistFilter || s.id === stylistFilter);
       return single ? [single] : stylists;
     }
-    if (stylistCluster === 'haircuts') {
-      const matched = stylists.filter(s =>
-        /(hair|cut|precision|beard|groom|fade|stylist)/i.test(`${s.role} ${s.specialty}`) &&
-        !/(color|balayage|keratin|spa|blowout|skin|facial|nail|manicure)/i.test(s.specialty)
-      );
-      return matched.length > 0 ? matched : stylists;
-    }
-    if (stylistCluster === 'color_spa') {
-      const matched = stylists.filter(s =>
-        /(color|balayage|keratin|spa|blowout|highlight)/i.test(`${s.role} ${s.specialty}`)
-      );
-      return matched.length > 0 ? matched : stylists;
-    }
-    if (stylistCluster === 'skin_nails') {
-      const matched = stylists.filter(s =>
-        /(skin|facial|nail|manicure|pedicure|aesthetic|bridal|makeup)/i.test(`${s.role} ${s.specialty}`)
-      );
+    if (stylistCluster !== 'all') {
+      const matched = stylists.filter(s => matchesStylistCluster(s.name, stylistCluster));
       return matched.length > 0 ? matched : stylists;
     }
     return stylists;
-  }, [stylists, stylistCluster, stylistFilter]);
+  }, [stylists, stylistCluster, stylistFilter, matchesStylistCluster]);
 
   // Pre-indexed active occupied intervals per date -> stylist for O(1) availability checks
   const activeOccupiedIntervalsByDateAndStylist = useMemo(() => {
@@ -1504,9 +1586,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         return false;
       }
 
-      if (selectedDateFilter) {
-        const aIso = toLocalIsoDate(appt.scheduledTime);
-        if (aIso !== selectedDateFilter) return false;
+      if (
+        stylistFilter === 'all' &&
+        (viewMode === 'table' || calendarScale === 'day') &&
+        stylistCluster !== 'all' &&
+        !matchesStylistCluster(appt.stylistName, stylistCluster)
+      ) {
+        return false;
       }
 
       return true;
@@ -1533,7 +1619,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     debouncedSearchTerm,
     statusFilter,
     stylistFilter,
-    selectedDateFilter,
+    stylistCluster,
+    viewMode,
+    calendarScale,
+    matchesStylistCluster,
     scheduleSortField,
     scheduleSortDirection,
   ]);
@@ -1573,7 +1662,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     isActive: viewMode === 'table',
   });
 
-  const { pagedItems: paginatedAppointments } = useMemo(
+  const { pagedItems: paginatedAppointments, safePage: safeTablePage } = useMemo(
     () => paginateSalonItems(filteredAppointments, tablePage, dynamicPageSize),
     [filteredAppointments, tablePage, dynamicPageSize]
   );
@@ -1581,7 +1670,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const scheduleFacetCounts = useMemo(() => {
     const statuses: Record<string, number> = {
       all: appointments.length,
+      booked: 0,
       confirmed: 0,
+      checked_in: 0,
       in_chair: 0,
       completed: 0,
       pending: 0,
@@ -1778,36 +1869,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  // Neutral card styling (clean, monochrome, professional, zero loud colors)
-  const getEventCardStyles = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return 'bg-slate-50/90 dark:bg-[#181920]/90 border-l-4 border-l-slate-400 dark:border-l-zinc-500 border-slate-200 dark:border-white/[0.08] text-slate-900 dark:text-zinc-100';
-      case 'in_chair':
-        return 'bg-slate-100/90 dark:bg-[#1e2028] border-l-4 border-l-slate-900 dark:border-l-white border-slate-300 dark:border-white/20 text-slate-950 dark:text-white';
-      case 'confirmed':
-        return 'bg-white dark:bg-[#1a1c24] border-l-4 border-l-teal-600 border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100';
-      case 'cancelled':
-        return 'bg-slate-100 dark:bg-[#16171d] border-l-4 border-l-slate-300 dark:border-l-zinc-600 border-slate-200 dark:border-white/[0.08] text-slate-400 dark:text-zinc-500 line-through';
-      default:
-        return 'bg-white dark:bg-[#1a1c24] border-l-4 border-l-teal-600 border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-zinc-100';
-    }
-  };
+  // Semantic multi-stop status gradients (Calendar) & matching high-contrast pills (Table/Mobile/Drawer)
+  const getEventCardStyles = (status: string) =>
+    getScheduleStatusTheme(status).cardGradientClass;
 
-  const getStatusBadgeStyles = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-        return 'bg-teal-50 text-teal-800 border-teal-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.12]';
-      case 'in_chair':
-        return 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white';
-      case 'completed':
-        return 'bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-white/10';
-      case 'cancelled':
-        return 'bg-slate-100 dark:bg-[#16171d] text-slate-400 dark:text-zinc-500 border-slate-200 dark:border-white/[0.08] line-through';
-      default:
-        return 'bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-white/10';
-    }
-  };
+  const getStatusBadgeStyles = (status: string) =>
+    getScheduleStatusTheme(status).badgeClass;
 
   // CHECK STYLIST AVAILABILITY FOR AN EXACT SUB-HOUR MINUTE INTERVAL (plus past dates/times & full/half-day closures)
   const checkIntervalBusy = useCallback((
@@ -1850,7 +1917,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     );
   };
 
-  const getFirstOpenQuarterInHour = (
+  const getFirstOpenQuarterInHour = useCallback((
     hour: number,
     stylistName: string,
     dateStr: string,
@@ -1863,7 +1930,114 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       }
     }
     return null;
-  };
+  }, [checkIntervalBusy]);
+
+  const findFirstOpenBookingSlot = useCallback((
+    stylistName: string,
+    dateStr: string,
+    durationMin: number = 30
+  ): string | null => {
+    for (const hour of OPERATING_HOURS) {
+      const open = getFirstOpenQuarterInHour(hour, stylistName, dateStr, durationMin);
+      if (open) return open;
+    }
+    return null;
+  }, [getFirstOpenQuarterInHour]);
+
+  useEffect(() => {
+    if (!prefillClient) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const activeStylists = stylists.filter(s => s.status !== 'off_duty');
+      const defaultSrv = liveServices[0] || ALL_SALON_SERVICES[0];
+      const resolvedDate = getNextBookableDate(selectedDayIso);
+      let chosenStylist = activeStylists[0]?.name || stylists[0]?.name || 'Rahul M.';
+      let chosenTime = findFirstOpenBookingSlot(chosenStylist, resolvedDate, defaultSrv.durationMinutes);
+      if (!chosenTime) {
+        for (const s of activeStylists) {
+          const candidateSlot = findFirstOpenBookingSlot(s.name, resolvedDate, defaultSrv.durationMinutes);
+          if (candidateSlot) {
+            chosenStylist = s.name;
+            chosenTime = candidateSlot;
+            break;
+          }
+        }
+      }
+      setBookingForm({
+        clientName: prefillClient.name || '',
+        clientPhone: prefillClient.phone || '+91 ',
+        serviceId: defaultSrv.id,
+        serviceName: defaultSrv.name,
+        price: defaultSrv.price,
+        durationMinutes: defaultSrv.durationMinutes,
+        stylistName: chosenStylist,
+        date: resolvedDate,
+        timeStr: chosenTime || '10:00',
+        notes: ''
+      });
+      closeAllPanels();
+      setBookingSubmitError(null);
+      setIsBookingModalOpen(true);
+      onConsumePrefillClient?.();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    prefillClient,
+    stylists,
+    liveServices,
+    selectedDayIso,
+    getNextBookableDate,
+    findFirstOpenBookingSlot,
+    closeAllPanels,
+    onConsumePrefillClient,
+  ]);
+
+  const selectedMatchedClient = useMemo(() => {
+    if (!selectedAppointment) return null;
+    const cleanPhone = String(selectedAppointment.clientPhone || '').replace(/\D/g, '').slice(-10);
+    return (
+      clientsRecords.find(
+        (c) =>
+          (selectedAppointment.clientId && c._id === selectedAppointment.clientId) ||
+          (cleanPhone && c.phone.replace(/\D/g, '').slice(-10) === cleanPhone)
+      ) || null
+    );
+  }, [clientsRecords, selectedAppointment]);
+
+  const resolvedDetailsClientId =
+    selectedAppointment?.clientId || selectedMatchedClient?._id || '';
+
+  useEffect(() => {
+    if (activeSidePanel !== 'details' || !resolvedDetailsClientId) return;
+    if (resolvedDetailsClientId.startsWith('cli-')) return;
+    if (Object.prototype.hasOwnProperty.call(fetchedHistoryMap, resolvedDetailsClientId)) return;
+    let active = true;
+    apiClient<{ success?: boolean; history?: SalonClientTreatment[] }>(
+      `/api/salon/clients/${resolvedDetailsClientId}/history`
+    )
+      .then((res) => {
+        if (!active) return;
+        if (res && Array.isArray(res.history)) {
+          setFetchedHistoryMap((prev) => ({
+            ...prev,
+            [resolvedDetailsClientId]: res.history!,
+          }));
+        }
+      })
+      .catch(() => {
+        // Fallback to clientRecords.treatmentHistory
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSidePanel, resolvedDetailsClientId, fetchedHistoryMap]);
+
+  const clientHistoryItems = useMemo<SalonClientTreatment[]>(() => {
+    if (!selectedAppointment) return [];
+    if (resolvedDetailsClientId && Array.isArray(fetchedHistoryMap[resolvedDetailsClientId])) {
+      return fetchedHistoryMap[resolvedDetailsClientId];
+    }
+    return selectedMatchedClient?.treatmentHistory || [];
+  }, [selectedAppointment, resolvedDetailsClientId, fetchedHistoryMap, selectedMatchedClient]);
 
   // Open Booking Modal: Pre-fills stylist, exact time ("HH:MM" or hour) or next open slot, date, and duration
   const handleOpenBooking = (
@@ -2023,56 +2197,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         setBookingSubmitError(null);
         showToast(`Booked ${bookingForm.serviceName} for ${bookingForm.clientName}!`, 'success');
       }
-    } catch (err: any) {
-      const message = err?.message || 'Could not save appointment. Please check slot availability.';
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Could not save appointment. Please check slot availability.';
       setBookingSubmitError(message);
       showToast(message, 'error');
       await fetchAppointments();
     } finally {
       setIsSubmittingBooking(false);
-    }
-  };
-
-  // Reassign Stylist
-  const handleReassignStylist = async (apptId: string, newStylist: string) => {
-    if (!newStylist) return;
-    const prevStylist = appointments.find(a => a._id === apptId)?.stylistName || '';
-
-    setAppointments(prev =>
-      prev.map(a =>
-        a._id === apptId ? { ...a, stylistName: newStylist } : a
-      )
-    );
-
-    if (selectedAppointment?._id === apptId) {
-      setSelectedAppointment(prev =>
-        prev ? { ...prev, stylistName: newStylist } : null
-      );
-    }
-
-    showToast(`Assigned to ${newStylist}!`, 'success');
-
-    try {
-      await apiClient(`/api/salon/appointments/${apptId}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          stylistName: newStylist
-        })
-      });
-    } catch {
-      if (prevStylist) {
-        setAppointments(prev =>
-          prev.map(a =>
-            a._id === apptId ? { ...a, stylistName: prevStylist } : a
-          )
-        );
-        if (selectedAppointment?._id === apptId) {
-          setSelectedAppointment(prev =>
-            prev ? { ...prev, stylistName: prevStylist } : null
-          );
-        }
-      }
-      showToast('Could not reassign stylist. Reverted.', 'error');
     }
   };
 
@@ -2114,8 +2248,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       showToast(
         `Updated to ${rescheduleTimeStr} (${nextDuration}m) with ${nextStylist}`
       );
-    } catch (err: any) {
-      showToast(err?.message || 'Could not reschedule appointment. Please check stylist availability.');
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Could not reschedule appointment. Please check stylist availability.'
+      );
     } finally {
       setIsUpdatingSchedule(false);
     }
@@ -2135,16 +2273,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   }) => {
     const { appointment, completionAction, customMessage, followUpBooking } = params;
     try {
-      const res: any = await apiClient(`/api/salon/appointments/${appointment._id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          status: 'completed',
-          stylistName: appointment.stylistName,
-          completionAction,
-          customMessage,
-          followUpBooking,
-        }),
-      });
+      const res = await apiClient<{ followUpAppointment?: SalonAppointment }>(
+        `/api/salon/appointments/${appointment._id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: 'completed',
+            stylistName: appointment.stylistName,
+            completionAction,
+            customMessage,
+            followUpBooking,
+          }),
+        }
+      );
 
       setAppointments((prev) => {
         const updated = prev.map((a) =>
@@ -2302,6 +2443,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       setAppointments(prev => prev.filter(a => a._id !== targetAppt._id));
       if (selectedAppointment?._id === targetAppt._id) {
         setSelectedAppointment(null);
+        setDetailsTab('details');
+        setDetailsPage('overview');
+        setApptHistoryPage(1);
       }
       showToast(`Removed appointment for ${targetAppt.clientName}`);
       setDeleteTargetAppt(null);
@@ -2311,147 +2455,82 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           matches: res.waitlistMatches,
         });
       }
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to delete appointment');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete appointment');
     } finally {
       setIsDeletingAppt(false);
     }
   };
 
-  // Compact Mobile Appointment Card: minimum critical info by default, full details on click
-  const renderMobileAppointmentCard = (a: SalonAppointment, scopeKey: string) => {
-    const cardKey = `${scopeKey}:${a._id}`;
-    const isExpanded = expandedMobileApptKey === cardKey;
+  // Compact Mobile Appointment Card: tap-to-inspect opens the Details View Drawer
+  const renderMobileAppointmentCard = (a: SalonAppointment) => {
+    const isSelected = selectedAppointment?._id === a._id && activeSidePanel === 'details';
+    const apptTier = resolveClientMembershipTier(clientsRecords, {
+      clientId: a.clientId,
+      clientPhone: a.clientPhone,
+      fallbackTier: a.membershipTier,
+    });
+    const statusLabel = formatScheduleStatusLabel(a.status);
 
     return (
       <div
         key={a._id}
-        onClick={() => setExpandedMobileApptKey(isExpanded ? null : cardKey)}
-        className={`px-3 py-2 rounded-xl border text-left shadow-2xs cursor-pointer transition ${getEventCardStyles(a.status)}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => openDetailsPanel(a)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openDetailsPanel(a);
+          }
+        }}
+        className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-left cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+          isSelected ? 'salon-card-selected' : ''
+        }`}
       >
-        {/* Collapsed Compact Header (Minimum Important Info) */}
-        <div className="flex items-start justify-between gap-1.5 min-w-0">
-          <span className="font-bold text-[12.5px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug min-w-0">
-            {a.clientName}
-          </span>
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="text-[10.5px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-300">
-              {formatTimeDisplay(a.scheduledTime)}
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <div className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+              <SalonClientTierName name={a.clientName} tier={apptTier} variant="card" />
+            </div>
+            <span className="text-[11px] tabular-nums font-semibold text-slate-700 dark:text-zinc-200 shrink-0">
+              {formatTimeDisplay(a.scheduledTime)} · {a.durationMinutes}m
             </span>
-            {isExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            )}
           </div>
-        </div>
 
-        <div className="flex items-start justify-between gap-1.5 mt-1 text-[10.5px] min-w-0">
-          <span className="text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-snug min-w-0">
-            {a.serviceName} · <span className="font-medium text-slate-700 dark:text-slate-300">{a.stylistName}</span>
-          </span>
-          <span
-            className={`px-1.5 py-0.2 rounded-md border text-[10px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(a.status)}`}
-          >
-            {a.status.replace('_', ' ')}
-          </span>
-        </div>
-
-        {/* Expanded Full Details (Shown on Click) */}
-        {isExpanded && (
-          <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2 animate-in fade-in duration-150">
-            <div className="flex flex-wrap items-center justify-between text-xs text-slate-700 dark:text-slate-300 font-medium gap-x-2 gap-y-1">
-              <span className="min-w-0 break-words">
-                {a.serviceName} ({a.durationMinutes} mins)
-              </span>
-              <span className="tabular-nums font-bold text-slate-900 dark:text-white shrink-0">
-                ₹{a.price}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
-              <span className="text-slate-500 font-medium">
-                Stylist: <strong className="text-slate-800 dark:text-slate-200">{a.stylistName}</strong>
-              </span>
-              <a
-                href={`tel:${a.clientPhone.replace(/\s+/g, '')}`}
-                onClick={e => e.stopPropagation()}
-                className="tahoe-touch-target relative tabular-nums text-slate-600 dark:text-slate-300 hover:underline flex items-center gap-1"
-              >
-                <Phone className="w-3 h-3 text-slate-400" />
-                <span>{new Date(a.scheduledTime).toLocaleDateString([], { day: '2-digit', month: 'short' })} · {a.clientPhone}</span>
-              </a>
-            </div>
-
-            {a.notes && (
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 italic bg-slate-50 dark:bg-[#14161c] px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-white/[0.08] break-words">
-                &ldquo;{a.notes}&rdquo;
-              </p>
-            )}
-
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 pt-1"
-              onClick={e => e.stopPropagation()}
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 min-w-0">
+            <span className="truncate min-w-0">
+              {a.serviceName} · {a.stylistName}
+            </span>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 whitespace-nowrap ${getStatusBadgeStyles(
+                a.status
+              )}`}
             >
-              <button
-                type="button"
-                onClick={() => openDetailsPanel(a)}
-                className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-zinc-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-              >
-                Manage / Edit
-              </button>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {onNavigateToChats && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateToChats(a.clientPhone)}
-                    className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 text-slate-700 dark:text-zinc-300 text-xs font-semibold flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                  >
-                    <MessageSquare className="w-3 h-3" />
-                    <span>WhatsApp</span>
-                  </button>
-                )}
-                {(a.status === 'pending' || a.status === 'booked') && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(a._id, 'confirmed')}
-                    className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Confirm
-                  </button>
-                )}
-                {a.status === 'confirmed' && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(a._id, 'checked_in')}
-                    className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Check In
-                  </button>
-                )}
-                {a.status === 'checked_in' && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(a._id, 'in_chair')}
-                    className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold cursor-pointer"
-                  >
-                    In Chair
-                  </button>
-                )}
-                {a.status === 'in_chair' && (
-                  <button
-                    type="button"
-                    onClick={() => openCompleteSalonPanel(a)}
-                    className="tahoe-touch-target relative min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold cursor-pointer"
-                  >
-                    Complete
-                  </button>
-                )}
-              </div>
-            </div>
+              {statusLabel}
+            </span>
           </div>
-        )}
+        </div>
+
+        <div
+          className="pt-1 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center justify-between gap-2 text-[11px]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span className="text-slate-600 dark:text-zinc-300 font-semibold tabular-nums truncate">
+            {new Date(a.scheduledTime).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} · ₹{Number(a.price || 0).toLocaleString('en-IN')}
+          </span>
+          {onNavigateToChats && (
+            <button
+              type="button"
+              onClick={() => onNavigateToChats(a.clientPhone)}
+              aria-label={`Send WhatsApp to ${a.clientName}`}
+              title="Send WhatsApp"
+              className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center transition cursor-pointer shrink-0"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     );
   };
@@ -2478,31 +2557,37 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         <div
           role="listbox"
           aria-label="Existing clients"
-          className={`absolute left-0 top-full mt-1 z-30 w-full sm:w-max sm:min-w-[240px] max-w-full sm:max-w-[min(420px,calc(100vw-24px))] rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100`}
+          className={`absolute left-0 top-full mt-1 z-30 w-full max-w-full rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100`}
         >
-          {matches.map((client) => (
-            <button
-              key={client.id}
-              type="button"
-              role="option"
-              aria-selected={false}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onSelect(client);
-                setActiveClientSuggestField(null);
-              }}
-              className="group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-3 text-left text-xs text-slate-900 dark:text-white hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 transition-colors cursor-pointer"
-            >
-              <span className="font-semibold truncate">
-                {client.name}
-              </span>
-              {client.phone && (
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-900 tabular-nums shrink-0">
-                  {client.phone}
+          {matches.map((client) => {
+            const clientTier = resolveClientMembershipTier(clientsRecords, {
+              clientId: client.id,
+              clientPhone: client.phone,
+            });
+            return (
+              <button
+                key={client.id}
+                type="button"
+                role="option"
+                aria-selected={false}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onSelect(client);
+                  setActiveClientSuggestField(null);
+                }}
+                className="group w-full px-2.5 py-1.5 rounded-xl flex flex-col items-start gap-0.5 text-left text-xs text-slate-900 dark:text-white hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 transition-colors cursor-pointer"
+              >
+                <span className="max-w-full truncate">
+                  <SalonClientTierName name={client.name} tier={clientTier} variant="compact" className="truncate !whitespace-nowrap" />
                 </span>
-              )}
-            </button>
-          ))}
+                {client.phone && (
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-900 tabular-nums truncate max-w-full">
+                    {client.phone}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       );
     };
@@ -2758,100 +2843,104 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           ),
         },
         {
-          id: 'booking-service-stylist',
+          id: 'booking-service',
           content: (
-            <div className="space-y-2.5">
-              <div>
-                <div className="flex items-center justify-between mb-1 gap-1">
-                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
-                    Services *
-                  </label>
-                  <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
-                    {bookingForm.durationMinutes}m
-                  </span>
-                </div>
-                <SalonSelect
-                  hoverHighlightTone="mint"
-                  value={bookingForm.serviceId}
-                  onChange={e => {
-                    const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
-                    if (srv) {
-                      setBookingSubmitError(null);
-                      const recStylist = srv.recommendedStylist;
-                      const currentMinutes = parseHHMMToMinutes(bookingForm.timeStr);
-                      const recObj = recStylist ? stylists.find(s => s.name === recStylist) : undefined;
-                      const currentStylistBusyWithSrv = checkIntervalBusy(
-                        currentMinutes,
-                        srv.durationMinutes,
-                        bookingForm.stylistName,
-                        bookingForm.date
-                      );
-                      const recStylistFree =
-                        recStylist &&
-                        recObj?.status !== 'off_duty' &&
-                        !checkIntervalBusy(currentMinutes, srv.durationMinutes, recStylist, bookingForm.date);
-                      const nextStylist =
-                        !currentStylistBusyWithSrv
-                          ? bookingForm.stylistName
-                          : recStylistFree
-                            ? recStylist
-                            : bookingForm.stylistName;
-                      const nextFreeTime =
-                        checkIntervalBusy(currentMinutes, srv.durationMinutes, nextStylist, bookingForm.date)
-                          ? findFirstOpenBookingSlot(nextStylist, bookingForm.date, srv.durationMinutes) || bookingForm.timeStr
-                          : bookingForm.timeStr;
-                      setBookingForm({
-                        ...bookingForm,
-                        serviceId: srv.id,
-                        serviceName: srv.name,
-                        price: srv.price,
-                        durationMinutes: srv.durationMinutes,
-                        stylistName: nextStylist,
-                        timeStr: nextFreeTime
-                      });
-                    }
-                  }}
-                  className={selectClass}
-                >
-                  {Array.from(new Set(liveServices.map(s => s.category || 'Haircuts & Styling'))).map(group => (
-                    <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
-                      {liveServices.filter(s => (s.category || 'Haircuts & Styling') === group).map(s => (
-                        <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
-                          {s.name} · ₹{s.price} ({s.durationMinutes}m)
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </SalonSelect>
+            <div>
+              <div className="flex items-center justify-between mb-1 gap-1">
+                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                  Services *
+                </label>
+                <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                  {bookingForm.durationMinutes}m
+                </span>
               </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1 gap-1">
-                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
-                    Stylist *
-                  </label>
-                </div>
-                <SalonSelect
-                  hoverHighlightTone="mint"
-                  value={bookingForm.stylistName}
-                  onChange={e => {
+              <SalonSelect
+                required
+                aria-label="Service"
+                hoverHighlightTone="mint"
+                value={bookingForm.serviceId}
+                onChange={e => {
+                  const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
+                  if (srv) {
                     setBookingSubmitError(null);
-                    setBookingForm({ ...bookingForm, stylistName: e.target.value });
-                  }}
-                  className={selectClass}
-                >
-                  {stylists.map(s => (
-                    <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
-                      {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
-                    </option>
-                  ))}
-                </SalonSelect>
-              </div>
+                    const recStylist = srv.recommendedStylist;
+                    const currentMinutes = parseHHMMToMinutes(bookingForm.timeStr);
+                    const recObj = recStylist ? stylists.find(s => s.name === recStylist) : undefined;
+                    const currentStylistBusyWithSrv = checkIntervalBusy(
+                      currentMinutes,
+                      srv.durationMinutes,
+                      bookingForm.stylistName,
+                      bookingForm.date
+                    );
+                    const recStylistFree =
+                      recStylist &&
+                      recObj?.status !== 'off_duty' &&
+                      !checkIntervalBusy(currentMinutes, srv.durationMinutes, recStylist, bookingForm.date);
+                    const nextStylist =
+                      !currentStylistBusyWithSrv
+                        ? bookingForm.stylistName
+                        : recStylistFree
+                          ? recStylist
+                          : bookingForm.stylistName;
+                    const nextFreeTime =
+                      checkIntervalBusy(currentMinutes, srv.durationMinutes, nextStylist, bookingForm.date)
+                        ? findFirstOpenBookingSlot(nextStylist, bookingForm.date, srv.durationMinutes) || bookingForm.timeStr
+                        : bookingForm.timeStr;
+                    setBookingForm({
+                      ...bookingForm,
+                      serviceId: srv.id,
+                      serviceName: srv.name,
+                      price: srv.price,
+                      durationMinutes: srv.durationMinutes,
+                      stylistName: nextStylist,
+                      timeStr: nextFreeTime
+                    });
+                  }
+                }}
+                className={selectClass}
+              >
+                {Array.from(new Set(liveServices.map(s => s.category || 'Haircuts & Styling'))).map(group => (
+                  <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
+                    {liveServices.filter(s => (s.category || 'Haircuts & Styling') === group).map(s => (
+                      <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
+                        {s.name} · ₹{s.price} ({s.durationMinutes}m)
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </SalonSelect>
             </div>
           ),
         },
         {
-          id: 'booking-date-time',
+          id: 'booking-stylist',
+          content: (
+            <div>
+              <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 truncate">
+                Stylist *
+              </label>
+              <SalonSelect
+                required
+                aria-label="Stylist"
+                hoverHighlightTone="mint"
+                value={bookingForm.stylistName}
+                onChange={e => {
+                  setBookingSubmitError(null);
+                  setBookingForm({ ...bookingForm, stylistName: e.target.value });
+                }}
+                className={selectClass}
+              >
+                {stylists.map(s => (
+                  <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                    {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+          ),
+        },
+        {
+          id: `booking-date-time-${bookingDateHoliday ? 'hol' : 'norm'}`,
           content: (
             <div className="space-y-1.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2946,7 +3035,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 min-[340px]:grid-cols-4 md:grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-4 md:grid-cols-5 gap-1">
                 {OPERATING_HOURS.map(hour => {
                   const defaultHourStr = `${String(hour).padStart(2, '0')}:00`;
                   const isAllQuartersBusy = checkSlotBusy(
@@ -2977,7 +3066,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       <div
                         key={hour}
                         title={`${bookingForm.stylistName} has no open ${bookingForm.durationMinutes}m intervals in ${defaultHourStr}`}
-                        className="min-h-[44px] md:min-h-0 py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums border border-slate-200/70 dark:border-white/[0.06] bg-white/35 dark:bg-white/[0.03] text-slate-400 dark:text-slate-600 line-through select-none cursor-not-allowed flex items-center justify-center"
+                        className="min-h-[44px] md:min-h-0 py-1 px-1 rounded-lg text-center text-xs md:text-[11px] tabular-nums border border-slate-200/70 dark:border-white/[0.06] bg-white/35 dark:bg-white/[0.03] text-slate-400 dark:text-slate-600 line-through select-none cursor-not-allowed flex items-center justify-center"
                       >
                         {defaultHourStr}
                       </div>
@@ -2999,7 +3088,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           ? `Sub-hour slots open inside ${hour}:00 (jumps to ${firstOpenInHour})`
                           : `Select ${defaultHourStr}`
                       }
-                      className={`min-h-[44px] md:min-h-0 py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums font-semibold transition cursor-pointer border flex items-center justify-center gap-1 ${isSelectedHour
+                      className={`min-h-[44px] md:min-h-0 py-1 px-1 rounded-lg text-center text-xs md:text-[11px] tabular-nums font-semibold transition cursor-pointer border flex items-center justify-center gap-1 ${isSelectedHour
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white shadow-2xs'
                         : hasSomeBooking
                           ? 'bg-teal-50/85 dark:bg-teal-950/35 text-teal-800 dark:text-teal-200 border-teal-300/80 dark:border-teal-700/60 hover:border-teal-500'
@@ -3037,43 +3126,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               }
               inputClassName={fieldClass}
             />
-          ),
-        },
-        {
-          id: 'booking-slot-summary',
-          content: (
-            <div className="space-y-1.5">
-              {checkIntervalBusy(
-                parseHHMMToMinutes(bookingForm.timeStr),
-                bookingForm.durationMinutes,
-                bookingForm.stylistName,
-                bookingForm.date
-              ) && (
-                  <div className="px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-white/[0.06] border border-amber-300/65 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-medium">
-                    {bookingForm.date < todayIso ||
-                      (bookingForm.date === todayIso && parseHHMMToMinutes(bookingForm.timeStr) < nowMinutes)
-                      ? 'Selected date or time has already passed. Pick an upcoming slot.'
-                      : bookingDateHoliday?.isFullDay
-                        ? `Salon is closed on ${bookingForm.date} (${bookingDateHoliday.name}).`
-                        : bookingDateHoliday &&
-                          !bookingDateHoliday.isFullDay &&
-                          isIntervalBlockedByHoliday(
-                            parseHHMMToMinutes(bookingForm.timeStr),
-                            bookingForm.durationMinutes,
-                            bookingDateHoliday
-                          )
-                          ? `Salon is closed ${bookingDateHoliday.closedFrom}–${bookingDateHoliday.closedTo} (${bookingDateHoliday.name}).`
-                          : `${bookingForm.stylistName} already has a booking overlapping ${formatTimeRangeFromMinutes(
-                            parseHHMMToMinutes(bookingForm.timeStr),
-                            bookingForm.durationMinutes
-                          )}`}
-                  </div>
-                )}
-
-              <p className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400">
-                Selected: <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">{bookingForm.timeStr}</span> · {bookingForm.durationMinutes}m · {bookingForm.stylistName} · {bookingForm.date}
-              </p>
-            </div>
           ),
         },
         {
@@ -3153,153 +3205,66 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
 
     if (activeSidePanel === 'details' && selectedAppointment) {
-      const statusDisplay =
-        selectedAppointment.status === 'in_chair'
-          ? 'In Chair'
-          : selectedAppointment.status.charAt(0).toUpperCase() + selectedAppointment.status.slice(1);
+      const selectedClientTier = resolveClientMembershipTier(clientsRecords, {
+        clientId: selectedAppointment.clientId,
+        clientPhone: selectedAppointment.clientPhone,
+        fallbackTier: selectedAppointment.membershipTier ?? selectedMatchedClient?.membershipTier,
+      });
+      const resolvedCategory =
+        selectedAppointment.serviceCategory ||
+        liveServices.find(
+          (s) =>
+            s.id === selectedAppointment.serviceId ||
+            s.name.toLowerCase() === selectedAppointment.serviceName.toLowerCase()
+        )?.category ||
+        servicesRecords.find(
+          (s) =>
+            s._id === selectedAppointment.serviceId ||
+            s.name.toLowerCase() === selectedAppointment.serviceName.toLowerCase()
+        )?.category ||
+        'General';
 
-      return (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 pt-3.5 pb-2 flex items-start justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                {selectedAppointment.clientName}
-              </h3>
-              <p className="text-xs md:text-[11px] text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-snug">
-                Appointment Details ·{' '}
-                <span className={selectedAppointment.status === 'in_chair' ? 'salon-active-shimmer-teal font-semibold' : ''}>
-                  {statusDisplay}
-                </span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={closeAllPanels}
-              aria-label="Close panel"
-              className={headerCloseBtnClass}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+      const statusLabel = formatScheduleStatusLabel(selectedAppointment.status);
+      const statusToneClass = getStatusBadgeStyles(selectedAppointment.status);
 
-          {detailsTab === 'details' ? (
-            <>
-              <div className="p-3.5 md:p-4 space-y-3 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
-                <div className="space-y-2">
-                  <span className="text-xs md:text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
-                    Appointment Status
-                  </span>
-                  <div className="grid grid-cols-2 min-[340px]:grid-cols-3 gap-2">
-                    {(
-                      [
-                        { key: 'booked', label: 'Booked' },
-                        { key: 'confirmed', label: 'Confirmed' },
-                        { key: 'checked_in', label: 'Checked In' },
-                        { key: 'in_chair', label: 'In Chair' },
-                        { key: 'completed', label: 'Completed' },
-                        { key: 'cancelled', label: 'Cancelled' },
-                      ] as const
-                    ).map(item => (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => handleUpdateStatus(selectedAppointment._id, item.key)}
-                        className={`min-h-[44px] md:min-h-0 py-2 md:py-1.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer ${selectedAppointment.status === item.key
-                          ? item.key === 'cancelled'
-                            ? 'bg-rose-600 text-white border-rose-600'
-                            : 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
-                          : 'bg-white/75 border-slate-300/70 dark:bg-white/[0.06] dark:border-white/12 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.12] hover:text-teal-700'
-                          }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-white/72 dark:bg-white/[0.05] border border-slate-300/65 dark:border-white/10 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Service</span>
-                    <span className="font-bold text-slate-900 dark:text-white text-right whitespace-normal break-words">{selectedAppointment.serviceName}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">Stylist</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{selectedAppointment.stylistName}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">Scheduled Time</span>
-                    <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                      {formatTimeDisplay(selectedAppointment.scheduledTime)} ({selectedAppointment.durationMinutes} mins)
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">Service Fee</span>
-                    <span className="font-bold text-slate-900 dark:text-white tabular-nums">₹{selectedAppointment.price}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">Client Phone</span>
-                    <a
-                      href={`tel:${selectedAppointment.clientPhone}`}
-                      className="font-semibold text-teal-700 dark:text-teal-300 hover:underline tabular-nums flex items-center gap-1"
-                    >
-                      <Phone className="w-3 h-3" />
-                      <span>{selectedAppointment.clientPhone}</span>
-                    </a>
-                  </div>
-                  {selectedAppointment.notes && (
-                    <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.09]">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Notes</span>
-                      <p className="text-slate-700 dark:text-slate-300 text-xs mt-0.5 whitespace-normal break-words">&ldquo;{selectedAppointment.notes}&rdquo;</p>
-                    </div>
-                  )}
-                  <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.09] flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Need a different slot or stylist?</span>
-                    <button
-                      type="button"
-                      onClick={() => setDetailsTab('reschedule')}
-                      className="tahoe-touch-target relative min-h-[28px] md:min-h-0 inline-flex items-center text-[11.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
-                    >
-                      Reschedule
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-4 pt-1 pb-3.5 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-transparent">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onNavigateToChats?.(selectedAppointment.clientPhone);
-                      closeAllPanels();
-                    }}
-                    className="min-h-[44px] md:min-h-0 flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-xl border border-slate-300/75 dark:border-white/12 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-xs font-semibold transition cursor-pointer"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>Send WhatsApp</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => setDeleteTargetAppt({ appt: selectedAppointment, anchorEl: e.currentTarget })}
-                    data-tahoe-tooltip="Delete appointment"
-                    aria-label="Delete appointment"
-                    className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center px-2.5 py-2 md:py-1.5 rounded-xl border border-rose-200/90 dark:border-rose-900/60 bg-white/75 hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
+      if (detailsTab === 'reschedule') {
+        return (
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+            <div className="shrink-0 px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={closeAllPanels}
-                  className="min-h-[44px] md:min-h-0 px-4 md:px-3.5 py-2 md:py-1.5 rounded-xl border border-slate-300/75 dark:border-white/12 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition cursor-pointer ml-auto"
+                  onClick={() => setDetailsTab('details')}
+                  aria-label="Back to appointment overview"
+                  className="tahoe-touch-target relative w-8 h-8 -ml-1.5 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
                 >
-                  Close
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
+                    Reschedule Appointment
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug flex items-center gap-1 truncate">
+                    <SalonClientTierName
+                      name={selectedAppointment.clientName}
+                      tier={selectedClientTier}
+                      variant="compact"
+                      className="truncate !whitespace-nowrap"
+                    />
+                    <span className="truncate">· {selectedAppointment.serviceName}</span>
+                  </p>
+                </div>
               </div>
-            </>
-          ) : (
+              <button
+                type="button"
+                onClick={closeAllPanels}
+                aria-label="Close panel"
+                className={headerCloseBtnClass}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
             <SalonPagedForm
               resetKey={`schedule-reschedule-${selectedAppointment._id}`}
               onSubmit={(e) => {
@@ -3319,9 +3284,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       <div>
                         <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">
-                          Date
+                          Date *
                         </label>
                         <SalonDatePicker
+                          required
+                          aria-label="Reschedule Date"
                           min={minBookingDate}
                           disableClosedDates
                           value={rescheduleDate}
@@ -3332,9 +3299,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       </div>
                       <div>
                         <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">
-                          Start Time
+                          Start Time *
                         </label>
                         <SalonTimePicker
+                          required
+                          aria-label="Reschedule Start Time"
                           step={300}
                           isTimeDisabled={(t) =>
                             checkIntervalBusy(
@@ -3380,9 +3349,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   content: (
                     <div className="space-y-1 text-xs">
                       <label className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                        Assigned Stylist
+                        Assigned Stylist *
                       </label>
                       <SalonSelect
+                        required
+                        aria-label="Assigned Stylist"
                         hoverHighlightTone="mint"
                         value={assignStylistVal}
                         onChange={e => setAssignStylistVal(e.target.value)}
@@ -3399,6 +3370,323 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 },
               ] satisfies SalonPagedFormBlock[]}
             />
+          </div>
+        );
+      }
+
+      const nextLifecycleAction:
+        | { label: string; onClick: () => void }
+        | null =
+        selectedAppointment.status === 'pending' || selectedAppointment.status === 'booked'
+          ? {
+              label: 'Confirm',
+              onClick: () => handleUpdateStatus(selectedAppointment._id, 'confirmed'),
+            }
+          : selectedAppointment.status === 'confirmed'
+          ? {
+              label: 'Check In',
+              onClick: () => handleUpdateStatus(selectedAppointment._id, 'checked_in'),
+            }
+          : selectedAppointment.status === 'checked_in'
+          ? {
+              label: 'Start Chair',
+              onClick: () => handleUpdateStatus(selectedAppointment._id, 'in_chair'),
+            }
+          : selectedAppointment.status === 'in_chair'
+          ? {
+              label: 'Complete & Bill',
+              onClick: () => openCompleteSalonPanel(selectedAppointment),
+            }
+          : null;
+
+      const totalHistory = clientHistoryItems.length;
+      const totalHistoryPages = Math.max(1, Math.ceil(totalHistory / apptHistoryPageSize));
+      const safeHistoryPage = Math.min(apptHistoryPage, totalHistoryPages);
+      const startIdx = (safeHistoryPage - 1) * apptHistoryPageSize;
+      const endIdx = Math.min(startIdx + apptHistoryPageSize, totalHistory);
+      const pagedHistory = clientHistoryItems.slice(startIdx, endIdx);
+      const isLoadingSelectedHistory =
+        Boolean(resolvedDetailsClientId) && loadingHistoryKey === resolvedDetailsClientId;
+
+      return (
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+          {/* Header: Metallic Tier Name + Translucent Bento Status + Close X */}
+          <div className="shrink-0 px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+              <h2 className="min-w-0">
+                <SalonClientTierName
+                  name={selectedAppointment.clientName}
+                  tier={selectedClientTier}
+                  variant="drawer"
+                />
+              </h2>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border shrink-0 whitespace-nowrap ${statusToneClass}`}
+              >
+                {statusLabel}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              aria-label="Close appointment details"
+              className={headerCloseBtnClass}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* 2-Tab Curved Rectangular Segmented Control */}
+          <div className="px-4 pb-2 shrink-0">
+            <SalonSegmentedControl<'overview' | 'history'>
+              layoutId={`sched-details-tabs-${selectedAppointment._id}`}
+              ariaLabel="Appointment details sections"
+              compact={false}
+              shape="rect"
+              equalWidth={true}
+              className="w-full"
+              buttonClassName="text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
+              value={detailsPage}
+              onChange={(nextPage) => {
+                if (nextPage === 'history') setApptHistoryPage(1);
+                setDetailsPage(nextPage);
+              }}
+              options={[
+                { value: 'overview', label: 'Overview' },
+                { value: 'history', label: `Visit History (${totalHistory})` },
+              ]}
+            />
+          </div>
+
+          {detailsPage === 'history' ? (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div
+                ref={apptHistoryBodyRef}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1"
+              >
+                {isLoadingSelectedHistory && totalHistory === 0 ? (
+                  <div className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>Loading visit history…</span>
+                  </div>
+                ) : totalHistory === 0 ? (
+                  <div className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                      <History className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+                      <span>No past visits recorded yet</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                      Completed appointments and paid salon invoices appear here automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 pb-2">
+                    {pagedHistory.map((item, index) => (
+                      <div
+                        key={`${item.date}-${item.serviceName}-${startIdx + index}`}
+                        className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3 py-2.5 space-y-1"
+                      >
+                        <div className="flex items-start justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words min-w-0">
+                            {item.serviceName}
+                          </span>
+                          <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums shrink-0">
+                            ₹{Math.round(item.price || 0).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                          <span className="whitespace-normal break-words">
+                            {item.stylistName || 'Salon Team'}
+                          </span>
+                          <span className="tabular-nums shrink-0">
+                            {new Date(item.date).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        </div>
+                        {item.colorFormula && (
+                          <div className="text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                            <span className="font-medium text-slate-700 dark:text-zinc-200">
+                              Formula:{' '}
+                            </span>
+                            {item.colorFormula}
+                          </div>
+                        )}
+                        {item.notes && (
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                            {item.notes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {totalHistory > apptHistoryPageSize && (
+                <div className="shrink-0 px-4 py-2.5 flex items-center justify-end gap-2">
+                  <SalonListPagination
+                    totalItems={totalHistory}
+                    currentPage={safeHistoryPage}
+                    pageSize={apptHistoryPageSize}
+                    onPageChange={setApptHistoryPage}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div
+                data-testid="appointment-overview-body"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1"
+              >
+                <SalonInspectorOverviewCard title="Appointment Overview">
+                  <SalonInspectorKvRow
+                    label="Service"
+                    value={selectedAppointment.serviceName}
+                    emphasis
+                  />
+                  <SalonInspectorKvRow label="Category" value={resolvedCategory} />
+                  <SalonInspectorKvRow label="Stylist" value={selectedAppointment.stylistName} />
+                  <SalonInspectorKvRow
+                    label="Date & Time"
+                    value={`${new Date(selectedAppointment.scheduledTime).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                    })} | ${formatTimeDisplay(selectedAppointment.scheduledTime)}`}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Duration"
+                    value={`${selectedAppointment.durationMinutes} mins`}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Service Fee"
+                    value={`₹${Number(selectedAppointment.price || 0).toLocaleString('en-IN')}`}
+                    emphasis
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Phone"
+                    value={
+                      <a
+                        href={`tel:${String(selectedAppointment.clientPhone || '').replace(/\s+/g, '')}`}
+                        className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                      >
+                        {selectedAppointment.clientPhone}
+                      </a>
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Membership Tier"
+                    value={getClientTierLabel(selectedClientTier)}
+                  />
+                  <SalonInspectorKvRow
+                    label="Status"
+                    value={
+                      <SalonSelect
+                        aria-label="Appointment status"
+                        hoverHighlightTone="mint"
+                        value={
+                          selectedAppointment.status === 'pending'
+                            ? 'booked'
+                            : selectedAppointment.status
+                        }
+                        onChange={(e) =>
+                          handleUpdateStatus(
+                            selectedAppointment._id,
+                            e.target.value as
+                              | 'booked'
+                              | 'confirmed'
+                              | 'checked_in'
+                              | 'in_chair'
+                              | 'completed'
+                              | 'cancelled'
+                              | 'no_show'
+                          )
+                        }
+                        className="min-h-[26px] py-0.5 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.07] text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                      >
+                        <option value="booked">Booked</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="checked_in">Checked In</option>
+                        <option value="in_chair">In Chair</option>
+                        <option value="completed">Completed</option>
+                        <option value="no_show">No Show</option>
+                        <option value="cancelled">Cancelled</option>
+                      </SalonSelect>
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Notes"
+                    value={selectedAppointment.notes?.trim() || null}
+                  />
+                </SalonInspectorOverviewCard>
+              </div>
+
+              {/* Directly Visible Actions Footer */}
+              <div className="shrink-0 px-4 pt-2 pb-3 space-y-2 bg-transparent">
+                {nextLifecycleAction && (
+                  <button
+                    type="button"
+                    onClick={nextLifecycleAction.onClick}
+                    className="w-full min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{nextLifecycleAction.label}</span>
+                  </button>
+                )}
+
+                <div className="grid grid-flow-col auto-cols-fr gap-1.5">
+                  {onNavigateToChats && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigateToChats(selectedAppointment.clientPhone);
+                        closeAllPanels();
+                      }}
+                      title="Message via WhatsApp"
+                      aria-label="Message via WhatsApp"
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/85 hover:bg-emerald-50/80 hover:border-emerald-300/70 hover:text-emerald-800 dark:bg-white/[0.06] dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer min-w-0 whitespace-nowrap"
+                    >
+                      <MessageSquare className="w-3 h-3 shrink-0" />
+                      <span>WhatsApp</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailsPage('overview');
+                      setDetailsTab('reschedule');
+                    }}
+                    title="Reschedule appointment"
+                    className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/85 hover:bg-slate-100 hover:border-slate-300/80 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer min-w-0 whitespace-nowrap"
+                  >
+                    <CalendarDays className="w-3 h-3 shrink-0" />
+                    <span>Reschedule</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) =>
+                      setDeleteTargetAppt({
+                        appt: selectedAppointment,
+                        anchorEl: e.currentTarget,
+                        anchorRect: null,
+                      })
+                    }
+                    aria-label="Delete appointment"
+                    title="Delete appointment"
+                    className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/85 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 dark:bg-white/[0.06] dark:hover:bg-rose-950/50 dark:hover:border-rose-500/40 dark:hover:text-rose-400 text-slate-600 dark:text-zinc-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer min-w-0 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3 h-3 shrink-0" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       );
@@ -3441,6 +3729,84 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
 
     if (activeSidePanel === 'holidays') {
+      const holidayChunks: SalonHoliday[][] = [];
+      for (let i = 0; i < holidays.length; i += 3) {
+        holidayChunks.push(holidays.slice(i, i + 3));
+      }
+
+      const holidayListBlocks: SalonPagedFormBlock[] =
+        holidayChunks.length === 0
+          ? [
+              {
+                id: 'holidays-configured-empty',
+                content: (
+                  <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+                        Configured Holidays (0)
+                      </span>
+                      <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        Upcoming dates gray out
+                      </span>
+                    </div>
+                    <div className="py-5 text-center text-xs text-slate-400">
+                      No custom holidays added
+                    </div>
+                  </div>
+                ),
+              },
+            ]
+          : holidayChunks.map((chunk, chunkIdx) => ({
+              id: `holidays-configured-chunk-${chunkIdx}-n${chunk.length}-t${holidays.length}`,
+              content: (
+                <div className={`space-y-1.5 ${chunkIdx === 0 ? 'pt-2 border-t border-slate-200/70 dark:border-white/10' : ''}`}>
+                  {chunkIdx === 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+                        Configured Holidays ({holidays.length})
+                      </span>
+                      <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        Upcoming dates gray out
+                      </span>
+                    </div>
+                  )}
+                  <div className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-xl bg-white/65 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 px-2.5">
+                    {chunk.map((h) => (
+                      <div
+                        key={h.date}
+                        className="py-2 flex items-center justify-between text-xs gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                            <span className="text-xs md:text-[11px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums shrink-0">
+                              {h.date}
+                            </span>
+                            <span className="font-medium text-slate-900 dark:text-white whitespace-normal break-words">
+                              {h.name}
+                            </span>
+                          </div>
+                          {h.isFullDay === false && h.closedFrom && h.closedTo && (
+                            <span className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums block mt-0.5">
+                              {formatHolidayTimingBadge(h)}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHoliday(h.date)}
+                          className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer shrink-0"
+                          title={`Delete holiday ${h.name}`}
+                          aria-label={`Delete holiday ${h.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ),
+            }));
+
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
@@ -3464,6 +3830,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             resetKey={`schedule-holidays-${isHolidayModalOpen}`}
             onSubmit={(e) => {
               e.preventDefault();
+              saveHolidays(holidays, weeklyOffDays, holidayExceptions);
               closeAllPanels();
             }}
             onCancel={closeAllPanels}
@@ -3474,8 +3841,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             blocks={[
               {
                 id: 'holidays-weekly-off',
-                pageGroup: 0,
-                pageTitle: 'Weekly Off & Add Holiday',
                 content: (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -3522,9 +3887,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 ),
               },
               {
-                id: 'holidays-add-custom',
-                pageGroup: 0,
-                pageTitle: 'Weekly Off & Add Holiday',
+                id: `holidays-add-custom-${newHolidayFullDay ? 'full' : 'half'}`,
                 content: (
                   <div data-holiday-add-block="true" className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -3542,7 +3905,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           value={newHolidayDate}
                           onChange={e => setNewHolidayDate(e.target.value)}
                           className={`${fieldClass} tabular-nums`}
-                          required
+                          data-skip-validate="true"
                         />
                       </div>
                       <div>
@@ -3646,63 +4009,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </div>
                 ),
               },
-              {
-                id: 'holidays-configured-list',
-                pageGroup: 1,
-                pageTitle: `Configured Holidays (${holidays.length})`,
-                content: (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
-                        Configured Holidays ({holidays.length})
-                      </span>
-                      <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                        Upcoming dates gray out
-                      </span>
-                    </div>
-
-                    <div className="divide-y divide-slate-100 dark:divide-white/[0.06] lg:max-h-[320px] lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-none pr-0.5">
-                      {holidays.length === 0 ? (
-                        <div className="py-6 text-center text-xs text-slate-400">
-                          No custom holidays added
-                        </div>
-                      ) : (
-                        holidays.map(h => (
-                          <div
-                            key={h.date}
-                            className="py-2 flex items-center justify-between text-xs gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                                <span className="text-xs md:text-[11px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums shrink-0">
-                                  {h.date}
-                                </span>
-                                <span className="font-medium text-slate-900 dark:text-white whitespace-normal break-words">
-                                  {h.name}
-                                </span>
-                              </div>
-                              {h.isFullDay === false && h.closedFrom && h.closedTo && (
-                                <span className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums block mt-0.5">
-                                  {formatHolidayTimingBadge(h)}
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteHoliday(h.date)}
-                              className="tahoe-touch-target relative w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer shrink-0"
-                              title={`Delete holiday ${h.name}`}
-                              aria-label={`Delete holiday ${h.name}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                ),
-              },
+              ...holidayListBlocks,
             ] satisfies SalonPagedFormBlock[]}
           />
         </div>
@@ -3726,6 +4033,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           confirmLabel="Delete"
           isBusy={isDeletingAppt}
           anchorEl={deleteTargetAppt?.anchorEl ?? null}
+          anchorRect={deleteTargetAppt?.anchorRect ?? null}
           onConfirm={handleConfirmDeleteAppt}
           onCancel={() => setDeleteTargetAppt(null)}
         />
@@ -3775,7 +4083,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   >
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-slate-900 dark:text-white break-words">
-                        {match.clientName}
+                        <SalonClientTierName
+                          name={match.clientName}
+                          tier={resolveClientMembershipTier(clientsRecords, {
+                            clientPhone: match.clientPhone,
+                          })}
+                          variant="compact"
+                        />
                       </p>
                       <p className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words">
                         {match.serviceName} · {match.preferredTime}
@@ -4028,14 +4342,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
                 <SalonFilterDisclosureSection
                   title="Appointment Status"
-                  summary={!openFilterSections.status && statusFilter !== 'all' ? (statusFilter === 'in_chair' ? 'In Chair' : statusFilter === 'no_show' ? 'No Show' : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)) : undefined}
+                  summary={!openFilterSections.status && statusFilter !== 'all' ? formatScheduleStatusLabel(statusFilter) : undefined}
                   isOpen={openFilterSections.status}
                   onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
                 >
                   <div className="space-y-0.5">
                     {[
                       { value: 'all', label: 'All Statuses', count: scheduleFacetCounts.statuses.all },
+                      { value: 'booked', label: 'Booked', count: scheduleFacetCounts.statuses.booked },
                       { value: 'confirmed', label: 'Confirmed', count: scheduleFacetCounts.statuses.confirmed },
+                      { value: 'checked_in', label: 'Checked In', count: scheduleFacetCounts.statuses.checked_in },
                       { value: 'in_chair', label: 'In Chair', count: scheduleFacetCounts.statuses.in_chair },
                       { value: 'completed', label: 'Completed', count: scheduleFacetCounts.statuses.completed },
                       { value: 'pending', label: 'Pending', count: scheduleFacetCounts.statuses.pending },
@@ -4061,7 +4377,24 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </div>
                 </SalonFilterDisclosureSection>
 
-                {calendarScale === 'day' && (
+                {viewMode === 'table' && (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                    activeValue={scheduleSortField}
+                    activeDirection={scheduleSortDirection}
+                    defaultValue="scheduledTime"
+                    onSelect={handleScheduleSortColumn}
+                    options={[
+                      { value: 'scheduledTime', label: 'Date & Time' },
+                      { value: 'clientName', label: 'Client Name' },
+                      { value: 'price', label: 'Price' },
+                      { value: 'status', label: 'Status' },
+                    ]}
+                  />
+                )}
+
+                {(viewMode === 'table' || calendarScale === 'day') && (
                   <SalonFilterDisclosureSection
                     title="Stylist Teams"
                     summary={!openFilterSections.cluster && stylistCluster !== 'all' ? (stylistCluster === 'haircuts' ? 'Haircuts' : stylistCluster === 'color_spa' ? 'Color & Spa' : 'Skin & Nails') : undefined}
@@ -4083,6 +4416,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             onClick={() => {
                               setStylistCluster(item.value);
                               setStylistFilter('all');
+                              setMobileSelectedStylist('all');
                             }}
                             className={`w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${active
                               ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
@@ -4106,10 +4440,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <div className="space-y-0.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setStylistFilter('all');
-                        setMobileSelectedStylist('all');
-                      }}
+                      onClick={() => handleSelectStylistFilter('all')}
                       className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${stylistFilter === 'all'
                         ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
@@ -4124,10 +4455,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         <button
                           key={s.id}
                           type="button"
-                          onClick={() => {
-                            setStylistFilter(active ? 'all' : s.name);
-                            setMobileSelectedStylist(active ? 'all' : s.name);
-                          }}
+                          onClick={() => handleSelectStylistFilter(active ? 'all' : s.name)}
                           className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12.5px] transition cursor-pointer ${active
                             ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                             : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
@@ -4210,19 +4538,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     </button>
                   </div>
                 )}
-
-                {(activeScheduleFilterCount > 0 || searchTerm.trim() !== '') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleResetScheduleFilters();
-                      setTablePage(1);
-                    }}
-                    className="tahoe-touch-target relative text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                  >
-                    Clear
-                  </button>
-                )}
               </div>
 
               {/* Trailing Edge Strict Order: Pagination → Utilities / Overflow → +Book */}
@@ -4230,7 +4545,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 {viewMode === 'table' && (
                   <SalonListPagination
                     totalItems={filteredAppointments.length}
-                    currentPage={tablePage}
+                    currentPage={safeTablePage}
                     pageSize={dynamicPageSize}
                     onPageChange={setTablePage}
                   />
@@ -4642,6 +4957,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                       const appt = layout.item;
                                       const dur = Number(appt.durationMinutes) || 45;
                                       const rangeLabel = formatTimeRangeFromIso(appt.scheduledTime, dur);
+                                      const statusTheme = getScheduleStatusTheme(appt.status);
 
                                       return (
                                         <button
@@ -4650,7 +4966,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                             e.stopPropagation();
                                             openDetailsPanel(appt);
                                           }}
-                                          title={`${rangeLabel} (${dur}m) · ${appt.clientName} · ${appt.serviceName} · ₹${appt.price}`}
+                                          title={`${statusTheme.label} · ${rangeLabel} (${dur}m) · ${appt.clientName} · ${appt.serviceName} · ₹${appt.price}`}
                                           className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
                                             appt.status
                                           )} ${layout.density === 'micro'
@@ -4662,29 +4978,29 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                         >
                                           {layout.density === 'micro' ? (
                                             <div className="flex items-center justify-between gap-1.5 min-w-0 my-auto">
-                                              <span className="text-[11px] font-bold tabular-nums opacity-85 shrink-0">
+                                              <span className={`text-[11px] font-bold tabular-nums shrink-0 ${statusTheme.secondaryTextClass}`}>
                                                 {formatTimeDisplay(appt.scheduledTime)}
                                               </span>
-                                              <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate flex-1 min-w-0">
+                                              <span className="flex-1 min-w-0 truncate text-[11.5px] font-bold">
                                                 {appt.clientName}
                                               </span>
-                                              <span className="text-[10.5px] tabular-nums opacity-75 shrink-0">
+                                              <span className={`text-[10.5px] tabular-nums shrink-0 ${statusTheme.secondaryTextClass}`}>
                                                 {dur}m
                                               </span>
                                             </div>
                                           ) : layout.density === 'compact' ? (
                                             <>
                                               <div className="flex items-center justify-between gap-1.5 min-w-0">
-                                                <span className="font-bold text-xs text-slate-900 dark:text-white truncate min-w-0">
+                                                <span className="min-w-0 flex-1 truncate text-[12px] font-bold">
                                                   {appt.clientName}
                                                 </span>
-                                                <span className="text-[11px] tabular-nums font-semibold opacity-85 shrink-0">
+                                                <span className={`text-[11px] tabular-nums font-semibold shrink-0 ${statusTheme.secondaryTextClass}`}>
                                                   {rangeLabel}
                                                 </span>
                                               </div>
-                                              <div className="flex items-center justify-between gap-1.5 text-[11px] min-w-0">
-                                                <span className="truncate opacity-85">{appt.serviceName}</span>
-                                                <span className="tabular-nums font-semibold opacity-80 shrink-0">
+                                              <div className={`flex items-center justify-between gap-1.5 text-[11px] min-w-0 ${statusTheme.secondaryTextClass}`}>
+                                                <span className="truncate font-medium">{appt.serviceName}</span>
+                                                <span className="tabular-nums font-semibold shrink-0">
                                                   ₹{appt.price}
                                                 </span>
                                               </div>
@@ -4692,31 +5008,29 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                           ) : (
                                             <>
                                               <div className="flex items-center justify-between gap-1.5 min-w-0">
-                                                <span className="font-bold text-xs text-slate-900 dark:text-white truncate min-w-0">
+                                                <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold">
                                                   {appt.clientName}
                                                 </span>
-                                                <span className="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-zinc-300 shrink-0">
+                                                <span className={`text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${statusTheme.innerChipClass}`}>
                                                   {formatTimeDisplay(appt.scheduledTime)}
                                                 </span>
                                               </div>
-                                              <div className="flex items-center justify-between text-[11px] gap-1.5 min-w-0">
-                                                <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                                              <div className={`flex items-center justify-between text-[11px] gap-1.5 min-w-0 ${statusTheme.secondaryTextClass}`}>
+                                                <span className="truncate font-semibold">
                                                   {appt.serviceName}
                                                 </span>
-                                                <span className="text-[11px] tabular-nums font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                                                <span className="text-[11px] tabular-nums font-bold shrink-0">
                                                   ₹{appt.price}
                                                 </span>
                                               </div>
                                               <div className="flex items-center justify-between text-[10.5px] min-w-0">
-                                                <span className="text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                                                <span className={`tabular-nums truncate font-medium ${statusTheme.secondaryTextClass}`}>
                                                   {dur}m
                                                 </span>
                                                 <span
-                                                  className={`px-1.5 py-0.2 rounded border text-[10.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(
-                                                    appt.status
-                                                  )}`}
+                                                  className={`px-1.5 py-0.2 rounded-md border text-[10.5px] font-semibold shrink-0 whitespace-nowrap ${statusTheme.innerChipClass}`}
                                                 >
-                                                  {appt.status.replace('_', ' ')}
+                                                  {statusTheme.label}
                                                 </span>
                                               </div>
                                             </>
@@ -4784,7 +5098,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           <div className="-mx-3 px-3 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-1 scrollbar-none text-xs">
                             <button
                               type="button"
-                              onClick={() => setMobileSelectedStylist('all')}
+                              onClick={() => handleSelectStylistFilter('all')}
                               className={`tahoe-touch-target relative h-9 px-3 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 flex items-center ${mobileSelectedStylist === 'all'
                                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
                                 : 'bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300'
@@ -4799,10 +5113,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 <button
                                   key={s.id}
                                   type="button"
-                                  onClick={() => {
-                                    setMobileSelectedStylist(s.name);
-                                    setMobileStatusTarget(s.name);
-                                  }}
+                                  onClick={() => handleSelectStylistFilter(s.name)}
                                   className={`tahoe-touch-target relative h-9 px-3 rounded-xl font-semibold whitespace-nowrap transition cursor-pointer shrink-0 flex items-center gap-1.5 ${mobileSelectedStylist === s.name
                                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
                                     : 'bg-slate-100 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-100'
@@ -4953,7 +5264,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                       )
                                     ) : (
                                       <div className="space-y-1.5">
-                                        {apptsAtHour.map(a => renderMobileAppointmentCard(a, 'day'))}
+                                        {apptsAtHour.map(a => renderMobileAppointmentCard(a))}
                                       </div>
                                     )}
                                   </div>
@@ -5177,13 +5488,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                       const a = layout.item;
                                       const dur = Number(a.durationMinutes) || 45;
                                       const rangeLabel = formatTimeRangeFromIso(a.scheduledTime, dur);
+                                      const statusTheme = getScheduleStatusTheme(a.status);
                                       const nameParts = String(a.clientName || '').trim().split(/\s+/).filter(Boolean);
                                       const firstName = nameParts[0] || a.clientName;
                                       const initials =
                                         nameParts.length >= 2
                                           ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
                                           : String(a.clientName || '?').slice(0, 2).toUpperCase();
-                                      const weekTooltip = `${a.clientName} · ${rangeLabel} (${dur}m) · ${a.serviceName} · ${a.stylistName}`;
+                                      const weekTooltip = `${statusTheme.label} · ${a.clientName} · ${rangeLabel} (${dur}m) · ${a.serviceName} · ${a.stylistName}`;
 
                                       if (layout.totalLanes >= 3) {
                                         return (
@@ -5200,7 +5512,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                             )}`}
                                           >
                                             {layout.heightPx >= 34 && (
-                                              <span className="text-[10px] font-bold leading-none tracking-tight select-none opacity-85">
+                                              <span className="text-[10px] font-bold leading-none tracking-tight select-none opacity-95">
                                                 {initials}
                                               </span>
                                             )}
@@ -5222,11 +5534,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                               a.status
                                             )}`}
                                           >
-                                            <span className="font-semibold text-[10.5px] truncate leading-tight w-full">
+                                            <span className="w-full min-w-0 truncate text-[11px] font-bold leading-tight">
                                               {firstName}
                                             </span>
                                             {layout.density === 'expanded' && a.stylistName && (
-                                              <span className="text-[9.5px] opacity-75 truncate leading-tight w-full mt-0.5">
+                                              <span className={`text-[9.5px] font-medium truncate leading-tight w-full mt-0.5 ${statusTheme.secondaryTextClass}`}>
                                                 {a.stylistName.split(' ')[0]}
                                               </span>
                                             )}
@@ -5247,11 +5559,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                             a.status
                                           )}`}
                                         >
-                                          <span className="font-semibold text-[11px] truncate leading-tight w-full">
+                                          <span className="w-full min-w-0 truncate text-[11px] font-bold leading-tight">
                                             {a.clientName}
                                           </span>
                                           {layout.density !== 'micro' && (
-                                            <span className="text-[10px] truncate opacity-75 leading-tight w-full mt-0.5">
+                                            <span className={`text-[10px] font-medium truncate leading-tight w-full mt-0.5 ${statusTheme.secondaryTextClass}`}>
                                               {a.serviceName}
                                             </span>
                                           )}
@@ -5361,7 +5673,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 No appointments on this date.
                               </div>
                             ) : (
-                              dayAppointments.map(a => renderMobileAppointmentCard(a, 'week'))
+                              dayAppointments.map(a => renderMobileAppointmentCard(a))
                             )}
                           </div>
                         </div>
@@ -5380,7 +5692,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             getDurationMinutes={getScheduleApptDurationMin}
                             getTitle={getScheduleApptTitle}
                             getSubtitle={getScheduleApptSubtitle}
-                            getStripToneClass={getScheduleMonthStripToneClass}
+                            getStripToneClass={(a) => getScheduleMonthStripToneClass(a)}
                             onSelectDay={day => {
                               updateCalendarDate(day.dateObj);
                               if (day.holidayLabel) {
@@ -5495,7 +5807,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                               </div>
                             ) : (
                               <div className="space-y-1.5">
-                                {dayAppointments.map(a => renderMobileAppointmentCard(a, 'month'))}
+                                {dayAppointments.map(a => renderMobileAppointmentCard(a))}
                               </div>
                             )}
                           </div>
@@ -5509,7 +5821,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
             {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
             {viewMode === 'table' && (
-              <div ref={scheduleCanvasRef} className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+              <div ref={scheduleCanvasRef} data-salon-scroll-canvas="true" className="flex-1 min-w-0 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
               <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
 
                 {/* Desktop Table */}
@@ -5518,46 +5830,34 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#16171e]/80 border-b border-slate-100 dark:border-white/[0.08] text-[11px] text-slate-500 dark:text-zinc-400 font-semibold">
                         <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <button
-                            type="button"
+                          <SalonSortableHeader
+                            label="Client"
+                            direction={scheduleSortField === 'clientName' ? scheduleSortDirection : null}
                             onClick={() => handleScheduleSortColumn('clientName')}
-                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                          >
-                            <span>Client</span>
-                            {renderScheduleSortIcon('clientName')}
-                          </button>
+                          />
                         </th>
                         <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <button
-                            type="button"
+                          <SalonSortableHeader
+                            label="Date & Time"
+                            direction={scheduleSortField === 'scheduledTime' ? scheduleSortDirection : null}
                             onClick={() => handleScheduleSortColumn('scheduledTime')}
-                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                          >
-                            <span>Date &amp; Time</span>
-                            {renderScheduleSortIcon('scheduledTime')}
-                          </button>
+                          />
                         </th>
                         <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Service</th>
                         <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Stylist</th>
                         <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <button
-                            type="button"
+                          <SalonSortableHeader
+                            label="Price"
+                            direction={scheduleSortField === 'price' ? scheduleSortDirection : null}
                             onClick={() => handleScheduleSortColumn('price')}
-                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                          >
-                            <span>Price</span>
-                            {renderScheduleSortIcon('price')}
-                          </button>
+                          />
                         </th>
                         <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <button
-                            type="button"
+                          <SalonSortableHeader
+                            label="Status"
+                            direction={scheduleSortField === 'status' ? scheduleSortDirection : null}
                             onClick={() => handleScheduleSortColumn('status')}
-                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                          >
-                            <span>Status</span>
-                            {renderScheduleSortIcon('status')}
-                          </button>
+                          />
                         </th>
                         <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
@@ -5573,6 +5873,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         paginatedAppointments.map(appt => {
                           const isSelected =
                             selectedAppointment?._id === appt._id && activeSidePanel === 'details';
+                          const apptTier = resolveClientMembershipTier(clientsRecords, {
+                            clientId: appt.clientId,
+                            clientPhone: appt.clientPhone,
+                            fallbackTier: appt.membershipTier,
+                          });
 
                           return (
                             <tr
@@ -5585,7 +5890,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                               onClick={() => openDetailsPanel(appt)}
                             >
                               <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                                <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{appt.clientName}</div>
+                                <div className="break-words leading-snug">
+                                  <SalonClientTierName name={appt.clientName} tier={apptTier} variant="table" />
+                                </div>
                                 <div className="text-[10.5px] text-slate-400 tabular-nums break-words mt-0.5">{appt.clientPhone}</div>
                                 <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
                                   <span className="font-semibold text-slate-600 dark:text-slate-300">Service:</span> {appt.serviceName}
@@ -5606,8 +5913,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 </div>
                                 <div className="mt-1 flex items-center justify-center gap-1 @[560px]:hidden">
                                   <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Status:</span>
-                                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
-                                    {appt.status.replace('_', ' ')}
+                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${getStatusBadgeStyles(appt.status)}`}>
+                                    {formatScheduleStatusLabel(appt.status)}
                                   </span>
                                 </div>
                               </td>
@@ -5621,39 +5928,20 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 ₹{Number(appt.price || 0).toLocaleString('en-IN')}
                               </td>
                               <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
-                                  {appt.status.replace('_', ' ')}
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${getStatusBadgeStyles(appt.status)}`}>
+                                  {formatScheduleStatusLabel(appt.status)}
                                 </span>
                               </td>
                               <td
                                 className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
                                 onClick={e => e.stopPropagation()}
                               >
-                                <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
-                                  {onNavigateToChats && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onNavigateToChats(appt.clientPhone)}
-                                      className="tahoe-touch-target relative w-7 h-7 rounded-lg inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-500 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
-                                      data-tahoe-tooltip="Message via WhatsApp"
-                                      aria-label="Message via WhatsApp"
-                                    >
-                                      <MessageSquare className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
+                                <div className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap">
+                                  <SalonViewActionButton
+                                    isSelected={isSelected}
                                     onClick={() => openDetailsPanel(appt)}
-                                    className={`tahoe-touch-target relative w-7 h-7 rounded-lg inline-flex items-center justify-center transition cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
-                                        : 'hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                                    }`}
-                                    data-tahoe-tooltip="Appointment details"
-                                    aria-label="Appointment details"
-                                  >
-                                    <ListChecks className="w-3.5 h-3.5" />
-                                  </button>
+                                    label={`View appointment for ${appt.clientName}`}
+                                  />
                                 </div>
                               </td>
                             </tr>
@@ -5665,13 +5953,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
 
                 {/* Mobile Table Cards (Zero Horizontal Sliding) */}
-                <div className="md:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-1.5 items-start">
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none`}>
                   {filteredAppointments.length === 0 ? (
                     <div className="col-span-full p-8 text-center text-slate-400 text-xs">
                       No appointments match your criteria.
                     </div>
                   ) : (
-                    paginatedAppointments.map(appt => renderMobileAppointmentCard(appt, 'table'))
+                    paginatedAppointments.map(appt => renderMobileAppointmentCard(appt))
                   )}
                 </div>
               </div>
@@ -5683,7 +5971,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {/* ── RIGHT SIDE INSPECTOR DRAWER / MOBILE BOTTOM SHEET ── */}
           <SalonSplitInspector
             isOpen={isAnyPanelOpen}
-            panelKey={activeSidePanel}
+            panelKey={
+              activeSidePanel === 'details'
+                ? `details-${selectedAppointment?._id || 'none'}-${detailsTab}`
+                : activeSidePanel
+            }
             onClose={closeAllPanels}
             ariaLabel="Schedule Inspector Panel"
             surface="glass"

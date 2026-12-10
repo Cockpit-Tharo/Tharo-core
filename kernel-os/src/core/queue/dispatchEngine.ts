@@ -11,7 +11,7 @@ import { createSystemTimelineEvent } from '../messaging/leadRoutingService';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { emitTenantEvent } from '../events/realtimeEventHub';
-import { acquireLock, releaseLock } from '../resilience/redisClient';
+import { acquireLock, redisLeakyBucketAcquire, releaseLock } from '../resilience/redisClient';
 import { isRetryableMetaError } from '../resilience/circuitBreaker';
 import {
   enrollContactsInWorkflow,
@@ -28,7 +28,9 @@ import DentalInsuranceClaim from '../../models/dental/DentalInsuranceClaim';
 import { systemLogService, SystemEventLog } from '../logging';
 
 const DEFAULT_DEV_CRON_SECRET = 'kernel_cron_secret_123';
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const DEFAULT_CAMPAIGN_TIMEZONE = 'Asia/Kolkata';
+const QUIET_HOURS_START = 21; // 9:00 PM inclusive
+const QUIET_HOURS_END = 8;    // 8:00 AM exclusive (quiet window: 21:00 - 08:00)
 
 function getCronSecret(): string | null {
   const configured = (process.env.CRON_SECRET || '').trim();
@@ -37,22 +39,132 @@ function getCronSecret(): string | null {
   return DEFAULT_DEV_CRON_SECRET;
 }
 
-function getIstDateParts(date: Date): { year: number; month: number; day: number; hour: number; minute: number } {
-  const istDate = new Date(date.getTime() + IST_OFFSET_MS);
+function getZonedDateTimeParts(
+  date: Date,
+  timeZone?: string
+): { year: number; month: number; day: number; hour: number; minute: number; second: number; timeZone: string } {
+  const safeTz = String(timeZone || '').trim() || DEFAULT_CAMPAIGN_TIMEZONE;
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const map = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
+    return {
+      year: Number(map.year),
+      month: Number(map.month),
+      day: Number(map.day),
+      hour: Number(map.hour) % 24,
+      minute: Number(map.minute),
+      second: Number(map.second),
+      timeZone: safeTz,
+    };
+  } catch {
+    if (safeTz !== DEFAULT_CAMPAIGN_TIMEZONE) {
+      return getZonedDateTimeParts(date, DEFAULT_CAMPAIGN_TIMEZONE);
+    }
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const istDate = new Date(date.getTime() + istOffsetMs);
+    return {
+      year: istDate.getUTCFullYear(),
+      month: istDate.getUTCMonth() + 1,
+      day: istDate.getUTCDate(),
+      hour: istDate.getUTCHours(),
+      minute: istDate.getUTCMinutes(),
+      second: istDate.getUTCSeconds(),
+      timeZone: DEFAULT_CAMPAIGN_TIMEZONE,
+    };
+  }
+}
+
+function isWithinQuietHours(date: Date, timeZone?: string): { inQuietHours: boolean; hour: number; timeZone: string } {
+  const parts = getZonedDateTimeParts(date, timeZone);
   return {
-    year: istDate.getUTCFullYear(),
-    month: istDate.getUTCMonth(),
-    day: istDate.getUTCDate(),
-    hour: istDate.getUTCHours(),
-    minute: istDate.getUTCMinutes()
+    inQuietHours: parts.hour < QUIET_HOURS_END || parts.hour >= QUIET_HOURS_START,
+    hour: parts.hour,
+    timeZone: parts.timeZone,
   };
 }
 
-function getNext0900Ist(fromDate: Date): Date {
-  const { year, month, day, hour } = getIstDateParts(fromDate);
-  // Hours 0..8 -> today 09:00 IST; hours 21..23 -> tomorrow 09:00 IST
-  const targetDay = hour >= 21 ? day + 1 : day;
-  return new Date(Date.UTC(year, month, targetDay, 9, 0, 0, 0) - IST_OFFSET_MS);
+function getNextQuietHoursEnd(fromDate: Date, timeZone?: string): Date {
+  const parts = getZonedDateTimeParts(fromDate, timeZone);
+  // Hours 0..7 -> today 08:00 local; hours 21..23 -> tomorrow 08:00 local
+  const targetDay = parts.hour >= QUIET_HOURS_START ? parts.day + 1 : parts.day;
+  const targetLocalAsUtcMs = Date.UTC(parts.year, parts.month - 1, targetDay, QUIET_HOURS_END, 0, 0, 0);
+
+  let candidateMs = targetLocalAsUtcMs;
+  for (let pass = 0; pass < 2; pass++) {
+    const check = getZonedDateTimeParts(new Date(candidateMs), parts.timeZone);
+    const checkAsUtcMs = Date.UTC(
+      check.year,
+      check.month - 1,
+      check.day,
+      check.hour,
+      check.minute,
+      check.second,
+      0
+    );
+    const offsetMs = checkAsUtcMs - candidateMs;
+    candidateMs = targetLocalAsUtcMs - offsetMs;
+  }
+
+  if (!Number.isFinite(candidateMs) || candidateMs <= fromDate.getTime()) {
+    return new Date(fromDate.getTime() + 60 * 60 * 1000);
+  }
+  return new Date(candidateMs);
+}
+
+async function acquireChannelDispatchSlot(
+  lockedJob: IScheduledMessage,
+  campaignRatePerSecond?: number,
+  applyBaselineDelay = false
+): Promise<void> {
+  const isPriority = (lockedJob.priority ?? 5) <= 2;
+  const channelKey = lockedJob.channelPhoneNumberId || 'default_channel';
+  let channelMpsLimit = isPriority ? 80 : 68;
+  let isCoexChannel = false;
+
+  if (lockedJob.channelPhoneNumberId) {
+    const chTenant = await Tenant.findById(lockedJob.tenantId).select('channels').lean();
+    const matchedCh = (chTenant as any)?.channels?.find(
+      (c: any) =>
+        c.phoneNumberId === lockedJob.channelPhoneNumberId ||
+        c.channelId === lockedJob.channelPhoneNumberId
+    );
+    if (matchedCh?.connectionMode === 'coex') {
+      isCoexChannel = true;
+      const coexCap =
+        Number(matchedCh.throughputMps) > 0 ? Math.min(15, Number(matchedCh.throughputMps)) : 15;
+      channelMpsLimit = isPriority ? coexCap : Math.max(1, Math.min(channelMpsLimit, coexCap));
+    } else if (Number(matchedCh?.throughputMps) > 0) {
+      const cap = Number(matchedCh.throughputMps);
+      channelMpsLimit = isPriority ? cap : Math.max(5, Math.min(68, cap));
+    }
+  }
+
+  if (
+    typeof campaignRatePerSecond === 'number' &&
+    Number.isFinite(campaignRatePerSecond) &&
+    campaignRatePerSecond > 0
+  ) {
+    const requestedRate = Math.max(1, Math.min(200, Math.floor(campaignRatePerSecond)));
+    const effectiveMax = isCoexChannel ? 15 : channelMpsLimit;
+    channelMpsLimit = Math.max(1, Math.min(effectiveMax, requestedRate));
+  }
+
+  const pacerResult = await redisLeakyBucketAcquire(channelKey, channelMpsLimit, channelMpsLimit);
+  if (pacerResult && pacerResult.delayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pacerResult.delayMs, 1000)));
+  } else if (applyBaselineDelay) {
+    // Safe 15ms baseline delay between consecutive dispatches
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
 }
 
 export interface ExecutedJobResult {
@@ -171,13 +283,13 @@ export async function executeClaimedScheduledJob(
     }
   }
 
-  // ── 3. BROADCAST CAMPAIGN GUARD: Pause, Cancel, Quiet Hours (IST 09:00–21:00) & Status Transition ──
+  // ── 3. BROADCAST CAMPAIGN GUARD: Pause, Cancel, Quiet Hours (21:00–08:00 Campaign TZ) & Pacing ──
   if (lockedJob.jobType === 'broadcast' && lockedJob.campaignId) {
     const parentCampaign = await BroadcastCampaign.findById(lockedJob.campaignId)
-      .select('status pacing startedAt name')
+      .select('status pacing timezone startedAt name')
       .lean();
 
-    if (!parentCampaign || parentCampaign.status === 'cancelled') {
+    if (!parentCampaign || parentCampaign.status === 'cancelled' || parentCampaign.status === 'rejected') {
       lockedJob.status = 'cancelled';
       lockedJob.lockedAt = undefined;
       lockedJob.executedAt = new Date();
@@ -194,15 +306,16 @@ export async function executeClaimedScheduledJob(
     }
 
     if (parentCampaign.pacing?.quietHoursEnabled) {
-      const { hour: istHour } = getIstDateParts(now);
-      if (istHour < 9 || istHour >= 21) {
-        const nextMorningIst = getNext0900Ist(now);
+      const campaignTz = parentCampaign.timezone || DEFAULT_CAMPAIGN_TIMEZONE;
+      const quietCheck = isWithinQuietHours(now, campaignTz);
+      if (quietCheck.inQuietHours) {
+        const nextMorning = getNextQuietHoursEnd(now, quietCheck.timeZone);
         lockedJob.status = 'pending';
         lockedJob.lockedAt = undefined;
-        lockedJob.scheduledAt = nextMorningIst;
+        lockedJob.scheduledAt = nextMorning;
         await lockedJob.save();
         console.log(
-          `[Queue Quiet Hours] Deferred broadcast job ${lockedJob._id} (campaign "${parentCampaign.name}") to next 09:00 IST (${nextMorningIst.toISOString()}).`
+          `[Queue Quiet Hours] Deferred broadcast job ${lockedJob._id} (campaign "${parentCampaign.name}") to next 08:00 ${quietCheck.timeZone} (${nextMorning.toISOString()}).`
         );
         return { outcome: 'deferred' };
       }
@@ -214,6 +327,12 @@ export async function executeClaimedScheduledJob(
         { $set: { status: 'running', startedAt: parentCampaign.startedAt || new Date() } }
       );
     }
+
+    const campaignRatePerSecond =
+      typeof parentCampaign.pacing?.ratePerSecond === 'number'
+        ? parentCampaign.pacing.ratePerSecond
+        : undefined;
+    await acquireChannelDispatchSlot(lockedJob, campaignRatePerSecond, false);
   }
 
   // ── 4. DISPATCH EXECUTION (Single leaky-bucket debit inside smartInterceptor) ──
@@ -1019,13 +1138,14 @@ async function updateCampaignProgress(campaignId: string, type: 'sent' | 'failed
     if (
       updated &&
       updated.status !== 'cancelled' &&
+      updated.status !== 'paused' &&
       updated.status !== 'completed' &&
       updated.sentCount + updated.failedCount >= updated.totalRecipients
     ) {
       const completed = await BroadcastCampaign.findOneAndUpdate(
         {
           _id: updated._id,
-          status: { $nin: ['completed', 'cancelled'] },
+          status: { $nin: ['completed', 'cancelled', 'paused'] },
         },
         {
           $set: { status: 'completed', completedAt: new Date() },

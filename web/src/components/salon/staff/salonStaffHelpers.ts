@@ -5,6 +5,10 @@ import {
   SalonStaffCommissionRule,
   SalonStaffDocumentAttachment,
 } from '@/types/salon';
+import {
+  getAttendanceStatusBadgeClass,
+  getStaffFloorStatusBadgeClass,
+} from '../shared/SalonStatusTheme';
 
 export const STAFF_ROLE_OPTIONS = [
   'All',
@@ -266,28 +270,28 @@ export function getFloorStatusDisplay(status: SalonStaff['status']): {
   badgeClass: string;
   shimmer?: boolean;
 } {
+  const badgeClass = getStaffFloorStatusBadgeClass(status);
   switch (status) {
     case 'in_chair':
       return {
         label: 'On Chair',
-        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-amber-300/90 dark:border-white/[0.1]',
-        shimmer: true,
+        badgeClass,
       };
     case 'available':
       return {
         label: 'Available',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]',
+        badgeClass,
       };
     case 'break':
       return {
         label: 'Break',
-        badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
+        badgeClass,
       };
     case 'off_duty':
     default:
       return {
         label: 'Off Duty',
-        badgeClass: 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-white/[0.09]',
+        badgeClass,
       };
   }
 }
@@ -296,38 +300,24 @@ export function getAttendanceStatusDisplay(status: SalonAttendanceStatus, leaveT
   label: string;
   badgeClass: string;
 } {
+  const badgeClass = getAttendanceStatusBadgeClass(status);
   switch (status) {
     case 'Present':
-      return {
-        label: 'Present',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]',
-      };
+      return { label: 'Present', badgeClass };
     case 'Late':
-      return {
-        label: 'Late',
-        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-amber-300/85 dark:border-white/[0.1]',
-      };
+      return { label: 'Late', badgeClass };
     case 'Half_Day':
-      return {
-        label: 'Half Day',
-        badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
-      };
+      return { label: 'Half Day', badgeClass };
     case 'Weekly_Off':
-      return {
-        label: 'Weekly Off',
-        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-white/[0.04] dark:text-zinc-400 dark:border-white/[0.09]',
-      };
+      return { label: 'Weekly Off', badgeClass };
     case 'On_Leave':
       return {
         label: leaveType ? `On Leave (${leaveType})` : 'On Leave',
-        badgeClass: 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
+        badgeClass,
       };
     case 'Absent':
     default:
-      return {
-        label: 'Absent',
-        badgeClass: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-white/[0.05] dark:text-rose-300/85 dark:border-white/[0.1]',
-      };
+      return { label: 'Absent', badgeClass };
   }
 }
 
@@ -464,4 +454,15 @@ export function formatStaffCommissionSummary(staff: {
     return `${baseVal}% Base + ${ruleCount} Override${ruleCount > 1 ? 's' : ''}`;
   }
   return `${ruleCount} Service Rule${ruleCount > 1 ? 's' : ''}`;
+}
+
+export function formatShiftTime12h(hhmm?: string | null, fallback = '09:30 AM'): string {
+  const raw = String(hhmm || '').trim();
+  const match = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return raw || fallback;
+  const h24 = Math.min(23, Math.max(0, Number(match[1])));
+  const mins = match[2];
+  const suffix = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${mins} ${suffix}`;
 }

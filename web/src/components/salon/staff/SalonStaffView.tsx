@@ -1,25 +1,36 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
-import { SalonDatePicker } from '../shared/SalonDatePicker';
+import {
+  SalonDateFilterSection,
+  SalonDateFilterState,
+  createDefaultSalonDateFilterState,
+  matchesSalonDateWindow,
+  resolveActiveSalonDateWindow,
+  toLocalIsoDateString,
+} from '../shared/SalonDateFilterSection';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { SalonPhoneInline, formatSalonPhone } from '../shared/salonPhone';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortState,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
   paginateSalonItems,
+  toggleSalonSortState,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
@@ -31,21 +42,19 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
-  Clock,
+  ArrowLeft,
   Edit2,
   LayoutGrid,
-  ListChecks,
+  LogIn,
+  LogOut,
   PanelLeftClose,
-  Phone,
   Plus,
   RefreshCw,
   Scissors,
-  ShieldCheck,
   List,
-  Trash2 as TrashIcon,
-  UserCheck,
   Users,
   Wallet,
   X,
@@ -61,6 +70,7 @@ import {
   SalonStaffDocumentAttachment,
 } from '@/types/salon';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonViewActionButton } from '../shared/SalonInspectorPrimitives';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -76,9 +86,9 @@ import {
   createDefaultStaffFormState,
   formatIsoToDisplay,
   formatStaffCommissionSummary,
+  formatShiftTime12h,
   getAttendanceStatusDisplay,
   getFloorStatusDisplay,
-  getStaffAvatarBg,
   isStaffKycVerified,
   mapStaffToFormState,
   readFileAsAttachment,
@@ -120,33 +130,26 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [employmentTypeFilter, setEmploymentTypeFilter] = useState<'all' | 'Full-Time' | 'Part-Time' | 'Consultant'>('all');
   const [kycFilter, setKycFilter] = useState<'all' | 'verified' | 'pending'>('all');
 
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
-  const [attendanceDateFilterMode, setAttendanceDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
+  const [todayIso] = useState<string>(() => toLocalIsoDateString(new Date()) || '');
+  const [attendanceDateFilter, setAttendanceDateFilter] = useState<SalonDateFilterState>(() =>
+    createDefaultSalonDateFilterState()
+  );
   const [attendanceStatusFilter, setAttendanceStatusFilter] = useState<'all' | SalonAttendanceStatus>('all');
   const [complianceFilter, setComplianceFilter] = useState<'all' | 'compliant' | 'overtime'>('all');
-  const [rangeStartIso, setRangeStartIso] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 29);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
-  const [rangeEndIso, setRangeEndIso] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
-  const [selectedFyStartYear, setSelectedFyStartYear] = useState<number>(() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  });
-  const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
 
   const [rosterViewMode, setRosterViewMode] = useState<SalonViewMode>('grid');
+  const [rosterSort, setRosterSort] = useState<SalonSortState<'name' | 'role' | 'salary' | 'status'>>({
+    field: 'name',
+    direction: 'asc',
+  });
+  const [attendanceSort, setAttendanceSort] = useState<SalonSortState<'name' | 'date' | 'checkIn' | 'hours' | 'status'>>({
+    field: 'date',
+    direction: 'desc',
+  });
   const [rosterPageState, setRosterPageState] = useState<{ key: string; page: number }>({ key: '', page: 1 });
   const [attendancePageState, setAttendancePageState] = useState<{ key: string; page: number }>({ key: '', page: 1 });
-  const rosterFilterKey = `${searchQuery}|${selectedRole}|${floorStatusFilter}|${employmentTypeFilter}|${kycFilter}`;
-  const attendanceFilterKey = `${searchQuery}|${selectedRole}|${selectedDate}|${attendanceDateFilterMode}|${attendanceStatusFilter}|${complianceFilter}`;
+  const rosterFilterKey = `${searchQuery}|${selectedRole}|${floorStatusFilter}|${employmentTypeFilter}|${kycFilter}|${rosterSort.field}:${rosterSort.direction}`;
+  const attendanceFilterKey = `${searchQuery}|${selectedRole}|${attendanceDateFilter.mode}|${attendanceDateFilter.specificDateIso}|${attendanceDateFilter.rangeStartIso}|${attendanceDateFilter.rangeEndIso}|${attendanceDateFilter.fyStartYear}|${attendanceDateFilter.fyQuarter}|${attendanceStatusFilter}|${complianceFilter}|${attendanceSort.field}:${attendanceSort.direction}`;
   const currentPage = rosterPageState.key === rosterFilterKey ? rosterPageState.page : 1;
   const attendancePage = attendancePageState.key === attendanceFilterKey ? attendancePageState.page : 1;
   const setCurrentPage = useCallback(
@@ -160,11 +163,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [openFilterSections, setOpenFilterSections] = useState({
     role: false,
     floorStatus: true,
-    employment: false,
     kyc: false,
     date: true,
     attStatus: false,
     compliance: false,
+    sort: true,
   });
 
   // Right Inspector State (Dossier | Form | Attendance Timecard)
@@ -173,9 +176,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [editingStaff, setEditingStaff] = useState<SalonStaff | null>(null);
   const [selectedAttendance, setSelectedAttendance] = useState<SalonAttendance | null>(null);
   const [formData, setFormData] = useState<StaffFormState>(() => createDefaultStaffFormState(0));
+  const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ id?: string; message: string; tone?: 'success' | 'error' } | null>(null);
-  const [staffToDelete, setStaffToDelete] = useState<{ staff: SalonStaff; anchorEl: HTMLElement | null } | null>(null);
+  const [staffToDelete, setStaffToDelete] = useState<{ staff: SalonStaff; anchorRect: DOMRect | null } | null>(null);
   const [isDeletingStaff, setIsDeletingStaff] = useState(false);
   const [docPreviewState, setDocPreviewState] = useState<{
     source: 'form' | 'dossier';
@@ -215,16 +219,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   const loadAllData = useCallback(async (showSpinner = true) => {
     if (showSpinner) setIsLoading(true);
-    await Promise.all([fetchStaff(), fetchAttendance(selectedDate)]);
+    await Promise.all([fetchStaff(), fetchAttendance(todayIso)]);
     setIsLoading(false);
-  }, [fetchStaff, fetchAttendance, selectedDate]);
+  }, [fetchStaff, fetchAttendance, todayIso]);
 
   useEffect(() => {
     let active = true;
     Promise.all([
       apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff'),
       apiClient<{ success: boolean; records: SalonAttendance[] }>(
-        `/api/salon/attendance?date=${encodeURIComponent(selectedDate)}&includeAll=true`
+        `/api/salon/attendance?date=${encodeURIComponent(todayIso)}&includeAll=true`
       ),
       apiClient<{ success: boolean; services: SalonService[] }>('/api/salon/services').catch(() => null),
     ])
@@ -255,12 +259,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       window.removeEventListener('salon-staff-updated', onStaffUpdated);
       window.removeEventListener('salon-data-updated', onStaffUpdated);
     };
-  }, [selectedDate, loadAllData]);
+  }, [todayIso, loadAllData]);
 
   const closeInspector = useCallback(() => {
     setPanelMode(null);
     setEditingStaff(null);
     setSelectedAttendance(null);
+    setFormError(null);
   }, []);
 
   const handleOpenAdd = () => {
@@ -268,6 +273,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       closeInspector();
       return;
     }
+    setFormError(null);
     setEditingStaff(null);
     setFormData(createDefaultStaffFormState(staffList.length));
     setPanelMode('form');
@@ -278,6 +284,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       closeInspector();
       return;
     }
+    setFormError(null);
     setEditingStaff(st);
     setFormData(mapStaffToFormState(st));
     setPanelMode('form');
@@ -304,7 +311,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.phone.trim() || !formData.role) return;
+    setFormError(null);
+    if (!formData.name.trim() || !formData.phone.trim() || !formData.role) {
+      setFormError('Full name, mobile phone, and role are required.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -411,32 +422,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       window.dispatchEvent(new CustomEvent('salon-staff-updated'));
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
-      showNotification(err instanceof Error ? err.message : 'Failed to save stylist profile', 'error');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleFloorStatusChange = async (st: SalonStaff, nextStatus: SalonStaff['status']) => {
-    setIsSubmitting(true);
-    try {
-      const res = await apiClient<{ success: boolean; staff?: SalonStaff }>('/api/salon/staff/status', {
-        method: 'PATCH',
-        body: JSON.stringify({ staffId: st._id, name: st.name, status: nextStatus }),
-      });
-      if (res?.success) {
-        setStaffList((prev) =>
-          prev.map((item) => (item._id === st._id ? { ...item, status: nextStatus } : item))
-        );
-        if (selectedStaff?._id === st._id) {
-          setSelectedStaff((prev) => (prev ? { ...prev, status: nextStatus } : prev));
-        }
-        showNotification(`${st.name} marked ${getFloorStatusDisplay(nextStatus).label}`);
-        window.dispatchEvent(new CustomEvent('salon-staff-updated'));
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
-      }
-    } catch (err: unknown) {
-      showNotification(err instanceof Error ? err.message : 'Could not update floor status', 'error');
+      setFormError(err instanceof Error ? err.message : 'Failed to save stylist profile');
     } finally {
       setIsSubmitting(false);
     }
@@ -499,8 +485,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     }
   };
 
+  const activePunchDate =
+    attendanceDateFilter.mode === 'specific' && attendanceDateFilter.specificDateIso
+      ? attendanceDateFilter.specificDateIso
+      : todayIso;
+
   const handleClockIn = async (staffId: string, staffName: string, targetDate?: string) => {
-    const effectiveDate = targetDate || selectedDate;
+    const effectiveDate = targetDate || activePunchDate;
     try {
       const data = await apiClient<{ success: boolean; record?: SalonAttendance }>(
         '/api/salon/attendance/clock-in',
@@ -515,7 +506,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             ? `${staffName} clocked in (Late vs shift start)`
             : `${staffName} clocked in successfully`
         );
-        await Promise.all([fetchAttendance(selectedDate), fetchStaff()]);
+        await Promise.all([fetchAttendance(todayIso), fetchStaff()]);
         window.dispatchEvent(new CustomEvent('salon-staff-updated'));
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
@@ -525,7 +516,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   };
 
   const handleClockOut = async (staffId: string, staffName: string, targetDate?: string) => {
-    const effectiveDate = targetDate || selectedDate;
+    const effectiveDate = targetDate || activePunchDate;
     try {
       const data = await apiClient<{ success: boolean }>('/api/salon/attendance/clock-out', {
         method: 'POST',
@@ -533,7 +524,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       });
       if (data?.success) {
         showNotification(`${staffName} clocked out`);
-        await Promise.all([fetchAttendance(selectedDate), fetchStaff()]);
+        await Promise.all([fetchAttendance(todayIso), fetchStaff()]);
         window.dispatchEvent(new CustomEvent('salon-staff-updated'));
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
@@ -551,12 +542,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           leaveType: newStatus === 'On_Leave' ? rec.leaveType || 'CL' : '',
           staffId: rec.staffId,
           staffName: rec.staffName,
-          date: rec.date || selectedDate,
+          date: rec.date || activePunchDate,
         }),
       });
       if (data?.success) {
         showNotification(`Attendance marked ${getAttendanceStatusDisplay(newStatus, newStatus === 'On_Leave' ? rec.leaveType || 'CL' : '').label}`);
-        await Promise.all([fetchAttendance(selectedDate), fetchStaff()]);
+        await Promise.all([fetchAttendance(todayIso), fetchStaff()]);
         window.dispatchEvent(new CustomEvent('salon-staff-updated'));
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
@@ -586,7 +577,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       if (res?.success) {
         showNotification(`Saved timecard for ${payload.staffName}`);
         closeInspector();
-        await Promise.all([fetchAttendance(selectedDate), fetchStaff()]);
+        await Promise.all([fetchAttendance(todayIso), fetchStaff()]);
         window.dispatchEvent(new CustomEvent('salon-staff-updated'));
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
@@ -597,87 +588,20 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     }
   };
 
-  const currentFyBaseYear = useMemo(() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  }, []);
-
-  const financialYearOptions = useMemo(
-    () =>
-      [0, 1, 2, 3].map((offset) => {
-        const startYr = currentFyBaseYear - offset;
-        const endYrShort = String((startYr + 1) % 100).padStart(2, '0');
-        return {
-          startYear: startYr,
-          label: `FY ${startYr}–${endYrShort}`,
-          isCurrent: offset === 0,
-        };
-      }),
-    [currentFyBaseYear]
+  const activeAttendanceDateWindow = useMemo(
+    () => resolveActiveSalonDateWindow(attendanceDateFilter),
+    [attendanceDateFilter]
   );
-
-  const toLocalIsoDateString = useCallback((raw?: string | Date | null): string | null => {
-    if (!raw) return null;
-    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return raw.trim();
-    const parsed = raw instanceof Date ? raw : new Date(raw);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
-  }, []);
-
-  const resolveFyDateWindow = useCallback(
-    (fyStartYear: number, quarter: 'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4') => {
-      const endYear = fyStartYear + 1;
-      const fyShort = `FY ${fyStartYear}–${String(endYear % 100).padStart(2, '0')}`;
-      if (quarter === 'Q1') return { startIso: `${fyStartYear}-04-01`, endIso: `${fyStartYear}-06-30`, label: `${fyShort} · Q1` };
-      if (quarter === 'Q2') return { startIso: `${fyStartYear}-07-01`, endIso: `${fyStartYear}-09-30`, label: `${fyShort} · Q2` };
-      if (quarter === 'Q3') return { startIso: `${fyStartYear}-10-01`, endIso: `${fyStartYear}-12-31`, label: `${fyShort} · Q3` };
-      if (quarter === 'Q4') return { startIso: `${endYear}-01-01`, endIso: `${endYear}-03-31`, label: `${fyShort} · Q4` };
-      return { startIso: `${fyStartYear}-04-01`, endIso: `${endYear}-03-31`, label: fyShort };
-    },
-    []
-  );
-
-  const activeAttendanceDateWindow = useMemo(() => {
-    if (attendanceDateFilterMode === 'all') return null;
-    if (attendanceDateFilterMode === 'specific') {
-      const target = selectedDate || toLocalIsoDateString(new Date()) || '';
-      return { startIso: target, endIso: target, summaryLabel: formatIsoToDisplay(target) };
-    }
-    if (attendanceDateFilterMode === 'range') {
-      const startIso = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
-      const endIso = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
-      return {
-        startIso,
-        endIso,
-        summaryLabel: `${formatIsoToDisplay(startIso)} – ${formatIsoToDisplay(endIso)}`,
-      };
-    }
-    const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
-    return { startIso: fyWin.startIso, endIso: fyWin.endIso, summaryLabel: fyWin.label };
-  }, [
-    attendanceDateFilterMode,
-    selectedDate,
-    rangeStartIso,
-    rangeEndIso,
-    selectedFyStartYear,
-    selectedFyQuarter,
-    resolveFyDateWindow,
-    toLocalIsoDateString,
-  ]);
 
   const matchesAttendanceDateWindow = useCallback(
-    (rec: SalonAttendance, windowBounds: { startIso: string; endIso: string } | null): boolean => {
-      if (!windowBounds?.startIso || !windowBounds?.endIso) return true;
-      const recIso = toLocalIsoDateString(rec.date || rec.checkInTime || rec.createdAt);
-      if (!recIso) return false;
-      return recIso >= windowBounds.startIso && recIso <= windowBounds.endIso;
-    },
-    [toLocalIsoDateString]
+    (rec: SalonAttendance, windowBounds: { startIso: string; endIso: string } | null): boolean =>
+      matchesSalonDateWindow(rec.date || rec.checkInTime || rec.createdAt, windowBounds),
+    []
   );
 
   const filteredStaff = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return staffList.filter((st) => {
+    const list = staffList.filter((st) => {
       const matchesSearch =
         !q ||
         st.name.toLowerCase().includes(q) ||
@@ -700,7 +624,19 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         kycFilter === 'all' ? true : kycFilter === 'verified' ? kycOk : !kycOk;
       return matchesSearch && matchesRole && matchesFloor && matchesEmp && matchesKyc;
     });
-  }, [staffList, searchQuery, selectedRole, floorStatusFilter, employmentTypeFilter, kycFilter]);
+    const sorted = [...list];
+    const dir = rosterSort.direction === 'asc' ? 1 : -1;
+    if (rosterSort.field === 'salary') {
+      sorted.sort((a, b) => (Number(a.salaryBase || 0) - Number(b.salaryBase || 0)) * dir || a.name.localeCompare(b.name));
+    } else if (rosterSort.field === 'role') {
+      sorted.sort((a, b) => (a.role || '').localeCompare(b.role || '') * dir || a.name.localeCompare(b.name));
+    } else if (rosterSort.field === 'status') {
+      sorted.sort((a, b) => (a.status || '').localeCompare(b.status || '') * dir || a.name.localeCompare(b.name));
+    } else {
+      sorted.sort((a, b) => a.name.localeCompare(b.name) * dir);
+    }
+    return sorted;
+  }, [staffList, searchQuery, selectedRole, floorStatusFilter, employmentTypeFilter, kycFilter, rosterSort]);
 
   const staffByIdOrName = useMemo(() => {
     const map = new Map<string, SalonStaff>();
@@ -725,11 +661,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       }
     });
     return map;
-  }, [attendanceRecords, toLocalIsoDateString]);
+  }, [attendanceRecords]);
+
+  const getEffectiveAttendanceHours = useCallback((rec: SalonAttendance): number => {
+    const isOff = rec.status === 'Absent' || rec.status === 'On_Leave' || rec.status === 'Weekly_Off';
+    return isOff ? 0 : Number(rec.workingHours || 0);
+  }, []);
 
   const filteredAttendance = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return attendanceRecords.filter((rec) => {
+    const list = attendanceRecords.filter((rec) => {
       if (activeAttendanceDateWindow && !matchesAttendanceDateWindow(rec, activeAttendanceDateWindow)) {
         return false;
       }
@@ -739,8 +680,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       if (attendanceStatusFilter !== 'all' && rec.status !== attendanceStatusFilter) {
         return false;
       }
-      const isOff = rec.status === 'Absent' || rec.status === 'On_Leave' || rec.status === 'Weekly_Off';
-      const effHrs = isOff ? 0 : Number(rec.workingHours || 0);
+      const effHrs = getEffectiveAttendanceHours(rec);
       const isOt = effHrs > 9 || Number(rec.overtimeHours || 0) > 0;
       if (complianceFilter === 'compliant' && isOt) return false;
       if (complianceFilter === 'overtime' && !isOt) return false;
@@ -753,14 +693,32 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         (rec.notes || '').toLowerCase().includes(q)
       );
     });
+    const dir = attendanceSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (attendanceSort.field === 'name') {
+        return (a.staffName || '').localeCompare(b.staffName || '') * dir;
+      }
+      if (attendanceSort.field === 'checkIn') {
+        return (a.checkInTime || '').localeCompare(b.checkInTime || '') * dir || (a.date || '').localeCompare(b.date || '');
+      }
+      if (attendanceSort.field === 'hours') {
+        return (getEffectiveAttendanceHours(a) - getEffectiveAttendanceHours(b)) * dir;
+      }
+      if (attendanceSort.field === 'status') {
+        return (a.status || '').localeCompare(b.status || '') * dir;
+      }
+      return (a.date || '').localeCompare(b.date || '') * dir || (a.staffName || '').localeCompare(b.staffName || '');
+    });
   }, [
     attendanceRecords,
     activeAttendanceDateWindow,
     matchesAttendanceDateWindow,
+    getEffectiveAttendanceHours,
     selectedRole,
     attendanceStatusFilter,
     complianceFilter,
     searchQuery,
+    attendanceSort,
   ]);
 
   const attendanceSummary = useMemo(() => {
@@ -781,7 +739,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       halfDay,
       onLeave,
       weeklyOff,
-      absent: absent + onLeave,
+      absent,
+      away: absent + onLeave,
       overtimeCount,
       totalOvertimeHours,
     };
@@ -795,16 +754,39 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     return map;
   }, [staffList]);
 
+  const attendanceRoleCounts = useMemo(() => {
+    const map: Record<string, number> = { All: attendanceRecords.length };
+    attendanceRecords.forEach((rec) => {
+      const role = (rec.staffRole || '').trim();
+      if (role) {
+        map[role] = (map[role] || 0) + 1;
+      }
+    });
+    return map;
+  }, [attendanceRecords]);
+
+  const activeRoleCounts = activeTab === 'attendance' ? attendanceRoleCounts : staffRoleCounts;
+  const activeRoleOptions = useMemo(() => {
+    const known = STAFF_ROLE_OPTIONS.filter((r) => r === 'All' || (activeRoleCounts[r] || 0) > 0);
+    const knownSet = new Set<string>(STAFF_ROLE_OPTIONS);
+    const dynamicExtras = Object.keys(activeRoleCounts)
+      .filter((r) => r !== 'All' && !knownSet.has(r) && (activeRoleCounts[r] || 0) > 0)
+      .sort((a, b) => a.localeCompare(b));
+    return [...known, ...dynamicExtras];
+  }, [activeRoleCounts]);
+
   const activeStaffFilterCount =
     activeTab === 'roster'
       ? (selectedRole !== 'All' ? 1 : 0) +
         (floorStatusFilter !== 'all' ? 1 : 0) +
         (employmentTypeFilter !== 'all' ? 1 : 0) +
-        (kycFilter !== 'all' ? 1 : 0)
-      : (attendanceDateFilterMode !== 'all' ? 1 : 0) +
+        (kycFilter !== 'all' ? 1 : 0) +
+        (rosterSort.field !== 'name' || rosterSort.direction !== 'asc' ? 1 : 0)
+      : (attendanceDateFilter.mode !== 'all' ? 1 : 0) +
         (selectedRole !== 'All' ? 1 : 0) +
         (attendanceStatusFilter !== 'all' ? 1 : 0) +
-        (complianceFilter !== 'all' ? 1 : 0);
+        (complianceFilter !== 'all' ? 1 : 0) +
+        (attendanceSort.field !== 'date' || attendanceSort.direction !== 'desc' ? 1 : 0);
 
   const isRightInspectorOpen = panelMode !== null;
   const [highlightedStaffId, triggerStaffPulse] = useSalonAtlasReturnPulse();
@@ -825,15 +807,19 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: activeTab === 'roster' ? rosterViewMode : 'table',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'wide',
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 205,
+    gridCardHeight: 242,
     mobileCardHeight: 116,
     maxGridCols: 4,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
+    deterministicTransition: true,
     containerRef: staffCanvasRef,
     gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
-    layoutKey: activeTab,
+    layoutKey: `${activeTab}-${rosterViewMode}`,
   });
 
   useSalonAnchorPage({
@@ -856,12 +842,18 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     isActive: activeTab === 'attendance',
   });
 
-  const { pagedItems: paginatedStaff } = useMemo(
+  useSalonScrollSelectedIntoView(
+    staffCanvasRef,
+    activeTab === 'roster' && panelMode !== null && selectedStaff ? selectedStaff._id : null,
+    activeTab === 'roster' && rosterViewMode === 'grid'
+  );
+
+  const { pagedItems: paginatedStaff, safePage: safeRosterPage } = useMemo(
     () => paginateSalonItems(filteredStaff, currentPage, dynamicPageSize),
     [filteredStaff, currentPage, dynamicPageSize]
   );
 
-  const { pagedItems: paginatedAttendance } = useMemo(
+  const { pagedItems: paginatedAttendance, safePage: safeAttendancePage } = useMemo(
     () => paginateSalonItems(filteredAttendance, attendancePage, dynamicPageSize),
     [filteredAttendance, attendancePage, dynamicPageSize]
   );
@@ -879,11 +871,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     setFloorStatusFilter('all');
     setEmploymentTypeFilter('all');
     setKycFilter('all');
-    setAttendanceDateFilterMode('all');
+    setAttendanceDateFilter(createDefaultSalonDateFilterState());
     setAttendanceStatusFilter('all');
     setComplianceFilter('all');
-    setSelectedFyQuarter('full');
     setSearchQuery('');
+    setRosterSort({ field: 'name', direction: 'asc' });
+    setAttendanceSort({ field: 'date', direction: 'desc' });
   };
 
   // KPIs
@@ -1068,11 +1061,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               value={`${attendanceSummary.present} Present`}
               tone={attendanceSummary.late > 0 ? 'amber' : 'teal'}
               badge={`${attendanceSummary.late} late`}
-              subtext={`${attendanceSummary.absent} off/leave · ${activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : 'All Dates'}`}
-              tooltip={`Attendance mix — Present: ${attendanceSummary.present}, Late: ${attendanceSummary.late}, Absent/Leave: ${attendanceSummary.absent}`}
+              subtext={`${attendanceSummary.away} off/leave · ${activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : 'All Dates'}`}
+              tooltip={`Attendance mix — Present: ${attendanceSummary.present}, Late: ${attendanceSummary.late}, Absent/Leave: ${attendanceSummary.away}`}
               microVisual={
                 <MicroCapsuleBars
-                  values={[attendanceSummary.present, attendanceSummary.late, attendanceSummary.absent]}
+                  values={[attendanceSummary.present, attendanceSummary.late, attendanceSummary.away]}
                   labels={['Present', 'Late', 'Absent']}
                   tone="teal"
                 />
@@ -1122,11 +1115,15 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             />
             <SalonKpiCard
               label="Absence & LOP Exposure"
-              value={`${attendanceSummary.absent} Away`}
+              value={`${attendanceSummary.absent} Absent`}
               tone={staffPulse.lopRecordsCount > 0 ? 'coral' : 'neutral'}
               badge={`${staffPulse.lopRecordsCount} LOP`}
-              subtext="Unplanned absences & unpaid leaves"
-              tooltip={`Absent/Leave entries: ${attendanceSummary.absent} · Loss-of-Pay (LOP) tags: ${staffPulse.lopRecordsCount}`}
+              subtext={
+                attendanceSummary.onLeave > 0
+                  ? `${attendanceSummary.onLeave} on leave · Unplanned absences`
+                  : 'Unplanned absences & unpaid leaves'
+              }
+              tooltip={`Absent entries: ${attendanceSummary.absent} · On leave: ${attendanceSummary.onLeave} · Loss-of-Pay (LOP) tags: ${staffPulse.lopRecordsCount}`}
               microVisual={
                 <MicroStepDots
                   filled={Math.min(5, Math.max(attendanceSummary.absent > 0 ? 1 : 0, attendanceSummary.absent))}
@@ -1194,204 +1191,31 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 />
 
                 {activeTab === 'attendance' && (
-                  <SalonFilterDisclosureSection
-                    title="Date & Financial Year"
-                    summary={activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : 'All Dates'}
+                  <SalonDateFilterSection
+                    state={attendanceDateFilter}
+                    onChange={(next) => {
+                      setAttendanceDateFilter(next);
+                      setAttendancePage(1);
+                    }}
                     isOpen={openFilterSections.date}
                     onToggle={() => setOpenFilterSections((p) => ({ ...p, date: !p.date }))}
-                  >
-                    <div className="space-y-0.5">
-                      {(
-                        [
-                          { id: 'all', label: 'All Dates', count: attendanceRecords.length },
-                          {
-                            id: 'specific',
-                            label: 'Specific Date',
-                            count: attendanceRecords.filter((rec) =>
-                              matchesAttendanceDateWindow(rec, { startIso: selectedDate, endIso: selectedDate })
-                            ).length,
-                          },
-                          {
-                            id: 'range',
-                            label: 'Date Range',
-                            count: attendanceRecords.filter((rec) => {
-                              const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
-                              const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
-                              return matchesAttendanceDateWindow(rec, { startIso: s, endIso: e });
-                            }).length,
-                          },
-                          {
-                            id: 'fy',
-                            label: 'Financial Year',
-                            count: attendanceRecords.filter((rec) =>
-                              matchesAttendanceDateWindow(
-                                rec,
-                                resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter)
-                              )
-                            ).length,
-                          },
-                        ] as const
-                      ).map((opt) => {
-                        const active = attendanceDateFilterMode === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => {
-                              setAttendanceDateFilterMode(opt.id);
-                              setAttendancePage(1);
-                            }}
-                            className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                              active
-                                ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                            }`}
-                          >
-                            <span className="whitespace-normal break-words leading-snug">{opt.label}</span>
-                            <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
-                          </button>
-                        );
-                      })}
-
-                      {attendanceDateFilterMode === 'specific' && (
-                        <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                          <div className="grid grid-cols-2 gap-1">
-                            {[
-                              { label: 'Today', getIso: () => toLocalIsoDateString(new Date()) || selectedDate },
-                              {
-                                label: 'Yesterday',
-                                getIso: () => {
-                                  const d = new Date();
-                                  d.setDate(d.getDate() - 1);
-                                  return toLocalIsoDateString(d) || selectedDate;
-                                },
-                              },
-                            ].map((preset) => {
-                              const iso = preset.getIso();
-                              return (
-                                <button
-                                  key={preset.label}
-                                  type="button"
-                                  onClick={() => setSelectedDate(iso)}
-                                  className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
-                                    selectedDate === iso
-                                      ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                      : 'text-slate-600 dark:text-slate-400 hover:bg-white/60'
-                                  }`}
-                                >
-                                  {preset.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <SalonDatePicker
-                            value={selectedDate}
-                            onValueChange={(val) => val && setSelectedDate(val)}
-                            aria-label="Filter specific attendance date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                          />
-                        </div>
-                      )}
-
-                      {attendanceDateFilterMode === 'range' && (
-                        <div className="mt-1.5 pt-2 px-1 space-y-1.5 border-t border-slate-200/70 dark:border-white/10">
-                          <div className="grid grid-cols-3 gap-1">
-                            {[
-                              { label: '7D', days: 7 },
-                              { label: '30D', days: 30 },
-                              { label: '90D', days: 90 },
-                            ].map((preset) => {
-                              const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
-                              const startD = new Date();
-                              startD.setDate(startD.getDate() - (preset.days - 1));
-                              const startIso = toLocalIsoDateString(startD) || rangeStartIso;
-                              const isSel = rangeStartIso === startIso && rangeEndIso === endIso;
-                              return (
-                                <button
-                                  key={preset.label}
-                                  type="button"
-                                  onClick={() => {
-                                    setRangeStartIso(startIso);
-                                    setRangeEndIso(endIso);
-                                  }}
-                                  className={`h-7 rounded-lg text-[11px] font-medium cursor-pointer ${
-                                    isSel
-                                      ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] font-semibold shadow-2xs'
-                                      : 'text-slate-600 dark:text-slate-400 hover:bg-white/60'
-                                  }`}
-                                >
-                                  {preset.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <SalonDatePicker
-                            value={rangeStartIso}
-                            max={rangeEndIso || undefined}
-                            onValueChange={(v) => v && setRangeStartIso(v)}
-                            aria-label="From date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px]"
-                          />
-                          <SalonDatePicker
-                            value={rangeEndIso}
-                            min={rangeStartIso || undefined}
-                            onValueChange={(v) => v && setRangeEndIso(v)}
-                            aria-label="To date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px]"
-                          />
-                        </div>
-                      )}
-
-                      {attendanceDateFilterMode === 'fy' && (
-                        <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                          <div className="space-y-1">
-                            {financialYearOptions.map((fy) => {
-                              const isSel = selectedFyStartYear === fy.startYear;
-                              return (
-                                <button
-                                  key={fy.startYear}
-                                  type="button"
-                                  onClick={() => setSelectedFyStartYear(fy.startYear)}
-                                  className={`w-full min-h-[28px] px-2 py-1 rounded-xl flex items-center justify-between text-[12px] cursor-pointer ${
-                                    isSel
-                                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] font-semibold shadow-2xs'
-                                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55'
-                                  }`}
-                                >
-                                  <span>
-                                    {fy.label}
-                                    {fy.isCurrent ? ' (Current)' : ''}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <div className="grid grid-cols-5 gap-1">
-                            {(['full', 'Q1', 'Q2', 'Q3', 'Q4'] as const).map((qOpt) => (
-                              <button
-                                key={qOpt}
-                                type="button"
-                                onClick={() => setSelectedFyQuarter(qOpt)}
-                                className={`h-7 rounded-lg text-[10.5px] font-medium cursor-pointer ${
-                                  selectedFyQuarter === qOpt
-                                    ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] font-semibold shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-400 hover:bg-white/60'
-                                }`}
-                              >
-                                {qOpt === 'full' ? 'Full' : qOpt}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </SalonFilterDisclosureSection>
+                    getCountForWindow={(win) =>
+                      attendanceRecords.filter((rec) => matchesAttendanceDateWindow(rec, win)).length
+                    }
+                    ariaLabelPrefix="attendance"
+                  />
                 )}
 
                 {activeTab === 'roster' && (
                   <SalonFilterDisclosureSection
                     title="Floor Status"
-                    summary={floorStatusFilter !== 'all' ? floorStatusFilter.replace('_', ' ') : undefined}
+                    summary={
+                      floorStatusFilter !== 'all'
+                        ? floorStatusFilter === 'on_duty'
+                          ? 'On Duty'
+                          : floorStatusFilter.replace('_', ' ')
+                        : undefined
+                    }
                     isOpen={openFilterSections.floorStatus}
                     onToggle={() => setOpenFilterSections((p) => ({ ...p, floorStatus: !p.floorStatus }))}
                   >
@@ -1399,6 +1223,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       {(
                         [
                           { id: 'all', label: 'All Staff', count: staffList.length },
+                          { id: 'on_duty', label: 'On Duty', count: onDutyCount },
                           { id: 'available', label: 'Available', count: availableCount },
                           { id: 'in_chair', label: 'On Chair', count: inChairCount },
                           { id: 'break', label: 'On Break', count: staffList.filter((s) => s.status === 'break').length },
@@ -1498,7 +1323,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   onToggle={() => setOpenFilterSections((p) => ({ ...p, role: !p.role }))}
                 >
                   <div className="space-y-0.5">
-                    {STAFF_ROLE_OPTIONS.filter((r) => r === 'All' || (staffRoleCounts[r] || 0) > 0).map(
+                    {activeRoleOptions.map(
                       (role) => (
                         <button
                           key={role}
@@ -1514,7 +1339,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             {role === 'All' ? 'All Roles' : role}
                           </span>
                           <span className="text-[11px] tabular-nums opacity-70 shrink-0">
-                            {staffRoleCounts[role] || 0}
+                            {activeRoleCounts[role] || 0}
                           </span>
                         </button>
                       )
@@ -1575,6 +1400,47 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     </div>
                   </SalonFilterDisclosureSection>
                 )}
+
+                {activeTab === 'roster' ? (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((p) => ({ ...p, sort: !p.sort }))}
+                    activeValue={rosterSort.field}
+                    activeDirection={rosterSort.direction}
+                    defaultValue="name"
+                    onSelect={(field) =>
+                      setRosterSort((prev) =>
+                        toggleSalonSortState(prev, field, field === 'salary' ? 'desc' : 'asc')
+                      )
+                    }
+                    options={[
+                      { value: 'name', label: 'Stylist Name' },
+                      { value: 'role', label: 'Role & Credentials' },
+                      { value: 'salary', label: 'Base Salary' },
+                      { value: 'status', label: 'Floor Status' },
+                    ]}
+                  />
+                ) : (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((p) => ({ ...p, sort: !p.sort }))}
+                    activeValue={attendanceSort.field}
+                    activeDirection={attendanceSort.direction}
+                    defaultValue="date"
+                    onSelect={(field) =>
+                      setAttendanceSort((prev) =>
+                        toggleSalonSortState(prev, field, field === 'date' || field === 'hours' ? 'desc' : 'asc')
+                      )
+                    }
+                    options={[
+                      { value: 'date', label: 'Date & Shift' },
+                      { value: 'name', label: 'Stylist Name' },
+                      { value: 'checkIn', label: 'Check-In Time' },
+                      { value: 'hours', label: 'Hours Worked' },
+                      { value: 'status', label: 'Status' },
+                    ]}
+                  />
+                )}
               </div>
             </div>
           </SalonAdaptiveFilterDrawer>
@@ -1627,7 +1493,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   totalItems={
                     activeTab === 'roster' ? filteredStaff.length : filteredAttendance.length
                   }
-                  currentPage={activeTab === 'roster' ? currentPage : attendancePage}
+                  currentPage={activeTab === 'roster' ? safeRosterPage : safeAttendancePage}
                   pageSize={dynamicPageSize}
                   onPageChange={(next) =>
                     activeTab === 'roster' ? setCurrentPage(next) : setAttendancePage(next)
@@ -1686,6 +1552,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </div>
             </SalonToolbarBar>
 
+            <div
+              ref={staffCanvasRef}
+              data-salon-scroll-canvas="true"
+              className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container"
+            >
             {/* TAB 1: STAFF DIRECTORY & STATUTORY ROSTER */}
             {activeTab === 'roster' && (
               <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
@@ -1701,7 +1572,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     </p>
                   </div>
                 ) : rosterViewMode === 'atlas' ? (
-                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+                  <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonSemanticAtlas
                       layoutId="salon-staff-atlas"
                       domainLabel="Role"
@@ -1712,7 +1583,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           id: st._id,
                           index,
                           title: st.name,
-                          subtitle: [st.role, st.phone].filter(Boolean).join(' · '),
+                          subtitle: [st.role, formatSalonPhone(st.phone, '')].filter(Boolean).join(' · '),
                           metric: `₹${Math.round(st.salaryBase || 0).toLocaleString('en-IN')}`,
                           statusLabel: floorMeta.label,
                           secondaryBadge: st.chairNumber || formatStaffCommissionSummary(st),
@@ -1735,7 +1606,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         if (target) handleOpenDossier(target);
                       }}
                       onFocusGroup={(groupKey) => {
-                        setSelectedRole(groupKey);
+                        setSelectedRole(groupKey === 'Staff' ? 'All' : groupKey);
                         setCurrentPage(1);
                         setRosterViewMode('grid');
                       }}
@@ -1743,7 +1614,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     />
                   </div>
                 ) : rosterViewMode === 'table' ? (
-                  <div ref={staffCanvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
+                  <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
                     <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
@@ -1756,56 +1627,28 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         return (
                           <div
                             key={`mob-staff-${st._id}`}
+                            data-salon-selected={isSelected ? 'true' : undefined}
                             onClick={() => handleOpenDossier(st)}
                             className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
-                              isSelected
-                                ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
-                                : ''
+                              isSelected ? 'salon-card-selected' : ''
                             }`}
                           >
                             <div className="space-y-1.5">
                               <div className="flex items-start justify-between gap-1.5">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
-                                    <Image
-                                      src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
-                                      alt={st.name}
-                                      width={32}
-                                      height={32}
-                                      unoptimized
-                                      className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200/80 dark:border-white/10"
-                                    />
-                                  ) : (
-                                    <div
-                                      className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center shrink-0`}
-                                    >
-                                      {st.name
-                                        .split(' ')
-                                        .map((p) => p[0])
-                                        .join('')
-                                        .slice(0, 2)}
-                                    </div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                      {st.name}
-                                    </div>
-                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
-                                      {st.role} · {st.phone}
-                                    </div>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                    {st.name}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                    <span>{st.role}</span>
+                                    <SalonPhoneInline phone={st.phone} />
                                   </div>
                                 </div>
-                                <span
-                                  className={`inline-flex items-center justify-center text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${floorMeta.badgeClass}`}
-                                >
-                                  {floorMeta.shimmer ? (
-                                    <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
-                                  ) : (
-                                    floorMeta.label
-                                  )}
+                                <span className={floorMeta.badgeClass}>
+                                  {floorMeta.label}
                                 </span>
                               </div>
-                              <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums salon-tahoe-inset-well p-1.5 rounded-lg">
+                              <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
                                 <div>
                                   <span className="text-slate-500">Station:</span>{' '}
                                   <span className="font-semibold text-slate-800 dark:text-zinc-200">
@@ -1853,48 +1696,54 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   Clock In
                                 </button>
                               )}
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenDossier(st)}
-                                  aria-label={`View dossier for ${st.name}`}
-                                  className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
-                                >
-                                  <ListChecks className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(st)}
-                                  aria-label={`Edit ${st.name}`}
-                                  className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
-                                  aria-label={`Remove ${st.name}`}
-                                  className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                >
-                                  <TrashIcon className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(st)}
+                                aria-label={`Edit ${st.name}`}
+                                className="tahoe-touch-target relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
                         );
                       })}
                     </div>
-                    <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="hidden md:flex h-fit max-h-full lg:flex-1 lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                     <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                           <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                            <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist &amp; Contact</th>
-                            <th className="hidden @[640px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Role &amp; Credentials</th>
+                            <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">
+                              <SalonSortableHeader
+                                label="Stylist & Contact"
+                                direction={rosterSort.field === 'name' ? rosterSort.direction : null}
+                                onClick={() => setRosterSort((prev) => toggleSalonSortState(prev, 'name', 'asc'))}
+                              />
+                            </th>
+                            <th className="hidden @[640px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                              <SalonSortableHeader
+                                label="Role & Credentials"
+                                direction={rosterSort.field === 'role' ? rosterSort.direction : null}
+                                onClick={() => setRosterSort((prev) => toggleSalonSortState(prev, 'role', 'asc'))}
+                              />
+                            </th>
                             <th className="hidden @[860px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Station &amp; Shift</th>
-                            <th className="hidden @[980px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Salary &amp; Commission</th>
+                            <th className="hidden @[980px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                              <SalonSortableHeader
+                                label="Salary & Commission"
+                                direction={rosterSort.field === 'salary' ? rosterSort.direction : null}
+                                onClick={() => setRosterSort((prev) => toggleSalonSortState(prev, 'salary', 'desc'))}
+                              />
+                            </th>
                             <th className="hidden @[1120px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">KYC &amp; Leaves</th>
-                            <th className="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Status</th>
+                            <th className="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                              <SalonSortableHeader
+                                label="Status"
+                                direction={rosterSort.field === 'status' ? rosterSort.direction : null}
+                                onClick={() => setRosterSort((prev) => toggleSalonSortState(prev, 'status', 'asc'))}
+                              />
+                            </th>
                             <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
                           </tr>
                         </thead>
@@ -1918,47 +1767,25 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 }`}
                               >
                                 <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
-                                      <Image
-                                        src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
-                                        alt={st.name}
-                                        width={32}
-                                        height={32}
-                                        unoptimized
-                                        className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200/80 dark:border-white/10"
-                                      />
-                                    ) : (
-                                      <div
-                                        className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center shrink-0`}
-                                      >
-                                        {st.name
-                                          .split(' ')
-                                          .map((p) => p[0])
-                                          .join('')
-                                          .slice(0, 2)}
-                                      </div>
-                                    )}
-                                    <div className="min-w-0">
-                                      <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                        {st.name}
-                                      </div>
-                                      <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 whitespace-normal break-words">
-                                        {st.phone}
-                                        {st.employeeCode ? ` · ${st.employeeCode}` : ''}
-                                      </div>
-                                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug mt-0.5 @[640px]:hidden">
-                                        <span className="font-semibold text-slate-600 dark:text-slate-300">Role &amp; Credentials:</span> {st.role}
-                                      </div>
-                                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[860px]:hidden">
-                                        <span className="font-semibold text-slate-600 dark:text-slate-300">Station &amp; Shift:</span> {st.chairNumber} ({st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'}, Off: {st.weeklyOffDay || 'Wed'})
-                                      </div>
-                                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[980px]:hidden">
-                                        <span className="font-semibold text-slate-600 dark:text-slate-300">Salary &amp; Commission:</span> ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')} · {formatStaffCommissionSummary(st)}
-                                      </div>
-                                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[1120px]:hidden">
-                                        <span className="font-semibold text-slate-600 dark:text-slate-300">KYC &amp; Leaves:</span> {kycOk ? 'KYC Verified' : 'KYC Pending'} · EL {earnedLeft} / CL {casualLeft}
-                                      </div>
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                      {st.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 whitespace-normal break-words">
+                                      {st.phone}
+                                      {st.employeeCode ? ` · ${st.employeeCode}` : ''}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug mt-0.5 @[640px]:hidden">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300">Role &amp; Credentials:</span> {st.role}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[860px]:hidden">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300">Station &amp; Shift:</span> {st.chairNumber} ({st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'}, Off: {st.weeklyOffDay || 'Wed'})
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[980px]:hidden">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300">Salary &amp; Commission:</span> ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')} · {formatStaffCommissionSummary(st)}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[1120px]:hidden">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300">KYC &amp; Leaves:</span> {kycOk ? 'KYC Verified' : 'KYC Pending'} · EL {earnedLeft} / CL {casualLeft}
                                     </div>
                                   </div>
                                 </td>
@@ -2001,14 +1828,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   </div>
                                 </td>
                                 <td className="px-2.5 py-2.5 text-center align-middle">
-                                  <span
-                                    className={`inline-flex items-center justify-center text-[10.5px] font-semibold px-2 py-0.5 rounded-lg border ${floorMeta.badgeClass}`}
-                                  >
-                                    {floorMeta.shimmer ? (
-                                      <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
-                                    ) : (
-                                      floorMeta.label
-                                    )}
+                                  <span className={floorMeta.badgeClass}>
+                                    {floorMeta.label}
                                   </span>
                                 </td>
                                 <td
@@ -2016,15 +1837,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
-                                    <button
-                                      type="button"
+                                    <SalonViewActionButton
+                                      isSelected={isSelected}
                                       onClick={() => handleOpenDossier(st)}
-                                      data-tahoe-tooltip="View Staff Dossier"
-                                      aria-label={`View dossier for ${st.name}`}
-                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                                    >
-                                      <ListChecks className="w-3.5 h-3.5" />
-                                    </button>
+                                      label={`View dossier for ${st.name}`}
+                                    />
                                     {isPresent ? (
                                       <button
                                         type="button"
@@ -2051,15 +1868,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                     >
                                       <Edit2 className="w-3.5 h-3.5" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
-                                      data-tahoe-tooltip="Remove Stylist"
-                                      aria-label={`Remove ${st.name}`}
-                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
-                                    >
-                                      <TrashIcon className="w-3.5 h-3.5" />
-                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -2071,9 +1879,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </div>
                   </div>
                 ) : (
-                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+                  <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonZoomCanvas modeKey="staff-roster-grid">
-                    <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+                    <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);
@@ -2086,163 +1894,116 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         return (
                           <div
                             key={st._id}
+                            data-salon-selected={isSelected ? 'true' : undefined}
                             onClick={() => handleOpenDossier(st)}
-                            className={`p-2.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
-                              isSelected
-                                ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
-                                : ''
+                            className={`h-full p-2.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-left cursor-pointer ${
+                              isSelected ? 'salon-card-selected' : ''
                             } ${highlightedStaffId === st._id ? 'salon-atlas-target-ring' : ''}`}
                           >
-                            <div>
-                              <div className="flex items-start justify-between gap-1.5">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  {st.documents?.profilePhoto?.dataUrl || st.photoUrl ? (
-                                    <Image
-                                      src={st.documents?.profilePhoto?.dataUrl || st.photoUrl || ''}
-                                      alt={st.name}
-                                      width={34}
-                                      height={34}
-                                      unoptimized
-                                      className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200/80 dark:border-white/10 shadow-2xs"
-                                    />
-                                  ) : (
-                                    <div
-                                      className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center shrink-0 shadow-2xs`}
-                                    >
-                                      {st.name
-                                        .split(' ')
-                                        .map((p) => p[0])
-                                        .join('')
-                                        .slice(0, 2)}
-                                    </div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                                      {st.name}
-                                    </h3>
-                                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                                      {st.role}
-                                    </div>
-                                  </div>
-                                </div>
-                                <span
-                                  className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${floorMeta.badgeClass}`}
-                                >
-                                  {floorMeta.shimmer ? (
-                                    <span className="salon-active-shimmer-amber">{floorMeta.label}</span>
-                                  ) : (
-                                    floorMeta.label
-                                  )}
+                            <div className="space-y-0.5 min-w-0 text-[11px] leading-snug tabular-nums">
+                              <div className="pb-1.5 mb-0.5 border-b border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2 min-w-0">
+                                <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug min-w-0 flex-1">
+                                  {st.name}
+                                </h3>
+                                <span className={`${floorMeta.badgeClass} shrink-0`}>
+                                  {floorMeta.label}
                                 </span>
                               </div>
 
-                              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10.5px] salon-tahoe-inset-well p-1.5 rounded-xl tabular-nums">
-                                <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-semibold">Station &amp; Off</span>
-                                  <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words block">
-                                    {st.chairNumber} · {st.weeklyOffDay?.slice(0, 3) || 'Wed'} Off
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-semibold">Shift Window</span>
-                                  <span className="text-slate-700 dark:text-slate-300 font-medium">
-                                    {st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-semibold">Fixed &amp; Comm</span>
-                                  <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words block">
-                                    ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')} · {formatStaffCommissionSummary(st)}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500 dark:text-zinc-400 block text-[10px] font-semibold">KYC &amp; Leaves</span>
-                                  <span
-                                    className={`font-semibold ${
-                                      kycOk ? 'text-emerald-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-300/85'
-                                    }`}
-                                  >
-                                    {kycOk ? 'KYC OK' : 'Pending'} · EL {earnedLeft}/CL {casualLeft}
-                                  </span>
-                                </div>
-                                <div className="col-span-2 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-white/[0.09] text-[10px]">
-                                  <span className="text-slate-500 flex items-center gap-1">
-                                    <Phone className="w-2.5 h-2.5 text-slate-400" />
-                                    <span>{st.phone}</span>
-                                  </span>
-                                  <span className="text-slate-500 dark:text-slate-400 font-medium">
-                                    {st.employmentType || 'Full-Time'}
-                                  </span>
-                                </div>
+                              <SalonPhoneInline
+                                phone={st.phone}
+                                className="text-slate-700 dark:text-zinc-200 font-medium"
+                                iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
+                              />
+
+                              <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                                <span className="text-slate-500 dark:text-zinc-400 font-normal">Role &amp; Emp: </span>
+                                <span className="font-medium">
+                                  {st.role} | {st.employmentType || 'Full-Time'}
+                                </span>
                               </div>
 
-                              {st.specialties && st.specialties.length > 0 && (
-                                <div className="mt-1 max-h-12 overflow-y-auto overscroll-contain scrollbar-none flex items-center gap-1 flex-wrap">
-                                  {st.specialties.slice(0, 4).map((spec, i) => (
-                                    <span
-                                      key={i}
-                                      className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#22242c] text-slate-600 dark:text-slate-400"
-                                    >
-                                      {spec}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
+                              <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                                <span className="text-slate-500 dark:text-zinc-400 font-normal">Station &amp; Shift: </span>
+                                <span className="font-medium">
+                                  {st.chairNumber} |{' '}
+                                  <span className="whitespace-nowrap">
+                                    {formatShiftTime12h(st.shiftHours?.start || '09:30')} - {formatShiftTime12h(st.shiftHours?.end || '19:30', '7:30 PM')}
+                                  </span>
+                                </span>
+                              </div>
+
+                              <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                                <span className="text-slate-500 dark:text-zinc-400 font-normal">Off: </span>
+                                <span className="font-medium">{st.weeklyOffDay || 'Wednesday'}</span>
+                              </div>
+
+                              <div className="whitespace-normal break-words">
+                                <span className="text-slate-500 dark:text-zinc-400 font-normal">KYC &amp; Leaves: </span>
+                                <span
+                                  className={`font-semibold ${
+                                    kycOk
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-amber-700 dark:text-amber-300/85'
+                                  }`}
+                                >
+                                  <span className="whitespace-nowrap">{kycOk ? 'KYC OK' : 'Pending'}</span>
+                                  {' | '}
+                                  <span className="whitespace-nowrap">EL {earnedLeft}/CL {casualLeft}</span>
+                                </span>
+                              </div>
+
+                              <div className="text-slate-900 dark:text-white whitespace-normal break-words">
+                                <span className="text-slate-500 dark:text-zinc-400 font-normal">Fixed &amp; Comm: </span>
+                                <span className="font-semibold">
+                                  ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')} | {formatStaffCommissionSummary(st)}
+                                </span>
+                              </div>
+
+                              <div className="text-slate-700 dark:text-zinc-300 whitespace-normal break-words">
+                                <span className="text-slate-500 dark:text-zinc-400 font-normal">Specialties: </span>
+                                <span className="font-medium">
+                                  {st.specialties && st.specialties.length > 0
+                                    ? st.specialties.slice(0, 3).join(', ')
+                                    : 'General'}
+                                </span>
+                              </div>
                             </div>
 
                             <div
-                              className="mt-auto pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
+                              className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 gap-2"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="flex items-center gap-1">
-                                {isPresent ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleClockOut(st._id, st.name)}
-                                    className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
-                                  >
-                                    Clock Out
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleClockIn(st._id, st.name)}
-                                    className="tahoe-touch-target relative px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
-                                  >
-                                    Clock In
-                                  </button>
-                                )}
-                              </div>
+                              {isPresent ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClockOut(st._id, st.name)}
+                                  className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 sm:h-[30px] px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 hover:border-slate-300/80 dark:hover:bg-white/[0.11] transition cursor-pointer min-w-0"
+                                >
+                                  <LogOut className="w-3 h-3 shrink-0" />
+                                  <span>Clock Out</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClockIn(st._id, st.name)}
+                                  className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 sm:h-[30px] px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 hover:bg-teal-50/80 hover:border-teal-300/70 hover:text-teal-800 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 transition cursor-pointer min-w-0"
+                                >
+                                  <LogIn className="w-3 h-3 shrink-0" />
+                                  <span>Clock In</span>
+                                </button>
+                              )}
 
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenDossier(st)}
-                                  data-tahoe-tooltip="View Staff Dossier"
-                                  aria-label={`View dossier for ${st.name}`}
-                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                                >
-                                  <ListChecks className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(st)}
-                                  data-tahoe-tooltip="Edit Profile"
-                                  aria-label={`Edit ${st.name}`}
-                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
-                                  data-tahoe-tooltip="Remove Stylist"
-                                  aria-label={`Remove ${st.name}`}
-                                  className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
-                                >
-                                  <TrashIcon className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(st)}
+                                data-tahoe-tooltip="Edit Profile"
+                                aria-label={`Edit ${st.name}`}
+                                className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 sm:h-[30px] px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] flex items-center justify-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 hover:border-slate-300/80 hover:text-slate-900 dark:hover:bg-white/[0.11] dark:hover:text-white transition cursor-pointer min-w-0"
+                              >
+                                <Edit2 className="w-3 h-3 shrink-0" />
+                                <span>Edit</span>
+                              </button>
                             </div>
                           </div>
                         );
@@ -2256,7 +2017,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
             {/* TAB 2: ATTENDANCE, SHIFTS & LEAVE LEDGER */}
             {activeTab === 'attendance' && (
-              <div ref={staffCanvasRef} className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+              <div className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
                 {filteredAttendance.length === 0 ? (
                   <div className="md:hidden px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
                     No attendance records match the selected date or filters
@@ -2290,12 +2051,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         ? 0
                         : Number(rec.overtimeHours ?? Math.max(0, Math.round((effectiveHours - 9) * 10) / 10));
                       const statusMeta = getAttendanceStatusDisplay(rec.status, rec.leaveType);
+                      const isSelected = panelMode === 'attendance' && selectedAttendance?._id === rec._id;
 
                       return (
                         <div
                           key={`mob-att-${rec._id}`}
+                          data-salon-selected={isSelected ? 'true' : undefined}
                           onClick={() => handleOpenAttendanceInspector(rec)}
-                          className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer"
+                          className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer ${
+                            isSelected ? 'salon-card-selected' : ''
+                          }`}
                         >
                           <div className="space-y-1.5">
                             <div className="flex items-start justify-between gap-1.5">
@@ -2316,7 +2081,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       e.target.value as SalonAttendanceStatus
                                     )
                                   }
-                                  className={`text-[10px] font-bold px-2 py-1 min-h-[34px] rounded-lg border cursor-pointer ${statusMeta.badgeClass}`}
+                                  className={`${statusMeta.badgeClass} min-h-[34px] !py-1 cursor-pointer`}
                                 >
                                   <option value="Present">Present</option>
                                   <option value="Late">Late</option>
@@ -2329,7 +2094,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 </SalonSelect>
                               </div>
                             </div>
-                            <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums salon-tahoe-inset-well p-1.5 rounded-lg">
+                            <div className="grid grid-cols-2 gap-1 text-[10.5px] tabular-nums pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
                               <div>
                                 <span className="text-slate-500">In:</span>{' '}
                                 <span className="font-semibold text-slate-800 dark:text-zinc-200">{checkInFormatted}</span>
@@ -2350,14 +2115,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAttendanceInspector(rec)}
-                              className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.12] text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <ListChecks className="w-3 h-3" />
-                              <span>Timecard</span>
-                            </button>
                             {isOff || !rec.checkInTime || Boolean(rec.checkOutTime) ? (
                               <button
                                 type="button"
@@ -2381,17 +2138,47 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     })}
                   </div>
                 )}
-                <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                <div className="hidden md:flex h-fit max-h-full lg:flex-1 lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                   <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                         <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
-                          <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist &amp; Role</th>
-                          <th className="hidden @[560px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Date &amp; Shift</th>
-                          <th className="hidden @[680px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Check-In</th>
+                          <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">
+                            <SalonSortableHeader
+                              label="Stylist & Role"
+                              direction={attendanceSort.field === 'name' ? attendanceSort.direction : null}
+                              onClick={() => setAttendanceSort((prev) => toggleSalonSortState(prev, 'name', 'asc'))}
+                            />
+                          </th>
+                          <th className="hidden @[560px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                            <SalonSortableHeader
+                              label="Date & Shift"
+                              direction={attendanceSort.field === 'date' ? attendanceSort.direction : null}
+                              onClick={() => setAttendanceSort((prev) => toggleSalonSortState(prev, 'date', 'desc'))}
+                            />
+                          </th>
+                          <th className="hidden @[680px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                            <SalonSortableHeader
+                              label="Check-In"
+                              direction={attendanceSort.field === 'checkIn' ? attendanceSort.direction : null}
+                              onClick={() => setAttendanceSort((prev) => toggleSalonSortState(prev, 'checkIn', 'asc'))}
+                            />
+                          </th>
                           <th className="hidden @[840px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Check-Out</th>
-                          <th className="hidden @[960px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Hours &amp; 9h Cap</th>
-                          <th className="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Status &amp; Leave</th>
+                          <th className="hidden @[960px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                            <SalonSortableHeader
+                              label="Hours & 9h Cap"
+                              direction={attendanceSort.field === 'hours' ? attendanceSort.direction : null}
+                              onClick={() => setAttendanceSort((prev) => toggleSalonSortState(prev, 'hours', 'desc'))}
+                            />
+                          </th>
+                          <th className="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
+                            <SalonSortableHeader
+                              label="Status & Leave"
+                              direction={attendanceSort.field === 'status' ? attendanceSort.direction : null}
+                              onClick={() => setAttendanceSort((prev) => toggleSalonSortState(prev, 'status', 'asc'))}
+                            />
+                          </th>
                           <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
@@ -2499,7 +2286,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                         e.target.value as SalonAttendanceStatus
                                       )
                                     }
-                                    className={`text-[10.5px] font-bold px-2 py-1 min-h-[28px] [@media(pointer:coarse)]:min-h-[38px] rounded-lg border cursor-pointer mx-auto ${statusMeta.badgeClass}`}
+                                    className={`${statusMeta.badgeClass} min-h-[28px] [@media(pointer:coarse)]:min-h-[38px] !py-1 cursor-pointer mx-auto`}
                                   >
                                     <option value="Present">Present</option>
                                     <option value="Late">Late</option>
@@ -2516,15 +2303,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
-                                    <button
-                                      type="button"
+                                    <SalonViewActionButton
+                                      isSelected={panelMode === 'attendance' && selectedAttendance?._id === rec._id}
                                       onClick={() => handleOpenAttendanceInspector(rec)}
-                                      data-tahoe-tooltip="Edit Timecard & Leave Ledger"
-                                      aria-label={`Inspect timecard for ${rec.staffName}`}
-                                      className="tahoe-touch-target relative p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
-                                    >
-                                      <ListChecks className="w-3.5 h-3.5" />
-                                    </button>
+                                      label={`View attendance for ${rec.staffName}`}
+                                    />
                                     {isOff || !rec.checkInTime || Boolean(rec.checkOutTime) ? (
                                       <button
                                         type="button"
@@ -2554,6 +2337,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 </div>
               </div>
             )}
+            </div>
           </div>
 
           {/* Right Operational Slate Inspector (3 Seamless Modes) */}
@@ -2585,7 +2369,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 isBusy={isSubmitting}
                 onClose={closeInspector}
                 onEdit={handleOpenEdit}
-                onRequestDelete={(st, el) => setStaffToDelete({ staff: st, anchorEl: el })}
+                onRequestDelete={(st, anchorRect) => setStaffToDelete({ staff: st, anchorRect })}
                 onUploadDocument={handleUploadStaffDocument}
                 onPreviewDocument={(target) => setDocPreviewState({ source: 'dossier', target })}
                 onNavigateToPayroll={onNavigateToPayroll}
@@ -2596,9 +2380,25 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <div className="flex flex-col flex-1 min-h-0 max-h-full overflow-hidden">
                 <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                      <Scissors className="w-4 h-4" />
-                    </div>
+                    {editingStaff ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormError(null);
+                          setSelectedStaff(editingStaff);
+                          setEditingStaff(null);
+                          setPanelMode('dossier');
+                        }}
+                        aria-label="Back to staff dossier"
+                        className="tahoe-touch-target p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                        <Scissors className="w-4 h-4" />
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                         {editingStaff ? 'Edit Staff Statutory Profile' : 'Add New Staff Member'}
@@ -2625,6 +2425,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   submitLabel={editingStaff ? 'Update Full Profile' : 'Save Staff Profile'}
                   submittingLabel="Saving"
                   isSubmitting={isSubmitting}
+                  topBanner={
+                    formError ? (
+                      <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                        {formError}
+                      </div>
+                    ) : undefined
+                  }
                   footerClassName="!bg-transparent !border-t-0"
                   blocks={formBlocks}
                 />
@@ -2645,9 +2452,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   weeklyHoursByStaff.get(selectedAttendance.staffName) ||
                   0
                 }
-                defaultDate={selectedDate}
+                defaultDate={activePunchDate}
                 isBusy={isSubmitting}
                 onClose={closeInspector}
+                onClockIn={handleClockIn}
+                onClockOut={handleClockOut}
                 onSaveTimecard={handleSaveTimecard}
               />
             )}
@@ -2666,7 +2475,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         confirmLabel="Remove Stylist"
         tone="danger"
         isBusy={isDeletingStaff}
-        anchorEl={staffToDelete?.anchorEl ?? null}
+        anchorRect={staffToDelete?.anchorRect ?? null}
         onCancel={() => setStaffToDelete(null)}
         onConfirm={handleDeleteStaff}
       />

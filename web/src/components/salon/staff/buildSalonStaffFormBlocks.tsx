@@ -27,10 +27,10 @@ import {
 import { StaffDocumentPreviewTarget } from './SalonDocumentPreviewModal';
 
 const SLATE_INPUT_CLASS =
-  'w-full min-w-0 h-9 px-3 py-1.5 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white';
+  'w-full min-w-0 min-h-[44px] sm:min-h-[34px] h-9 px-3 py-1.5 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white';
 
 const COMPACT_SLATE_INPUT_CLASS =
-  'w-full min-w-0 h-8 px-2.5 py-1 rounded-xl text-base sm:text-xs bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums';
+  'w-full min-w-0 min-h-[44px] sm:min-h-[34px] h-8 px-2.5 py-1 rounded-xl text-base sm:text-xs bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums';
 
 const FALLBACK_SERVICE_CATEGORIES = [
   'Haircuts & Styling',
@@ -172,7 +172,7 @@ const SalonStaffCommissionRuleBuilder: React.FC<{
       </div>
 
       {commissionRules.length > 0 ? (
-        <div className="max-h-24 overflow-y-auto overscroll-contain scrollbar-none flex flex-wrap gap-1.5 pt-0.5">
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
           {commissionRules.map((rule, idx) => (
             <span
               key={`${rule.targetType}-${rule.targetId || rule.targetName}-${idx}`}
@@ -308,8 +308,6 @@ export function buildSalonStaffFormBlocks(params: {
     // =========================================================================
     {
       id: 'staff-p1-identity',
-      pageGroup: 0,
-      pageTitle: 'Personal Details',
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
@@ -344,7 +342,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p1-guardian-dob',
-      pageGroup: 0,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
@@ -384,7 +381,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p1-gender-blood',
-      pageGroup: 0,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
@@ -426,7 +422,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p1-address',
-      pageGroup: 0,
       content: (
         <div>
           <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -444,7 +439,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p1-emergency',
-      pageGroup: 0,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <div className="flex flex-col justify-end">
@@ -493,8 +487,6 @@ export function buildSalonStaffFormBlocks(params: {
     // =========================================================================
     {
       id: 'staff-p2-role-station',
-      pageGroup: 1,
-      pageTitle: 'Role & Shifts',
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
@@ -502,6 +494,8 @@ export function buildSalonStaffFormBlocks(params: {
               Role &amp; Designation *
             </label>
             <SalonSelect
+              required
+              data-field-label="Role & Designation"
               value={formData.role}
               onChange={(e) => setFormData((p) => ({ ...p, role: e.target.value }))}
               className={`${SLATE_INPUT_CLASS} cursor-pointer`}
@@ -531,7 +525,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p2-employment-join',
-      pageGroup: 1,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end">
@@ -573,7 +566,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p2-shift-window',
-      pageGroup: 1,
       content: (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
@@ -600,7 +592,7 @@ export function buildSalonStaffFormBlocks(params: {
                 onValueChange={(val) => setFormData((p) => ({ ...p, shiftStart: val }))}
                 step={900}
                 aria-label="Shift start time"
-                className="w-full min-w-0 h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                className="w-full min-w-0 min-h-[44px] sm:min-h-[34px] h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
               />
             </div>
             <div>
@@ -612,7 +604,7 @@ export function buildSalonStaffFormBlocks(params: {
                 onValueChange={(val) => setFormData((p) => ({ ...p, shiftEnd: val }))}
                 step={900}
                 aria-label="Shift end time"
-                className="w-full h-9 px-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[34px] h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
               />
             </div>
             <div>
@@ -627,7 +619,7 @@ export function buildSalonStaffFormBlocks(params: {
                     weeklyOffDay: e.target.value as StaffFormState['weeklyOffDay'],
                   }))
                 }
-                className="w-full h-9 px-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[34px] h-9 px-2 rounded-xl text-base sm:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
               >
                 {WEEKDAY_OPTIONS.map((d) => (
                   <option key={d} value={d}>
@@ -642,7 +634,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p2-email-empcode',
-      pageGroup: 1,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <div className="sm:col-span-2 flex flex-col justify-end min-w-0">
@@ -674,7 +665,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p2-specialties-break',
-      pageGroup: 1,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <div className="sm:col-span-2 flex flex-col justify-end min-w-0">
@@ -714,8 +704,6 @@ export function buildSalonStaffFormBlocks(params: {
     // =========================================================================
     {
       id: 'staff-p3-salary-comm',
-      pageGroup: 2,
-      pageTitle: 'Salary, Bank & KYC',
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="min-w-0">
@@ -753,7 +741,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p3-commission-rules',
-      pageGroup: 2,
       content: (
         <SalonStaffCommissionRuleBuilder
           commissionRate={formData.commissionRate}
@@ -783,7 +770,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p3-editable-breakdown',
-      pageGroup: 2,
       content: (
         <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 space-y-2">
           <div className="flex items-center justify-between gap-2 text-[10.5px]">
@@ -852,7 +838,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p3-bank-ifsc',
-      pageGroup: 2,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end min-w-0">
@@ -886,7 +871,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p3-account-upi',
-      pageGroup: 2,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end min-w-0">
@@ -918,7 +902,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p3-aadhaar-pan',
-      pageGroup: 2,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div className="flex flex-col justify-end min-w-0">
@@ -958,8 +941,6 @@ export function buildSalonStaffFormBlocks(params: {
     // =========================================================================
     {
       id: 'staff-p4-statutory-tax',
-      pageGroup: 3,
-      pageTitle: 'Tax, Leaves & Docs',
       content: (
         <div className="grid grid-cols-1 min-[340px]:grid-cols-2 sm:grid-cols-4 gap-2 items-end">
           <div>
@@ -1022,7 +1003,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p4-leaves',
-      pageGroup: 3,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <div className="min-w-0">
@@ -1072,7 +1052,6 @@ export function buildSalonStaffFormBlocks(params: {
     },
     {
       id: 'staff-p4-salon-background',
-      pageGroup: 3,
       content: (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
           <div className="flex flex-col justify-end min-w-0">
@@ -1117,82 +1096,86 @@ export function buildSalonStaffFormBlocks(params: {
         </div>
       ),
     },
-    {
-      id: 'staff-p4-document-uploads',
-      pageGroup: 3,
-      content: (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>KYC &amp; HR Documents</span>
-            </span>
-            <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-              Upload &amp; preview inline
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {DOC_SLOT_DEFINITIONS.map((slot) => {
-              const doc = formData.documents?.[slot.key];
-              const hasDoc = Boolean(doc?.fileName);
-              return (
-                <div
-                  key={slot.key}
-                  className="p-2 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-1.5"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[10.5px] font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1">
-                      <span className="whitespace-normal break-words leading-tight">{slot.label}</span>
-                      {hasDoc && (
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+    ...Array.from({ length: Math.ceil(DOC_SLOT_DEFINITIONS.length / 2) }, (_, chunkIdx): SalonPagedFormBlock => {
+      const slotPair = DOC_SLOT_DEFINITIONS.slice(chunkIdx * 2, chunkIdx * 2 + 2);
+      return {
+        id: `staff-p4-document-uploads-${chunkIdx}`,
+        content: (
+          <div className="space-y-1.5">
+            {chunkIdx === 0 && (
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>KYC &amp; HR Documents</span>
+                </span>
+                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  Upload &amp; preview inline
+                </span>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {slotPair.map((slot) => {
+                const doc = formData.documents?.[slot.key];
+                const hasDoc = Boolean(doc?.fileName);
+                return (
+                  <div
+                    key={slot.key}
+                    className="p-2 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10.5px] font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1">
+                        <span className="whitespace-normal break-words leading-tight">{slot.label}</span>
+                        {hasDoc && (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-tight mt-0.5">
+                        {doc?.fileName ? doc.fileName : slot.hint}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {hasDoc && doc && onPreviewDocument && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPreviewDocument({
+                              slotKey: slot.key,
+                              slotLabel: slot.label,
+                              doc,
+                              accept: slot.accept,
+                            })
+                          }
+                          aria-label={`Preview ${slot.label}`}
+                          data-tahoe-tooltip="Preview Document"
+                          className="tahoe-touch-target w-8 h-8 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                        >
+                          <FileSearch className="w-3.5 h-3.5" />
+                        </button>
                       )}
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-tight mt-0.5">
-                      {doc?.fileName ? doc.fileName : slot.hint}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {hasDoc && doc && onPreviewDocument && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onPreviewDocument({
-                            slotKey: slot.key,
-                            slotLabel: slot.label,
-                            doc,
-                            accept: slot.accept,
-                          })
-                        }
-                        aria-label={`Preview ${slot.label}`}
-                        data-tahoe-tooltip="Preview Document"
-                        className="tahoe-touch-target w-8 h-8 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                      <label
+                        aria-label={hasDoc ? `Replace ${slot.label}` : `Upload ${slot.label}`}
+                        data-tahoe-tooltip={hasDoc ? 'Replace File' : 'Upload File'}
+                        className="tahoe-touch-target w-8 h-8 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.1] transition cursor-pointer"
                       >
-                        <FileSearch className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <label
-                      aria-label={hasDoc ? `Replace ${slot.label}` : `Upload ${slot.label}`}
-                      data-tahoe-tooltip={hasDoc ? 'Replace File' : 'Upload File'}
-                      className="tahoe-touch-target w-8 h-8 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.1] transition cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <input
-                        type="file"
-                        accept={slot.accept}
-                        className="hidden"
-                        onChange={(e) => {
-                          void handleSlotUpload(slot.key, slot.label, slot.accept, e.target.files?.[0]);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                        <Upload className="w-3.5 h-3.5" />
+                        <input
+                          type="file"
+                          accept={slot.accept}
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleSlotUpload(slot.key, slot.label, slot.accept, e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ),
-    },
+        ),
+      };
+    }),
   ];
 }

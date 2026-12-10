@@ -1,8 +1,18 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
-import { SalonDatePicker } from '../shared/SalonDatePicker';
+import {
+  SalonDateFilterSection,
+  SalonDateFilterState,
+  createDefaultSalonDateFilterState,
+  matchesSalonDateWindow,
+  resolveActiveSalonDateWindow,
+} from '../shared/SalonDateFilterSection';
+import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { getInvoiceStatusMeta } from '../shared/SalonStatusTheme';
+import { SalonPhoneInline } from '../shared/salonPhone';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -10,8 +20,10 @@ import {
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -29,6 +41,7 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
   FileText,
@@ -36,25 +49,17 @@ import {
   Plus,
   RefreshCw,
   Printer,
-  Share2,
   CheckCircle2,
-  Clock,
   CreditCard,
   QrCode,
-  DollarSign,
+  IndianRupee,
+  Wallet,
+  Split,
   Send,
   AlertCircle,
   X,
-  ListChecks,
   Scissors,
   Package,
-  ArrowUpDown,
-  Tag,
-  Building,
-  Sparkles,
-  ArrowLeft,
-  ChevronRight,
-  ShieldCheck,
   Check,
   User,
   Phone,
@@ -73,9 +78,15 @@ import {
   SalonInvoice,
   SalonCartItem,
   SalonService,
+  SalonProduct,
+  SalonClient,
   SalonStaff,
   SalonPackageTemplate,
 } from '@/types/salon';
+import {
+  resolveStaffServiceCommissionRate,
+  resolveProductRetailCommissionRate,
+} from '../staff/salonStaffHelpers';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
@@ -86,8 +97,27 @@ import {
   MicroSmoothSparkline,
 } from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import {
-  SalonTaxInvoiceDocument,
+  SalonValidationError,
+  SalonValidationPopover,
+  validateSalonFormContainer,
+} from '../shared/SalonValidationPopover';
+import { computeCartTaxBreakdown } from '../inventory/inventoryHelpers';
+import {
+  SalonClientTierName,
+  getClientTierLabel,
+  getClientTierNameClass,
+  getClientTierTooltip,
+  resolveClientMembershipTier,
+} from '../shared/SalonClientTierBadge';
+import {
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+  useInspectorSubpageSize,
+} from '../shared/SalonInspectorPrimitives';
+import {
   formatPaymentMethodLabel,
   printSalonTaxInvoice,
 } from './SalonTaxInvoiceDocument';
@@ -96,19 +126,39 @@ interface SalonInvoicesViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onNavigateToPOS?: () => void;
-  onNavigateToChats?: () => void;
+  onNavigateToChats?: (phone?: string) => void;
   onBack?: () => void;
   showKpiWidgets?: boolean;
 }
 
 const INVOICES_LEFT_RAIL_STORAGE_KEY = 'salon_invoices_left_rail_open';
 
+/** Render a consistent Lucide icon for each supported invoice payment tender. */
+function renderPaymentMethodIcon(
+  method: SalonInvoice['paymentMethod'] | undefined,
+  className = 'w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0'
+): React.ReactNode {
+  switch (method) {
+    case 'upi':
+      return <QrCode className={className} />;
+    case 'online_link':
+      return <Globe className={className} />;
+    case 'card':
+      return <CreditCard className={className} />;
+    case 'wallet':
+      return <Wallet className={className} />;
+    case 'split':
+      return <Split className={className} />;
+    case 'cash':
+    default:
+      return <IndianRupee className={className} />;
+  }
+}
+
 export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   tenant,
-  isDarkMode,
   onNavigateToPOS,
   onNavigateToChats,
-  onBack,
   showKpiWidgets = true,
 }) => {
   // State
@@ -125,26 +175,30 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const effectiveSearchQuery = searchQuery === '' ? '' : debouncedSearchQuery;
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
-  const [dateFilterMode, setDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
-  const [specificDateIso, setSpecificDateIso] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
-  const [rangeStartIso, setRangeStartIso] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 29);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
-  const [rangeEndIso, setRangeEndIso] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
-  const [selectedFyStartYear, setSelectedFyStartYear] = useState<number>(() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  });
-  const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
-  const [invoiceSort, setInvoiceSort] = useState<'date_desc' | 'amount_desc' | 'amount_asc' | 'client_asc'>('date_desc');
+  const [dateFilter, setDateFilter] = useState<SalonDateFilterState>(() =>
+    createDefaultSalonDateFilterState()
+  );
+  const [invoiceSort, setInvoiceSort] = useState<
+    | 'date_desc'
+    | 'date_asc'
+    | 'amount_desc'
+    | 'amount_asc'
+    | 'client_asc'
+    | 'client_desc'
+    | 'status_asc'
+    | 'status_desc'
+  >('date_desc');
+
+  const toggleInvoiceSort = (field: 'date' | 'client' | 'amount' | 'status') => {
+    setCurrentPage(1);
+    setInvoiceSort((prev) => {
+      if (field === 'date') return prev === 'date_desc' ? 'date_asc' : 'date_desc';
+      if (field === 'client') return prev === 'client_asc' ? 'client_desc' : 'client_asc';
+      if (field === 'amount') return prev === 'amount_desc' ? 'amount_asc' : 'amount_desc';
+      return prev === 'status_asc' ? 'status_desc' : 'status_asc';
+    });
+  };
+  const [invNowMs] = useState<number>(() => Date.now());
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [openFilterSections, setOpenFilterSections] = useState({
@@ -157,6 +211,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   // Modal & Inspector State
   const [activeInvoice, setActiveInvoice] = useState<SalonInvoice | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
+  const [detailPage, setDetailPage] = useState<'overview' | 'items'>('overview');
+  const [detailItemsPage, setDetailItemsPage] = useState<number>(1);
+  const detailBodyRef = useRef<HTMLDivElement>(null);
+  const [voidConfirmTarget, setVoidConfirmTarget] = useState<{
+    invoice: SalonInvoice;
+    anchorRect: DOMRect | null;
+  } | null>(null);
+  const [isVoidingInvoice, setIsVoidingInvoice] = useState<boolean>(false);
   const [isNewBillOpen, setIsNewBillOpen] = useState<boolean>(false);
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -164,8 +226,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
   // New POS Bill Form State
   const [availableServices, setAvailableServices] = useState<Array<{ id: string; name: string; price: number; category: string }>>([]);
+  const [availableProducts, setAvailableProducts] = useState<SalonProduct[]>([]);
   const [availablePackages, setAvailablePackages] = useState<SalonPackageTemplate[]>([]);
-  const [availableStylists, setAvailableStylists] = useState<Array<{ id: string; name: string }>>([]);
+  const [availableStylists, setAvailableStylists] = useState<SalonStaff[]>([]);
+  const [crmClients, setCrmClients] = useState<SalonClient[]>([]);
   const [branchMeta, setBranchMeta] = useState<{
     gstin?: string;
     address?: string;
@@ -174,16 +238,30 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     email?: string;
     upiVpa?: string;
   }>({});
+  const [billClientId, setBillClientId] = useState<string>('');
   const [billClientName, setBillClientName] = useState<string>('');
   const [billClientPhone, setBillClientPhone] = useState<string>('');
   const [billClientGstin, setBillClientGstin] = useState<string>('');
   const [billItems, setBillItems] = useState<SalonCartItem[]>([]);
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
-  const [billPaymentMethod, setBillPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'split' | 'wallet' | 'online_link'>('upi');
+  const [billPaymentMethod, setBillPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split' | 'online_link'>('upi');
   const [billStatusMode, setBillStatusMode] = useState<'paid' | 'pending'>('paid');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
+  const [billCouponInput, setBillCouponInput] = useState<string>('');
+  const [billAppliedCoupon, setBillAppliedCoupon] = useState<{
+    code: string;
+    discountType: 'fixed' | 'percentage';
+    value: number;
+    maxDiscountAmount?: number;
+  } | null>(null);
+  const [billCouponError, setBillCouponError] = useState<string | null>(null);
+  const [isValidatingBillCoupon, setIsValidatingBillCoupon] = useState<boolean>(false);
+  const [billSplitCash, setBillSplitCash] = useState<number>(0);
+  const [billSplitOnline, setBillSplitOnline] = useState<number>(0);
   const [billApplyGST, setBillApplyGST] = useState<boolean>(true);
   const [billNotes, setBillNotes] = useState<string>('');
+  const [billFormError, setBillFormError] = useState<string | null>(null);
+  const [billValidationError, setBillValidationError] = useState<SalonValidationError | null>(null);
   const [isCreatingBill, setIsCreatingBill] = useState<boolean>(false);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
@@ -194,8 +272,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   // Fetch Invoices & Reference Catalogs
-  const fetchInvoices = async () => {
-    setIsLoading(true);
+  const fetchInvoices = useCallback(async () => {
     try {
       const res = await apiClient<{ success: boolean; invoices: SalonInvoice[] }>('/api/salon/invoices');
       if (res && res.invoices) {
@@ -206,13 +283,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const fetchCatalogContext = async () => {
-    const [svcRes, pkgRes, staffRes, settingsRes] = await Promise.allSettled([
+  const fetchCatalogContext = useCallback(async () => {
+    const [svcRes, prodRes, pkgRes, staffRes, clientRes, settingsRes] = await Promise.allSettled([
       apiClient<{ services: SalonService[] }>('/api/salon/services'),
+      apiClient<{ products: SalonProduct[] }>('/api/salon/products'),
       apiClient<{ templates: SalonPackageTemplate[] }>('/api/salon/packages/templates'),
       apiClient<{ staff: SalonStaff[] }>('/api/salon/staff'),
+      apiClient<{ clients: SalonClient[] }>('/api/salon/clients'),
       apiClient<{
         settings?: {
           gstin?: string;
@@ -240,15 +319,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         }))
       );
     }
+    if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value?.products)) {
+      setAvailableProducts(prodRes.value.products.filter(p => p.category === 'Retail'));
+    }
     if (pkgRes.status === 'fulfilled' && Array.isArray(pkgRes.value?.templates)) {
       setAvailablePackages(pkgRes.value.templates.filter(p => p.isActive !== false));
     }
     if (staffRes.status === 'fulfilled' && staffRes.value?.staff) {
-      setAvailableStylists(
-        staffRes.value.staff
-          .filter(s => s.isActive !== false)
-          .map(s => ({ id: s._id, name: s.name }))
-      );
+      setAvailableStylists(staffRes.value.staff.filter(s => s.isActive !== false));
+    }
+    if (clientRes.status === 'fulfilled' && Array.isArray(clientRes.value?.clients)) {
+      setCrmClients(clientRes.value.clients);
     }
     if (settingsRes.status === 'fulfilled' && settingsRes.value) {
       const s = settingsRes.value.settings || settingsRes.value;
@@ -261,124 +342,32 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         upiVpa: s.upiVpa || '',
       });
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchInvoices();
-    fetchCatalogContext();
+    const initialTimer = window.setTimeout(() => {
+      void fetchInvoices();
+      void fetchCatalogContext();
+    }, 0);
     const handleSalonUpdate = () => {
-      fetchInvoices();
-      fetchCatalogContext();
+      void fetchInvoices();
+      void fetchCatalogContext();
+    };
+    const handleStaffSync = () => {
+      void fetchCatalogContext();
     };
     window.addEventListener('salon-data-updated', handleSalonUpdate);
-    window.addEventListener('salon-staff-updated', fetchCatalogContext);
+    window.addEventListener('salon-staff-updated', handleStaffSync);
     return () => {
+      window.clearTimeout(initialTimer);
       window.removeEventListener('salon-data-updated', handleSalonUpdate);
-      window.removeEventListener('salon-staff-updated', fetchCatalogContext);
+      window.removeEventListener('salon-staff-updated', handleStaffSync);
     };
-  }, []);
+  }, [fetchInvoices, fetchCatalogContext]);
 
-  const currentFyBaseYear = useMemo(() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  }, []);
-
-  const financialYearOptions = useMemo(() => {
-    return [0, 1, 2, 3].map((offset) => {
-      const startYr = currentFyBaseYear - offset;
-      const endYrShort = String((startYr + 1) % 100).padStart(2, '0');
-      return {
-        startYear: startYr,
-        label: `FY ${startYr}–${endYrShort}`,
-        isCurrent: offset === 0,
-      };
-    });
-  }, [currentFyBaseYear]);
-
-  const toLocalIsoDateString = useCallback((raw?: string | Date | null): string | null => {
-    if (!raw) return null;
-    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
-      return raw.trim();
-    }
-    const parsed = raw instanceof Date ? raw : new Date(raw);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
-  }, []);
-
-  const resolveFyDateWindow = useCallback(
-    (fyStartYear: number, quarter: 'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'): { startIso: string; endIso: string; label: string } => {
-      const endYear = fyStartYear + 1;
-      const fyShort = `FY ${fyStartYear}–${String(endYear % 100).padStart(2, '0')}`;
-      if (quarter === 'Q1') {
-        return { startIso: `${fyStartYear}-04-01`, endIso: `${fyStartYear}-06-30`, label: `${fyShort} · Q1` };
-      }
-      if (quarter === 'Q2') {
-        return { startIso: `${fyStartYear}-07-01`, endIso: `${fyStartYear}-09-30`, label: `${fyShort} · Q2` };
-      }
-      if (quarter === 'Q3') {
-        return { startIso: `${fyStartYear}-10-01`, endIso: `${fyStartYear}-12-31`, label: `${fyShort} · Q3` };
-      }
-      if (quarter === 'Q4') {
-        return { startIso: `${endYear}-01-01`, endIso: `${endYear}-03-31`, label: `${fyShort} · Q4` };
-      }
-      return { startIso: `${fyStartYear}-04-01`, endIso: `${endYear}-03-31`, label: fyShort };
-    },
-    []
-  );
-
-  const activeDateWindow = useMemo((): { startIso: string; endIso: string; summaryLabel: string } | null => {
-    if (dateFilterMode === 'all') return null;
-    if (dateFilterMode === 'specific') {
-      const target = specificDateIso || toLocalIsoDateString(new Date()) || '';
-      const parsed = target ? new Date(`${target}T00:00:00`) : null;
-      const pretty =
-        parsed && !Number.isNaN(parsed.getTime())
-          ? parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-          : target;
-      return { startIso: target, endIso: target, summaryLabel: pretty };
-    }
-    if (dateFilterMode === 'range') {
-      const a = rangeStartIso || rangeEndIso;
-      const b = rangeEndIso || rangeStartIso;
-      const startIso = a <= b ? a : b;
-      const endIso = a <= b ? b : a;
-      const fmtShort = (iso: string) => {
-        const d = new Date(`${iso}T00:00:00`);
-        return Number.isNaN(d.getTime())
-          ? iso
-          : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-      };
-      return {
-        startIso,
-        endIso,
-        summaryLabel: startIso === endIso ? fmtShort(startIso) : `${fmtShort(startIso)} – ${fmtShort(endIso)}`,
-      };
-    }
-    const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
-    return {
-      startIso: fyWin.startIso,
-      endIso: fyWin.endIso,
-      summaryLabel: fyWin.label,
-    };
-  }, [
-    dateFilterMode,
-    specificDateIso,
-    rangeStartIso,
-    rangeEndIso,
-    selectedFyStartYear,
-    selectedFyQuarter,
-    resolveFyDateWindow,
-    toLocalIsoDateString,
-  ]);
-
-  const matchesInvoiceDateWindow = useCallback(
-    (inv: SalonInvoice, windowBounds: { startIso: string; endIso: string } | null): boolean => {
-      if (!windowBounds || !windowBounds.startIso || !windowBounds.endIso) return true;
-      const invIso = toLocalIsoDateString(inv.paidAt || inv.createdAt);
-      if (!invIso) return false;
-      return invIso >= windowBounds.startIso && invIso <= windowBounds.endIso;
-    },
-    [toLocalIsoDateString]
+  const activeDateWindow = useMemo(
+    () => resolveActiveSalonDateWindow(dateFilter),
+    [dateFilter]
   );
 
   // Filtered & Sorted Invoices
@@ -401,7 +390,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         selectedPaymentMethod === 'all' || inv.paymentMethod === selectedPaymentMethod;
 
       // Date & Financial Year
-      const matchesDate = !activeDateWindow || matchesInvoiceDateWindow(inv, activeDateWindow);
+      const matchesDate =
+        !activeDateWindow || matchesSalonDateWindow(inv.paidAt || inv.createdAt, activeDateWindow);
 
       return matchesSearch && matchesStatus && matchesPayment && matchesDate;
     });
@@ -413,6 +403,18 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       sorted.sort((a, b) => (a.totalAmount || 0) - (b.totalAmount || 0));
     } else if (invoiceSort === 'client_asc') {
       sorted.sort((a, b) => (a.clientName || '').localeCompare(b.clientName || ''));
+    } else if (invoiceSort === 'client_desc') {
+      sorted.sort((a, b) => (b.clientName || '').localeCompare(a.clientName || ''));
+    } else if (invoiceSort === 'status_asc') {
+      sorted.sort((a, b) => (a.status || '').localeCompare(b.status || ''));
+    } else if (invoiceSort === 'status_desc') {
+      sorted.sort((a, b) => (b.status || '').localeCompare(a.status || ''));
+    } else if (invoiceSort === 'date_asc') {
+      sorted.sort(
+        (a, b) =>
+          new Date(a.paidAt || a.createdAt || 0).getTime() -
+          new Date(b.paidAt || b.createdAt || 0).getTime()
+      );
     } else {
       sorted.sort(
         (a, b) =>
@@ -427,12 +429,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     selectedStatus,
     selectedPaymentMethod,
     activeDateWindow,
-    matchesInvoiceDateWindow,
     invoiceSort,
   ]);
 
   const invoiceFacetCounts = useMemo(() => {
-    const statuses: Record<string, number> = { all: invoices.length, paid: 0, pending: 0, refunded: 0, cancelled: 0 };
+    const statuses: Record<string, number> = { all: invoices.length, paid: 0, pending: 0, draft: 0, refunded: 0, cancelled: 0 };
     const payments: Record<string, number> = {
       all: invoices.length,
       upi: 0,
@@ -449,9 +450,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     return { statuses, payments };
   }, [invoices]);
 
-  useEffect(() => {
+  const invoiceFilterKey = `${searchQuery}|${selectedStatus}|${selectedPaymentMethod}|${activeDateWindow?.startIso || ''}|${activeDateWindow?.endIso || ''}|${invoiceSort}`;
+  const [prevInvoiceFilterKey, setPrevInvoiceFilterKey] = useState(invoiceFilterKey);
+  if (prevInvoiceFilterKey !== invoiceFilterKey) {
+    setPrevInvoiceFilterKey(invoiceFilterKey);
     setCurrentPage(1);
-  }, [searchQuery, selectedStatus, selectedPaymentMethod, activeDateWindow, invoiceSort]);
+  }
 
   // Aggregate Metrics
   const metrics = useMemo(() => {
@@ -544,8 +548,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           setActiveInvoice(prev => (prev ? { ...prev, whatsappReceiptSent: true } : null));
         }
       }
-    } catch (err: any) {
-      showToast(err.message || 'Failed to dispatch WhatsApp receipt.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to dispatch WhatsApp receipt.', true);
     } finally {
       setIsSendingWhatsApp(false);
     }
@@ -572,8 +576,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           window.dispatchEvent(new CustomEvent('salon-data-updated'));
         }
       }
-    } catch (err: any) {
-      showToast(err.message || 'Failed to update invoice status.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update invoice status.', true);
+    }
+  };
+
+  const confirmVoidInvoice = async () => {
+    if (!voidConfirmTarget) return;
+    setIsVoidingInvoice(true);
+    try {
+      await handleUpdateStatus(voidConfirmTarget.invoice._id, 'refunded');
+      setVoidConfirmTarget(null);
+    } finally {
+      setIsVoidingInvoice(false);
     }
   };
 
@@ -633,24 +648,89 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     setIsNewBillOpen(false);
     if (isDetailModalOpen && activeInvoice?._id === inv._id) {
       setIsDetailModalOpen(false);
+      setDetailPage('overview');
+      setDetailItemsPage(1);
       return;
     }
     setActiveInvoice(inv);
+    setDetailPage('overview');
+    setDetailItemsPage(1);
     setIsDetailModalOpen(true);
   };
 
   const handleOpenNewBill = () => {
     setIsDetailModalOpen(false);
+    setDetailPage('overview');
+    setDetailItemsPage(1);
     setActiveInvoice(null);
+    setBillFormError(null);
+    setBillCouponError(null);
     setIsNewBillOpen(true);
   };
 
   const handleAddItem = (encodedValue: string) => {
     const defaultStylist = availableStylists[0];
+    if (encodedValue.startsWith('prd:')) {
+      const prodId = encodedValue.slice(4);
+      const prod = availableProducts.find(p => p._id === prodId);
+      if (!prod) return;
+      if (prod.stockLevel <= 0) {
+        setBillFormError(`"${prod.name}" is out of stock.`);
+        return;
+      }
+      const existing = billItems.find(item => item.itemId === prod._id && item.itemType === 'product');
+      if (existing && existing.quantity >= prod.stockLevel) {
+        setBillFormError(`Only ${prod.stockLevel} unit(s) of "${prod.name}" available.`);
+        return;
+      }
+      setBillFormError(null);
+      const retailRate = resolveProductRetailCommissionRate(prod);
+      const sellPrice = Number(prod.sellingPrice || prod.price || 0);
+      const mrpVal = Math.max(sellPrice, Number(prod.mrp || sellPrice));
+      setBillItems(prev => {
+        const existingIdx = prev.findIndex(item => item.itemId === prod._id && item.itemType === 'product');
+        if (existingIdx >= 0) {
+          return prev.map((item, idx) =>
+            idx === existingIdx
+              ? { ...item, quantity: item.quantity + 1, totalPrice: (item.quantity + 1) * item.unitPrice }
+              : item
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            itemId: prod._id,
+            itemType: 'product',
+            name: prod.name,
+            category: prod.category || 'Retail',
+            quantity: 1,
+            unitPrice: sellPrice,
+            mrp: mrpVal,
+            totalPrice: sellPrice,
+            gstRate: Number(prod.gstRate ?? 18),
+            taxInclusive: prod.taxInclusive !== false,
+            hsnSac: prod.hsnCode || '3305',
+            staffId: defaultStylist?._id || 'floor_staff',
+            staffName: defaultStylist?.name || 'Floor Staff',
+            commissionRate: retailRate,
+          },
+        ];
+      });
+      setSelectedServiceToAdd('');
+      return;
+    }
+
     if (encodedValue.startsWith('pkg:')) {
       const pkgId = encodedValue.slice(4);
       const pkg = availablePackages.find(p => p._id === pkgId);
       if (!pkg) return;
+      setBillFormError(null);
+      const pkgRate = resolveStaffServiceCommissionRate(defaultStylist, {
+        itemId: pkg._id,
+        itemName: pkg.name,
+        category: pkg.category || 'Package Pass',
+      });
       setBillItems(prev => {
         const existingIdx = prev.findIndex(item => item.itemId === pkg._id && item.itemType === 'package');
         if (existingIdx >= 0) {
@@ -675,8 +755,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             validityDays: pkg.validityDays,
             packageDescription: pkg.description,
             hsnSac: '999721',
-            staffId: defaultStylist?.id || 'floor_staff',
+            staffId: defaultStylist?._id || 'floor_staff',
             staffName: defaultStylist?.name || 'Floor Staff',
+            commissionRate: pkgRate,
           },
         ];
       });
@@ -687,6 +768,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     const serviceId = encodedValue.startsWith('srv:') ? encodedValue.slice(4) : encodedValue;
     const srv = availableServices.find(s => s.id === serviceId);
     if (!srv) return;
+    setBillFormError(null);
+    const srvRate = resolveStaffServiceCommissionRate(defaultStylist, {
+      itemId: srv.id,
+      itemName: srv.name,
+      category: srv.category,
+    });
 
     setBillItems(prev => {
       const existingIdx = prev.findIndex(item => item.itemId === srv.id && item.itemType === 'service');
@@ -709,8 +796,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           unitPrice: srv.price,
           totalPrice: srv.price,
           hsnSac: '999721',
-          staffId: defaultStylist?.id || 'floor_staff',
-          staffName: defaultStylist?.name || 'Floor Staff'
+          staffId: defaultStylist?._id || 'floor_staff',
+          staffName: defaultStylist?.name || 'Floor Staff',
+          commissionRate: srvRate,
         }
       ];
     });
@@ -722,6 +810,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   const handleUpdateItemQty = (cartItemId: string, delta: number) => {
+    const currentItem = billItems.find(it => it.id === cartItemId);
+    if (currentItem && delta > 0 && currentItem.itemType === 'product') {
+      const prod = availableProducts.find(p => p._id === currentItem.itemId);
+      if (prod && currentItem.quantity + delta > prod.stockLevel) {
+        setBillFormError(`Only ${prod.stockLevel} unit(s) of "${prod.name}" available.`);
+        return;
+      }
+    }
     setBillItems(prev =>
       prev.map(item => {
         if (item.id !== cartItemId) return item;
@@ -736,14 +832,27 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   const handleUpdateItemStaff = (cartItemId: string, staffName: string) => {
-    const matched = availableStylists.find(s => s.name === staffName || s.id === staffName);
+    const matched = availableStylists.find(s => s.name === staffName || s._id === staffName);
     setBillItems(prev =>
       prev.map(item =>
         item.id === cartItemId
           ? {
               ...item,
-              staffId: matched?.id || staffName || 'floor_staff',
-              staffName: matched?.name || staffName || 'Floor Staff'
+              staffId: matched?._id || staffName || 'floor_staff',
+              staffName: matched?.name || staffName || 'Floor Staff',
+              commissionRate:
+                item.itemType === 'product'
+                  ? resolveProductRetailCommissionRate(
+                      availableProducts.find(p => p._id === item.itemId) || {
+                        category: 'Retail',
+                        commissionRate: item.commissionRate,
+                      }
+                    )
+                  : resolveStaffServiceCommissionRate(matched, {
+                      itemId: item.itemId,
+                      itemName: item.name,
+                      category: item.category,
+                    }),
             }
           : item
       )
@@ -755,26 +864,112 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   }, [billItems]);
 
   const billDiscountAmount = useMemo(() => {
-    return Math.min(billDiscountValue || 0, billSubtotal);
-  }, [billDiscountValue, billSubtotal]);
-
-  const billTaxableAmount = Math.max(0, billSubtotal - billDiscountAmount);
-  const billTaxRate = billApplyGST ? 18 : 0;
-  const billCGST = billApplyGST ? Math.round((billTaxableAmount * 0.09) * 100) / 100 : 0;
-  const billSGST = billApplyGST ? Math.round((billTaxableAmount * 0.09) * 100) / 100 : 0;
-  const billTotalAmount = Math.round((billTaxableAmount + billCGST + billSGST) * 100) / 100;
-
-  const handleCreateBill = async () => {
-    if (!billClientName.trim()) {
-      showToast('Please enter the client name');
-      return;
+    if (billAppliedCoupon) {
+      let disc =
+        billAppliedCoupon.discountType === 'percentage'
+          ? (billSubtotal * billAppliedCoupon.value) / 100
+          : billAppliedCoupon.value;
+      if (
+        billAppliedCoupon.discountType === 'percentage' &&
+        billAppliedCoupon.maxDiscountAmount &&
+        billAppliedCoupon.maxDiscountAmount > 0
+      ) {
+        disc = Math.min(disc, billAppliedCoupon.maxDiscountAmount);
+      }
+      return Math.min(disc, billSubtotal);
     }
-    if (!billClientPhone.trim()) {
-      showToast('Please enter the client phone number');
+    return Math.min(billDiscountValue || 0, billSubtotal);
+  }, [billAppliedCoupon, billDiscountValue, billSubtotal]);
+
+  const billTax = useMemo(
+    () =>
+      computeCartTaxBreakdown({
+        items: billItems,
+        discountAmount: billDiscountAmount,
+        applyGst: billApplyGST,
+      }),
+    [billItems, billDiscountAmount, billApplyGST]
+  );
+  const billTaxRate = billTax.taxPercentage;
+  const billCGST = billTax.cgstAmount;
+  const billSGST = billTax.sgstAmount;
+  const billTotalAmount = billTax.totalAmount;
+
+  const billSplitResetKey = `${billPaymentMethod}|${billTotalAmount}`;
+  const [prevBillSplitResetKey, setPrevBillSplitResetKey] = useState(billSplitResetKey);
+  if (prevBillSplitResetKey !== billSplitResetKey) {
+    setPrevBillSplitResetKey(billSplitResetKey);
+    if (billPaymentMethod === 'split') {
+      const half = Math.round((billTotalAmount / 2) * 100) / 100;
+      setBillSplitCash(half);
+      setBillSplitOnline(Math.max(0, Math.round((billTotalAmount - half) * 100) / 100));
+    }
+  }
+
+  const handleApplyBillCoupon = async () => {
+    const code = billCouponInput.trim().toUpperCase();
+    setBillCouponError(null);
+    if (!code) {
+      setBillCouponError('Enter a coupon code.');
       return;
     }
     if (billItems.length === 0) {
-      showToast('Please add at least one service item to the bill');
+      setBillCouponError('Add services, products, or packages first.');
+      return;
+    }
+    setIsValidatingBillCoupon(true);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        coupon?: {
+          code: string;
+          discountType: 'fixed' | 'percentage';
+          value: number;
+          maxDiscountAmount?: number;
+        };
+      }>('/api/salon/invoices/validate-coupon', {
+        method: 'POST',
+        body: JSON.stringify({
+          code,
+          subtotal: billSubtotal,
+          clientId: billClientId || undefined,
+          clientPhone: billClientPhone.trim() || undefined,
+          itemTypes: billItems.map(bi => bi.itemType),
+        }),
+      });
+      if (res?.success && res.coupon) {
+        setBillAppliedCoupon(res.coupon);
+        setBillCouponInput('');
+        setBillCouponError(null);
+      }
+    } catch (err: unknown) {
+      setBillAppliedCoupon(null);
+      setBillCouponError(err instanceof Error ? err.message : `Coupon "${code}" is invalid`);
+    } finally {
+      setIsValidatingBillCoupon(false);
+    }
+  };
+
+  const handleCreateBill = async (formEl?: HTMLFormElement | null) => {
+    setBillFormError(null);
+    if (formEl) {
+      const err = validateSalonFormContainer(formEl);
+      if (err) {
+        err.anchorEl?.focus({ preventScroll: true });
+        setBillValidationError(err);
+        return;
+      }
+    }
+    if (!billClientName.trim()) {
+      setBillFormError('Please enter the client name.');
+      return;
+    }
+    if (!billClientPhone.trim()) {
+      setBillFormError('Please enter the client phone number.');
+      return;
+    }
+    if (billItems.length === 0) {
+      setBillFormError('Please add at least one service, product, or package item.');
       return;
     }
 
@@ -782,19 +977,25 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     try {
       const isOnlinePending = billStatusMode === 'pending';
       const payload = {
+        clientId: billClientId || undefined,
         clientName: billClientName.trim(),
         clientPhone: billClientPhone.trim(),
         ...(billClientGstin.trim() ? { clientGstin: billClientGstin.trim().toUpperCase() } : {}),
         lineItems: billItems,
         subtotal: billSubtotal,
-        discountType: 'fixed' as const,
-        discountValue: billDiscountAmount,
+        discountType: billAppliedCoupon ? billAppliedCoupon.discountType : ('fixed' as const),
+        discountValue: billAppliedCoupon ? billAppliedCoupon.value : billDiscountAmount,
         discountAmount: billDiscountAmount,
+        ...(billAppliedCoupon ? { couponCode: billAppliedCoupon.code } : {}),
         taxPercentage: billTaxRate,
         cgstAmount: billCGST,
         sgstAmount: billSGST,
         totalAmount: billTotalAmount,
         paymentMethod: isOnlinePending ? 'online_link' : billPaymentMethod,
+        splitDetails:
+          !isOnlinePending && billPaymentMethod === 'split'
+            ? { cash: billSplitCash, upi: billSplitOnline }
+            : undefined,
         status: billStatusMode,
         sendWhatsApp: isOnlinePending,
         notes:
@@ -813,26 +1014,36 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         setInvoices(prev => [res.invoice, ...prev]);
         setIsNewBillOpen(false);
         setActiveInvoice(res.invoice);
+        setDetailPage('overview');
+        setDetailItemsPage(1);
         setIsDetailModalOpen(true);
         setBillItems([]);
         setBillNotes('');
         setBillDiscountValue(0);
+        setBillAppliedCoupon(null);
+        setBillCouponInput('');
+        setBillCouponError(null);
+        setBillClientId('');
         setBillClientName('');
         setBillClientPhone('');
         setBillClientGstin('');
+        setBillFormError(null);
         setBillStatusMode('paid');
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        if (payload.lineItems.some((li) => li.itemType === 'product')) {
+          window.dispatchEvent(new CustomEvent('salon-inventory-updated'));
+        }
         showToast(
           isOnlinePending
             ? `Online invoice #${res.invoice.invoiceId} created & sent`
             : `Bill #${res.invoice.invoiceId} generated successfully`
         );
       } else {
-        showToast('Unable to generate invoice. Please retry.', true);
+        setBillFormError('Unable to generate invoice. Please retry.');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to create invoice via API:', err);
-      showToast(err?.message || 'Failed to generate invoice. Please check your connection.', true);
+      setBillFormError(err instanceof Error ? err.message : 'Failed to generate invoice.');
     } finally {
       setIsCreatingBill(false);
     }
@@ -870,6 +1081,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   const isInvoiceInspectorOpen = (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen;
+  const detailSubpageSize = useInspectorSubpageSize(
+    isDetailModalOpen && !isNewBillOpen && Boolean(activeInvoice) && detailPage === 'items',
+    detailBodyRef,
+    76,
+    2,
+    7,
+    4
+  );
   const [highlightedInvoiceId, triggerInvoicePulse] = useSalonAtlasReturnPulse();
   const invoicesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
@@ -885,36 +1104,49 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     onZoomIn: () => setViewMode('grid'),
   });
   const dynamicPageSize = useSalonDynamicPageSize({
+    layoutKey: `invoices-${viewMode}`,
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isInvoiceInspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
+    rightInspectorSize: 'wide',
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 140,
+    gridCardHeight: 224,
     mobileCardHeight: 112,
     maxGridCols: 4,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
+    deterministicTransition: true,
     containerRef: invoicesCanvasRef,
     gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
   });
+  const activeInvoiceAnchorId =
+    isDetailModalOpen && !isNewBillOpen && activeInvoice
+      ? activeInvoice._id || activeInvoice.invoiceId
+      : null;
   useSalonAnchorPage({
     items: filteredInvoices,
     getItemId: (inv) => inv._id || inv.invoiceId,
-    activeId:
-      highlightedInvoiceId ||
-      (isDetailModalOpen && activeInvoice ? activeInvoice._id || activeInvoice.invoiceId : null),
+    activeId: activeInvoiceAnchorId,
     pageSize: dynamicPageSize,
     currentPage,
     onPageChange: setCurrentPage,
     isActive: viewMode !== 'atlas',
   });
-  const { pagedItems: paginatedInvoices } = useMemo(
+  useSalonScrollSelectedIntoView(
+    invoicesCanvasRef,
+    isDetailModalOpen && !isNewBillOpen ? activeInvoice?._id || activeInvoice?.invoiceId : null,
+    viewMode === 'grid'
+  );
+  const { pagedItems: paginatedInvoices, safePage: safeInvoicePage } = useMemo(
     () => paginateSalonItems(filteredInvoices, currentPage, dynamicPageSize),
     [filteredInvoices, currentPage, dynamicPageSize]
   );
   const activeInvoiceFilterCount =
     (selectedPaymentMethod !== 'all' ? 1 : 0) +
     (selectedStatus !== 'all' ? 1 : 0) +
-    (dateFilterMode !== 'all' ? 1 : 0);
+    (dateFilter.mode !== 'all' ? 1 : 0) +
+    (invoiceSort !== 'date_desc' ? 1 : 0);
 
   const handleCloseInvoiceDrawer = () => {
     if (filterController.mode === 'docked') {
@@ -928,12 +1160,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     setSearchQuery('');
     setSelectedPaymentMethod('all');
     setSelectedStatus('all');
-    setDateFilterMode('all');
-    setSelectedFyQuarter('full');
+    setDateFilter(createDefaultSalonDateFilterState());
     setInvoiceSort('date_desc');
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
@@ -971,8 +1203,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             } else {
               setSelectedStatus('all');
               setSelectedPaymentMethod('all');
-              setDateFilterMode('all');
-              setSelectedFyQuarter('full');
+              setDateFilter(createDefaultSalonDateFilterState());
               setInvoiceSort('date_desc');
               setSearchQuery('');
             }
@@ -1009,10 +1240,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           tooltip={`Output GST liability — CGST 9%: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}, SGST 9%: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}, B2B GSTIN bills: ${metrics.b2bGstinCount}`}
           microVisual={<MicroGradientRing pct={metrics.collectionRatePct} tone="blue" />}
           onClick={() => {
-            setDateFilterMode((prev) => (prev === 'fy' ? 'all' : 'fy'));
+            setDateFilter((prev) => ({
+              ...prev,
+              mode: prev.mode === 'fy' ? 'all' : 'fy',
+            }));
             setCurrentPage(1);
           }}
-          isActive={dateFilterMode === 'fy'}
+          isActive={dateFilter.mode === 'fy'}
         />
         <SalonKpiCard
           label="4-Channel Tender Mix"
@@ -1060,7 +1294,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           <button
                             type="button"
                             onClick={handleResetInvoiceFilters}
-                            className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                            className="text-[11px] font-medium text-[#0f766e] dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                           >
                             Reset
                           </button>
@@ -1104,6 +1338,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           { value: 'all', label: 'All Statuses', count: invoiceFacetCounts.statuses.all },
                           { value: 'paid', label: 'Paid', count: invoiceFacetCounts.statuses.paid },
                           { value: 'pending', label: 'Pending Online', count: invoiceFacetCounts.statuses.pending },
+                          { value: 'draft', label: 'Draft', count: invoiceFacetCounts.statuses.draft },
                           { value: 'refunded', label: 'Refunded', count: invoiceFacetCounts.statuses.refunded },
                           { value: 'cancelled', label: 'Cancelled', count: invoiceFacetCounts.statuses.cancelled },
                         ].map(item => {
@@ -1163,333 +1398,46 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </div>
                     </SalonFilterDisclosureSection>
 
-                    <SalonFilterDisclosureSection
-                      title="Date & Financial Year"
-                      summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
+                    <SalonDateFilterSection
+                      state={dateFilter}
+                      onChange={(next) => {
+                        setDateFilter(next);
+                        setCurrentPage(1);
+                      }}
                       isOpen={openFilterSections.dateRange}
                       onToggle={() => setOpenFilterSections(prev => ({ ...prev, dateRange: !prev.dateRange }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          {
-                            id: 'all' as const,
-                            label: 'All Dates',
-                            count: invoices.length,
-                          },
-                          {
-                            id: 'specific' as const,
-                            label: 'Specific Date',
-                            count: invoices.filter(inv =>
-                              matchesInvoiceDateWindow(inv, {
-                                startIso: specificDateIso,
-                                endIso: specificDateIso,
-                              })
-                            ).length,
-                          },
-                          {
-                            id: 'range' as const,
-                            label: 'Date Range',
-                            count: invoices.filter(inv => {
-                              const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
-                              const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
-                              return matchesInvoiceDateWindow(inv, { startIso: s, endIso: e });
-                            }).length,
-                          },
-                          {
-                            id: 'fy' as const,
-                            label: 'Financial Year',
-                            count: invoices.filter(inv => {
-                              const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
-                              return matchesInvoiceDateWindow(inv, fyWin);
-                            }).length,
-                          },
-                        ].map(item => {
-                          const active = dateFilterMode === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                setDateFilterMode(item.id);
-                                setCurrentPage(1);
-                              }}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{item.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                            </button>
-                          );
-                        })}
-
-                        {dateFilterMode === 'specific' && (
-                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                            <div className="grid grid-cols-2 gap-1">
-                              {[
-                                {
-                                  label: 'Today',
-                                  getIso: () => toLocalIsoDateString(new Date()) || specificDateIso,
-                                },
-                                {
-                                  label: 'Yesterday',
-                                  getIso: () => {
-                                    const d = new Date();
-                                    d.setDate(d.getDate() - 1);
-                                    return toLocalIsoDateString(d) || specificDateIso;
-                                  },
-                                },
-                              ].map(preset => {
-                                const targetIso = preset.getIso();
-                                const isSelected = specificDateIso === targetIso;
-                                return (
-                                  <button
-                                    key={preset.label}
-                                    type="button"
-                                    onClick={() => {
-                                      setSpecificDateIso(targetIso);
-                                      setCurrentPage(1);
-                                    }}
-                                    className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                    }`}
-                                  >
-                                    {preset.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div className="space-y-1">
-                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                Select Date
-                              </span>
-                              <SalonDatePicker
-                                value={specificDateIso}
-                                onValueChange={val => {
-                                  if (val) {
-                                    setSpecificDateIso(val);
-                                    setCurrentPage(1);
-                                  }
-                                }}
-                                aria-label="Filter specific invoice date"
-                                className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {dateFilterMode === 'range' && (
-                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                            <div className="grid grid-cols-3 gap-1">
-                              {[
-                                { label: '7 Days', days: 7 },
-                                { label: '30 Days', days: 30 },
-                                { label: '90 Days', days: 90 },
-                              ].map(preset => {
-                                const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
-                                const startD = new Date();
-                                startD.setDate(startD.getDate() - (preset.days - 1));
-                                const startIso = toLocalIsoDateString(startD) || rangeStartIso;
-                                const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
-                                return (
-                                  <button
-                                    key={preset.label}
-                                    type="button"
-                                    onClick={() => {
-                                      setRangeStartIso(startIso);
-                                      setRangeEndIso(endIso);
-                                      setCurrentPage(1);
-                                    }}
-                                    className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                    }`}
-                                  >
-                                    {preset.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div className="space-y-1.5">
-                              <div className="space-y-1">
-                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                  From Date
-                                </span>
-                                <SalonDatePicker
-                                  value={rangeStartIso}
-                                  max={rangeEndIso || undefined}
-                                  onValueChange={val => {
-                                    if (val) {
-                                      setRangeStartIso(val);
-                                      if (rangeEndIso && val > rangeEndIso) {
-                                        setRangeEndIso(val);
-                                      }
-                                      setCurrentPage(1);
-                                    }
-                                  }}
-                                  aria-label="Filter invoice range start date"
-                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                  To Date
-                                </span>
-                                <SalonDatePicker
-                                  value={rangeEndIso}
-                                  min={rangeStartIso || undefined}
-                                  onValueChange={val => {
-                                    if (val) {
-                                      setRangeEndIso(val);
-                                      if (rangeStartIso && val < rangeStartIso) {
-                                        setRangeStartIso(val);
-                                      }
-                                      setCurrentPage(1);
-                                    }
-                                  }}
-                                  aria-label="Filter invoice range end date"
-                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {dateFilterMode === 'fy' && (
-                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                            <div className="space-y-1">
-                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                Fiscal Year (Apr – Mar)
-                              </span>
-                              <div className="space-y-1">
-                                {financialYearOptions.map(fy => {
-                                  const isSelected = selectedFyStartYear === fy.startYear;
-                                  const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
-                                  const fyCount = invoices.filter(inv =>
-                                    matchesInvoiceDateWindow(inv, fyWin)
-                                  ).length;
-                                  return (
-                                    <button
-                                      key={fy.startYear}
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedFyStartYear(fy.startYear);
-                                        setCurrentPage(1);
-                                      }}
-                                      className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                                      }`}
-                                    >
-                                      <span className="truncate">
-                                        {fy.label}
-                                        {fy.isCurrent ? ' (Current)' : ''}
-                                      </span>
-                                      <span className="text-[11px] tabular-nums opacity-70">{fyCount}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <div className="space-y-1 pt-1">
-                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                Quarter Scope
-                              </span>
-                              <div className="grid grid-cols-5 gap-1">
-                                {(
-                                  [
-                                    { id: 'full', label: 'Full' },
-                                    { id: 'Q1', label: 'Q1' },
-                                    { id: 'Q2', label: 'Q2' },
-                                    { id: 'Q3', label: 'Q3' },
-                                    { id: 'Q4', label: 'Q4' },
-                                  ] as const
-                                ).map(qOpt => {
-                                  const isSelected = selectedFyQuarter === qOpt.id;
-                                  return (
-                                    <button
-                                      key={qOpt.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedFyQuarter(qOpt.id);
-                                        setCurrentPage(1);
-                                      }}
-                                      className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                          : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                      }`}
-                                      title={
-                                        qOpt.id === 'full'
-                                          ? 'Full Financial Year (1 Apr – 31 Mar)'
-                                          : qOpt.id === 'Q1'
-                                          ? 'Q1 (Apr – Jun)'
-                                          : qOpt.id === 'Q2'
-                                          ? 'Q2 (Jul – Sep)'
-                                          : qOpt.id === 'Q3'
-                                          ? 'Q3 (Oct – Dec)'
-                                          : 'Q4 (Jan – Mar)'
-                                      }
-                                    >
-                                      {qOpt.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Sort"
-                      summary={
-                        !openFilterSections.sort
-                          ? invoiceSort === 'amount_desc'
-                            ? 'Amount High to Low'
-                            : invoiceSort === 'amount_asc'
-                            ? 'Amount Low to High'
-                            : invoiceSort === 'client_asc'
-                            ? 'Client A to Z'
-                            : 'Newest First'
-                          : undefined
+                      getCountForWindow={(windowBounds) =>
+                        windowBounds === null
+                          ? invoices.length
+                          : invoices.filter(inv =>
+                              matchesSalonDateWindow(inv.paidAt || inv.createdAt, windowBounds)
+                            ).length
                       }
+                      ariaLabelPrefix="invoice"
+                    />
+
+                    <SalonFilterSortSection
                       isOpen={openFilterSections.sort}
                       onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
-                    >
-                      <div className="space-y-0.5">
-                        {([
-                          { value: 'date_desc', label: 'Newest First' },
-                          { value: 'amount_desc', label: 'Amount High to Low' },
-                          { value: 'amount_asc', label: 'Amount Low to High' },
-                          { value: 'client_asc', label: 'Client A to Z' },
-                        ] as const).map(opt => {
-                          const active = invoiceSort === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => setInvoiceSort(opt.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
+                      activeValue={
+                        invoiceSort.startsWith('amount')
+                          ? 'amount'
+                          : invoiceSort.startsWith('client')
+                          ? 'client'
+                          : invoiceSort.startsWith('status')
+                          ? 'status'
+                          : 'date'
+                      }
+                      activeDirection={invoiceSort.endsWith('_asc') ? 'asc' : 'desc'}
+                      defaultValue="date"
+                      onSelect={toggleInvoiceSort}
+                      options={[
+                        { value: 'date', label: 'Invoice Date' },
+                        { value: 'amount', label: 'Amount' },
+                        { value: 'client', label: 'Client Name' },
+                        { value: 'status', label: 'Status' },
+                      ]}
+                    />
                   </div>
           </div>
         </SalonAdaptiveFilterDrawer>
@@ -1522,7 +1470,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filteredInvoices.length}
-                currentPage={currentPage}
+                currentPage={safeInvoicePage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
@@ -1574,7 +1522,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </SalonToolbarBar>
 
       {/* ── INVOICES TABLE & LIST VIEW ── */}
-      <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || isLoading || filteredInvoices.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+      <div className={`h-fit max-h-full lg:flex-1 lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || isLoading || filteredInvoices.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
 
         {isLoading ? (
           <div className="py-16 text-center space-y-3">
@@ -1592,29 +1540,38 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </p>
           </div>
         ) : viewMode === 'atlas' ? (
-          <div ref={invoicesCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonSemanticAtlas
               layoutId="salon-invoices-atlas"
               domainLabel="Status"
               gridPageSize={dynamicPageSize}
-              items={filteredInvoices.map((inv, index) => ({
-                id: inv._id || inv.invoiceId,
-                index,
-                title: inv.clientName || inv.invoiceId,
-                subtitle: [inv.invoiceId, inv.paymentMethod].filter(Boolean).join(' · '),
-                metric: `₹${Math.round(inv.totalAmount || 0).toLocaleString('en-IN')}`,
-                statusLabel: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
-                secondaryBadge: String(inv.paymentMethod || 'UPI').toUpperCase(),
-                statusTone:
-                  inv.status === 'paid'
-                    ? 'teal'
-                    : inv.status === 'refunded'
-                    ? 'rose'
-                    : 'amber',
-                domainGroup: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
-                dateValue: inv.paidAt || inv.createdAt,
-                isSelected: isDetailModalOpen && activeInvoice?._id === inv._id,
-              }))}
+              items={filteredInvoices.map((inv, index) => {
+                const tier = resolveClientMembershipTier(crmClients, {
+                  clientId: inv.clientId,
+                  clientPhone: inv.clientPhone,
+                  fallbackTier: inv.membershipTier,
+                });
+                return {
+                  id: inv._id || inv.invoiceId,
+                  index,
+                  title: inv.clientName || inv.invoiceId,
+                  titleClassName: getClientTierNameClass(tier) || undefined,
+                  titleTooltip: getClientTierTooltip(tier),
+                  subtitle: [inv.invoiceId, inv.paymentMethod].filter(Boolean).join(' · '),
+                  metric: `₹${Math.round(inv.totalAmount || 0).toLocaleString('en-IN')}`,
+                  statusLabel: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
+                  secondaryBadge: String(inv.paymentMethod || 'UPI').toUpperCase(),
+                  statusTone:
+                    inv.status === 'paid'
+                      ? 'teal'
+                      : inv.status === 'refunded'
+                      ? 'rose'
+                      : 'amber',
+                  domainGroup: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
+                  dateValue: inv.paidAt || inv.createdAt,
+                  isSelected: isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id,
+                };
+              })}
               onSelectItem={(item, targetPage) => {
                 const target = filteredInvoices[item.index];
                 setCurrentPage(targetPage);
@@ -1631,116 +1588,130 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             />
           </div>
         ) : viewMode === 'grid' ? (
-          <div ref={invoicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="invoices-grid">
             <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
             {paginatedInvoices.map(inv => {
-              const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
+              const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
               const firstItem = inv.lineItems?.[0];
               const additionalCount = (inv.lineItems?.length || 0) - 1;
               const taxTotal = (inv.cgstAmount || 0) + (inv.sgstAmount || 0);
               const invKey = inv._id || inv.invoiceId;
+              const isSelected = isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id;
+              const tier = resolveClientMembershipTier(crmClients, {
+                clientId: inv.clientId,
+                clientPhone: inv.clientPhone,
+                fallbackTier: inv.membershipTier,
+              });
+
+              const statusMeta = getInvoiceStatusMeta(inv.status);
+              const invDateDisplay = invDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+              const invTimeDisplay = invDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+              const itemsText = firstItem
+                ? `${firstItem.name}${additionalCount > 0 ? ` (+${additionalCount} more)` : ''}`
+                : '—';
 
               return (
                 <div
                   key={`grid_${invKey}`}
+                  data-salon-selected={isSelected ? 'true' : undefined}
                   onClick={() => handleToggleInvoiceDetail(inv)}
-                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-1.5 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
+                  className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2 transition ${
+                    isSelected ? 'salon-card-selected' : ''
+                  } ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-1.5">
+                  <div className="space-y-1 min-w-0">
+                    <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-1.5 min-w-0">
                       <div className="min-w-0">
-                        <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-xs whitespace-normal break-words leading-snug">
+                        <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-[11.5px] tracking-tight whitespace-nowrap truncate leading-snug">
                           {inv.invoiceId}
                         </div>
-                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                          {invDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ·{' '}
-                          {invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <div className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 whitespace-nowrap">
+                          {invDateDisplay} · {invTimeDisplay}
                         </div>
                       </div>
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize border shrink-0 ${
-                          inv.status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                            : inv.status === 'pending'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                            : inv.status === 'refunded'
-                            ? 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-white/[0.05] dark:text-rose-300/85 dark:border-white/[0.1]'
-                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.09]'
-                        }`}
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {inv.status === 'paid' && <CheckCircle2 className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
-                        {inv.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
-                        <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
-                      </span>
+                        <span className={statusMeta.badgeClass}>
+                          {statusMeta.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handlePrintInvoice(inv, 'a4')}
+                          title={`Print invoice ${inv.invoiceId}`}
+                          aria-label={`Print invoice ${inv.invoiceId}`}
+                          className="w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white inline-flex items-center justify-center transition cursor-pointer shrink-0"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well space-y-0.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                          {inv.clientName}
-                        </span>
-                        <span className="tabular-nums text-[10.5px] text-slate-500 shrink-0">
-                          {inv.clientPhone}
-                        </span>
+                    <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                      <div className="truncate">
+                        <SalonClientTierName
+                          name={inv.clientName}
+                          tier={tier}
+                          variant="card"
+                        />
                       </div>
-                      {firstItem && (
-                        <div
-                          className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug"
-                          title={`${firstItem.name}${additionalCount > 0 ? ` (+${additionalCount} more)` : ''}`}
-                        >
-                          {firstItem.name}
-                          {additionalCount > 0 ? ` (+${additionalCount} more)` : ''}
-                        </div>
-                      )}
+                      <SalonPhoneInline
+                        phone={inv.clientPhone}
+                        className="text-slate-700 dark:text-zinc-200 font-medium"
+                        iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
+                      />
+                      <div
+                        className="text-slate-800 dark:text-zinc-200 line-clamp-2 break-words"
+                        title={`Items: ${itemsText}`}
+                      >
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Items: </span>
+                        <span className="font-medium">{itemsText}</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200 truncate">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Payment Mode: </span>
+                        <span className="font-medium">{formatPaymentMethodLabel(inv.paymentMethod)}</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200 truncate">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Amount: </span>
+                        <span className="font-bold text-slate-950 dark:text-white">
+                          ₹{inv.totalAmount.toLocaleString('en-IN')}
+                        </span>
+                        {taxTotal > 0 ? (
+                          <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-normal">
+                            {' '}Incl. ₹{taxTotal.toLocaleString('en-IN')} GST
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2 pt-0.5">
-                      <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                        {formatPaymentMethodLabel(inv.paymentMethod)}
-                      </span>
-                      <div className="text-right tabular-nums">
-                        <span className="text-[13px] font-bold text-slate-950 dark:text-white">
-                          ₹{inv.totalAmount.toLocaleString('en-IN')}
-                        </span>
-                        {taxTotal > 0 && (
-                          <span className="text-[9.5px] text-slate-400 block">
-                            Incl. ₹{taxTotal.toLocaleString('en-IN')} GST
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div
-                      className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-1.5"
-                      onClick={e => e.stopPropagation()}
+                  <div
+                    className={`pt-1.5 border-t border-slate-100 dark:border-white/[0.06] grid ${
+                      onNavigateToChats ? 'grid-cols-2' : 'grid-cols-1'
+                    } gap-1.5`}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSendWhatsApp(inv)}
+                      className="tahoe-touch-target relative h-[30px] px-2 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
                     >
-                      {inv.whatsappReceiptSent ? (
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-600 dark:text-zinc-400">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400/80" />
-                          <span>Delivered</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleSendWhatsApp(inv)}
-                          className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>WhatsApp</span>
-                        </button>
+                      {inv.whatsappReceiptSent && (
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       )}
+                      <span>Send Invoice</span>
+                    </button>
+                    {onNavigateToChats && (
                       <button
                         type="button"
-                        onClick={() => handleToggleInvoiceDetail(inv)}
-                        className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                        onClick={() => onNavigateToChats(inv.clientPhone)}
+                        className="tahoe-touch-target relative h-[30px] px-2 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                       >
-                        <ListChecks className="w-3 h-3" />
-                        <span>View</span>
+                        Chat
                       </button>
-                    </div>
+                    )}
                   </div>
                 </div>
               );
@@ -1749,32 +1720,65 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <div ref={invoicesCanvasRef} className="@container flex-1 min-h-0 flex flex-col">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="@container flex-1 min-h-0 flex flex-col">
             {/* Desktop / Tablet Table View */}
             <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Invoice</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
+                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Invoice"
+                      direction={invoiceSort === 'date_asc' ? 'asc' : invoiceSort === 'date_desc' ? 'desc' : null}
+                      onClick={() => toggleInvoiceSort('date')}
+                    />
+                  </th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Client"
+                      direction={invoiceSort === 'client_asc' ? 'asc' : invoiceSort === 'client_desc' ? 'desc' : null}
+                      onClick={() => toggleInvoiceSort('client')}
+                    />
+                  </th>
                   <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Items</th>
-                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payment</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Amount</th>
-                  <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
+                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payment Mode</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Amount"
+                      direction={invoiceSort === 'amount_asc' ? 'asc' : invoiceSort === 'amount_desc' ? 'desc' : null}
+                      onClick={() => toggleInvoiceSort('amount')}
+                    />
+                  </th>
+                  <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Status"
+                      direction={invoiceSort === 'status_asc' ? 'asc' : invoiceSort === 'status_desc' ? 'desc' : null}
+                      onClick={() => toggleInvoiceSort('status')}
+                    />
+                  </th>
                   <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {paginatedInvoices.map(inv => {
-                  const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
+                  const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
                   const firstItem = inv.lineItems?.[0];
                   const additionalCount = (inv.lineItems?.length || 0) - 1;
                   const paymentLabel = formatPaymentMethodLabel(inv.paymentMethod);
+                  const isSelected = isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id;
+                  const tier = resolveClientMembershipTier(crmClients, {
+                    clientId: inv.clientId,
+                    clientPhone: inv.clientPhone,
+                    fallbackTier: inv.membershipTier,
+                  });
 
                   return (
                     <tr
                       key={inv._id || inv.invoiceId}
-                      className="hover:bg-slate-50/80 dark:hover:bg-white/[0.04] transition group"
+                      onClick={() => handleToggleInvoiceDetail(inv)}
+                      className={`hover:bg-slate-50/80 dark:hover:bg-white/[0.04] transition group cursor-pointer ${
+                        isSelected ? 'bg-teal-50/70 dark:bg-teal-950/30' : ''
+                      }`}
                     >
                       {/* Invoice ID & Date */}
                       <td className="py-2.5 px-3 @[960px]:px-4 text-center align-middle">
@@ -1792,15 +1796,20 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                       {/* Client Info */}
                       <td className="py-2.5 px-2.5 @[960px]:px-4 text-left align-middle">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100 break-words leading-snug">
-                          {inv.clientName}
-                        </div>
+                        <SalonClientTierName
+                          name={inv.clientName}
+                          tier={tier}
+                          variant="table"
+                        />
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums mt-0.5">
                           <span>{inv.clientPhone}</span>
                           {onNavigateToChats && (
                             <button
                               type="button"
-                              onClick={onNavigateToChats}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onNavigateToChats(inv.clientPhone);
+                              }}
                               className="font-medium text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
                               title="Chat on WhatsApp"
                             >
@@ -1843,14 +1852,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         )}
                       </td>
 
-                      {/* Payment Method */}
+                      {/* Payment Mode */}
                       <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 dark:text-zinc-300">
-                          {inv.paymentMethod === 'upi' && <QrCode className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />}
-                          {inv.paymentMethod === 'online_link' && <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />}
-                          {inv.paymentMethod === 'card' && <CreditCard className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />}
-                          {inv.paymentMethod === 'cash' && <DollarSign className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />}
-                          {paymentLabel}
+                        <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 dark:text-zinc-300 whitespace-nowrap">
+                          {renderPaymentMethodIcon(inv.paymentMethod)}
+                          <span>{paymentLabel}</span>
                         </span>
                       </td>
 
@@ -1865,7 +1871,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           </div>
                         )}
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[640px]:hidden">
-                          <span className="font-semibold text-slate-600 dark:text-slate-300">Payment:</span> {paymentLabel}
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Payment Mode:</span> {paymentLabel}
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[840px]:hidden capitalize">
                           <span className="font-semibold text-slate-600 dark:text-slate-300">Status:</span> {inv.status}
@@ -1874,35 +1880,22 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                       {/* Status */}
                       <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span
-                          className={`inline-flex items-center justify-center gap-1 text-xs font-medium capitalize ${
-                            inv.status === 'paid'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : inv.status === 'pending'
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : inv.status === 'refunded'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {inv.status === 'paid' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                          {inv.status === 'pending' && <Clock className="w-3.5 h-3.5 shrink-0" />}
-                          <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
+                        <span className={getInvoiceStatusMeta(inv.status).badgeClass}>
+                          {getInvoiceStatusMeta(inv.status).label}
                         </span>
                       </td>
 
                       {/* Actions */}
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
-                          <button
-                            type="button"
+                      <td
+                        className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <div className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap">
+                          <SalonViewActionButton
+                            isSelected={isDetailModalOpen && activeInvoice?._id === inv._id}
                             onClick={() => handleToggleInvoiceDetail(inv)}
-                            className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto p-1.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer inline-flex items-center justify-center"
-                            title="View Full Bill"
-                            aria-label={`View invoice ${inv.invoiceId}`}
-                          >
-                            <ListChecks className="w-3.5 h-3.5" />
-                          </button>
+                            label={`View invoice ${inv.invoiceId}`}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1915,14 +1908,23 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           {/* Mobile Touch-Friendly Card View */}
           <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
             {paginatedInvoices.map(inv => {
-              const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
+              const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
               const firstItem = inv.lineItems?.[0];
               const additionalCount = (inv.lineItems?.length || 0) - 1;
+              const isSelected = isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id;
+              const tier = resolveClientMembershipTier(crmClients, {
+                clientId: inv.clientId,
+                clientPhone: inv.clientPhone,
+                fallbackTier: inv.membershipTier,
+              });
 
               return (
                 <div
                   key={`mob_${inv._id || inv.invoiceId}`}
-                  className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition"
+                  onClick={() => handleToggleInvoiceDetail(inv)}
+                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition cursor-pointer ${
+                    isSelected ? 'salon-card-selected' : ''
+                  }`}
                 >
                   <div className="space-y-1.5">
                     {/* Top Row: Invoice ID, Date & Status */}
@@ -1940,32 +1942,23 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </div>
                       </div>
 
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize border shrink-0 ${
-                          inv.status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                            : inv.status === 'pending'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                            : inv.status === 'refunded'
-                            ? 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-white/[0.05] dark:text-rose-300/85 dark:border-white/[0.1]'
-                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-transparent dark:border-white/[0.08]'
-                        }`}
-                      >
-                        {inv.status === 'paid' && <CheckCircle2 className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
-                        {inv.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
-                        <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
+                      <span className={getInvoiceStatusMeta(inv.status).badgeClass}>
+                        {getInvoiceStatusMeta(inv.status).label}
                       </span>
                     </div>
 
                     {/* Middle Row: Client & Items Summary */}
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] space-y-1 text-xs">
+                    <div className="pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] space-y-1 text-xs">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                          {inv.clientName}
-                        </span>
-                        <span className="tabular-nums text-[10.5px] text-slate-400 shrink-0">
-                          {inv.clientPhone}
-                        </span>
+                        <SalonClientTierName
+                          name={inv.clientName}
+                          tier={tier}
+                          variant="card"
+                        />
+                        <SalonPhoneInline
+                          phone={inv.clientPhone}
+                          className="text-[10.5px] text-slate-400 shrink-0"
+                        />
                       </div>
 
                       {firstItem && (
@@ -1981,13 +1974,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                       <div className="pt-1 flex items-center justify-between border-t border-slate-200/50 dark:border-white/[0.07] text-[10.5px]">
                         <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize bg-slate-100 text-slate-700 dark:bg-white/[0.06] dark:text-zinc-300 border border-slate-200/70 dark:border-white/[0.1]"
+                          className="inline-flex items-center gap-1 text-[10.5px] font-semibold capitalize text-slate-600 dark:text-zinc-300"
                         >
-                          {inv.paymentMethod === 'upi' && <QrCode className="w-2.5 h-2.5" />}
-                          {inv.paymentMethod === 'online_link' && <Globe className="w-2.5 h-2.5" />}
-                          {inv.paymentMethod === 'card' && <CreditCard className="w-2.5 h-2.5" />}
-                          {inv.paymentMethod === 'cash' && <DollarSign className="w-2.5 h-2.5" />}
-                          {formatPaymentMethodLabel(inv.paymentMethod)}
+                          {renderPaymentMethodIcon(inv.paymentMethod, 'w-2.5 h-2.5 shrink-0')}
+                          <span>{formatPaymentMethodLabel(inv.paymentMethod)}</span>
                         </span>
 
                         <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white">
@@ -1998,7 +1988,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   </div>
 
                   {/* Bottom Row: Actions */}
-                  <div className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
+                  <div
+                    className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]"
+                    onClick={e => e.stopPropagation()}
+                  >
                     <div>
                       {inv.whatsappReceiptSent ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-zinc-400">
@@ -2017,14 +2010,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleToggleInvoiceDetail(inv)}
-                      className="tahoe-touch-target px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[10.5px] font-semibold flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <ListChecks className="w-3 h-3" />
-                      <span>View</span>
-                    </button>
+                    {onNavigateToChats && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToChats(inv.clientPhone)}
+                        className="tahoe-touch-target px-2 py-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                      >
+                        Chat
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -2094,7 +2088,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               resetKey={`new-bill-${isNewBillOpen}`}
               onSubmit={(e) => {
                 e.preventDefault();
-                handleCreateBill();
+                void handleCreateBill(e.currentTarget);
               }}
               onCancel={() => setIsNewBillOpen(false)}
               submitLabel="Create & Settle Bill"
@@ -2102,17 +2096,25 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               isSubmitting={isCreatingBill}
               submitDisabled={billItems.length === 0}
               submitIcon={<Check className="w-3.5 h-3.5" />}
+              topBanner={
+                billFormError ? (
+                  <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                    {billFormError}
+                  </div>
+                ) : undefined
+              }
               footerClassName="!bg-transparent !border-t-0"
               blocks={[
                 {
                   id: 'bill-client',
                   content: (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Client Details</label>
                         <button
                           type="button"
                           onClick={() => {
+                            setBillClientId('');
                             setBillClientName('Walk-in Guest');
                             setBillClientPhone('+91 98000 12345');
                           }}
@@ -2121,12 +2123,47 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           Set Walk-in
                         </button>
                       </div>
+                      {crmClients.length > 0 && (
+                        <SalonSelect
+                          value={billClientId}
+                          onChange={(e) => {
+                            const selectedId = e.target.value;
+                            setBillClientId(selectedId);
+                            const matched = crmClients.find(c => c._id === selectedId);
+                            if (matched) {
+                              setBillClientName(matched.name);
+                              setBillClientPhone(matched.phone || '');
+                            }
+                          }}
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
+                        >
+                          <option value="">Select CRM client (or enter guest below)</option>
+                          {crmClients.map(c => (
+                            <option key={c._id} value={c._id}>
+                              {c.name} ({c.phone}) · {getClientTierLabel(c.membershipTier)}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      )}
+                      {billClientId && (() => {
+                        const matchedClient = crmClients.find(c => c._id === billClientId);
+                        if (!matchedClient) return null;
+                        return (
+                          <div className="px-2.5 py-1.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/35 border border-teal-200/70 dark:border-teal-800/50 flex items-center justify-between gap-2 text-[11px]">
+                            <SalonClientTierName name={matchedClient.name} tier={matchedClient.membershipTier} variant="compact" />
+                            <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                              Wallet: ₹{(matchedClient.walletBalance || 0).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div className="relative min-w-0">
                           <User className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                           <input
                             type="text"
                             required
+                            data-field-label="Client Name"
                             value={billClientName}
                             onChange={e => setBillClientName(e.target.value)}
                             placeholder="Client Name"
@@ -2136,8 +2173,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         <div className="relative min-w-0">
                           <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                           <input
-                            type="text"
+                            type="tel"
                             required
+                            data-field-label="Client Phone"
                             data-salon-phone="true"
                             value={billClientPhone}
                             onChange={e => setBillClientPhone(e.target.value)}
@@ -2161,7 +2199,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   content: (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Services &amp; Packages</label>
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Services, Retail &amp; Packages</label>
                         <span className="text-[10px] text-slate-400">{billItems.length} items added</span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -2170,12 +2208,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           onChange={e => {
                             if (e.target.value) handleAddItem(e.target.value);
                           }}
-                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
-                          <option value="">+ Add service or package to bill</option>
+                          <option value="">+ Add service, retail item, or package</option>
                           {availableServices.map(srv => (
                             <option key={`srv_${srv.id}`} value={`srv:${srv.id}`}>
-                              {srv.name} · ₹{srv.price.toLocaleString('en-IN')}
+                              Service: {srv.name} · ₹{srv.price.toLocaleString('en-IN')}
+                            </option>
+                          ))}
+                          {availableProducts.map(prod => (
+                            <option key={`prd_${prod._id}`} value={`prd:${prod._id}`} disabled={prod.stockLevel <= 0}>
+                              Retail: {prod.name} ({prod.stockLevel} left) · ₹{prod.price.toLocaleString('en-IN')}
                             </option>
                           ))}
                           {availablePackages.map(pkg => (
@@ -2189,7 +2232,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       {billItems.length === 0 && (
                         <div className="py-4 text-center border border-dashed border-slate-200/85 dark:border-white/10 bg-white/50 dark:bg-white/[0.02] rounded-xl space-y-1">
                           <p className="text-xs text-slate-500">No items on bill</p>
-                          <p className="text-[10px] text-slate-400">Select a service above to start billing</p>
+                          <p className="text-[10px] text-slate-400">Select an item above to start billing</p>
                         </div>
                       )}
                     </div>
@@ -2224,7 +2267,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             >
                               {availableStylists.length > 0 ? (
                                 availableStylists.map(s => (
-                                  <option key={s.id} value={s.name}>
+                                  <option key={s._id} value={s.name}>
                                     {s.name}
                                   </option>
                                 ))
@@ -2284,26 +2327,65 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           <TahoeSwitch
                             checked={billApplyGST}
                             onChange={setBillApplyGST}
-                            label="Apply 18% GST (9% CGST + 9% SGST)"
+                            label={`Apply GST (${billTaxRate}% eff.)`}
                             size="mini"
                           />
-                          <span>Apply 18% GST (9% CGST + 9% SGST)</span>
+                          <span>Apply GST ({billApplyGST ? `${billTaxRate}% eff.` : 'Off'})</span>
                         </div>
                         <span className="text-[11px] tabular-nums text-slate-500">
                           ₹{(billCGST + billSGST).toLocaleString('en-IN')}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/50 dark:border-white/10">
-                        <span className="text-[11px] text-slate-600 dark:text-slate-300">Discount (₹):</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={billDiscountValue || ''}
-                          onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
-                          placeholder="0"
-                          className="w-28 sm:w-24 min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
+                      <div className="space-y-1.5 pt-2 border-t border-slate-200/50 dark:border-white/10">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={billCouponInput}
+                            onChange={e => {
+                              setBillCouponInput(e.target.value.toUpperCase());
+                              if (billCouponError) setBillCouponError(null);
+                            }}
+                            placeholder="Promo code (e.g. WELCOME10)"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 sm:py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-base sm:text-xs uppercase tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={isValidatingBillCoupon}
+                            onClick={() => void handleApplyBillCoupon()}
+                            className="tahoe-touch-target px-2.5 py-1.5 sm:py-1 rounded-lg bg-slate-900 dark:bg-white dark:text-slate-900 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            {isValidatingBillCoupon ? 'Checking' : 'Apply'}
+                          </button>
+                        </div>
+                        {billCouponError && (
+                          <p className="text-[10.5px] font-medium text-rose-600 dark:text-rose-400">{billCouponError}</p>
+                        )}
+                        {billAppliedCoupon ? (
+                          <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                            <span>Coupon {billAppliedCoupon.code} (-₹{billDiscountAmount.toLocaleString('en-IN')})</span>
+                            <button
+                              type="button"
+                              onClick={() => setBillAppliedCoupon(null)}
+                              className="text-slate-500 hover:text-rose-600 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-slate-600 dark:text-slate-300">Flat Discount (₹):</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={billDiscountValue || ''}
+                              onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
+                              placeholder="0"
+                              className="w-28 sm:w-24 min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
                   ),
@@ -2338,22 +2420,58 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </button>
                       </div>
                       {billStatusMode === 'paid' && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                          {(['upi', 'cash', 'card', 'split'] as const).map(method => (
-                            <button
-                              key={method}
-                              type="button"
-                              onClick={() => setBillPaymentMethod(method)}
-                              className={`tahoe-touch-target py-2 sm:py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
-                                billPaymentMethod === method
-                                  ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
-                                  : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-white/[0.1]'
-                              }`}
-                            >
-                              {method}
-                            </button>
-                          ))}
-                        </div>
+                        <>
+                          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                            {(['upi', 'cash', 'card', 'wallet', 'split'] as const).map(method => (
+                              <button
+                                key={method}
+                                type="button"
+                                onClick={() => setBillPaymentMethod(method)}
+                                className={`tahoe-touch-target py-2 sm:py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
+                                  billPaymentMethod === method
+                                    ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
+                                    : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-white/[0.1]'
+                                }`}
+                              >
+                                {method}
+                              </button>
+                            ))}
+                          </div>
+                          {billPaymentMethod === 'split' && (
+                            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 text-xs">
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Cash (₹)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={billTotalAmount}
+                                  value={billSplitCash}
+                                  onChange={e => {
+                                    const val = Math.min(billTotalAmount, Math.max(0, Number(e.target.value) || 0));
+                                    setBillSplitCash(val);
+                                    setBillSplitOnline(Math.max(0, Math.round((billTotalAmount - val) * 100) / 100));
+                                  }}
+                                  className="w-full min-w-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-xs tabular-nums"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">UPI / Card (₹)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={billTotalAmount}
+                                  value={billSplitOnline}
+                                  onChange={e => {
+                                    const val = Math.min(billTotalAmount, Math.max(0, Number(e.target.value) || 0));
+                                    setBillSplitOnline(val);
+                                    setBillSplitCash(Math.max(0, Math.round((billTotalAmount - val) * 100) / 100));
+                                  }}
+                                  className="w-full min-w-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-xs tabular-nums"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   ),
@@ -2411,24 +2529,32 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               ] satisfies SalonPagedFormBlock[]}
             />
           </div>
-        ) : isDetailModalOpen && activeInvoice ? (
+        ) : isDetailModalOpen && activeInvoice ? (() => {
+          const detailTier = resolveClientMembershipTier(crmClients, {
+            clientId: activeInvoice.clientId,
+            clientPhone: activeInvoice.clientPhone,
+            fallbackTier: activeInvoice.membershipTier,
+          });
+          const gstTotal = (activeInvoice.cgstAmount || 0) + (activeInvoice.sgstAmount || 0);
+          const invDate = new Date(activeInvoice.paidAt || activeInvoice.createdAt || invNowMs);
+          const detailItemsSlice = paginateSalonItems(
+            activeInvoice.lineItems || [],
+            detailItemsPage,
+            detailSubpageSize
+          );
+          return (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Inspector Header */}
-            <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                    {activeInvoice.invoiceId}
-                  </h3>
-                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
-                    {activeInvoice.status === 'pending'
-                      ? 'Pending Online Payment Invoice'
-                      : 'Official Tax Invoice & Settlement Voucher'}
-                  </p>
-                </div>
+            <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
+                <SalonClientTierName
+                  name={activeInvoice.clientName}
+                  tier={detailTier}
+                  variant="drawer"
+                />
+                <span className={getInvoiceStatusMeta(activeInvoice.status).badgeClass}>
+                  {getInvoiceStatusMeta(activeInvoice.status).label}
+                </span>
               </div>
 
               <button
@@ -2441,143 +2567,327 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </button>
             </div>
 
-            {/* Scrollable Body: Executive Tax Invoice Document + Online Link Card */}
-            <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-3 text-xs">
-              <SalonTaxInvoiceDocument
-                invoice={activeInvoice}
-                salonMeta={{
-                  ...branchMeta,
-                  fallbackName: tenant?.name || branchMeta.branchName || 'Salon Branch',
+            {/* 2-Tab Segmented Pill Bar */}
+            <div className="px-4 pb-2 shrink-0">
+              <SalonSegmentedControl<'overview' | 'items'>
+                layoutId={`invoice-detail-tabs-${activeInvoice._id}`}
+                ariaLabel="Invoice detail sections"
+                compact={false}
+                shape="rect"
+                equalWidth={true}
+                className="w-full"
+                buttonClassName="text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
+                value={detailPage}
+                onChange={(nextPage) => {
+                  if (nextPage === 'items') setDetailItemsPage(1);
+                  setDetailPage(nextPage);
                 }}
-                compact
+                options={[
+                  { value: 'overview', label: 'Invoice' },
+                  { value: 'items', label: `Line Items (${(activeInvoice.lineItems || []).length})` },
+                ]}
               />
+            </div>
 
-              {/* Online Invoice / Payment Link Card */}
-              <div className="p-3 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                    <span>
-                      {activeInvoice.status === 'pending'
-                        ? 'Online Payment Link'
-                        : 'Client Digital Invoice Link'}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1.5">
+            {detailPage === 'overview' ? (
+              <>
+                <div className="px-4 pb-2 space-y-2.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                  <SalonInspectorOverviewCard title="Invoice Overview">
+                    <SalonInspectorKvRow
+                      label="Client Name"
+                      value={activeInvoice.clientName}
+                      emphasis
+                    />
+                    <SalonInspectorKvRow label="Invoice #" value={activeInvoice.invoiceId} tabular />
+                    <SalonInspectorKvRow
+                      label="Phone"
+                      tabular
+                      value={
+                        activeInvoice.clientPhone ? (
+                          <a
+                            href={`tel:${activeInvoice.clientPhone.replace(/\s+/g, '')}`}
+                            className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                          >
+                            {activeInvoice.clientPhone}
+                          </a>
+                        ) : null
+                      }
+                    />
+                    <SalonInspectorKvRow
+                      label="Email"
+                      value={
+                        activeInvoice.clientEmail?.trim() ? (
+                          <a
+                            href={`mailto:${activeInvoice.clientEmail.trim()}`}
+                            className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 break-all transition"
+                          >
+                            {activeInvoice.clientEmail.trim()}
+                          </a>
+                        ) : null
+                      }
+                    />
+                    <SalonInspectorKvRow
+                      label="Membership Tier"
+                      value={detailTier !== 'None' ? detailTier : 'Standard'}
+                    />
+                    <SalonInspectorKvRow
+                      label="Client GSTIN"
+                      value={activeInvoice.clientGstin?.trim() || null}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="Issued"
+                      value={`${invDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} | ${invDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="Status"
+                      value={getInvoiceStatusMeta(activeInvoice.status).label}
+                    />
+                    <SalonInspectorKvRow
+                      label="Payment Mode"
+                      value={formatPaymentMethodLabel(activeInvoice.paymentMethod)}
+                    />
+                    {activeInvoice.paymentMethod === 'split' && activeInvoice.splitDetails && (
+                      <SalonInspectorKvRow
+                        label="Split Tender"
+                        tabular
+                        value={[
+                          activeInvoice.splitDetails.cash ? `Cash ₹${Math.round(activeInvoice.splitDetails.cash).toLocaleString('en-IN')}` : null,
+                          activeInvoice.splitDetails.upi ? `UPI ₹${Math.round(activeInvoice.splitDetails.upi).toLocaleString('en-IN')}` : null,
+                          activeInvoice.splitDetails.card ? `Card ₹${Math.round(activeInvoice.splitDetails.card).toLocaleString('en-IN')}` : null,
+                          activeInvoice.splitDetails.wallet ? `Wallet ₹${Math.round(activeInvoice.splitDetails.wallet).toLocaleString('en-IN')}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || null}
+                      />
+                    )}
+                    <SalonInspectorKvRow
+                      label="Payment Ref"
+                      value={activeInvoice.paymentReference?.trim() || null}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="Subtotal"
+                      value={`₹${Math.round(activeInvoice.subtotal || 0).toLocaleString('en-IN')}`}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label={`Discount${activeInvoice.couponCode ? ` (${activeInvoice.couponCode})` : activeInvoice.discountType === 'percentage' && activeInvoice.discountValue ? ` (${activeInvoice.discountValue}%)` : ''}`}
+                      value={(activeInvoice.discountAmount || 0) > 0 ? `-₹${Math.round(activeInvoice.discountAmount || 0).toLocaleString('en-IN')}` : '₹0'}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label={`GST (${activeInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
+                      value={gstTotal > 0 ? `₹${gstTotal.toFixed(2)}` : 'Exempt'}
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="Grand Total"
+                      value={`₹${Math.round(activeInvoice.totalAmount || 0).toLocaleString('en-IN')}`}
+                      emphasis
+                      tabular
+                    />
+                    <SalonInspectorKvRow
+                      label="WhatsApp Receipt"
+                      value={activeInvoice.whatsappReceiptSent ? 'Sent' : 'Not sent'}
+                    />
+                    <SalonInspectorKvRow
+                      label="Notes"
+                      value={activeInvoice.notes?.trim() || null}
+                    />
+                  </SalonInspectorOverviewCard>
+
+                  {/* Digital Payment / Invoice Share Card */}
+                  <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.045] border border-slate-200/80 dark:border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                        <span>
+                          {activeInvoice.status === 'pending'
+                            ? 'Online Payment Link'
+                            : 'Client Digital Invoice Link'}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPaymentLink(activeInvoice)}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition cursor-pointer"
+                        >
+                          {copiedLinkId === activeInvoice._id ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{copiedLinkId === activeInvoice._id ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        <a
+                          href={resolvePublicInvoiceUrl(activeInvoice)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 dark:hover:bg-teal-900/50 text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 transition"
+                        >
+                          <span>Open</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 break-all tabular-nums">
+                      {resolvePublicInvoiceUrl(activeInvoice)}
+                    </p>
+                  </div>
+
+                  {/* Quick Settlement / Void Control */}
+                  {(activeInvoice.status === 'pending' || activeInvoice.status === 'paid') && (
+                    <div className="flex items-center justify-end gap-2 text-[11px] px-0.5">
+                      {activeInvoice.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleUpdateStatus(activeInvoice._id, 'paid')}
+                          className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
+                        >
+                          Mark Paid &amp; Activate
+                        </button>
+                      )}
+                      {activeInvoice.status === 'paid' && (
+                        <button
+                          type="button"
+                          onClick={(e) =>
+                            setVoidConfirmTarget({
+                              invoice: activeInvoice,
+                              anchorRect: e.currentTarget.getBoundingClientRect(),
+                            })
+                          }
+                          className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
+                        >
+                          Void / Mark Refunded
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Borderless Single-Row Actions Footer (WhatsApp, Print A4 & Thermal Slip) */}
+                <div className="px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shrink-0 !bg-transparent !border-t-0">
+                  <div className="grid grid-flow-col auto-cols-fr gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleCopyPaymentLink(activeInvoice)}
-                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition cursor-pointer"
+                      onClick={() => handleSendWhatsApp(activeInvoice)}
+                      disabled={isSendingWhatsApp}
+                      title={
+                        activeInvoice.status === 'pending'
+                          ? activeInvoice.whatsappReceiptSent
+                            ? 'Re-Send Online Payment Link on WhatsApp'
+                            : 'Send Online Payment Link on WhatsApp'
+                          : activeInvoice.whatsappReceiptSent
+                            ? 'Re-Send Digital Tax Invoice on WhatsApp'
+                            : 'Send Digital Tax Invoice on WhatsApp'
+                      }
+                      aria-label={
+                        activeInvoice.whatsappReceiptSent
+                          ? 'Re-Send invoice on WhatsApp'
+                          : 'Send invoice on WhatsApp'
+                      }
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] inline-flex items-center justify-center gap-1 shadow-2xs transition disabled:opacity-50 cursor-pointer min-w-0 whitespace-nowrap"
                     >
-                      {copiedLinkId === activeInvoice._id ? (
-                        <Check className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      <span>{copiedLinkId === activeInvoice._id ? 'Copied' : 'Copy'}</span>
+                      <Send className="w-3 h-3 shrink-0" />
+                      <span>
+                        {isSendingWhatsApp
+                          ? '...'
+                          : activeInvoice.whatsappReceiptSent
+                            ? 'Re-Send'
+                            : 'WhatsApp'}
+                      </span>
                     </button>
-                    <a
-                      href={resolvePublicInvoiceUrl(activeInvoice)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 dark:hover:bg-teal-900/50 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 transition"
+                    <button
+                      type="button"
+                      onClick={() => handlePrintInvoice(activeInvoice, 'a4')}
+                      title="Print / PDF (A4)"
+                      aria-label="Print / PDF (A4)"
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/85 hover:bg-slate-100 hover:border-slate-300/80 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer min-w-0 whitespace-nowrap"
                     >
-                      <span>Open</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                      <Printer className="w-3 h-3 shrink-0" />
+                      <span>Print A4</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePrintInvoice(activeInvoice, 'thermal')}
+                      title="Thermal Slip"
+                      aria-label="Thermal Slip"
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/85 hover:bg-slate-100 hover:border-slate-300/80 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer min-w-0 whitespace-nowrap"
+                    >
+                      <FileText className="w-3 h-3 shrink-0" />
+                      <span>Thermal</span>
+                    </button>
                   </div>
                 </div>
-                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 break-all tabular-nums">
-                  {resolvePublicInvoiceUrl(activeInvoice)}
-                </p>
-              </div>
+              </>
+            ) : (
+              <div ref={detailBodyRef} className="px-4 pb-3 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+                <div className="space-y-1.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                  {detailItemsSlice.pagedItems.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-400">
+                      No line items recorded on this invoice.
+                    </div>
+                  ) : (
+                    detailItemsSlice.pagedItems.map((item, idx) => (
+                      <div
+                        key={item.id || `${item.name}_${idx}`}
+                        className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.045] border border-slate-200/75 dark:border-white/[0.09] flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                            {item.name}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                            {item.quantity} × ₹{Math.round(item.unitPrice || 0).toLocaleString('en-IN')} | {item.staffName || 'Unassigned'}
+                          </div>
+                        </div>
+                        <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                          ₹{Math.round(item.totalPrice || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
 
-              {/* Status & Quick Settlement / Refund Controls */}
-              <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
-                <span className="text-slate-500 dark:text-slate-400">
-                  Status:{' '}
-                  <strong
-                    className={
-                      activeInvoice.status === 'paid'
-                        ? 'text-emerald-600 dark:text-emerald-400 capitalize'
-                        : activeInvoice.status === 'pending'
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : 'text-rose-600 dark:text-rose-400 capitalize'
-                    }
-                  >
-                    {activeInvoice.status === 'pending' ? 'Pending Online' : activeInvoice.status}
-                  </strong>
-                </span>
-
-                {activeInvoice.status === 'pending' && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(activeInvoice._id, 'paid')}
-                    className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
-                  >
-                    Mark Paid &amp; Activate
-                  </button>
+                {(activeInvoice.lineItems || []).length > detailSubpageSize && (
+                  <div className="shrink-0 pt-2 flex items-center justify-end gap-2">
+                    <SalonListPagination
+                      totalItems={(activeInvoice.lineItems || []).length}
+                      currentPage={detailItemsSlice.safePage}
+                      pageSize={detailSubpageSize}
+                      onPageChange={setDetailItemsPage}
+                    />
+                  </div>
                 )}
-
-                {activeInvoice.status === 'paid' && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateStatus(activeInvoice._id, 'refunded')}
-                    className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                  >
-                    Void / Mark Refunded
-                  </button>
-                )}
               </div>
-            </div>
-
-            {/* Inspector Action Buttons */}
-            <div className="px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-2 space-y-2 shrink-0 bg-transparent">
-              <button
-                type="button"
-                onClick={() => handleSendWhatsApp(activeInvoice)}
-                disabled={isSendingWhatsApp}
-                className="tahoe-touch-target w-full py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-50 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>
-                  {isSendingWhatsApp
-                    ? 'Dispatching via WhatsApp'
-                    : activeInvoice.status === 'pending'
-                      ? activeInvoice.whatsappReceiptSent
-                        ? 'Re-Send Online Payment Link on WhatsApp'
-                        : 'Send Online Payment Link on WhatsApp'
-                      : activeInvoice.whatsappReceiptSent
-                        ? 'Re-Send Digital Tax Invoice on WhatsApp'
-                        : 'Send Digital Tax Invoice on WhatsApp'}
-                </span>
-              </button>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handlePrintInvoice(activeInvoice, 'a4')}
-                  className="tahoe-touch-target py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print / PDF (A4)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handlePrintInvoice(activeInvoice, 'thermal')}
-                  className="tahoe-touch-target py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Thermal Slip</span>
-                </button>
-              </div>
-            </div>
+            )}
           </div>
-        ) : null}
+          );
+        })() : null}
       </SalonSplitInspector>
+      <SalonConfirmDialog
+        open={Boolean(voidConfirmTarget)}
+        title="Void & Refund Invoice"
+        description={`Mark invoice #${voidConfirmTarget?.invoice.invoiceId || ''} (${voidConfirmTarget?.invoice.clientName || 'client'}) as Refunded? This updates ledger totals and restocks retail items.`}
+        confirmLabel="Mark Refunded"
+        tone="danger"
+        isBusy={isVoidingInvoice}
+        anchorRect={voidConfirmTarget?.anchorRect ?? null}
+        onCancel={() => setVoidConfirmTarget(null)}
+        onConfirm={() => {
+          void confirmVoidInvoice();
+        }}
+      />
+      <SalonValidationPopover
+        error={billValidationError}
+        onDismiss={() => setBillValidationError(null)}
+      />
       </div>
     </div>
+    </MotionConfig>
   );
 };
 

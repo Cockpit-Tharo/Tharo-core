@@ -14,6 +14,11 @@ import {
   removeBullMqJobsByScheduledIds,
 } from '../queue/bullmqQueues';
 import { resolveTierLimit } from '../resilience/circuitBreaker';
+import DentalAppointment from '../../models/dental/DentalAppointment';
+import DentalInvoice from '../../models/dental/DentalInvoice';
+import SalonClient from '../../models/salon/SalonClient';
+import SalonAppointment from '../../models/salon/SalonAppointment';
+import RealEstateLead from '../../models/real_estate/RealEstateLead';
 
 export const TEMPLATE_CATEGORY_RATES_INR: Record<TemplateCategory, number> = {
   MARKETING: 0.85,
@@ -82,6 +87,8 @@ export type CampaignVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os'
 export interface ICsvRecipient {
   phone: string;
   name?: string;
+  extraFields?: Record<string, string>;
+  [key: string]: any;
 }
 
 export interface ICreateCampaignOptions {
@@ -150,20 +157,69 @@ function normalizeBroadcastPhone(raw: string): string {
   return digits.length === 10 ? `+91${digits}` : `+${digits}`;
 }
 
-function dedupeCsvRecipients(csvRecipients: ICsvRecipient[]): Array<{ phone: string; name: string }> {
-  const byPhone = new Map<string, string>();
+const RESERVED_CSV_KEYS = new Set(['phone', 'name', 'extraFields', '__proto__', 'constructor', 'prototype']);
+
+function sanitizeCsvFieldKey(rawKey: string): string {
+  const key = String(rawKey || '').trim();
+  if (!key || RESERVED_CSV_KEYS.has(key)) return '';
+  if (key.startsWith('$') || key.includes('.')) return '';
+  return key;
+}
+
+function extractCsvExtraFields(row: ICsvRecipient): Record<string, string> {
+  const extra: Record<string, string> = {};
+  if (row && typeof row.extraFields === 'object' && row.extraFields !== null) {
+    for (const [rawKey, rawVal] of Object.entries(row.extraFields)) {
+      const key = sanitizeCsvFieldKey(rawKey);
+      if (!key || rawVal === undefined || rawVal === null) continue;
+      const strVal = String(rawVal).trim();
+      if (strVal !== '') {
+        extra[key] = strVal;
+      }
+    }
+  }
+  if (row && typeof row === 'object') {
+    for (const [rawKey, rawVal] of Object.entries(row)) {
+      const key = sanitizeCsvFieldKey(rawKey);
+      if (!key || rawVal === undefined || rawVal === null) continue;
+      if (typeof rawVal === 'object') continue;
+      const strVal = String(rawVal).trim();
+      if (strVal !== '' && !(key in extra)) {
+        extra[key] = strVal;
+      }
+    }
+  }
+  return extra;
+}
+
+function dedupeCsvRecipients(
+  csvRecipients: ICsvRecipient[]
+): Array<{ phone: string; name: string; extraFields: Record<string, string> }> {
+  const byPhone = new Map<string, { name: string; extraFields: Record<string, string> }>();
   for (const row of csvRecipients) {
     if (!row || !row.phone) continue;
     const phone = normalizeBroadcastPhone(row.phone);
     if (!phone) continue;
     const trimmedName = (row.name || '').trim();
-    if (!byPhone.has(phone) || (!byPhone.get(phone) && trimmedName)) {
-      byPhone.set(phone, trimmedName);
+    const rowExtra = extractCsvExtraFields(row);
+    const existing = byPhone.get(phone);
+    if (!existing) {
+      byPhone.set(phone, { name: trimmedName, extraFields: { ...rowExtra } });
+    } else {
+      if (!existing.name && trimmedName) {
+        existing.name = trimmedName;
+      }
+      for (const [k, v] of Object.entries(rowExtra)) {
+        if (!existing.extraFields[k] && v) {
+          existing.extraFields[k] = v;
+        }
+      }
     }
   }
-  return Array.from(byPhone.entries()).map(([phone, name]) => ({
+  return Array.from(byPhone.entries()).map(([phone, entry]) => ({
     phone,
-    name: name || phone
+    name: entry.name || phone,
+    extraFields: entry.extraFields,
   }));
 }
 
@@ -278,7 +334,7 @@ async function resolveAndUpsertCsvAudience(
 
   const BULK_CHUNK_SIZE = 500;
   const updateOps: any[] = [];
-  const newRows: Array<{ phone: string; name: string }> = [];
+  const newRows: Array<{ phone: string; name: string; extraFields?: Record<string, any> }> = [];
 
   for (const row of deduped) {
     const existing = existingByNormPhone.get(row.phone);
@@ -303,6 +359,17 @@ async function resolveAndUpsertCsvAudience(
         $set['customFields.vertical'] = vertical;
       }
 
+      const existingCf = normalizeCustomFields(existing.customFields);
+      if (row.extraFields && Object.keys(row.extraFields).length > 0) {
+        for (const [k, v] of Object.entries(row.extraFields)) {
+          const cfKey = String(k || '').trim();
+          if (!cfKey || cfKey.includes('.') || cfKey.startsWith('$')) continue;
+          if (existingCf[cfKey] !== v) {
+            $set[`customFields.${cfKey}`] = v;
+          }
+        }
+      }
+
       if (Object.keys($set).length > 0 || Object.keys($unset).length > 0) {
         updateOps.push({
           updateOne: {
@@ -315,8 +382,11 @@ async function resolveAndUpsertCsvAudience(
         });
       }
 
-      const existingCf = normalizeCustomFields(existing.customFields);
       if (vertical && !existingCf.vertical) existingCf.vertical = vertical;
+      const mergedCustomFields = {
+        ...existingCf,
+        ...(row.extraFields || {}),
+      };
 
       audience.push({
         customerId: existing._id.toString(),
@@ -324,7 +394,7 @@ async function resolveAndUpsertCsvAudience(
         name: (row.name && row.name !== row.phone ? row.name : existing.name) || 'Customer',
         assignedTo: existing.assignedTo ? existing.assignedTo.toString() : undefined,
         lastChannelPhoneNumberId: existing.lastChannelPhoneNumberId || undefined,
-        customFields: existingCf,
+        customFields: mergedCustomFields,
       });
     } else {
       newRows.push(row);
@@ -340,24 +410,37 @@ async function resolveAndUpsertCsvAudience(
   const now = new Date();
   for (let i = 0; i < newRows.length; i += BULK_CHUNK_SIZE) {
     const chunk = newRows.slice(i, i + BULK_CHUNK_SIZE);
-    const ops: any[] = chunk.map((row) => ({
-      updateOne: {
-        filter: { tenantId: tenantObjId, phone: row.phone },
-        update: {
-          $setOnInsert: {
-            tenantId: tenantObjId,
-            phone: row.phone,
-            name: row.name || row.phone,
-            tags: ['broadcast_csv'],
-            chatStatus: 'open',
-            leadStage: 'new_lead',
-            lastInteraction: now,
-            ...(vertical ? { customFields: { vertical } } : {}),
+    const chunkByPhone = new Map(chunk.map((r) => [r.phone, r]));
+    const ops: any[] = chunk.map((row) => {
+      const insertCustomFields: Record<string, any> = {};
+      if (vertical) insertCustomFields.vertical = vertical;
+      if (row.extraFields) {
+        for (const [k, v] of Object.entries(row.extraFields)) {
+          const cfKey = String(k || '').trim();
+          if (cfKey && !cfKey.includes('.') && !cfKey.startsWith('$')) {
+            insertCustomFields[cfKey] = v;
+          }
+        }
+      }
+      return {
+        updateOne: {
+          filter: { tenantId: tenantObjId, phone: row.phone },
+          update: {
+            $setOnInsert: {
+              tenantId: tenantObjId,
+              phone: row.phone,
+              name: row.name || row.phone,
+              tags: ['broadcast_csv'],
+              chatStatus: 'open',
+              leadStage: 'new_lead',
+              lastInteraction: now,
+              ...(Object.keys(insertCustomFields).length > 0 ? { customFields: insertCustomFields } : {}),
+            },
           },
+          upsert: true,
         },
-        upsert: true,
-      },
-    }));
+      };
+    });
     await Customer.bulkWrite(ops, { ordered: false });
 
     const insertedDocs = await Customer.find({
@@ -367,13 +450,17 @@ async function resolveAndUpsertCsvAudience(
       .select('_id phone name assignedTo lastChannelPhoneNumberId customFields')
       .lean();
     for (const doc of insertedDocs) {
+      const srcRow = chunkByPhone.get(doc.phone);
       audience.push({
         customerId: doc._id.toString(),
         phone: doc.phone,
         name: doc.name || 'Customer',
         assignedTo: doc.assignedTo ? doc.assignedTo.toString() : undefined,
         lastChannelPhoneNumberId: doc.lastChannelPhoneNumberId || undefined,
-        customFields: normalizeCustomFields((doc as any).customFields),
+        customFields: {
+          ...normalizeCustomFields((doc as any).customFields),
+          ...(srcRow?.extraFields || {}),
+        },
       });
     }
   }
@@ -385,71 +472,226 @@ function escapeSegmentRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildDynamicConditionClause(cond: IDynamicRuleCondition): Record<string, any> | null {
+const STANDARD_TOP_LEVEL_CUSTOMER_FIELDS = new Set([
+  'tags',
+  'chatStatus',
+  'leadStage',
+  'sourceChannel',
+  'channelLabel',
+  'assignedTo',
+  'optOut',
+  'slaBreached',
+  'chatQueue',
+  'name',
+  'phone',
+  'email',
+  'lastInteraction',
+  'createdAt',
+  'updatedAt',
+]);
+
+function coerceComparableValue(val: any): number | Date | string | null {
+  if (val === undefined || val === null) return null;
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val;
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : null;
+  }
+  const trimmed = String(val).trim();
+  if (!trimmed) return null;
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed);
+    if (Number.isFinite(num)) return num;
+  }
+  if (/[-/:T]/.test(trimmed)) {
+    const parsedMs = Date.parse(trimmed);
+    if (!Number.isNaN(parsedMs)) {
+      return new Date(parsedMs);
+    }
+  }
+  return trimmed;
+}
+
+function parseBooleanLike(val: any): boolean | null {
+  if (typeof val === 'boolean') return val;
+  const norm = String(val ?? '').trim().toLowerCase();
+  if (norm === 'true' || norm === '1' || norm === 'yes') return true;
+  if (norm === 'false' || norm === '0' || norm === 'no') return false;
+  return null;
+}
+
+function buildDynamicConditionClause(
+  cond: IDynamicRuleCondition | { field: string; operator: string; value?: any }
+): Record<string, any> | null {
   const field = String(cond?.field || '').trim();
   const op = String(cond?.operator || 'equals').trim().toLowerCase();
   const val = cond?.value;
   if (!field) return null;
 
-  let targetPaths: string[] = [];
-  if (['tags', 'leadStage', 'chatStatus', 'sourceChannel', 'channelLabel', 'chatQueue', 'name', 'phone', 'email'].includes(field)) {
-    targetPaths = [field];
-  } else if (field === 'city') {
-    targetPaths = ['customFields.city', 'city'];
+  // Canonical field: optInStatus -> maps to boolean Customer.optOut
+  if (field === 'optInStatus') {
+    if (op === 'exists') {
+      const wantExists = val !== false && val !== 'false' && val !== 0 && val !== '0';
+      return wantExists ? { optOut: { $exists: true } } : { optOut: { $exists: false } };
+    }
+    const classifyOptInToken = (raw: any): 'in' | 'out' | null => {
+      const norm = String(raw ?? '').trim().toLowerCase();
+      if (['opted_in', 'opted-in', 'active', 'true', 'yes', 'subscribed'].includes(norm)) return 'in';
+      if (['opted_out', 'opted-out', 'false', 'no', 'unsubscribed', 'stopped'].includes(norm)) return 'out';
+      return null;
+    };
+    if (op === 'in') {
+      const rawList = Array.isArray(val)
+        ? val
+        : String(val ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+      const kinds = new Set(rawList.map(classifyOptInToken).filter(Boolean));
+      if (kinds.size === 0) return { _id: { $in: [] } };
+      if (kinds.has('in') && kinds.has('out')) return {};
+      return kinds.has('in') ? { optOut: { $ne: true } } : { optOut: true };
+    }
+    const kind = classifyOptInToken(val);
+    if (!kind) return null;
+    if (op === 'not_equals') {
+      return kind === 'in' ? { optOut: true } : { optOut: { $ne: true } };
+    }
+    // equals / contains
+    return kind === 'in' ? { optOut: { $ne: true } } : { optOut: true };
+  }
+
+  // Canonical field: lastInteractionDays -> numeric N days ago against Customer.lastInteraction
+  if (field === 'lastInteractionDays') {
+    if (op === 'exists') {
+      const wantExists = val !== false && val !== 'false' && val !== 0 && val !== '0';
+      return wantExists
+        ? { lastInteraction: { $exists: true, $ne: null } }
+        : { $or: [{ lastInteraction: { $exists: false } }, { lastInteraction: null }] };
+    }
+    if (val === undefined || val === null || String(val).trim() === '') return null;
+    const days = Number(val);
+    if (!Number.isFinite(days) || days < 0) return null;
+
+    const threshold = new Date(Date.now() - days * 86400000);
+    if (op === 'gt') {
+      // > N days ago means lastInteraction is OLDER than threshold
+      return { lastInteraction: { $lt: threshold } };
+    }
+    if (op === 'lt') {
+      // < N days ago means lastInteraction is MORE RECENT than threshold
+      return { lastInteraction: { $gt: threshold } };
+    }
+    // Calendar day window for equals / not_equals
+    const dayStart = new Date(threshold);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart.getTime() + 86400000);
+    if (op === 'not_equals') {
+      return {
+        $or: [
+          { lastInteraction: { $lt: dayStart } },
+          { lastInteraction: { $gte: dayEnd } },
+          { lastInteraction: { $exists: false } },
+          { lastInteraction: null },
+        ],
+      };
+    }
+    return { lastInteraction: { $gte: dayStart, $lt: dayEnd } };
+  }
+
+  // Resolve target path on Customer document
+  let path = '';
+  if (STANDARD_TOP_LEVEL_CUSTOMER_FIELDS.has(field)) {
+    path = field;
   } else if (field.startsWith('customFields.')) {
     const subKey = field.slice('customFields.'.length).trim();
     if (!/^[a-zA-Z0-9_.-]+$/.test(subKey)) return null;
-    targetPaths = [`customFields.${subKey}`];
+    path = `customFields.${subKey}`;
   } else if (/^[a-zA-Z0-9_.-]+$/.test(field)) {
-    targetPaths = [`customFields.${field}`, field];
+    path = `customFields.${field}`;
   } else {
     return null;
   }
 
-  const buildPathPredicate = (path: string): Record<string, any> | null => {
-    if (op === 'exists') {
-      const wantExists = val !== false && val !== 'false' && val !== 0 && val !== '0';
-      if (path === 'tags') {
-        return wantExists
-          ? { 'tags.0': { $exists: true } }
-          : { $or: [{ tags: { $exists: false } }, { tags: { $size: 0 } }] };
-      }
+  if (op === 'exists') {
+    const wantExists = val !== false && val !== 'false' && val !== 0 && val !== '0';
+    if (path === 'tags') {
       return wantExists
-        ? { [path]: { $exists: true, $nin: [null, ''] } }
-        : { $or: [{ [path]: { $exists: false } }, { [path]: null }, { [path]: '' }] };
+        ? { 'tags.0': { $exists: true } }
+        : { $or: [{ tags: { $exists: false } }, { tags: { $size: 0 } }] };
     }
+    return wantExists
+      ? { [path]: { $exists: true, $nin: [null, ''] } }
+      : { $or: [{ [path]: { $exists: false } }, { [path]: null }, { [path]: '' }] };
+  }
 
-    if (op === 'contains') {
-      const needle = String(val ?? '').trim();
-      if (!needle) return null;
-      return { [path]: { $regex: escapeSegmentRegex(needle), $options: 'i' } };
+  if (op === 'contains') {
+    const needle = String(val ?? '').trim();
+    if (!needle) return null;
+    return { [path]: { $regex: escapeSegmentRegex(needle), $options: 'i' } };
+  }
+
+  if (op === 'in') {
+    const rawList = Array.isArray(val)
+      ? val.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== undefined && v !== null && v !== '')
+      : String(val ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    if (rawList.length === 0) return { _id: { $in: [] } };
+    const coercedList = rawList.map((item) => {
+      if (path === 'assignedTo' && typeof item === 'string' && mongoose.Types.ObjectId.isValid(item)) {
+        return new mongoose.Types.ObjectId(item);
+      }
+      if (path === 'optOut' || path === 'slaBreached') {
+        const b = parseBooleanLike(item);
+        if (b !== null) return b;
+      }
+      return item;
+    });
+    return { [path]: { $in: coercedList } };
+  }
+
+  if (op === 'gt' || op === 'lt') {
+    const coerced = coerceComparableValue(val);
+    if (coerced === null) return null;
+    return { [path]: op === 'gt' ? { $gt: coerced } : { $lt: coerced } };
+  }
+
+  // equals / not_equals
+  if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) return null;
+  const isNotEquals = op === 'not_equals';
+
+  if (path === 'optOut' || path === 'slaBreached') {
+    const b = parseBooleanLike(val);
+    if (b === null) return null;
+    if (isNotEquals) {
+      return b ? { [path]: { $ne: true } } : { [path]: true };
     }
+    return b ? { [path]: true } : { [path]: { $ne: true } };
+  }
 
-    if (op === 'in') {
-      const list = Array.isArray(val)
-        ? val.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== undefined && v !== null && v !== '')
-        : String(val ?? '')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-      if (list.length === 0) return { _id: { $in: [] } };
-      return { [path]: { $in: list } };
+  if (path === 'assignedTo' && typeof val === 'string' && mongoose.Types.ObjectId.isValid(val.trim())) {
+    const objId = new mongoose.Types.ObjectId(val.trim());
+    return isNotEquals ? { [path]: { $ne: objId } } : { [path]: objId };
+  }
+
+  if (path === 'customFields.city' && typeof val === 'string') {
+    const rx = new RegExp(`^${escapeSegmentRegex(val.trim())}$`, 'i');
+    return isNotEquals ? { [path]: { $not: rx } } : { [path]: rx };
+  }
+
+  if (path.startsWith('customFields.') && typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+      const numVal = Number(trimmed);
+      return isNotEquals
+        ? { [path]: { $nin: [trimmed, numVal] } }
+        : { [path]: { $in: [trimmed, numVal] } };
     }
+    return isNotEquals ? { [path]: { $ne: trimmed } } : { [path]: trimmed };
+  }
 
-    // Default: equals
-    if (val === undefined || val === null || val === '') return null;
-    if ((path === 'customFields.city' || path === 'city') && typeof val === 'string') {
-      return { [path]: { $regex: `^${escapeSegmentRegex(val.trim())}$`, $options: 'i' } };
-    }
-    return { [path]: val };
-  };
-
-  const predicates = targetPaths.map(buildPathPredicate).filter(Boolean) as Record<string, any>[];
-  if (predicates.length === 0) return null;
-  if (predicates.length === 1) return predicates[0];
-
-  const isNegativeExists = op === 'exists' && (val === false || val === 'false' || val === 0 || val === '0');
-  return isNegativeExists ? { $and: predicates } : { $or: predicates };
+  const normalizedVal = typeof val === 'string' ? val.trim() : val;
+  return isNotEquals ? { [path]: { $ne: normalizedVal } } : { [path]: normalizedVal };
 }
 
 export function buildBroadcastGroupCustomerQuery(group: Pick<IBroadcastGroup, 'type' | 'customerIds' | 'dynamicRules'>): Record<string, any> {
@@ -467,14 +709,410 @@ export function buildBroadcastGroupCustomerQuery(group: Pick<IBroadcastGroup, 't
   return group.dynamicRules?.match === 'any' ? { $or: clauses } : { $and: clauses };
 }
 
+function expandPhoneVariants(phones: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const raw of phones) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    out.add(trimmed);
+    const norm = normalizeBroadcastPhone(trimmed);
+    if (norm) {
+      out.add(norm);
+      out.add(norm.replace(/^\+/, ''));
+    }
+  }
+  return Array.from(out);
+}
+
+function buildPhraseRegexes(values: string[]): RegExp[] {
+  const patterns = new Set<string>();
+  for (const raw of values) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    patterns.add(escapeSegmentRegex(trimmed));
+    // Also support sub-phrases split on "&" or "/" (e.g. "Hair Color & Balayage")
+    if (/[&/,]/.test(trimmed)) {
+      for (const part of trimmed.split(/[&/,]+/).map((s) => s.trim()).filter((s) => s.length >= 3)) {
+        patterns.add(escapeSegmentRegex(part));
+      }
+    }
+  }
+  return Array.from(patterns).map((p) => new RegExp(p, 'i'));
+}
+
+async function buildDomainContextClauses(
+  tenantId: string,
+  domainContext?: ICreateCampaignOptions['domainContext']
+): Promise<Record<string, any>[]> {
+  const rawFilters = domainContext?.filters;
+  if (!rawFilters || typeof rawFilters !== 'object') return [];
+
+  const clauses: Record<string, any>[] = [];
+  const tenantStr = String(tenantId);
+  const handledKeys = new Set([
+    'dentalRecallOverdueDays',
+    'hasPendingBalance',
+    'dentalTreatments',
+    'salonServices',
+    'membershipExpiring',
+    'propertyTags',
+    'budgetTier',
+  ]);
+
+  // 1. Dental: Hygiene Recall Overdue Days
+  const recallDaysRaw = rawFilters.dentalRecallOverdueDays;
+  const recallDays =
+    recallDaysRaw !== undefined && recallDaysRaw !== null && String(recallDaysRaw).trim() !== ''
+      ? Number(recallDaysRaw)
+      : NaN;
+  if (Number.isFinite(recallDays) && recallDays > 0) {
+    const cutoff = new Date(Date.now() - recallDays * 86400000);
+    let overdueIds: mongoose.Types.ObjectId[] = [];
+    let overduePhones: string[] = [];
+    let recentVisitIds: mongoose.Types.ObjectId[] = [];
+    let recentVisitPhones: string[] = [];
+    let hasDentalRecords = false;
+
+    try {
+      const [completedOld, recentAppts] = await Promise.all([
+        DentalAppointment.find({
+          tenantId: tenantStr,
+          status: 'completed',
+          scheduledTime: { $lte: cutoff },
+        })
+          .select('customerId patientPhone')
+          .lean(),
+        DentalAppointment.find({
+          tenantId: tenantStr,
+          status: { $nin: ['cancelled', 'no_show'] },
+          scheduledTime: { $gt: cutoff },
+        })
+          .select('customerId patientPhone')
+          .lean(),
+      ]);
+
+      hasDentalRecords = completedOld.length > 0 || recentAppts.length > 0;
+      const recentCustIdSet = new Set<string>();
+      const recentPhoneSet = new Set<string>();
+      for (const a of recentAppts) {
+        if (a.customerId) recentCustIdSet.add(String(a.customerId));
+        if (a.patientPhone) {
+          const norm = normalizeBroadcastPhone(a.patientPhone);
+          if (norm) recentPhoneSet.add(norm);
+        }
+      }
+      recentVisitIds = Array.from(recentCustIdSet)
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+      recentVisitPhones = expandPhoneVariants(recentPhoneSet);
+
+      const matchedIdSet = new Set<string>();
+      const matchedPhoneSet = new Set<string>();
+      for (const a of completedOld) {
+        const cid = a.customerId ? String(a.customerId) : '';
+        const normPhone = a.patientPhone ? normalizeBroadcastPhone(a.patientPhone) : '';
+        if (cid && recentCustIdSet.has(cid)) continue;
+        if (normPhone && recentPhoneSet.has(normPhone)) continue;
+        if (cid && mongoose.Types.ObjectId.isValid(cid)) matchedIdSet.add(cid);
+        if (a.patientPhone) matchedPhoneSet.add(a.patientPhone);
+      }
+      overdueIds = Array.from(matchedIdSet).map((id) => new mongoose.Types.ObjectId(id));
+      overduePhones = expandPhoneVariants(matchedPhoneSet);
+    } catch {
+      // Safe fallback when vertical collection is unavailable
+    }
+
+    const recallOr: Record<string, any>[] = [
+      { 'customFields.lastDentalVisit': { $lte: cutoff } },
+      { lastInteraction: { $lte: cutoff } },
+    ];
+    if (overdueIds.length > 0) recallOr.push({ _id: { $in: overdueIds } });
+    if (overduePhones.length > 0) recallOr.push({ phone: { $in: overduePhones } });
+
+    const recallClause: Record<string, any> = { $or: recallOr };
+    if (hasDentalRecords && (recentVisitIds.length > 0 || recentVisitPhones.length > 0)) {
+      const exclusions: Record<string, any>[] = [recallClause];
+      if (recentVisitIds.length > 0) exclusions.push({ _id: { $nin: recentVisitIds } });
+      if (recentVisitPhones.length > 0) exclusions.push({ phone: { $nin: recentVisitPhones } });
+      clauses.push({ $and: exclusions });
+    } else {
+      clauses.push(recallClause);
+    }
+  }
+
+  // 2. Dental / General: Pending Ledger Balance
+  if (rawFilters.hasPendingBalance === true || rawFilters.hasPendingBalance === 'true') {
+    const matchedIds: mongoose.Types.ObjectId[] = [];
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const pendingInvoices = await DentalInvoice.find({
+        tenantId: tenantStr,
+        $or: [{ pendingDue: { $gt: 0 } }, { status: { $in: ['pending', 'partial'] } }],
+      })
+        .select('customerId patientPhone')
+        .lean();
+      for (const inv of pendingInvoices) {
+        if (inv.customerId && mongoose.Types.ObjectId.isValid(String(inv.customerId))) {
+          matchedIds.push(new mongoose.Types.ObjectId(String(inv.customerId)));
+        }
+        if (inv.patientPhone) matchedPhoneRaw.push(inv.patientPhone);
+      }
+    } catch {
+      // Non-fatal if DentalInvoice unavailable
+    }
+
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const pendingOr: Record<string, any>[] = [
+      { 'customFields.pendingBalance': { $gt: 0 } },
+      { 'customFields.pendingDue': { $gt: 0 } },
+      { 'customFields.hasPendingBalance': { $in: [true, 'true', 1, '1'] } },
+      { tags: { $regex: /pending[_\s-]?balance|dues|unpaid|emi/i } },
+    ];
+    if (matchedIds.length > 0) pendingOr.push({ _id: { $in: matchedIds } });
+    if (matchedPhones.length > 0) pendingOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: pendingOr });
+  }
+
+  // 3. Dental: Treatments
+  const dentalTreatments = Array.isArray(rawFilters.dentalTreatments)
+    ? rawFilters.dentalTreatments.map((t: any) => String(t || '').trim()).filter(Boolean)
+    : [];
+  if (dentalTreatments.length > 0) {
+    const regexes = buildPhraseRegexes(dentalTreatments);
+    const matchedIds: mongoose.Types.ObjectId[] = [];
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const appts = await DentalAppointment.find({
+        tenantId: tenantStr,
+        reasonForVisit: { $in: regexes },
+      })
+        .select('customerId patientPhone')
+        .lean();
+      for (const a of appts) {
+        if (a.customerId && mongoose.Types.ObjectId.isValid(String(a.customerId))) {
+          matchedIds.push(new mongoose.Types.ObjectId(String(a.customerId)));
+        }
+        if (a.patientPhone) matchedPhoneRaw.push(a.patientPhone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const treatmentOr: Record<string, any>[] = [
+      { tags: { $in: regexes } },
+      { 'customFields.dentalTreatments': { $in: regexes } },
+      { 'customFields.treatment': { $in: regexes } },
+      { 'customFields.chiefComplaint': { $in: regexes } },
+      { 'customFields.lastTreatment': { $in: regexes } },
+    ];
+    if (matchedIds.length > 0) treatmentOr.push({ _id: { $in: matchedIds } });
+    if (matchedPhones.length > 0) treatmentOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: treatmentOr });
+  }
+
+  // 4. Salon: Service Category
+  const salonServices = Array.isArray(rawFilters.salonServices)
+    ? rawFilters.salonServices.map((s: any) => String(s || '').trim()).filter(Boolean)
+    : [];
+  if (salonServices.length > 0) {
+    const regexes = buildPhraseRegexes(salonServices);
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const [appts, clients] = await Promise.all([
+        SalonAppointment.find({
+          tenantId: tenantStr,
+          $or: [{ serviceName: { $in: regexes } }, { serviceCategory: { $in: regexes } }],
+        })
+          .select('clientPhone')
+          .lean(),
+        SalonClient.find({
+          tenantId: tenantStr,
+          $or: [{ 'treatmentHistory.serviceName': { $in: regexes } }, { tags: { $in: regexes } }],
+        })
+          .select('phone')
+          .lean(),
+      ]);
+      for (const a of appts) {
+        if (a.clientPhone) matchedPhoneRaw.push(a.clientPhone);
+      }
+      for (const c of clients) {
+        if (c.phone) matchedPhoneRaw.push(c.phone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const salonOr: Record<string, any>[] = [
+      { tags: { $in: regexes } },
+      { 'customFields.salonServices': { $in: regexes } },
+      { 'customFields.preferredService': { $in: regexes } },
+      { 'customFields.serviceCategory': { $in: regexes } },
+      { 'customFields.lastService': { $in: regexes } },
+    ];
+    if (matchedPhones.length > 0) salonOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: salonOr });
+  }
+
+  // 5. Salon: VIP Membership Expiring
+  if (rawFilters.membershipExpiring === true || rawFilters.membershipExpiring === 'true') {
+    const now = new Date();
+    const in30Days = new Date(Date.now() + 30 * 86400000);
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const expiringClients = await SalonClient.find({
+        tenantId: tenantStr,
+        packages: {
+          $elemMatch: {
+            isActive: true,
+            $or: [
+              { expiryDate: { $gte: now, $lte: in30Days } },
+              { remainingSessions: { $lte: 1 } },
+            ],
+          },
+        },
+      })
+        .select('phone')
+        .lean();
+      for (const c of expiringClients) {
+        if (c.phone) matchedPhoneRaw.push(c.phone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const memberOr: Record<string, any>[] = [
+      { 'customFields.membershipExpiring': { $in: [true, 'true', 1, '1'] } },
+      { 'customFields.membershipExpiryDate': { $gte: now, $lte: in30Days } },
+      { tags: { $regex: /membership[_\s-]?expir|vip[_\s-]?expir|renewal/i } },
+    ];
+    if (matchedPhones.length > 0) memberOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: memberOr });
+  }
+
+  // 6. Real Estate / Broker OS: Property Tags
+  const propertyTags = Array.isArray(rawFilters.propertyTags)
+    ? rawFilters.propertyTags.map((t: any) => String(t || '').trim()).filter(Boolean)
+    : [];
+  if (propertyTags.length > 0) {
+    const regexes = buildPhraseRegexes(propertyTags);
+    const matchedIds: mongoose.Types.ObjectId[] = [];
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const leads = await RealEstateLead.find({
+        tenantId: tenantStr,
+        $or: [
+          { preferredType: { $in: regexes } },
+          { bedroomPreference: { $in: regexes } },
+          { propertyTypeInterest: { $in: regexes } },
+          { interestedProject: { $in: regexes } },
+          { segments: { $in: regexes } },
+        ],
+      })
+        .select('customerId phone')
+        .lean();
+      for (const l of leads) {
+        if (l.customerId && mongoose.Types.ObjectId.isValid(String(l.customerId))) {
+          matchedIds.push(new mongoose.Types.ObjectId(String(l.customerId)));
+        }
+        if (l.phone) matchedPhoneRaw.push(l.phone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const propOr: Record<string, any>[] = [
+      { tags: { $in: regexes } },
+      { 'customFields.propertyType': { $in: regexes } },
+      { 'customFields.propertyTags': { $in: regexes } },
+      { 'customFields.configuration': { $in: regexes } },
+      { 'customFields.interestedProperty': { $in: regexes } },
+      { 'customFields.projectInterest': { $in: regexes } },
+    ];
+    if (matchedIds.length > 0) propOr.push({ _id: { $in: matchedIds } });
+    if (matchedPhones.length > 0) propOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: propOr });
+  }
+
+  // 7. Real Estate / Broker OS: Budget Tier
+  const budgetTier = String(rawFilters.budgetTier || '').trim();
+  if (budgetTier) {
+    const budgetRx = new RegExp(escapeSegmentRegex(budgetTier), 'i');
+    const matchedIds: mongoose.Types.ObjectId[] = [];
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const leadBudgetQuery: Record<string, any> = { tenantId: tenantStr };
+      const normBudget = budgetTier.toLowerCase().replace(/\s+/g, '');
+      if (normBudget === '1cr-3cr') {
+        leadBudgetQuery.budgetMax = { $gte: 10000000 };
+        leadBudgetQuery.budgetMin = { $lte: 30000000 };
+      } else if (normBudget === '3cr+') {
+        leadBudgetQuery.$or = [{ budgetMax: { $gte: 30000000 } }, { budgetMin: { $gte: 30000000 } }];
+      } else {
+        leadBudgetQuery.$or = [{ segments: budgetRx }, { notes: budgetRx }];
+      }
+      const leads = await RealEstateLead.find(leadBudgetQuery).select('customerId phone').lean();
+      for (const l of leads) {
+        if (l.customerId && mongoose.Types.ObjectId.isValid(String(l.customerId))) {
+          matchedIds.push(new mongoose.Types.ObjectId(String(l.customerId)));
+        }
+        if (l.phone) matchedPhoneRaw.push(l.phone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const budgetOr: Record<string, any>[] = [
+      { tags: budgetRx },
+      { 'customFields.budgetTier': budgetRx },
+      { 'customFields.budgetRange': budgetRx },
+      { 'customFields.budget': budgetRx },
+      { 'customFields.ticketBudget': budgetRx },
+    ];
+    if (matchedIds.length > 0) budgetOr.push({ _id: { $in: matchedIds } });
+    if (matchedPhones.length > 0) budgetOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: budgetOr });
+  }
+
+  // 8. Generic fallback for any additional non-empty vertical filter keys
+  for (const [key, val] of Object.entries(rawFilters)) {
+    if (handledKeys.has(key) || !/^[a-zA-Z0-9_.-]+$/.test(key)) continue;
+    if (val === undefined || val === null || val === false || val === '') continue;
+    if (Array.isArray(val)) {
+      const cleaned = val.map((v) => String(v || '').trim()).filter(Boolean);
+      if (cleaned.length === 0) continue;
+      const rxList = buildPhraseRegexes(cleaned);
+      clauses.push({
+        $or: [{ tags: { $in: rxList } }, { [`customFields.${key}`]: { $in: rxList } }],
+      });
+    } else if (val === true) {
+      clauses.push({
+        $or: [
+          { [`customFields.${key}`]: { $in: [true, 'true', 1, '1'] } },
+          { tags: new RegExp(escapeSegmentRegex(key), 'i') },
+        ],
+      });
+    } else {
+      const str = String(val).trim();
+      if (!str) continue;
+      const rx = new RegExp(escapeSegmentRegex(str), 'i');
+      clauses.push({
+        $or: [{ [`customFields.${key}`]: rx }, { tags: rx }],
+      });
+    }
+  }
+
+  return clauses;
+}
+
 /**
- * Step 1: Resolve customer audience for the campaign using segment filters and/or BroadcastGroup.
+ * Step 1: Resolve customer audience for the campaign using segment filters, BroadcastGroup, and/or domainContext filters.
  * Returns array of customer IDs matching the filters for a specific tenant.
  */
 export async function buildAudienceQuery(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters'],
-  broadcastGroupIdOverride?: string
+  broadcastGroupIdOverride?: string,
+  domainContext?: ICreateCampaignOptions['domainContext']
 ): Promise<Record<string, any> | null> {
   const tenantObjId = new mongoose.Types.ObjectId(tenantId);
   const query: any = {
@@ -554,6 +1192,13 @@ export async function buildAudienceQuery(
     query.lastInteraction = { ...query.lastInteraction, $gte: cutoff };
   }
 
+  if (domainContext?.filters && typeof domainContext.filters === 'object') {
+    const domainClauses = await buildDomainContextClauses(tenantId, domainContext);
+    if (domainClauses.length > 0) {
+      andClauses.push(...domainClauses);
+    }
+  }
+
   if (andClauses.length > 0) {
     query.$and = andClauses;
   }
@@ -563,7 +1208,8 @@ export async function buildAudienceQuery(
 export async function resolveAudience(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters'],
-  broadcastGroupIdOverride?: string
+  broadcastGroupIdOverride?: string,
+  domainContext?: ICreateCampaignOptions['domainContext']
 ): Promise<{
   customerId: string;
   phone: string;
@@ -572,7 +1218,7 @@ export async function resolveAudience(
   lastChannelPhoneNumberId?: string;
   customFields?: Record<string, any>;
 }[]> {
-  const query = await buildAudienceQuery(tenantId, filters, broadcastGroupIdOverride);
+  const query = await buildAudienceQuery(tenantId, filters, broadcastGroupIdOverride, domainContext);
   if (!query) return [];
 
   const out: {
@@ -671,7 +1317,12 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     audience = csvResult.audience;
     optOutCount = csvResult.optOutCount;
   } else {
-    audience = await resolveAudience(options.tenantId, options.segmentFilters, resolvedGroupId || undefined);
+    audience = await resolveAudience(
+      options.tenantId,
+      options.segmentFilters,
+      resolvedGroupId || undefined,
+      options.domainContext
+    );
   }
 
   // Frequency Capping: exclude recipients who already received a broadcast within N hours (chunked $group avoids 16MB distinct() cap)
@@ -794,7 +1445,8 @@ export async function approveCampaign(
   const audience = await resolveAudience(
     resolvedTenantId,
     campaign.segmentFilters,
-    campaign.broadcastGroupId?.toString()
+    campaign.broadcastGroupId?.toString(),
+    campaign.domainContext
   );
 
   if (audience.length === 0) {
@@ -828,8 +1480,10 @@ export async function approveCampaign(
 
   await hydrateCampaignQueue(campaign._id.toString(), resolvedTenantId, audience, {
     tenantId: resolvedTenantId,
+    vertical: campaign.vertical,
     createdBy: campaign.createdBy.toString(),
     name: campaign.name,
+    description: campaign.description,
     templateName: campaign.templateName,
     templateLanguage: campaign.templateLanguage,
     templateCategory: resolvedCategory,
@@ -837,9 +1491,19 @@ export async function approveCampaign(
     channelPhoneNumberId: campaign.channelPhoneNumberId,
     senderMode: campaign.senderMode,
     mediaHeaderUrl: campaign.mediaHeaderUrl,
+    broadcastGroupId: campaign.broadcastGroupId?.toString(),
     segmentFilters: campaign.segmentFilters,
     scheduledAt: effectiveScheduledAt,
     timezone: campaign.timezone,
+    abTest: campaign.abTest,
+    channelMode: campaign.channelMode,
+    voiceScript: campaign.voiceScript,
+    csvVariableMap: campaign.csvVariableMap,
+    pacing: campaign.pacing,
+    domainContext: campaign.domainContext,
+    frequencyCapHours: campaign.frequencyCapHours,
+    retargetFromCampaignId: campaign.retargetFromCampaignId?.toString(),
+    retargetSegment: campaign.retargetSegment,
   });
 
   return campaign;
@@ -1020,17 +1684,37 @@ async function hydrateCampaignQueue(
   const aThreshold = abEnabled ? Math.ceil((audience.length * splitPct) / 100) : audience.length;
   const csvMap = options.csvVariableMap || {};
 
-  const applyCsvMap = (baseParams: string[], customFields?: Record<string, any>): string[] => {
+  const applyCsvMap = (
+    baseParams: string[],
+    recipient: { name?: string; phone?: string; customFields?: Record<string, any> }
+  ): string[] => {
     const out = [...(baseParams || [])];
+    const cf = recipient.customFields || {};
+    const cfLowerLookup = new Map<string, any>();
+    for (const [k, v] of Object.entries(cf)) {
+      cfLowerLookup.set(k.trim().toLowerCase(), v);
+    }
+
     for (const [varIdxRaw, csvHeaderRaw] of Object.entries(csvMap)) {
       const idx = Math.max(0, Number(varIdxRaw) - 1);
       const headerKey = String(csvHeaderRaw || '').trim();
       if (!Number.isFinite(idx) || !headerKey) continue;
-      const cfVal =
-        customFields?.[headerKey] ??
-        customFields?.[headerKey.toLowerCase()];
-      if (cfVal !== undefined && cfVal !== null && String(cfVal).trim() !== '') {
-        out[idx] = String(cfVal);
+      while (out.length <= idx) {
+        out.push('');
+      }
+      const lowerHeader = headerKey.toLowerCase();
+      let resolvedVal: any = cf[headerKey] ?? cfLowerLookup.get(lowerHeader);
+      if (resolvedVal === undefined || resolvedVal === null || String(resolvedVal).trim() === '') {
+        if (lowerHeader === 'name') {
+          resolvedVal = recipient.name;
+        } else if (lowerHeader === 'first_name') {
+          resolvedVal = String(recipient.name || '').trim().split(/\s+/)[0] || '';
+        } else if (lowerHeader === 'phone') {
+          resolvedVal = recipient.phone;
+        }
+      }
+      if (resolvedVal !== undefined && resolvedVal !== null && String(resolvedVal).trim() !== '') {
+        out[idx] = String(resolvedVal);
       } else if (!out[idx]) {
         out[idx] = `{{${headerKey}}}`;
       }
@@ -1060,7 +1744,7 @@ async function hydrateCampaignQueue(
       const rawParams = isVariantB
         ? options.abTest?.variantBTemplateParams || options.templateParams || []
         : options.templateParams || [];
-      const mappedParams = applyCsvMap(rawParams, item.customFields);
+      const mappedParams = applyCsvMap(rawParams, item);
 
       return {
         tenantId: tenantObjId,
@@ -1222,7 +1906,7 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
   const messages = await ScheduledMessage.find({ campaignId })
-    .select('recipientPhone status deliveryStatus whatsappMessageId deliveredAt readAt repliedAt clickedAt clickedButtonText executedAt lastError createdAt')
+    .select('recipientPhone status deliveryStatus whatsappMessageId deliveredAt readAt repliedAt clickedAt buttonClickedAt clickedButtonText executedAt lastError createdAt')
     .sort({ createdAt: -1 })
     .limit(500)
     .lean();
@@ -1230,13 +1914,49 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
   return {
     campaignId: campaign._id,
     name: campaign.name,
+    description: campaign.description || '',
+    vertical: campaign.vertical,
     status: campaign.status,
+    templateName: campaign.templateName,
+    templateLanguage: campaign.templateLanguage,
+    templateCategory: campaign.templateCategory || 'MARKETING',
+    templateParams: campaign.templateParams || [],
+    mediaHeaderUrl: campaign.mediaHeaderUrl || null,
+    channelMode: campaign.channelMode || 'whatsapp',
+    voiceScript: campaign.voiceScript || null,
+    senderMode: campaign.senderMode || 'single_channel',
+    channelPhoneNumberId: campaign.channelPhoneNumberId || null,
+    scheduledAt: campaign.scheduledAt,
+    startedAt: campaign.startedAt || null,
+    completedAt: campaign.completedAt || null,
+    createdAt: campaign.createdAt,
+    timezone: campaign.timezone || 'Asia/Kolkata',
+    pacing: campaign.pacing || null,
+    frequencyCapHours: campaign.frequencyCapHours ?? null,
+    abTest: campaign.abTest || null,
     totalRecipients: campaign.totalRecipients,
+    queuedCount: campaign.queuedCount || 0,
+    sentCount: campaign.sentCount || 0,
     deliveredCount: campaign.deliveredCount,
     readCount: campaign.readCount,
     repliedCount: (campaign as any).repliedCount || 0,
     buttonClickCount: (campaign as any).buttonClickCount || ((campaign as any).buttonClickedCustomerIds?.length || 0),
     failedCount: campaign.failedCount,
+    optOutCount: campaign.optOutCount || 0,
+    estimatedCost: campaign.estimatedCost || 0,
+    walletBalanceAtCreation: campaign.walletBalanceAtCreation ?? 0,
+    broadcastGroupId: campaign.broadcastGroupId || null,
+    segmentFilters: campaign.segmentFilters || null,
+    domainContext: campaign.domainContext || null,
+    retargetFromCampaignId: campaign.retargetFromCampaignId || null,
+    retargetSegment: campaign.retargetSegment || null,
+    createdBy: campaign.createdBy || null,
+    approvedBy: campaign.approvedBy || null,
+    approvedAt: campaign.approvedAt || null,
+    rejectedBy: campaign.rejectedBy || null,
+    rejectedAt: campaign.rejectedAt || null,
+    rejectedReason: campaign.rejectedReason || null,
+    failureReason: campaign.failureReason || null,
     recipients: messages.map(m => ({
       phone: m.recipientPhone,
       status: (m as any).deliveryStatus && (m as any).deliveryStatus !== 'pending' ? (m as any).deliveryStatus : m.status,
@@ -1244,7 +1964,7 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
       deliveredAt: (m as any).deliveredAt || null,
       readAt: (m as any).readAt || null,
       repliedAt: (m as any).repliedAt || null,
-      clickedAt: (m as any).clickedAt || null,
+      clickedAt: (m as any).clickedAt || (m as any).buttonClickedAt || null,
       clickedButtonText: (m as any).clickedButtonText || null,
       wamid: m.whatsappMessageId || (m as any).wamid || null,
       error: m.lastError || null,
@@ -1348,9 +2068,20 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
   const campaign = await BroadcastCampaign.findOne(filter).lean();
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
-  const jobs = await ScheduledMessage.find({ campaignId: campaign._id })
-    .select('customerId recipientPhone status deliveryStatus repliedAt clickedAt whatsappMessageId executedAt')
-    .lean();
+  const [jobs, clickedJobs] = await Promise.all([
+    ScheduledMessage.find({ campaignId: campaign._id })
+      .select('customerId recipientPhone status deliveryStatus repliedAt clickedAt buttonClickedAt whatsappMessageId executedAt')
+      .lean(),
+    ScheduledMessage.find({
+      campaignId: campaign._id,
+      $or: [
+        { clickedAt: { $exists: true, $ne: null } },
+        { buttonClickedAt: { $exists: true, $ne: null } },
+      ],
+    })
+      .select('customerId clickedAt buttonClickedAt')
+      .lean(),
+  ]);
 
   const buckets: Record<RetargetSegmentKey, { label: string; description: string; customerIds: string[] }> = {
     read_not_replied: {
@@ -1406,6 +2137,11 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
   for (const cid of storedButtonClickIds) {
     pushToBucket('button_clicked', cid);
   }
+  for (const msg of clickedJobs) {
+    if (Boolean(msg.clickedAt || (msg as any).buttonClickedAt) && msg.customerId) {
+      pushToBucket('button_clicked', String(msg.customerId));
+    }
+  }
 
   const wamidToCustomer = new Map<string, string>();
   const jobCustomerIds = new Set<string>();
@@ -1429,7 +2165,7 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
       ? (job as any).deliveryStatus
       : job.status;
     const hasReplied = Boolean((job as any).repliedAt);
-    const hasButtonClick = Boolean((job as any).clickedAt);
+    const hasButtonClick = Boolean((job as any).clickedAt || (job as any).buttonClickedAt);
 
     if (hasButtonClick) {
       pushToBucket('button_clicked', cid);
@@ -1613,8 +2349,14 @@ function toValidObjectIds(ids: unknown): mongoose.Types.ObjectId[] {
 
 async function computeGroupMemberCount(tenantObjId: mongoose.Types.ObjectId, group: any): Promise<number> {
   if (group.type === 'static') {
-    const ids = Array.isArray(group.customerIds) ? group.customerIds : [];
-    return ids.length;
+    const validIds = toValidObjectIds(group.customerIds);
+    if (validIds.length === 0) return 0;
+    return Customer.countDocuments({
+      _id: { $in: validIds },
+      tenantId: tenantObjId,
+      isDeleted: { $ne: true },
+      optOut: { $ne: true },
+    });
   }
   const dynClause = buildBroadcastGroupCustomerQuery(group);
   return Customer.countDocuments({
