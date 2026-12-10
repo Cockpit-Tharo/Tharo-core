@@ -1,13 +1,13 @@
 import { IWeddingMessagingAdapter, IWeddingOtpAdapter, IWeddingStorageAdapter } from './interfaces';
 import { MockMessagingAdapter } from './messaging/MockMessagingAdapter';
 import { MetaWhatsAppWeddingAdapter } from './messaging/MetaWhatsAppWeddingAdapter';
-import { DevConsoleOtpAdapter } from './otp/DevConsoleOtpAdapter';
+import { MetaWhatsAppOtpAdapter } from './otp/MetaWhatsAppOtpAdapter';
 import { PrivateR2WeddingAdapter } from './storage/PrivateR2WeddingAdapter';
 
 export const mockMessagingAdapter = new MockMessagingAdapter();
 export const metaMessagingAdapter = new MetaWhatsAppWeddingAdapter();
 
-let activeOtpAdapter: IWeddingOtpAdapter = new DevConsoleOtpAdapter();
+let activeOtpAdapter: IWeddingOtpAdapter = new MetaWhatsAppOtpAdapter();
 let activeStorageAdapter: IWeddingStorageAdapter = new PrivateR2WeddingAdapter();
 
 /**

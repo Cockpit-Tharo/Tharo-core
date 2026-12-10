@@ -6,9 +6,11 @@ import getWeddingModelDef from '../models/Wedding';
 import getHouseholdModel from '../models/Household';
 import getMediaPostModel from '../models/MediaPost';
 import {
+  computeCrewPassTelemetryForPass,
   syncOfflineCrewActions,
   validateCrewPassAccess,
 } from '../services/pickupClusterService';
+import getCeremonyModel from '../models/Ceremony';
 import { issuePresignedUploadUrl } from '../services/mediaAndArchiveService';
 import { getStorageAdapter } from '../adapters';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
@@ -31,13 +33,60 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
     if (pass.assignedBatchIds && pass.assignedBatchIds.length > 0) {
       batchQuery._id = { $in: pass.assignedBatchIds };
     }
+    const shouldFetchBatches =
+      pass.role === 'airport_desk' ||
+      pass.role === 'family_helper' ||
+      (pass.assignedBatchIds && pass.assignedBatchIds.length > 0);
 
-    const [batches, rawRooms] = await Promise.all([
-      getTravelBatchModel().find(batchQuery).sort({ windowStart: 1 }).lean(),
-      pass.role === 'hotel_desk' || pass.role === 'family_helper'
-        ? getRoomModel().find({ weddingId: pass.weddingId }).sort({ floor: 1, roomNumber: 1 }).lean()
+    const roomQuery: any = { weddingId: pass.weddingId };
+    if (pass.role === 'hotel_desk') {
+      const orScopes: any[] = [];
+      if (pass.assignedRoomIds && pass.assignedRoomIds.length > 0) {
+        orScopes.push({ _id: { $in: pass.assignedRoomIds } });
+      }
+      if (pass.assignedHotelNames && pass.assignedHotelNames.length > 0) {
+        orScopes.push({ hotelName: { $in: pass.assignedHotelNames } });
+      }
+      if (orScopes.length > 0) roomQuery.$or = orScopes;
+    }
+
+    const ceremonyQuery: any = { weddingId: pass.weddingId };
+    if (pass.role === 'ceremony_runner' && pass.assignedCeremonyIds && pass.assignedCeremonyIds.length > 0) {
+      ceremonyQuery._id = { $in: pass.assignedCeremonyIds };
+    }
+
+    const [batches, rawRooms, ceremonies, publishedBtsCount] = await Promise.all([
+      shouldFetchBatches
+        ? getTravelBatchModel().find(batchQuery).sort({ windowStart: 1 }).lean()
         : Promise.resolve([]),
+      pass.role === 'hotel_desk' || pass.role === 'family_helper'
+        ? getRoomModel().find(roomQuery).sort({ floor: 1, roomNumber: 1 }).lean()
+        : Promise.resolve([]),
+      pass.role === 'ceremony_runner' || pass.role === 'bts_uploader'
+        ? getCeremonyModel()
+            .find(ceremonyQuery)
+            .select('title phaseKey startTime endTime state venueName venueMode wayfindingNote delayMinutes backupVenueName usingBackupVenue dressCode')
+            .sort({ sortOrder: 1 })
+            .lean()
+        : Promise.resolve([]),
+      pass.role === 'bts_uploader'
+        ? getMediaPostModel().countDocuments({
+            weddingId: pass.weddingId,
+            authorType: 'content_creator',
+            moderationStatus: 'published',
+          })
+        : Promise.resolve(0),
     ]);
+
+    pass.lastSyncedAt = new Date();
+    await pass.save();
+
+    const telemetry = computeCrewPassTelemetryForPass(pass, {
+      batches,
+      rooms: rawRooms,
+      ceremonies,
+      publishedBtsCount,
+    });
 
     // DPDP Safeguard: Attach strictly ID Status-Only (`hasIdDoc`, `idDocumentType`) to hotel_desk rooms.
     // NEVER expose `idDocKey` or signed URLs in the offline manifest / IndexedDB!
@@ -81,11 +130,18 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
         role: pass.role,
         label: pass.label,
         expiresAt: pass.expiresAt,
+        assignedBatchIds: pass.assignedBatchIds || [],
+        assignedHotelNames: pass.assignedHotelNames || [],
+        assignedRoomIds: pass.assignedRoomIds || [],
+        assignedCeremonyIds: pass.assignedCeremonyIds || [],
+        lastSyncedAt: pass.lastSyncedAt,
+        ...telemetry,
       },
       wedding,
       allowCrewWatermarkedIdView: Boolean(wedding?.allowCrewWatermarkedIdView),
       batches,
       rooms,
+      ceremonies,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
@@ -109,7 +165,7 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
     }
 
     const wedding = await getWeddingModelDef()
-      .findById(pass.weddingId)
+      .findOne({ _id: pass.weddingId, agencyId: pass.agencyId })
       .select('agencyId allowCrewWatermarkedIdView')
       .lean();
     if (!wedding?.allowCrewWatermarkedIdView) {
@@ -126,6 +182,7 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
 
     const hh = await getHouseholdModel()
       .findOne({
+        agencyId: pass.agencyId,
         weddingId: pass.weddingId,
         'members._id': new Types.ObjectId(memberIdStr),
       })
@@ -134,6 +191,27 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
     const member = hh?.members.find((m) => String(m._id) === memberIdStr);
     if (!hh || !member || !member.idDocKey) {
       return res.status(404).json({ error: 'No uploaded ID found for this guest.' });
+    }
+
+    // Enforce hotel_desk assigned room/hotel scope when restricted on the CrewPass
+    const hasRoomScope = Array.isArray(pass.assignedRoomIds) && pass.assignedRoomIds.length > 0;
+    const hasHotelScope = Array.isArray(pass.assignedHotelNames) && pass.assignedHotelNames.length > 0;
+    if (pass.role === 'hotel_desk' && (hasRoomScope || hasHotelScope)) {
+      const scopeOr: any[] = [];
+      if (hasRoomScope) scopeOr.push({ _id: { $in: pass.assignedRoomIds } });
+      if (hasHotelScope) scopeOr.push({ hotelName: { $in: pass.assignedHotelNames } });
+      const inAssignedRoom = await getRoomModel().exists({
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+        assignedHouseholdId: hh._id,
+        $or: scopeOr,
+      });
+      if (!inAssignedRoom) {
+        return res.status(403).json({
+          error: 'This guest is outside your assigned hotel/room scope.',
+          code: 'CREW_ROOM_SCOPE_FORBIDDEN',
+        });
+      }
     }
 
     const stream = await getStorageAdapter().getObjectStream(member.idDocKey);
@@ -225,6 +303,12 @@ router.post('/:passToken/bts/upload-url', async (req: Request, res: Response) =>
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
     const pass = await validateCrewPassAccess(String(req.params.passToken), pin);
+    if (pass.role !== 'bts_uploader' && pass.role !== 'family_helper') {
+      return res.status(403).json({
+        error: 'Only BTS Uploader or Family Helper passes can upload official Moments media.',
+        code: 'BTS_ROLE_REQUIRED',
+      });
+    }
     const out = await issuePresignedUploadUrl({
       agencyId: String(pass.agencyId),
       weddingId: String(pass.weddingId),
@@ -242,18 +326,36 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
     const pass = await validateCrewPassAccess(String(req.params.passToken), pin);
+    if (pass.role !== 'bts_uploader' && pass.role !== 'family_helper') {
+      return res.status(403).json({
+        error: 'Only BTS Uploader or Family Helper passes can publish to Moments.',
+        code: 'BTS_ROLE_REQUIRED',
+      });
+    }
+    const rawMediaType = String(req.body.mediaType || 'reel');
+    const safeMediaType = ['story_video', 'photo', 'carousel', 'reel'].includes(rawMediaType)
+      ? rawMediaType
+      : 'reel';
     const post = await getMediaPostModel().create({
       agencyId: pass.agencyId,
       weddingId: pass.weddingId,
       ceremonyId: req.body.ceremonyId || null,
       authorType: 'content_creator',
       authorName: pass.label,
-      mediaType: req.body.mediaType || 'reel',
+      mediaType: safeMediaType,
+      storyTitle: req.body.storyTitle ? String(req.body.storyTitle).trim().slice(0, 60) : undefined,
       storageKey: req.body.storageKey,
       thumbnailKey: req.body.thumbnailKey,
+      mediaKeys: Array.isArray(req.body.mediaKeys) ? req.body.mediaKeys.slice(0, 10) : undefined,
       mimeType: req.body.mimeType || 'video/mp4',
       caption: req.body.caption,
       moderationStatus: 'published', // Official BTS uploads auto-publish
+      expiresAt:
+        safeMediaType === 'story_video'
+          ? req.body.expiresAt
+            ? new Date(req.body.expiresAt)
+            : new Date(Date.now() + 24 * 3600 * 1000)
+          : undefined,
     });
     return res.status(201).json({ post });
   } catch (err: any) {

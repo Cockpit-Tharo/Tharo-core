@@ -37,6 +37,8 @@ export interface ICeremony extends Document {
   isPrivate: boolean;
   isSolemnRitual: boolean;
   strictStartTime?: boolean;
+  venueMode: 'in_property' | 'external_map';
+  wayfindingNote?: string;
   venueName: string;
   venueMapUrl?: string;
   backupVenueName?: string;
@@ -48,6 +50,7 @@ export interface ICeremony extends Document {
   activeChangeNote?: string;
   icsSequence: number;
   dressCode: string;
+  dressColorSwatches?: Array<{ label: string; hex: string }>;
   localizedDressCode: Record<string, string>;
   programNotes?: string;
   mealTimings?: string;
@@ -103,6 +106,8 @@ const CeremonySchema = new Schema<ICeremony>(
     isPrivate: { type: Boolean, default: false },
     isSolemnRitual: { type: Boolean, default: false },
     strictStartTime: { type: Boolean, default: false },
+    venueMode: { type: String, enum: ['in_property', 'external_map'], default: 'external_map' },
+    wayfindingNote: { type: String, trim: true },
     venueName: { type: String, required: true, trim: true },
     venueMapUrl: { type: String },
     backupVenueName: { type: String },
@@ -134,6 +139,16 @@ const CeremonySchema = new Schema<ICeremony>(
     activeChangeNote: { type: String, trim: true },
     icsSequence: { type: Number, default: 0 },
     dressCode: { type: String, default: 'Festive Traditional' },
+    dressColorSwatches: {
+      type: [
+        {
+          _id: false,
+          label: { type: String, trim: true, required: true },
+          hex: { type: String, trim: true, required: true },
+        },
+      ],
+      default: [],
+    },
     localizedDressCode: { type: Schema.Types.Mixed, default: {} },
     programNotes: { type: String },
     mealTimings: { type: String },

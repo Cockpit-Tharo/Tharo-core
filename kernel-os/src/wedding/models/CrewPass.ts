@@ -1,7 +1,12 @@
 import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
-export type CrewRole = 'airport_desk' | 'hotel_desk' | 'bts_uploader' | 'family_helper';
+export type CrewRole =
+  | 'airport_desk'
+  | 'hotel_desk'
+  | 'ceremony_runner'
+  | 'bts_uploader'
+  | 'family_helper';
 
 export interface ICrewPass extends Document {
   agencyId: Types.ObjectId;
@@ -14,6 +19,9 @@ export interface ICrewPass extends Document {
   pinRequired: boolean;
   pinHash?: string;
   assignedBatchIds: Types.ObjectId[];
+  assignedHotelNames: string[];
+  assignedRoomIds: Types.ObjectId[];
+  assignedCeremonyIds: Types.ObjectId[];
   createdByRole: 'planner' | 'host';
   createdByUserId: Types.ObjectId;
   expiresAt: Date;
@@ -29,7 +37,7 @@ const CrewPassSchema = new Schema<ICrewPass>(
     weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
     role: {
       type: String,
-      enum: ['airport_desk', 'hotel_desk', 'bts_uploader', 'family_helper'],
+      enum: ['airport_desk', 'hotel_desk', 'ceremony_runner', 'bts_uploader', 'family_helper'],
       required: true,
     },
     label: { type: String, required: true, trim: true },
@@ -39,6 +47,9 @@ const CrewPassSchema = new Schema<ICrewPass>(
     pinRequired: { type: Boolean, default: true },
     pinHash: { type: String },
     assignedBatchIds: { type: [Schema.Types.ObjectId], default: [] },
+    assignedHotelNames: { type: [String], default: [] },
+    assignedRoomIds: { type: [Schema.Types.ObjectId], default: [] },
+    assignedCeremonyIds: { type: [Schema.Types.ObjectId], default: [] },
     createdByRole: { type: String, enum: ['planner', 'host'], default: 'planner' },
     createdByUserId: { type: Schema.Types.ObjectId, required: true },
     expiresAt: { type: Date, required: true },

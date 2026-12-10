@@ -11,7 +11,13 @@ import {
   verifyGuestOtpAndIssueSession,
   inviteHostToWedding,
 } from '../services/authService';
-import { applyInternalEntitlementUpdate, assertCanCreateWedding } from '../services/entitlementService';
+import {
+  applyInternalEntitlementUpdate,
+  assertCanCreateWedding,
+  upgradeAgencyPlanOrCustomCredits,
+} from '../services/entitlementService';
+import { getOtpAdapter } from '../adapters';
+import getWeddingAgencyModel from '../models/Agency';
 import { assertWeddingVisibleForRole, ensureSystemPresetsSeeded, getAgencyDemoVisibility } from '../services/demoWeddingSeeder';
 import { stageHouseholdSpreadsheetImport, commitStagedHouseholds, submitGuestRsvp, computeWeddingCateringSummary, generateSafeOperationalExport } from '../services/householdImportExportService';
 import { applyPlannerCeremonyOverride, approveHostESignProof, buildHouseholdIcsCalendar, resolvePortalCeremonyStateForHousehold } from '../services/ceremonyStateService';
@@ -3011,6 +3017,686 @@ async function main() {
       assert.equal(afterLogoutMeRes.status, 401, 'Revoked guest cookie must immediately return 401');
 
       console.log('✓ 13n. Entry 025 IST Demo Seeder, Host IDOR 403, Bulk Rooms, Group Counts, Departures, PIN Reset, Lead Partner & Logout verified');
+
+      // ───────────────────────────────────────────────────────────────────────────
+      // SUITE 13o: Entry 025.5 Phase 1 — Setup v2, Strict Manual Early-Arrival Rooms,
+      //            Crew Runner Scope, Theme Confirm, Bingo/Trivia Masking, Unified
+      //            Leaderboard, Gate-1 Guest Updates & Diverse Demo Verification
+      // ───────────────────────────────────────────────────────────────────────────
+      const autoSlugCreateRes = await fetch(`${baseUrl}/planner/weddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          partner1: 'Rhea',
+          partner2: 'Siddharth',
+          parentsNames: {
+            brideParents: 'Smt. Nita & Shri Ramesh Kothari',
+            groomParents: 'Smt. Alka & Shri Vikram Mehta',
+          },
+          startDate: new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString(),
+          endDate: new Date(Date.now() + 22 * 24 * 3600 * 1000).toISOString(),
+          venueCity: 'Jodhpur',
+          venueName: 'Umaid Palace Retreat',
+          weddingMode: 'destination',
+          community: 'jain',
+          autoSeedCeremonies: true,
+          hospitalityDirectory: {
+            hotelDeskPhone: '+919820122201',
+            transportDeskPhone: '+919820122202',
+            medicalDeskPhone: '+919820122203',
+            plannerConciergePhone: '+919820122204',
+          },
+        }),
+      });
+      assert.equal(autoSlugCreateRes.status, 201, 'Auto-slug Jain wedding creation must succeed');
+      const autoWedJson = (await autoSlugCreateRes.json()) as any;
+      const w2 = autoWedJson.wedding;
+      assert.ok(w2.subdomainSlug.startsWith('rhea-siddharth-'), `Expected auto slug, got ${w2.subdomainSlug}`);
+      assert.equal(w2.community, 'jain');
+      assert.equal(w2.parentsNames?.brideParents, 'Smt. Nita & Shri Ramesh Kothari');
+      assert.equal(w2.hospitalityDirectory?.hotelDeskPhone, '+919820122201');
+
+      const w2Ceremonies = await getCeremonyModel().find({ weddingId: w2._id }).sort({ sortOrder: 1 }).lean();
+      assert.ok(w2Ceremonies.length >= 3, 'Community autoSeedCeremonies must create Jain ceremonies');
+
+      // Update ceremonies with both in_property wayfinding and external_map modes
+      const w2CerPatchRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(w2._id)}/ceremonies/${String(w2Ceremonies[0]._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            venueMode: 'in_property',
+            wayfindingNote: 'Garden Lift L2 -> Courtyard South Gate',
+            dressColorSwatches: ['#F59E0B', '#FEF3C7'],
+          }),
+        }
+      );
+      assert.equal(w2CerPatchRes.status, 200);
+      const w2CerPatchJson = (await w2CerPatchRes.json()) as any;
+      assert.equal(w2CerPatchJson.ceremony.wayfindingNote, 'Garden Lift L2 -> Courtyard South Gate');
+      assert.equal(w2CerPatchJson.ceremony.dressColorSwatches.length, 2);
+
+      const extCerRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(w2._id)}/ceremonies/${String(w2Ceremonies[1]._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            venueMode: 'external_map',
+            venueMapUrl: 'https://maps.google.com/?q=Mehrangarh+Terrace',
+            isPrivate: false,
+          }),
+        }
+      );
+      assert.equal(extCerRes.status, 200);
+
+      const secretCerRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/ceremonies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Private Family Tilak',
+          phaseKey: 'haldi',
+          isPrivate: true,
+          venueMode: 'in_property',
+          wayfindingNote: 'Private Maharani Suite',
+        }),
+      });
+      assert.equal(secretCerRes.status, 201);
+      const secretCer = ((await secretCerRes.json()) as any).ceremony;
+
+      // Households: 1 local + 1 outstation early-arrival + 1 NRI standard (excluding secretCer for Gate 1!)
+      const publicW2CerIds = w2Ceremonies.map((c: any) => String(c._id));
+      const hhLocalRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/households`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          householdName: 'Bhandari Parivar',
+          primaryPhoneE164: '+919820555001',
+          side: 'bride',
+          guestOrigin: 'local',
+          invitedCeremonyIds: publicW2CerIds,
+        }),
+      });
+      assert.equal(hhLocalRes.status, 201);
+      const hhEarlyRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/households`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          householdName: 'Kabra Parivar',
+          primaryPhoneE164: '+919820555002',
+          side: 'bride',
+          guestOrigin: 'outstation',
+          earlyArrivalRequested: true,
+          invitedCeremonyIds: publicW2CerIds,
+        }),
+      });
+      assert.equal(hhEarlyRes.status, 201);
+      const hhNriRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/households`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          householdName: 'Doshi Parivar',
+          primaryPhoneE164: '+919820555003',
+          side: 'bride',
+          guestOrigin: 'nri',
+          invitedCeremonyIds: publicW2CerIds,
+        }),
+      });
+      assert.equal(hhNriRes.status, 201);
+      const hhLocal = ((await hhLocalRes.json()) as any).household;
+      const hhEarly = ((await hhEarlyRes.json()) as any).household;
+      const hhNri = ((await hhNriRes.json()) as any).household;
+
+      // Confirm all 3 so auto-suggest considers eligible households
+      await getHouseholdModel().updateMany(
+        { _id: { $in: [hhLocal._id, hhEarly._id, hhNri._id] } },
+        { $set: { rsvpStatus: 'confirmed' } }
+      );
+
+      // Mixed bulk rooms + CSV room import (with earlyArrivalReserved on room E01)
+      const bulkMixRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/rooms/bulk`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          blocks: [
+            {
+              hotelName: 'Umaid Palace Retreat',
+              wing: 'Lotus Wing',
+              floor: 'Poolside',
+              unitType: 'cottage',
+              roomListText: '401, 403',
+              roomType: 'deluxe',
+              capacity: 3,
+              preferredSide: 'bride',
+              elderFriendly: true,
+            },
+          ],
+        }),
+      });
+      assert.equal(bulkMixRes.status, 201);
+
+      const csvImportRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/rooms/import-csv`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          csvText:
+            'hotelName,wing,floor,unitType,roomNumber,roomType,capacity,preferredSide,earlyArrivalReserved\n' +
+            'Umaid Palace Retreat,Royal Wing,Garden Level,suite,E01,suite,4,vip,true\n',
+        }),
+      });
+      assert.equal(csvImportRes.status, 201);
+
+      const suggestRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/rooms/auto-suggest`, {
+        method: 'POST',
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(suggestRes.status, 200);
+      const suggestJson = (await suggestRes.json()) as any;
+      assert.ok(suggestJson.skippedEarlyArrivalCount >= 1, 'Auto-suggest must skip early-arrival households');
+      assert.equal(
+        suggestJson.assignments.some((s: any) => String(s.householdId) === String(hhEarly._id)),
+        false,
+        'Early-arrival household must NEVER be auto-assigned'
+      );
+      const e01Room = await getRoomModel().findOne({ weddingId: w2._id, roomNumber: 'E01' }).lean();
+      assert.ok(
+        e01Room && !e01Room.assignedHouseholdId,
+        'Early-arrival reserved room must NEVER be auto-assigned'
+      );
+
+      // Issue ceremony_runner CrewPass -> check telemetry + role guard on /bts/*
+      const runnerRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/crew-passes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          role: 'ceremony_runner',
+          label: 'Mandap Stage Lead',
+          pin: '2468',
+          assignedCeremonyIds: [String(w2Ceremonies[0]._id)],
+        }),
+      });
+      assert.equal(runnerRes.status, 201);
+      const runnerJson = (await runnerRes.json()) as any;
+      const crewListRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/crew-passes`, {
+        headers: { Cookie: plannerCookie },
+      });
+      const crewListJson = (await crewListRes.json()) as any;
+      const runnerItem = crewListJson.passes.find((p: any) => p.role === 'ceremony_runner');
+      assert.equal(runnerItem.totalTasks, 1);
+
+      const runnerManifestRes = await fetch(`${baseUrl}/crew/${runnerJson.pass.passToken}/manifest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: '2468' }),
+      });
+      assert.equal(runnerManifestRes.status, 200);
+      const runnerManifest = (await runnerManifestRes.json()) as any;
+      assert.equal(runnerManifest.ceremonies.length, 1);
+      const forbiddenBtsRes = await fetch(`${baseUrl}/crew/${runnerJson.pass.passToken}/bts/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: '2468', fileName: 'clip.mp4', mimeType: 'video/mp4' }),
+      });
+      assert.equal(forbiddenBtsRes.status, 403, 'ceremony_runner must be blocked from BTS uploader endpoints');
+
+      // Retention officialAlbumUrl validation + Host confirm-theme
+      const badAlbumRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/retention`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ officialAlbumUrl: 'http://insecure-example.com/album' }),
+      });
+      assert.equal(badAlbumRes.status, 400);
+      const goodAlbumRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/retention`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          officialAlbumUrl: 'https://pixieset.com/rhea-siddharth',
+          officialAlbumLabel: 'Pro Photographer Gallery',
+        }),
+      });
+      assert.equal(goodAlbumRes.status, 200);
+
+      // Games (Bingo 3x3 + Trivia masking) + Unified Leaderboard + Upload MIME + React Toggle
+      const triviaRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/games`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          type: 'trivia',
+          title: 'Rhea & Siddharth Trivia',
+          questions: [
+            { questionId: 't1', prompt: 'First trip?', options: ['Goa', 'Ladakh'], correctOptionIndex: 1 },
+          ],
+        }),
+      });
+      assert.equal(triviaRes.status, 201);
+      const triviaGame = ((await triviaRes.json()) as any).game;
+
+      const bingoRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/games`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          type: 'bingo',
+          title: 'Jodhpur Bingo',
+          bingoTiles: Array.from({ length: 9 }, (_, idx) => ({ tileId: `t${idx}`, label: `Tile ${idx}` })),
+        }),
+      });
+      assert.equal(bingoRes.status, 201);
+      const bingoGame = ((await bingoRes.json()) as any).game;
+
+      // Authenticate NRI guest on w2
+      const nriOtpReq = await fetch(`${baseUrl}/${w2.subdomainSlug}/auth/otp/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '+919820555003', identifierType: 'phone' }),
+      });
+      assert.equal(nriOtpReq.status, 200, 'Guest OTP request on auto-slug wedding must succeed');
+      const nriOtpJson = (await nriOtpReq.json()) as any;
+      const nriVerify = await fetch(`${baseUrl}/${w2.subdomainSlug}/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: nriOtpJson.challengeId, code: nriOtpJson.devPreviewCode }),
+      });
+      assert.equal(nriVerify.status, 200, 'Guest OTP verify must succeed');
+      const nriCookie = (nriVerify.headers.get('set-cookie') || '').split(';')[0];
+
+      // Before trivia answer: correctOptionIndex must be masked
+      const preGameMeRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me`, {
+        headers: { Cookie: nriCookie },
+      });
+      assert.equal(preGameMeRes.status, 200);
+      const preGameMe = (await preGameMeRes.json()) as any;
+      const preTrivia = preGameMe.unlockedDetails.games.find((g: any) => String(g._id) === String(triviaGame._id));
+      assert.equal(preTrivia.questions[0].correctOptionIndex, undefined, 'Answer key must be masked before play');
+      assert.equal(preGameMe.household.guestOrigin, 'nri', 'guestOrigin must project cleanly on portal /me');
+      const inPropCer = preGameMe.ceremonyView.visibleCeremonies.find((c: any) => String(c._id) === String(w2Ceremonies[0]._id));
+      const extMapCer = preGameMe.ceremonyView.visibleCeremonies.find((c: any) => String(c._id) === String(w2Ceremonies[1]._id));
+      assert.equal(inPropCer?.venueMode, 'in_property');
+      assert.equal(inPropCer?.wayfindingNote, 'Garden Lift L2 -> Courtyard South Gate');
+      assert.equal(extMapCer?.venueMode, 'external_map');
+      assert.equal(extMapCer?.venueMapUrl, 'https://maps.google.com/?q=Mehrangarh+Terrace');
+
+      // Submit travel leg + ID upload on NRI household for Unified Leaderboard +15 Travel & +15 ID points
+      await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/rsvp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+        body: JSON.stringify({
+          mode: 'attending',
+          songRequest: 'Nachde Ne Saare',
+          memberUpdates: [
+            {
+              memberId: String(hhNri.members[0]._id),
+              allInvitedAttending: true,
+              travelLeg: {
+                direction: 'arrival',
+                mode: 'flight',
+                carrierCode: 'EK-512',
+                arrivalTime: new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString(),
+                originCity: 'Dubai',
+              },
+            },
+          ],
+        }),
+      });
+      const nriIdUpRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+        body: JSON.stringify({ category: 'id_doc', fileName: 'doshi_passport.jpg', mimeType: 'image/jpeg' }),
+      });
+      const nriIdUpJson = (await nriIdUpRes.json()) as any;
+      await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+        body: JSON.stringify({
+          memberId: String(hhNri.members[0]._id),
+          idDocKey: nriIdUpJson.storageKey,
+          idDocumentType: 'passport',
+          consentAccepted: true,
+        }),
+      });
+
+      // Submit full top row on Bingo (0,1,2 -> 30 + 25 line bonus = 55) + trivia answer
+      const bingoSubmitRes = await fetch(
+        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/games/${String(bingoGame._id)}/submit`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+          body: JSON.stringify({ answers: { t0: true, t1: true, t2: true } }),
+        }
+      );
+      assert.equal(bingoSubmitRes.status, 200);
+      const bingoSubmitJson = (await bingoSubmitRes.json()) as any;
+      assert.equal(bingoSubmitJson.score, 55);
+
+      await fetch(
+        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/games/${String(triviaGame._id)}/submit`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+          body: JSON.stringify({ answers: { t1: 1 } }),
+        }
+      );
+
+      const postGameMe = (await (await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me`, {
+        headers: { Cookie: nriCookie },
+      })).json()) as any;
+      const postTrivia = postGameMe.unlockedDetails.games.find((g: any) => String(g._id) === String(triviaGame._id));
+      assert.equal(postTrivia.questions[0].correctOptionIndex, 1, 'Answer key reveals after submission');
+      assert.equal(postGameMe.wedding.officialAlbumUrl, 'https://pixieset.com/rhea-siddharth');
+
+      const lbRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/games/leaderboard`, {
+        headers: { Cookie: nriCookie },
+      });
+      const lbJson = (await lbRes.json()) as any;
+      const doshiRow = lbJson.leaderboard.find((r: any) => r.familyName === 'Doshi Parivar');
+      assert.ok(
+        doshiRow && doshiRow.totalPoints === 55 + 10 + 20 + 15 + 15,
+        `Expected 115 unified points (55 bingo + 10 trivia + 20 RSVP + 15 travel + 15 ID), got ${doshiRow?.totalPoints}`
+      );
+      assert.deepEqual(doshiRow.milestones, { rsvpDone: true, travelDone: true, idUploaded: true });
+
+      // Bad media MIME rejected with 400; good photo reaction toggles 1 -> 0
+      const badMimeRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+        body: JSON.stringify({ category: 'guest_cam', fileName: 'clip.avi', mimeType: 'video/x-msvideo' }),
+      });
+      assert.equal(badMimeRes.status, 400);
+
+      // Host confirms theme directly via POST /host/weddings/:weddingId/confirm-theme
+      const hostConfirmThemeRes = await fetch(`${baseUrl}/host/weddings/${String(w2._id)}/confirm-theme`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ themePresetKey: 'minimal_ivory' }),
+      });
+      assert.equal(hostConfirmThemeRes.status, 200);
+      const hostConfirmThemeJson = (await hostConfirmThemeRes.json()) as any;
+      assert.equal(hostConfirmThemeJson.themeConfirmedByHost, true);
+      assert.equal(hostConfirmThemeJson.themePresetKey, 'minimal_ivory');
+
+      // Publish ceremony announcements (public ceremony + uninvited private ceremony) & verify Gate-1 isolation
+      await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/ceremonies/override`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          ceremonyId: String(w2Ceremonies[0]._id),
+          action: 'delay',
+          delayMinutes: 30,
+          customReason: 'Rain mist shifting lawn timings',
+        }),
+      });
+      await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/ceremonies/override`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          ceremonyId: String(secretCer._id),
+          action: 'delay',
+          delayMinutes: 20,
+          customReason: 'Secret family tilak delayed',
+        }),
+      });
+      const updatesRes = await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me/updates`, {
+        headers: { Cookie: nriCookie },
+      });
+      assert.equal(updatesRes.status, 200);
+      const updatesJson = (await updatesRes.json()) as any;
+      assert.ok(updatesJson.updates.some((u: any) => u.kind === 'ceremony_alert'), 'Guest updates must reflect invited ceremony delay');
+      assert.equal(
+        updatesJson.updates.some((u: any) => String(u.title).includes('Private Family Tilak') || String(u.message).includes('Secret family tilak')),
+        false,
+        'Gate 1: Uninvited private ceremony delay must NEVER leak into guestUpdates'
+      );
+
+      const guestFeedPost = await getMediaPostModel().create({
+        agencyId: w2.agencyId,
+        weddingId: w2._id,
+        authorType: 'content_creator',
+        authorName: 'Jodhpur Lens',
+        mediaType: 'photo',
+        storageKey: `demo/${String(w2._id)}/sample.jpg`,
+        mimeType: 'image/jpeg',
+        moderationStatus: 'published',
+      });
+      const react1 = (await (await fetch(
+        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/media/${String(guestFeedPost._id)}/react`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+          body: JSON.stringify({ reaction: 'heart' }),
+        }
+      )).json()) as any;
+      assert.equal(react1.reactions.heart, 1);
+      assert.equal(react1.viewerHasLiked, true);
+      const react2 = (await (await fetch(
+        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/media/${String(guestFeedPost._id)}/react`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+          body: JSON.stringify({ reaction: 'heart' }),
+        }
+      )).json()) as any;
+      assert.equal(react2.reactions.heart, 0);
+      assert.equal(react2.viewerHasLiked, false);
+
+      // Ensure demo wedding names were upgraded (zero Rajesh primary names & 4 games present)
+      const demoPostCount = await getWeddingGameModel().countDocuments({ weddingId: demoWedding._id });
+      const demoRajeshPrimary = await getHouseholdModel().exists({ weddingId: demoWedding._id, 'members.0.fullName': /^Rajesh / });
+      assert.ok(demoPostCount >= 4, 'Demo wedding should have 4 seeded games');
+      assert.equal(Boolean(demoRajeshPrimary), false, 'Demo families should have diverse non-Rajesh primary names');
+
+      console.log('✓ 13o. Entry 025.5 Phase 1 Backend Foundation (Auto-Slug, Manual Early Arrival, Crew Scopes, Games, Leaderboard & Updates) verified');
+
+      // ───────────────────────────────────────────────────────────────────────────
+      // SUITE 13p: Trimmed Phase 1.5 Hygiene — MetaWhatsAppOtpAdapter prod fail-closed,
+      //            prod self-serve plan gate, cross-agency inbound/crew/dispatch isolation,
+      //            viewerHasLiked :heart hydration & instant ceremony live alert dispatch
+      // ───────────────────────────────────────────────────────────────────────────
+      // 13p-1. MetaWhatsAppOtpAdapter wired as default & fails closed in production when unconfigured
+      const otpAdapter = getOtpAdapter();
+      assert.equal(otpAdapter.adapterName, 'meta_whatsapp_otp', 'Default OTP adapter must be MetaWhatsAppOtpAdapter');
+      const p15PrevNodeEnv = process.env.NODE_ENV;
+      const p15PrevForceMock = process.env.WEDDING_FORCE_MOCK_MESSAGING;
+      const p15PrevWaId = process.env.WEDDING_PLATFORM_WA_PHONE_NUMBER_ID;
+      const p15PrevCoreWaId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+      try {
+        process.env.NODE_ENV = 'production';
+        delete process.env.WEDDING_FORCE_MOCK_MESSAGING;
+        delete process.env.WEDDING_PLATFORM_WA_PHONE_NUMBER_ID;
+        delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+        let otpProdErr: any = null;
+        try {
+          await otpAdapter.sendOtp({
+            identifier: '+919820555003',
+            identifierType: 'phone',
+            code: '123456',
+            purpose: 'prod_test',
+          });
+        } catch (err: any) {
+          otpProdErr = err;
+        }
+        assert.equal(
+          otpProdErr?.code,
+          'OTP_PROVIDER_UNCONFIGURED',
+          'Production OTP adapter must fail closed when credentials are missing'
+        );
+
+        // 13p-2. Self-serve select_plan & add_custom_events blocked in production (403)
+        let selectPlanErr: any = null;
+        try {
+          await upgradeAgencyPlanOrCustomCredits(agencyId, {
+            action: 'select_plan',
+            planType: 'pro_agency',
+          });
+        } catch (err: any) {
+          selectPlanErr = err;
+        }
+        assert.equal(selectPlanErr?.status, 403);
+        assert.equal(selectPlanErr?.code, 'PROD_PAYMENT_VERIFICATION_REQUIRED');
+
+        let customEventsErr: any = null;
+        try {
+          await upgradeAgencyPlanOrCustomCredits(agencyId, {
+            action: 'add_custom_events',
+            customEventsCount: 10,
+          });
+        } catch (err: any) {
+          customEventsErr = err;
+        }
+        assert.equal(customEventsErr?.status, 403);
+        assert.equal(customEventsErr?.code, 'PROD_PAYMENT_VERIFICATION_REQUIRED');
+      } finally {
+        process.env.NODE_ENV = p15PrevNodeEnv;
+        if (p15PrevForceMock !== undefined) process.env.WEDDING_FORCE_MOCK_MESSAGING = p15PrevForceMock;
+        if (p15PrevWaId !== undefined) process.env.WEDDING_PLATFORM_WA_PHONE_NUMBER_ID = p15PrevWaId;
+        if (p15PrevCoreWaId !== undefined) process.env.WHATSAPP_PHONE_NUMBER_ID = p15PrevCoreWaId;
+      }
+
+      // 13p-3. viewerHasLiked :heart hydration on /portal/:slug/me after heart reaction
+      await fetch(
+        `${baseUrl}/guest/portal/${w2.subdomainSlug}/me/media/${String(guestFeedPost._id)}/react`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: nriCookie },
+          body: JSON.stringify({ reaction: 'heart' }),
+        }
+      );
+      const likedMeJson = (await (await fetch(`${baseUrl}/guest/portal/${w2.subdomainSlug}/me`, {
+        headers: { Cookie: nriCookie },
+      })).json()) as any;
+      const likedFeedItem = likedMeJson.unlockedDetails.btsFeed.find(
+        (p: any) => String(p._id) === String(guestFeedPost._id)
+      );
+      assert.equal(likedFeedItem?.viewerHasLiked, true, 'viewerHasLiked must hydrate true via :heart key');
+
+      // 13p-4. Instant scoped ceremony live alert dispatch (no 60s wait)
+      const instantOverrideRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(w2._id)}/ceremonies/override`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            ceremonyId: String(w2Ceremonies[1]._id),
+            action: 'delay',
+            delayMinutes: 25,
+            notifyAttendingGuests: true,
+            customReason: 'Instant live alert dispatch test',
+          }),
+        }
+      );
+      assert.equal(instantOverrideRes.status, 200);
+      const dispatchedAlertJob = await getMessageJobModel()
+        .findOne({
+          weddingId: w2._id,
+          ceremonyId: w2Ceremonies[1]._id,
+          autoStage: 'delay_alert',
+        })
+        .sort({ createdAt: -1 })
+        .lean();
+      assert.ok(dispatchedAlertJob, 'Live delay alert job must exist');
+      assert.ok(
+        dispatchedAlertJob!.status === 'sent' || dispatchedAlertJob!.status === 'simulated',
+        `Urgent ceremony live alert must dispatch immediately without waiting for 60s interval (got ${dispatchedAlertJob!.status})`
+      );
+
+      // 13p-5. Crew hotel_desk id-view enforces assignedHotelNames/assignedRoomIds scope (403 outside scope)
+      await getWeddingModelDef().updateOne({ _id: w2._id }, { $set: { allowCrewWatermarkedIdView: true } });
+      const scopedHotelCrewRes = await fetch(`${baseUrl}/planner/weddings/${String(w2._id)}/crew-passes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          role: 'hotel_desk',
+          label: 'Other Hotel Desk',
+          pin: '5566',
+          assignedHotelNames: ['Different Palace Hotel'],
+        }),
+      });
+      assert.equal(scopedHotelCrewRes.status, 201);
+      const scopedHotelCrew = ((await scopedHotelCrewRes.json()) as any).pass;
+      const outOfScopeIdRes = await fetch(
+        `${baseUrl}/crew/${scopedHotelCrew.passToken}/members/${String(hhNri.members[0]._id)}/id-view`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '5566' }),
+        }
+      );
+      assert.equal(outOfScopeIdRes.status, 403, 'hotel_desk pass outside assigned hotel scope must get 403');
+      const outOfScopeJson = (await outOfScopeIdRes.json()) as any;
+      assert.equal(outOfScopeJson.code, 'CREW_ROOM_SCOPE_FORBIDDEN');
+
+      // 13p-6. Scoped /reminders/dispatch-now must NOT dispatch another wedding's queued jobs
+      const otherJob = await getMessageJobModel().create({
+        agencyId: realWedding.agencyId,
+        weddingId: realWedding._id,
+        recipientPhoneE164: '+919820001199',
+        recipientName: 'Isolation Test Guest',
+        idempotencyKey: `scoped-dispatch-guard-${Date.now()}`,
+        triggerType: 'manual_custom',
+        autoStage: 'custom_group',
+        templateCategory: 'utility_template',
+        resolvedBody: 'Should remain queued when another wedding clicks dispatch-now',
+        scheduledFor: new Date(Date.now() - 60000),
+        priority: 1,
+        status: 'queued',
+        isDemoSimulated: true,
+      });
+      const w2DispatchNowRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(w2._id)}/reminders/dispatch-now`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ limit: 50 }),
+        }
+      );
+      assert.equal(w2DispatchNowRes.status, 200);
+      const otherJobAfter = await getMessageJobModel().findById(otherJob._id).select('status').lean();
+      assert.equal(
+        otherJobAfter?.status,
+        'queued',
+        'dispatch-now on wedding B must NOT dispatch queued jobs belonging to wedding A'
+      );
+
+      // 13p-7. Multi-agency inbound webhook isolation: unknown phoneNumberId + unlinked sender never leaks
+      await getWeddingAgencyModel().create({
+        name: 'Second Isolated Agency',
+        slug: `second-agency-${Date.now()}`,
+        isActive: true,
+      });
+      await processWeddingInboundWebhook({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: 'unknown_multi_agency_number' },
+                  contacts: [{ profile: { name: 'Stray Sender' } }],
+                  messages: [
+                    {
+                      id: 'wamid.multiagency.unlinked.leakcheck',
+                      from: '919876500099',
+                      timestamp: String(Math.floor(Date.now() / 1000)),
+                      type: 'text',
+                      text: { body: 'Should never route to arbitrary agency when >1 active agency exists' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const leakedInbound = await getInboundReplyModel()
+        .findOne({ wamid: 'wamid.multiagency.unlinked.leakcheck' })
+        .lean();
+      assert.equal(
+        leakedInbound,
+        null,
+        'Unlinked message on unknown WABA number must never leak to an arbitrary agency in multi-agency DB'
+      );
+
+      console.log('✓ 13p. Trimmed Phase 1.5 Hygiene (Prod OTP Fail-Closed, Prod Plan Gate, viewerHasLiked, Instant Alerts, Crew Scope, Scoped Dispatch & Multi-Agency Inbound) verified');
     } finally {
       httpServer.close();
     }

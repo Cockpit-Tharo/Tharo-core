@@ -3,7 +3,7 @@ import multer from 'multer';
 import { Types } from 'mongoose';
 import { requireWeddingPlanner } from '../middleware/weddingAuth';
 import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
-import getWeddingModelDef, { WeddingVenueSetting } from '../models/Wedding';
+import getWeddingModelDef, { WeddingCommunity, WeddingVenueSetting } from '../models/Wedding';
 import getAgencyModel from '../models/Agency';
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel, { generateFamilyInviteCode, generateMomentsViewerCode } from '../models/Household';
@@ -50,11 +50,13 @@ import {
   assignOrUnassignRoom,
   autoSuggestRoomAllotment,
   bulkGenerateHotelRooms,
+  importRoomsFromCsv,
   publishAssignedRooms,
   swapAssignedRooms,
 } from '../services/roomAllocatorService';
 import {
   autoClusterArrivalBatches,
+  computeCrewPassTelemetryForPass,
   createCrewPass,
   resetCrewPassPin,
   updateTravelBatchStatus,
@@ -85,6 +87,7 @@ import {
   buildCeremonyZipArchive,
   buildOrGetMasterKeepsakeArchive,
   computeRetentionSchedule,
+  getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   publishPostWeddingMemories,
   streamPlannerHotelCheckInPackZip,
@@ -97,10 +100,87 @@ import { normalizeToE164 } from '../utils/phoneUtils';
 import {
   buildDefaultRsvpConfig,
   buildStarterInviteTiersFromCeremonies,
+  CEREMONY_TEMPLATES_BY_COMMUNITY,
   CONTINGENCY_SUGGESTION_PRESETS,
   resolveEffectiveRsvpConfigForWedding,
   RSVP_SUGGESTION_PRESETS,
 } from '../data/rsvpSuggestionRegistry';
+
+function normalizeHospitalityDirectoryInput(raw: any) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const norm = (v: any) => (v ? normalizeToE164(String(v), 'IN') || undefined : undefined);
+  return {
+    hotelDeskPhone: norm(raw.hotelDeskPhone),
+    transportDeskPhone: norm(raw.transportDeskPhone),
+    medicalDeskPhone: norm(raw.medicalDeskPhone),
+    plannerConciergePhone: norm(raw.plannerConciergePhone),
+  };
+}
+
+function buildHelpdeskContactsFromDirectory(
+  dir: ReturnType<typeof normalizeHospitalityDirectoryInput>,
+  venueName?: string,
+  leadPartnerName?: string
+) {
+  if (!dir) return [];
+  const contacts: any[] = [];
+  if (dir.hotelDeskPhone) {
+    contacts.push({
+      contactId: 'hd_hotel_desk',
+      category: 'hotel_desk',
+      label: 'Hotel Check-In & Hospitality Desk',
+      contactName: venueName ? `${venueName} Lobby Desk` : 'Hotel Hospitality Desk',
+      phoneE164: dir.hotelDeskPhone,
+    });
+  }
+  if (dir.transportDeskPhone) {
+    contacts.push({
+      contactId: 'hd_transport',
+      category: 'transport',
+      label: 'Transport & Airport Shuttles',
+      contactName: 'Transport Coordinator',
+      phoneE164: dir.transportDeskPhone,
+    });
+  }
+  if (dir.medicalDeskPhone) {
+    contacts.push({
+      contactId: 'hd_medical',
+      category: 'medical_wheelchair',
+      label: 'Medical & Elder Care Desk',
+      contactName: '24x7 Medical Assist',
+      phoneE164: dir.medicalDeskPhone,
+    });
+  }
+  if (dir.plannerConciergePhone) {
+    contacts.push({
+      contactId: 'hd_planner',
+      category: 'planner_desk',
+      label: 'Planner Concierge Desk',
+      contactName: leadPartnerName || 'Lead Wedding Planner',
+      phoneE164: dir.plannerConciergePhone,
+    });
+  }
+  return contacts;
+}
+
+async function generateUniqueWeddingSlug(partner1: string, partner2: string, startDate?: string | Date) {
+  const cleanPart = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .slice(0, 12);
+  const p1 = cleanPart(partner1) || 'bride';
+  const p2 = cleanPart(partner2) || 'groom';
+  const parsed = startDate ? new Date(startDate) : new Date();
+  const yr = !Number.isNaN(parsed.getTime()) ? parsed.getFullYear() : new Date().getFullYear();
+  let candidate = `${p1}-${p2}-${yr}`;
+  if (candidate.length < 5) candidate = `${candidate}-weds`;
+  const Wedding = getWeddingModelDef();
+  if (await Wedding.exists({ subdomainSlug: candidate })) {
+    candidate = `${candidate}-${generateUrlToken(2).toLowerCase()}`;
+  }
+  return assertValidWeddingSlug(candidate);
+}
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -208,11 +288,16 @@ router.post('/weddings', async (req: Request, res: Response) => {
     title,
     partner1,
     partner2,
+    parentsNames,
     subdomainSlug,
     startDate,
     endDate,
     venueCity,
+    venueName,
+    venueMapUrl,
     venueSetting = 'city_banquet',
+    weddingMode = 'destination',
+    community = 'hindu',
     sacredCrest,
     themePresetKey = 'royal_rajasthani',
     tonePackKey = 'pack_modern_en',
@@ -223,12 +308,18 @@ router.post('/weddings', async (req: Request, res: Response) => {
     leadPartnerName,
     leadPartnerPhone,
     leadPartnerPhoneE164,
+    hospitalityDirectory,
+    autoSeedCeremonies = true,
   } = req.body || {};
 
   try {
     const createAsDevDemo =
       Boolean(req.body?.isDemo) && process.env.NODE_ENV !== 'production';
-    const cleanSlug = assertValidWeddingSlug(subdomainSlug);
+    const rawSlug = String(subdomainSlug || '').trim();
+    const cleanSlug =
+      !rawSlug || rawSlug === 'auto'
+        ? await generateUniqueWeddingSlug(partner1, partner2, startDate)
+        : assertValidWeddingSlug(rawSlug);
     await assertCanCreateWedding(agencyId, createAsDevDemo);
     await ensureSystemPresetsSeeded();
 
@@ -250,6 +341,19 @@ router.post('/weddings', async (req: Request, res: Response) => {
     const cleanSetting: WeddingVenueSetting = validSettings.includes(venueSetting)
       ? venueSetting
       : 'city_banquet';
+    const cleanMode = weddingMode === 'local' ? 'local' : 'destination';
+    const validCommunities: WeddingCommunity[] = [
+      'hindu',
+      'jain',
+      'sikh',
+      'muslim',
+      'christian',
+      'interfaith',
+      'other',
+    ];
+    const cleanCommunity: WeddingCommunity = validCommunities.includes(community)
+      ? community
+      : 'hindu';
 
     const start = new Date(startDate);
     const end = new Date(endDate);
@@ -264,11 +368,23 @@ router.post('/weddings', async (req: Request, res: Response) => {
     const cleanLeadPartnerPhone = rawLeadPhone
       ? normalizeToE164(String(rawLeadPhone), 'IN') || undefined
       : undefined;
+    const cleanDir = normalizeHospitalityDirectoryInput(hospitalityDirectory);
+    const syncedContacts = buildHelpdeskContactsFromDirectory(cleanDir, venueName, cleanLeadPartnerName);
 
     const wedding = await getWeddingModelDef().create({
       agencyId,
       title: String(title || `${partner1} & ${partner2} Wedding`).trim(),
       coupleNames: { partner1: String(partner1), partner2: String(partner2) },
+      parentsNames: parentsNames && typeof parentsNames === 'object'
+        ? {
+            brideParents: parentsNames.brideParents ? String(parentsNames.brideParents).trim().slice(0, 140) : undefined,
+            groomParents: parentsNames.groomParents ? String(parentsNames.groomParents).trim().slice(0, 140) : undefined,
+          }
+        : undefined,
+      weddingMode: cleanMode,
+      community: cleanCommunity,
+      venueName: venueName ? String(venueName).trim().slice(0, 160) : undefined,
+      venueMapUrl: venueMapUrl && /^https?:\/\//i.test(String(venueMapUrl).trim()) ? String(venueMapUrl).trim() : undefined,
       subdomainSlug: cleanSlug,
       startDate: start,
       endDate: end,
@@ -278,6 +394,11 @@ router.post('/weddings', async (req: Request, res: Response) => {
         sacredCrest !== undefined
           ? String(sacredCrest).slice(0, 140)
           : tonePack?.recommendedSacredCrest || tonePack?.phrases?.blessingHeader || '',
+      ...(cleanDir ? { hospitalityDirectory: cleanDir } : {}),
+      ...(syncedContacts.length > 0 ? { helpdeskContacts: syncedContacts } : {}),
+      ...(cleanDir?.hotelDeskPhone || cleanDir?.plannerConciergePhone
+        ? { hospitalityDeskPhoneE164: cleanDir.hotelDeskPhone || cleanDir.plannerConciergePhone }
+        : {}),
       ...(cleanLeadPartnerName ? { leadPartnerName: cleanLeadPartnerName } : {}),
       ...(cleanLeadPartnerPhone ? { leadPartnerPhoneE164: cleanLeadPartnerPhone } : {}),
       isDemo: Boolean(req.body?.isDemo) && process.env.NODE_ENV !== 'production',
@@ -311,24 +432,40 @@ router.post('/weddings', async (req: Request, res: Response) => {
       },
     });
 
-    if (tonePack?.defaultCeremonies?.length) {
+    const communityTemplates =
+      autoSeedCeremonies && CEREMONY_TEMPLATES_BY_COMMUNITY[cleanCommunity]
+        ? CEREMONY_TEMPLATES_BY_COMMUNITY[cleanCommunity]
+        : null;
+    const starterList = communityTemplates || tonePack?.defaultCeremonies || [];
+    if (starterList.length > 0) {
       const insertedCeremonies = await getCeremonyModel().insertMany(
-        tonePack.defaultCeremonies.map((dc, idx) => ({
-          agencyId,
-          weddingId: wedding._id,
-          title: dc.title,
-          phaseKey: dc.phaseKey,
-          sortOrder: idx + 1,
-          startTime: new Date(start.getTime() + (idx * 8 + 4) * 3600 * 1000),
-          endTime: new Date(start.getTime() + (idx * 8 + 8) * 3600 * 1000),
-          isPrivate: dc.isPrivateByDefault,
-          isSolemnRitual: dc.isSolemnRitual,
-          venueName: `${venueCity} Main Lawn`,
-          dressCode: dc.dressCode,
-          themeTokens: preset.ceremonySkins[dc.phaseKey as keyof typeof preset.ceremonySkins] || preset.ceremonySkins.pre_wedding,
-        }))
+        starterList.map((dc: any, idx: number) => {
+          const cerSkin =
+            preset.ceremonySkins[dc.phaseKey as keyof typeof preset.ceremonySkins] ||
+            preset.ceremonySkins.pre_wedding;
+          return {
+            agencyId,
+            weddingId: wedding._id,
+            title: dc.title,
+            phaseKey: dc.phaseKey,
+            sortOrder: idx + 1,
+            startTime: new Date(start.getTime() + (idx * 8 + 4) * 3600 * 1000),
+            endTime: new Date(start.getTime() + (idx * 8 + 8) * 3600 * 1000),
+            isPrivate: Boolean(dc.isPrivateByDefault),
+            isSolemnRitual: Boolean(dc.isSolemnRitual),
+            venueName: venueName ? String(venueName).trim() : `${venueCity || 'Wedding'} Main Venue`,
+            venueMode: cleanMode === 'local' ? 'external_map' : 'in_property',
+            dressCode: dc.dressCode || 'Festive Traditional',
+            dressColorSwatches: [
+              { label: 'Primary', hex: cerSkin.primary },
+              { label: 'Accent', hex: cerSkin.accent },
+              { label: 'Base', hex: cerSkin.background },
+            ],
+            themeTokens: cerSkin,
+          };
+        })
       );
-      const starterTiers = buildStarterInviteTiersFromCeremonies(insertedCeremonies);
+      const starterTiers = buildStarterInviteTiersFromCeremonies(insertedCeremonies as any[]);
       await getWeddingModelDef().updateOne({ _id: wedding._id }, { $set: { inviteTiers: starterTiers } });
     }
 
@@ -379,15 +516,24 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       title,
       partner1,
       partner2,
+      parentsNames,
       startDate,
       endDate,
       venueCity,
+      venueName,
+      venueMapUrl,
       venueSetting,
+      weddingMode,
+      community,
       sacredCrest,
       status,
       leadPartnerName,
       leadPartnerPhone,
       leadPartnerPhoneE164,
+      hospitalityDirectory,
+      officialAlbumUrl,
+      officialAlbumLabel,
+      themeConfirmedByHost,
     } = req.body || {};
 
     if (title !== undefined && String(title).trim()) wedding.title = String(title).trim();
@@ -396,6 +542,57 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     }
     if (partner2 !== undefined && String(partner2).trim()) {
       wedding.coupleNames.partner2 = String(partner2).trim();
+    }
+    if (parentsNames && typeof parentsNames === 'object') {
+      wedding.parentsNames = {
+        brideParents:
+          parentsNames.brideParents !== undefined
+            ? String(parentsNames.brideParents || '').trim().slice(0, 140) || undefined
+            : wedding.parentsNames?.brideParents,
+        groomParents:
+          parentsNames.groomParents !== undefined
+            ? String(parentsNames.groomParents || '').trim().slice(0, 140) || undefined
+            : wedding.parentsNames?.groomParents,
+      };
+    }
+    if (weddingMode === 'local' || weddingMode === 'destination') {
+      wedding.weddingMode = weddingMode;
+    }
+    if (community && ['hindu', 'jain', 'sikh', 'muslim', 'christian', 'interfaith', 'other'].includes(community)) {
+      wedding.community = community;
+    }
+    if (venueName !== undefined) {
+      wedding.venueName = String(venueName || '').trim().slice(0, 160) || undefined;
+    }
+    if (venueMapUrl !== undefined) {
+      const trimmedMap = String(venueMapUrl || '').trim();
+      wedding.venueMapUrl = trimmedMap && /^https?:\/\//i.test(trimmedMap) ? trimmedMap : undefined;
+    }
+    if (hospitalityDirectory !== undefined) {
+      const cleanDir = normalizeHospitalityDirectoryInput(hospitalityDirectory);
+      wedding.hospitalityDirectory = cleanDir;
+      const synced = buildHelpdeskContactsFromDirectory(cleanDir, wedding.venueName, wedding.leadPartnerName);
+      if (synced.length > 0) wedding.helpdeskContacts = synced as any;
+      if (cleanDir?.hotelDeskPhone || cleanDir?.plannerConciergePhone) {
+        wedding.hospitalityDeskPhoneE164 = cleanDir.hotelDeskPhone || cleanDir.plannerConciergePhone;
+      }
+    }
+    if (officialAlbumUrl !== undefined) {
+      const trimmed = String(officialAlbumUrl || '').trim();
+      if (!trimmed) {
+        wedding.officialAlbumUrl = undefined;
+      } else if (!/^https:\/\//i.test(trimmed)) {
+        return res.status(400).json({ error: 'Official Photographer Album URL must start with https://' });
+      } else {
+        wedding.officialAlbumUrl = trimmed;
+      }
+    }
+    if (officialAlbumLabel !== undefined) {
+      wedding.officialAlbumLabel = String(officialAlbumLabel || '').trim() || undefined;
+    }
+    if (themeConfirmedByHost !== undefined) {
+      wedding.themeConfirmedByHost = Boolean(themeConfirmedByHost);
+      wedding.themeConfirmedAt = wedding.themeConfirmedByHost ? new Date() : undefined;
     }
     if (startDate) {
       const d = new Date(startDate);
@@ -459,6 +656,7 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     }
 
     await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`);
     return res.json({ wedding });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -750,12 +948,27 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
 router.get('/weddings/:weddingId/crew-passes', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const passes = await getCrewPassModel()
-      .find({ weddingId: wedding._id })
-      .select('role label passToken pinRequired phoneE164 email expiresAt revokedAt createdByRole createdAt')
-      .sort({ createdAt: -1 })
-      .lean();
-    return res.json({ passes });
+    const [passes, batches, rooms, ceremonies, publishedBtsCount] = await Promise.all([
+      getCrewPassModel()
+        .find({ weddingId: wedding._id })
+        .select('role label passToken pinRequired phoneE164 email expiresAt revokedAt createdByRole createdAt assignedBatchIds assignedHotelNames assignedRoomIds assignedCeremonyIds lastSyncedAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+      getTravelBatchModel().find({ weddingId: wedding._id }).select('_id status').lean(),
+      getRoomModel().find({ weddingId: wedding._id }).select('_id hotelName assignedHouseholdId visibility hamperPlaced').lean(),
+      getCeremonyModel().find({ weddingId: wedding._id }).select('_id title state').lean(),
+      getMediaPostModel().countDocuments({
+        weddingId: wedding._id,
+        authorType: 'content_creator',
+        moderationStatus: 'published',
+      }),
+    ]);
+
+    const enrichedPasses = passes.map((p: any) => ({
+      ...p,
+      ...computeCrewPassTelemetryForPass(p, { batches, rooms, ceremonies, publishedBtsCount }),
+    }));
+    return res.json({ passes: enrichedPasses });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -820,12 +1033,17 @@ router.patch('/weddings/:weddingId/retention', async (req: Request, res: Respons
       weddingId: String(req.params.weddingId),
       idRetentionDays: idDays,
       galleryRetentionDays: galleryDays,
+      officialAlbumUrl: req.body.officialAlbumUrl,
+      officialAlbumLabel: req.body.officialAlbumLabel,
       actorUserId: req.weddingUser!.userId,
       actorName: req.weddingUser!.name,
     });
+    await cacheDel(`wed:slug:${updated.subdomainSlug}`);
     return res.json({
       idRetentionDays: updated.idRetentionDays,
       galleryRetentionDays: updated.galleryRetentionDays,
+      officialAlbumUrl: updated.officialAlbumUrl || null,
+      officialAlbumLabel: updated.officialAlbumLabel || null,
       retentionState: updated.retentionState,
     });
   } catch (err: any) {
@@ -893,7 +1111,10 @@ router.post('/weddings/:weddingId/reminders/dispatch-now', async (req: Request, 
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
     });
-    const dispatchOut = await dispatchDueWeddingMessageJobs(Number(req.body?.limit || 50));
+    const dispatchOut = await dispatchDueWeddingMessageJobs(
+      Number(req.body?.limit || 50),
+      String(wedding._id)
+    );
     const summary = await getWeddingReminderSummary(String(wedding._id));
     return res.json({ ...syncOut, ...dispatchOut, ...summary });
   } catch (err: any) {
@@ -942,9 +1163,27 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
       isPrivate: Boolean(req.body?.isPrivate),
       isSolemnRitual: Boolean(req.body?.isSolemnRitual),
       venueName: String(req.body?.venueName || `${wedding.venueCity} Main Lawn`).trim(),
+      venueMode: req.body?.venueMode === 'external_map' ? 'external_map' : 'in_property',
+      wayfindingNote: req.body?.wayfindingNote ? String(req.body.wayfindingNote).trim().slice(0, 260) : undefined,
       backupVenueName: req.body?.backupVenueName ? String(req.body.backupVenueName).trim() : undefined,
       venueMapUrl: req.body?.venueMapUrl ? String(req.body.venueMapUrl).trim() : undefined,
       dressCode: String(req.body?.dressCode || 'Festive Traditional').trim(),
+      dressColorSwatches: Array.isArray(req.body?.dressColorSwatches)
+        ? req.body.dressColorSwatches
+            .slice(0, 6)
+            .map((s: any, idx: number) =>
+              typeof s === 'string'
+                ? { label: `Shade ${idx + 1}`, hex: s.trim() }
+                : s && s.hex
+                  ? { label: String(s.label || `Shade ${idx + 1}`).trim(), hex: String(s.hex).trim() }
+                  : null
+            )
+            .filter(Boolean)
+        : [
+            { label: 'Primary', hex: skin.primary },
+            { label: 'Accent', hex: skin.accent },
+            { label: 'Base', hex: skin.background },
+          ],
       programNotes: req.body?.programNotes ? String(req.body.programNotes).trim() : undefined,
       ...(req.body?.rsvpOverrides ? { rsvpOverrides: req.body.rsvpOverrides } : {}),
       ...(Array.isArray(req.body?.contingencies) ? { contingencies: req.body.contingencies } : {}),
@@ -988,11 +1227,29 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
     if (req.body?.startTime) ceremony.startTime = new Date(req.body.startTime);
     if (req.body?.endTime) ceremony.endTime = new Date(req.body.endTime);
     if (req.body?.venueName !== undefined) ceremony.venueName = String(req.body.venueName).trim();
+    if (req.body?.venueMode === 'in_property' || req.body?.venueMode === 'external_map') {
+      ceremony.venueMode = req.body.venueMode;
+    }
+    if (req.body?.wayfindingNote !== undefined) {
+      ceremony.wayfindingNote = String(req.body.wayfindingNote || '').trim().slice(0, 260) || undefined;
+    }
     if (req.body?.backupVenueName !== undefined)
       ceremony.backupVenueName = String(req.body.backupVenueName).trim();
     if (req.body?.venueMapUrl !== undefined)
       ceremony.venueMapUrl = String(req.body.venueMapUrl).trim();
     if (req.body?.dressCode !== undefined) ceremony.dressCode = String(req.body.dressCode).trim();
+    if (Array.isArray(req.body?.dressColorSwatches)) {
+      ceremony.dressColorSwatches = req.body.dressColorSwatches
+        .slice(0, 6)
+        .map((s: any, idx: number) =>
+          typeof s === 'string'
+            ? { label: `Shade ${idx + 1}`, hex: s.trim() }
+            : s && s.hex
+              ? { label: String(s.label || `Shade ${idx + 1}`).trim(), hex: String(s.hex).trim() }
+              : null
+        )
+        .filter(Boolean) as Array<{ label: string; hex: string }>;
+    }
     if (req.body?.programNotes !== undefined)
       ceremony.programNotes = String(req.body.programNotes).trim();
     if (req.body?.isPrivate !== undefined) ceremony.isPrivate = Boolean(req.body.isPrivate);
@@ -1427,6 +1684,18 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
       }
     }
 
+    if (req.body?.hospitalityDirectory !== undefined) {
+      const cleanDir = normalizeHospitalityDirectoryInput(req.body.hospitalityDirectory);
+      wedding.hospitalityDirectory = cleanDir;
+      if (!Array.isArray(req.body?.helpdeskContacts)) {
+        const synced = buildHelpdeskContactsFromDirectory(cleanDir, wedding.venueName, wedding.leadPartnerName);
+        if (synced.length > 0) wedding.helpdeskContacts = synced as any;
+      }
+      if (cleanDir?.hotelDeskPhone || cleanDir?.plannerConciergePhone) {
+        wedding.hospitalityDeskPhoneE164 = cleanDir.hotelDeskPhone || cleanDir.plannerConciergePhone;
+      }
+    }
+
     if (req.body?.allowCrewWatermarkedIdView !== undefined) {
       wedding.allowCrewWatermarkedIdView = Boolean(req.body.allowCrewWatermarkedIdView);
     }
@@ -1456,6 +1725,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         _id: wedding._id,
         inviteTiers: wedding.inviteTiers || [],
         weddingGuideItems: wedding.weddingGuideItems || [],
+        hospitalityDirectory: wedding.hospitalityDirectory || null,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         helpdeskContacts: wedding.helpdeskContacts || [],
         hospitalityDeskPhoneE164: wedding.hospitalityDeskPhoneE164,
@@ -1487,6 +1757,10 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       inviteTierId,
       inviteScope = 'sahparivar',
       invitedSeatCap = 6,
+      guestOrigin = 'outstation',
+      songRequest,
+      earlyArrivalRequested = false,
+      lateCheckoutRequested = false,
       customGreetingSuffix,
       invitedCeremonyIds: bodyCeremonyIds,
       members: rawMembers,
@@ -1545,6 +1819,10 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       customGreetingSuffix,
       side,
       vipTier: matchedTier?.vipTier || vipTier,
+      guestOrigin: ['local', 'outstation', 'nri'].includes(guestOrigin) ? guestOrigin : 'outstation',
+      ...(songRequest ? { songRequest: String(songRequest).trim().slice(0, 160) } : {}),
+      earlyArrivalRequested: Boolean(earlyArrivalRequested),
+      lateCheckoutRequested: Boolean(lateCheckoutRequested),
       primaryPhoneE164: phoneE164,
       primaryEmail,
       members: membersInput.map((m: any, idx: number) => {
@@ -1598,6 +1876,10 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       vipTier,
       householdName,
       salutation,
+      guestOrigin,
+      songRequest,
+      earlyArrivalRequested,
+      lateCheckoutRequested,
       members,
     } = req.body || {};
 
@@ -1605,6 +1887,10 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
     if (salutation !== undefined) hh.salutation = String(salutation).trim();
     if (side !== undefined) hh.side = side;
     if (vipTier !== undefined) hh.vipTier = vipTier;
+    if (guestOrigin && ['local', 'outstation', 'nri'].includes(guestOrigin)) hh.guestOrigin = guestOrigin;
+    if (songRequest !== undefined) hh.songRequest = String(songRequest || '').trim().slice(0, 160) || undefined;
+    if (earlyArrivalRequested !== undefined) hh.earlyArrivalRequested = Boolean(earlyArrivalRequested);
+    if (lateCheckoutRequested !== undefined) hh.lateCheckoutRequested = Boolean(lateCheckoutRequested);
     if (customGreetingSuffix !== undefined) hh.customGreetingSuffix = String(customGreetingSuffix).trim();
 
     if (inviteTierId !== undefined) {
@@ -1839,6 +2125,21 @@ router.post('/weddings/:weddingId/rooms/bulk', async (req: Request, res: Respons
   }
 });
 
+router.post('/weddings/:weddingId/rooms/import-csv', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await importRoomsFromCsv({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      csvText: String(req.body?.csvText || ''),
+      defaultHotelName: req.body?.defaultHotelName,
+    });
+    return res.status(201).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/weddings/:weddingId/rooms/auto-suggest', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -1888,12 +2189,28 @@ router.post('/weddings/:weddingId/rooms/publish', async (req: Request, res: Resp
 router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
+    const body = req.body || {};
     const out = await assignOrUnassignRoom({
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
       roomId: String(req.params.roomId),
-      assignedHouseholdId: req.body.assignedHouseholdId ? String(req.body.assignedHouseholdId) : null,
-      visibility: req.body.visibility,
+      ...('assignedHouseholdId' in body
+        ? { assignedHouseholdId: body.assignedHouseholdId ? String(body.assignedHouseholdId) : null }
+        : {}),
+      visibility: body.visibility,
+      hotelName: body.hotelName,
+      wing: body.wing,
+      floor: body.floor !== undefined ? String(body.floor) : undefined,
+      unitType: body.unitType,
+      roomType: body.roomType,
+      capacity: body.capacity !== undefined ? Number(body.capacity) : undefined,
+      extraBedCount: body.extraBedCount !== undefined ? Number(body.extraBedCount) : undefined,
+      isAccessible: body.isAccessible !== undefined ? Boolean(body.isAccessible) : undefined,
+      elderFriendly: body.elderFriendly !== undefined ? Boolean(body.elderFriendly) : undefined,
+      preferredSide: body.preferredSide,
+      earlyArrivalReserved: body.earlyArrivalReserved !== undefined ? Boolean(body.earlyArrivalReserved) : undefined,
+      lateCheckoutReserved: body.lateCheckoutReserved !== undefined ? Boolean(body.lateCheckoutReserved) : undefined,
+      hostPreferenceNote: body.hostPreferenceNote,
       actorName: req.weddingUser!.name || 'Planner',
     });
     return res.json(out);
@@ -1973,6 +2290,9 @@ router.post('/weddings/:weddingId/crew-passes', async (req: Request, res: Respon
       pin: req.body.pin,
       pinRequired: req.body.pinRequired,
       assignedBatchIds: req.body.assignedBatchIds,
+      assignedHotelNames: req.body.assignedHotelNames,
+      assignedRoomIds: req.body.assignedRoomIds,
+      assignedCeremonyIds: req.body.assignedCeremonyIds,
       createdByRole: 'planner',
       createdByUserId: req.weddingUser!.userId,
     });
@@ -2361,6 +2681,19 @@ router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Reques
   }
 });
 
+router.get('/weddings/:weddingId/games', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const [games, leaderboard] = await Promise.all([
+      getWeddingGameModel().find({ weddingId: wedding._id }).lean(),
+      getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
+    ]);
+    return res.json({ games, leaderboard });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/weddings/:weddingId/games', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -2371,10 +2704,30 @@ router.post('/weddings/:weddingId/games', async (req: Request, res: Response) =>
       type: req.body.type,
       title: req.body.title,
       questions: req.body.questions || [],
+      bingoTiles: req.body.bingoTiles || [],
       isEnabled: req.body.isEnabled ?? true,
+      isPausedByHost: Boolean(req.body.isPausedByHost),
       lockedDuringSolemnRitual: req.body.lockedDuringSolemnRitual ?? true,
     });
     return res.status(201).json({ game });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const game = await getWeddingGameModel().findOne({
+      _id: req.params.gameId,
+      weddingId: req.params.weddingId,
+    });
+    if (!game) return res.status(404).json({ error: 'Game not found.' });
+    if (req.body?.isPausedByHost !== undefined) game.isPausedByHost = Boolean(req.body.isPausedByHost);
+    if (req.body?.isEnabled !== undefined) game.isEnabled = Boolean(req.body.isEnabled);
+    if (req.body?.resetScores === true) game.responses = [];
+    await game.save();
+    return res.json({ game });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

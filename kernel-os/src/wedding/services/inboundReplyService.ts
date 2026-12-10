@@ -95,17 +95,74 @@ export async function processWeddingInboundWebhook(payload: any) {
       const targetPhone = ev.toPhoneE164 || '';
       if (!targetPhone) continue;
       const echoLast10 = getPhoneLast10Digits(targetPhone);
-      const agencyMatch =
-        (await Agency.findOne({ 'wabaConfig.phoneNumberId': ev.phoneNumberId }).select('_id').lean()) ||
-        (await Agency.findOne({ isActive: true }).select('_id').lean());
+      const agencyMatch = await Agency.findOne({ 'wabaConfig.phoneNumberId': ev.phoneNumberId })
+        .select('_id')
+        .lean();
+      if (!agencyMatch) {
+        // Shared-line echo: only resolve if an active non-demo wedding household matches exact phone
+        // or strictly one active agency exists (never cross-route in multi-agency environments).
+        const activeWeddings = await Wedding.find({
+          isDemo: false,
+          status: { $in: ['draft', 'active', 'live', 'post_wedding'] },
+        })
+          .select('_id agencyId')
+          .lean();
+        const targetHh = await Household.findOne({
+          weddingId: { $in: activeWeddings.map((w) => w._id) },
+          $or: [
+            { primaryPhoneE164: targetPhone },
+            ...(echoLast10 ? [{ primaryPhoneE164: { $regex: `${echoLast10}$` } }] : []),
+            { 'members.phoneE164': targetPhone },
+          ],
+        }).lean();
+        if (!targetHh) {
+          processedCount += 1;
+          continue;
+        }
+        try {
+          await MessageJob.create({
+            agencyId: targetHh.agencyId,
+            weddingId: targetHh.weddingId,
+            householdId: targetHh._id,
+            recipientPhoneE164: targetPhone,
+            recipientName: `${targetHh.salutation || ''} ${targetHh.householdName}`.trim(),
+            idempotencyKey: `coex:${ev.wamid}`,
+            triggerType: 'manual_custom',
+            autoStage: 'custom_group',
+            templateCategory: 'service_24h',
+            resolvedBody: ev.textBody || '[WhatsApp Business App Message]',
+            templateVariables: [],
+            scheduledFor: ev.timestamp,
+            priority: 1,
+            attempts: 1,
+            status: 'sent',
+            deliveryStatus: 'sent',
+            wamid: ev.wamid,
+            sentAt: ev.timestamp,
+            isDemoSimulated: false,
+          });
+          await emitWeddingDomainEvent({
+            agencyId: String(targetHh.agencyId),
+            weddingId: String(targetHh.weddingId),
+            eventName: 'chat.message_updated',
+            audience: 'planner',
+            data: { householdId: String(targetHh._id), direction: 'outbound', source: 'coex' },
+          });
+        } catch (err: any) {
+          if (err?.code !== 11000) throw err;
+        }
+        processedCount += 1;
+        continue;
+      }
       const activeWeddings = await Wedding.find({
-        ...(agencyMatch ? { agencyId: agencyMatch._id } : {}),
+        agencyId: agencyMatch._id,
         isDemo: false,
         status: { $in: ['draft', 'active', 'live', 'post_wedding'] },
       })
         .select('_id agencyId')
         .lean();
       const targetHh = await Household.findOne({
+        agencyId: agencyMatch._id,
         weddingId: { $in: activeWeddings.map((w) => w._id) },
         $or: [
           { primaryPhoneE164: targetPhone },
@@ -113,7 +170,7 @@ export async function processWeddingInboundWebhook(payload: any) {
           { 'members.phoneE164': targetPhone },
         ],
       }).lean();
-      const targetAgencyId = targetHh?.agencyId || agencyMatch?._id;
+      const targetAgencyId = agencyMatch._id;
       const targetWeddingId = targetHh?.weddingId || (activeWeddings.length === 1 ? activeWeddings[0]._id : null);
       if (targetAgencyId && targetWeddingId) {
         try {
@@ -157,29 +214,54 @@ export async function processWeddingInboundWebhook(payload: any) {
     const alreadyExists = await InboundReply.findOne({ wamid: ev.wamid }).select('_id').lean();
     if (alreadyExists) continue;
 
-    // Resolve agency: exact wabaConfig match first; if shared number, prefer matching Household phone across agencies before default fallback
-    let matchedAgency = await Agency.findOne({ 'wabaConfig.phoneNumberId': ev.phoneNumberId })
+    // Resolve agency strictly: exact agency WABA phoneNumberId first; if shared platform line,
+    // match via exact outbound contextWamid or active non-demo household phone; NEVER route
+    // an unknown unlinked sender to an arbitrary agency when multiple agencies exist.
+    const exactWabaAgency = await Agency.findOne({ 'wabaConfig.phoneNumberId': ev.phoneNumberId })
       .select('_id')
       .lean();
+    let matchedAgency = exactWabaAgency;
+
+    if (!matchedAgency && ev.contextWamid) {
+      const originByCtx = await MessageJob.findOne({ wamid: ev.contextWamid })
+        .select('agencyId')
+        .lean();
+      if (originByCtx?.agencyId) {
+        matchedAgency = { _id: originByCtx.agencyId } as any;
+      }
+    }
     if (!matchedAgency && ev.fromPhoneE164) {
       const fromNorm = normalizeToE164(ev.fromPhoneE164, 'IN') || ev.fromPhoneE164;
       const l10 = getPhoneLast10Digits(fromNorm);
-      const hhOwner = await Household.findOne({
-        $or: [
-          { primaryPhoneE164: fromNorm },
-          ...(l10 ? [{ primaryPhoneE164: { $regex: `${l10}$` } }] : []),
-          { 'members.phoneE164': fromNorm },
-        ],
+      const nonDemoWeddings = await Wedding.find({
+        isDemo: false,
+        status: { $in: ['draft', 'active', 'live', 'post_wedding'] },
       })
-        .sort({ updatedAt: -1 })
-        .select('agencyId')
+        .select('_id')
         .lean();
+      const hhOwner = nonDemoWeddings.length
+        ? await Household.findOne({
+            weddingId: { $in: nonDemoWeddings.map((w) => w._id) },
+            $or: [
+              { primaryPhoneE164: fromNorm },
+              ...(l10 ? [{ primaryPhoneE164: { $regex: `${l10}$` } }] : []),
+              { 'members.phoneE164': fromNorm },
+            ],
+          })
+            .sort({ updatedAt: -1 })
+            .select('agencyId')
+            .lean()
+        : null;
       if (hhOwner?.agencyId) {
         matchedAgency = { _id: hhOwner.agencyId } as any;
       }
     }
     if (!matchedAgency) {
-      matchedAgency = await Agency.findOne({ isActive: true }).select('_id').lean();
+      // Safe single-agency fallback ONLY when strictly 1 active agency exists in the DB
+      const activeAgencies = await Agency.find({ isActive: true }).select('_id').limit(2).lean();
+      if (activeAgencies.length === 1) {
+        matchedAgency = activeAgencies[0];
+      }
     }
     if (!matchedAgency) continue;
 
@@ -193,9 +275,12 @@ export async function processWeddingInboundWebhook(payload: any) {
     let needsWeddingTag = false;
     let isUnlinkedNumber = false;
 
-    // Step 1: Swipe-to-reply context.id -> exact outbound wamid match!
+    // Step 1: Swipe-to-reply context.id -> exact outbound wamid match (scoped to agency!)
     if (ev.contextWamid) {
-      const originJob = await MessageJob.findOne({ wamid: ev.contextWamid }).lean();
+      const originJob = await MessageJob.findOne({
+        wamid: ev.contextWamid,
+        ...(exactWabaAgency ? { agencyId: exactWabaAgency._id } : {}),
+      }).lean();
       if (originJob) {
         resolvedAgencyId = originJob.agencyId;
         resolvedWeddingId = originJob.weddingId;
@@ -290,10 +375,14 @@ export async function processWeddingInboundWebhook(payload: any) {
       receivedAt: ev.timestamp,
     });
 
-    // Update Household summary smart buckets cleanly
+    // Update Household summary smart buckets cleanly (agency & wedding scoped)
     if (resolvedHouseholdId && (replyType === 'audio' || replyType === 'text')) {
       await Household.updateOne(
-        { _id: resolvedHouseholdId },
+        {
+          _id: resolvedHouseholdId,
+          agencyId: resolvedAgencyId,
+          ...(resolvedWeddingId ? { weddingId: resolvedWeddingId } : {}),
+        },
         {
           $addToSet: { replyChannels: replyType },
           $set: {
@@ -482,7 +571,7 @@ export async function applyInboundReplyToOfficialRsvp(input: {
   });
 
   await Household.updateOne(
-    { _id: input.householdId },
+    { _id: input.householdId, agencyId: input.agencyId, weddingId: input.weddingId },
     {
       $set: {
         hasUnreviewedReply: false,

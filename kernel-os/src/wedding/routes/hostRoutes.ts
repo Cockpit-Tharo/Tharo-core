@@ -12,6 +12,7 @@ import getCommunityTonePackModel from '../models/CommunityTonePack';
 import getMediaPostModel from '../models/MediaPost';
 import getHostGuestRequestModel from '../models/HostGuestRequest';
 import getWeddingBlessingModel from '../models/WeddingBlessing';
+import getWeddingGameModel from '../models/WeddingGame';
 import { getStorageAdapter } from '../adapters';
 import { normalizeToE164 } from '../utils/phoneUtils';
 import {
@@ -24,8 +25,12 @@ import { applyPlannerCeremonyOverride, approveHostESignProof } from '../services
 import { getWeddingReminderSummary } from '../services/messagingOrchestrator';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
 import { createCrewPass } from '../services/pickupClusterService';
-import { issuePresignedUploadUrl } from '../services/mediaAndArchiveService';
+import {
+  getUnifiedGamesAndActivityLeaderboard,
+  issuePresignedUploadUrl,
+} from '../services/mediaAndArchiveService';
 import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
+import { cacheDel } from '../../core/resilience/redisClient';
 
 const router = Router();
 
@@ -85,22 +90,22 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
   try {
     const wedding = await loadHostScopedWedding(req);
     await ensureSystemPresetsSeeded();
-    const [catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs] = await Promise.all([
+    const [catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs, games, leaderboard] = await Promise.all([
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel()
         .find({ weddingId: wedding._id })
-        .select('title phaseKey sortOrder startTime endTime delayMinutes state isPrivate isSolemnRitual venueName venueMapUrl backupVenueName backupVenueMapUrl usingBackupVenue contingencies activeContingencyId activeNoticeReason activeChangeNote dressCode')
+        .select('title phaseKey sortOrder startTime endTime delayMinutes state isPrivate isSolemnRitual venueName venueMode wayfindingNote venueMapUrl backupVenueName backupVenueMapUrl usingBackupVenue contingencies activeContingencyId activeNoticeReason activeChangeNote dressCode dressColorSwatches')
         .sort({ sortOrder: 1 })
         .lean(),
       getHouseholdModel()
         .find({ weddingId: wedding._id })
         .select(
-          'householdName salutation side vipTier inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs'
+          'householdName salutation side vipTier guestOrigin earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs'
         )
         .lean(),
       getRoomModel()
         .find({ weddingId: wedding._id })
-        .select('hotelName wing floor roomNumber roomType capacity visibility assignedHouseholdId hamperPlaced hostPreferenceNote')
+        .select('hotelName wing floor unitType roomNumber roomType capacity visibility assignedHouseholdId hamperPlaced hostPreferenceNote elderFriendly preferredSide earlyArrivalReserved')
         .lean(),
       getTravelBatchModel()
         .find({ weddingId: wedding._id })
@@ -132,6 +137,11 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),
+      getWeddingGameModel()
+        .find({ weddingId: wedding._id })
+        .select('type title isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
+        .lean(),
+      getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
     ]);
 
     const storage = getStorageAdapter();
@@ -199,6 +209,11 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         _id: wedding._id,
         title: wedding.title,
         coupleNames: wedding.coupleNames,
+        parentsNames: wedding.parentsNames || null,
+        weddingMode: wedding.weddingMode || 'destination',
+        community: wedding.community || 'hindu',
+        venueName: wedding.venueName || '',
+        venueMapUrl: wedding.venueMapUrl || '',
         subdomainSlug: wedding.subdomainSlug,
         startDate: wedding.startDate,
         endDate: wedding.endDate,
@@ -207,6 +222,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         venueSetting: wedding.venueSetting || 'city_banquet',
         sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
         themePresetKey: wedding.themePresetKey,
+        themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
+        themeConfirmedAt: wedding.themeConfirmedAt || null,
         baseThemeTokens: wedding.baseThemeTokens,
         customCrestUrl: wedding.customCrestUrl || '',
         customCoverBannerUrl: wedding.customCoverBannerUrl || '',
@@ -215,12 +232,16 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         toneCopy: wedding.toneCopy,
         inviteTiers: wedding.inviteTiers || [],
         weddingGuideItems: wedding.weddingGuideItems || [],
+        hospitalityDirectory: wedding.hospitalityDirectory || null,
+        helpdeskContacts: wedding.helpdeskContacts || [],
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         hostDesignRequest: wedding.hostDesignRequest || null,
         status: wedding.status,
         isDemo: wedding.isDemo,
         eSignApproval: wedding.eSignApproval,
         customInviteMedia: wedding.customInviteMedia,
+        officialAlbumUrl: wedding.officialAlbumUrl || null,
+        officialAlbumLabel: wedding.officialAlbumLabel || null,
         idRetentionDays: wedding.idRetentionDays,
         galleryRetentionDays: wedding.galleryRetentionDays,
       },
@@ -232,6 +253,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       blessingsFeed,
       guestRequests,
       guestCamPhotos,
+      games,
+      leaderboard,
       roomsOverview: rooms,
       pickupTracker: batches,
       liveFeed,
@@ -380,6 +403,124 @@ router.post('/weddings/:weddingId/approve-proof', async (req: Request, res: Resp
       hostName: req.weddingUser!.name,
     });
     return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Host Direct Theme Selection Confirmation (`POST /weddings/:weddingId/confirm-theme`):
+ * Applies & locks the family-confirmed theme preset right from Design Studio (with optional overrides).
+ */
+router.post('/weddings/:weddingId/confirm-theme', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    await ensureSystemPresetsSeeded();
+    if (req.body?.themeKey || req.body?.themePresetKey) {
+      const rawKey = String(req.body.themePresetKey || req.body.themeKey).toLowerCase().trim();
+      const normalizedKey = rawKey === 'classic_nikah_anand' ? 'classic_nikah' : rawKey;
+      const preset = await getThemePresetModel()
+        .findOne({ presetKey: normalizedKey, isActive: { $ne: false } })
+        .lean();
+      if (!preset) return res.status(400).json({ error: 'ThemePreset not found or inactive.' });
+      wedding.themePresetKey = preset.presetKey;
+      wedding.baseThemeTokens = preset.ceremonySkins.pre_wedding;
+      wedding.postWeddingThemeTokens = preset.ceremonySkins.post_wedding;
+      const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id });
+      await Promise.all(
+        ceremonies.map((c) => {
+          c.themeTokens =
+            preset.ceremonySkins[c.phaseKey as keyof typeof preset.ceremonySkins] ||
+            preset.ceremonySkins.pre_wedding;
+          return c.save();
+        })
+      );
+    }
+    wedding.themeConfirmedByHost = true;
+    wedding.themeConfirmedAt = new Date();
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`);
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.theme_updated',
+      audience: 'all',
+      data: {
+        themePresetKey: wedding.themePresetKey,
+        themeConfirmedByHost: true,
+      },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Family Host',
+        summary: `Host confirmed celebration theme "${wedding.themePresetKey}"`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
+    return res.json({
+      ok: true,
+      themePresetKey: wedding.themePresetKey,
+      themeConfirmedByHost: wedding.themeConfirmedByHost,
+      themeConfirmedAt: wedding.themeConfirmedAt,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/hospitality', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    if (req.body?.hospitalityDirectory && typeof req.body.hospitalityDirectory === 'object') {
+      const raw = req.body.hospitalityDirectory;
+      const norm = (v: any) => (v ? normalizeToE164(String(v), 'IN') || undefined : undefined);
+      wedding.hospitalityDirectory = {
+        hotelDeskPhone: norm(raw.hotelDeskPhone),
+        transportDeskPhone: norm(raw.transportDeskPhone),
+        medicalDeskPhone: norm(raw.medicalDeskPhone),
+        plannerConciergePhone: norm(raw.plannerConciergePhone),
+      };
+    }
+    if (req.body?.officialAlbumUrl !== undefined) {
+      const trimmed = String(req.body.officialAlbumUrl || '').trim();
+      if (!trimmed) {
+        wedding.officialAlbumUrl = undefined;
+      } else if (!/^https:\/\//i.test(trimmed)) {
+        return res.status(400).json({ error: 'Official Photographer Album URL must start with https://' });
+      } else {
+        wedding.officialAlbumUrl = trimmed;
+      }
+    }
+    if (req.body?.officialAlbumLabel !== undefined) {
+      wedding.officialAlbumLabel = String(req.body.officialAlbumLabel || '').trim() || undefined;
+    }
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`);
+    return res.json({
+      hospitalityDirectory: wedding.hospitalityDirectory || null,
+      officialAlbumUrl: wedding.officialAlbumUrl || null,
+      officialAlbumLabel: wedding.officialAlbumLabel || null,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const game = await getWeddingGameModel().findOne({
+      _id: req.params.gameId,
+      weddingId: wedding._id,
+    });
+    if (!game) return res.status(404).json({ error: 'Game not found.' });
+    if (req.body?.isPausedByHost !== undefined) game.isPausedByHost = Boolean(req.body.isPausedByHost);
+    if (req.body?.isEnabled !== undefined) game.isEnabled = Boolean(req.body.isEnabled);
+    if (req.body?.resetScores === true) game.responses = [];
+    await game.save();
+    return res.json({ game });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

@@ -125,7 +125,12 @@ export async function autoClusterArrivalBatches(input: {
 
     for (const g of group) {
       await Household.updateOne(
-        { _id: g.householdId, 'members._id': g.memberId },
+        {
+          _id: g.householdId,
+          agencyId: input.agencyId,
+          weddingId: input.weddingId,
+          'members._id': g.memberId,
+        },
         { $set: { 'members.$.travelLegs.$[leg].batchId': batch._id } },
         { arrayFilters: [{ 'leg._id': g.travelLegId }] }
       );
@@ -208,7 +213,12 @@ export async function updateTravelBatchStatus(input: {
 
   for (const stop of batch.memberStops || []) {
     await Household.updateOne(
-      { _id: stop.householdId, 'members._id': stop.memberId },
+      {
+        _id: stop.householdId,
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        'members._id': stop.memberId,
+      },
       { $set: { 'members.$.travelLegs.$[leg].pickupStatus': legStatus } },
       { arrayFilters: [{ 'leg._id': stop.travelLegId }] }
     );
@@ -298,6 +308,9 @@ export async function createCrewPass(input: {
   pin?: string; // defaults to random or '0000' if omitted while pinRequired true
   pinRequired?: boolean;
   assignedBatchIds?: string[];
+  assignedHotelNames?: string[];
+  assignedRoomIds?: string[];
+  assignedCeremonyIds?: string[];
   createdByRole: 'planner' | 'host';
   createdByUserId: string;
 }) {
@@ -319,6 +332,9 @@ export async function createCrewPass(input: {
     pinRequired,
     pinHash: plainPin ? hashWeddingSecret(plainPin, 'crew_pin_v1') : undefined,
     assignedBatchIds: (input.assignedBatchIds || []).map((id) => new Types.ObjectId(id)),
+    assignedHotelNames: (input.assignedHotelNames || []).map((h) => String(h).trim()).filter(Boolean),
+    assignedRoomIds: (input.assignedRoomIds || []).map((id) => new Types.ObjectId(id)),
+    assignedCeremonyIds: (input.assignedCeremonyIds || []).map((id) => new Types.ObjectId(id)),
     createdByRole: input.createdByRole,
     createdByUserId: new Types.ObjectId(input.createdByUserId),
     expiresAt,
@@ -328,6 +344,108 @@ export async function createCrewPass(input: {
     pass,
     plainPin, // returned ONCE at creation for sharing with driver/runner
     crewUrlPath: `/crew/${pass.passToken}`,
+  };
+}
+
+/**
+ * Computes scoped live task telemetry (completedTasks / totalTasks & human scope summary)
+ * per CrewPass for Planner Ground Crew Roster transparency and Crew PWA headers.
+ */
+export function computeCrewPassTelemetryForPass(
+  pass: {
+    role: CrewRole;
+    assignedBatchIds?: any[];
+    assignedHotelNames?: string[];
+    assignedRoomIds?: any[];
+    assignedCeremonyIds?: any[];
+  },
+  context: {
+    batches: Array<{ _id: any; status?: string }>;
+    rooms: Array<{ _id: any; hotelName?: string; assignedHouseholdId?: any; visibility?: string; hamperPlaced?: boolean }>;
+    ceremonies: Array<{ _id: any; title?: string; state?: string }>;
+    publishedBtsCount?: number;
+  }
+) {
+  const batchScope = new Set((pass.assignedBatchIds || []).map((id) => String(id)));
+  const hotelScope = new Set((pass.assignedHotelNames || []).map((h) => String(h).trim().toLowerCase()).filter(Boolean));
+  const roomScope = new Set((pass.assignedRoomIds || []).map((id) => String(id)));
+  const ceremonyScope = new Set((pass.assignedCeremonyIds || []).map((id) => String(id)));
+
+  if (pass.role === 'airport_desk') {
+    const scoped = batchScope.size > 0
+      ? context.batches.filter((b) => batchScope.has(String(b._id)))
+      : context.batches;
+    const completed = scoped.filter((b) => b.status === 'picked_up' || b.status === 'dropped').length;
+    return {
+      completedTasks: completed,
+      totalTasks: scoped.length,
+      assignedScopeSummary: batchScope.size > 0
+        ? `${batchScope.size} assigned shuttle${batchScope.size === 1 ? '' : 's'}`
+        : `All shuttles (${scoped.length})`,
+    };
+  }
+
+  if (pass.role === 'hotel_desk') {
+    let scoped = context.rooms.filter((r) => Boolean(r.assignedHouseholdId));
+    if (roomScope.size > 0 || hotelScope.size > 0) {
+      scoped = context.rooms.filter(
+        (r) =>
+          (roomScope.size > 0 && roomScope.has(String(r._id))) ||
+          (hotelScope.size > 0 && hotelScope.has(String(r.hotelName || '').trim().toLowerCase()))
+      );
+    }
+    const completed = scoped.filter((r) => r.visibility === 'checked_in' || Boolean(r.hamperPlaced)).length;
+    return {
+      completedTasks: completed,
+      totalTasks: scoped.length,
+      assignedScopeSummary: hotelScope.size > 0
+        ? (pass.assignedHotelNames || []).join(', ')
+        : roomScope.size > 0
+          ? `${roomScope.size} assigned room${roomScope.size === 1 ? '' : 's'}`
+          : `All allocated rooms (${scoped.length})`,
+    };
+  }
+
+  if (pass.role === 'ceremony_runner') {
+    const scoped = ceremonyScope.size > 0
+      ? context.ceremonies.filter((c) => ceremonyScope.has(String(c._id)))
+      : context.ceremonies;
+    const completed = scoped.filter((c) => c.state === 'live' || c.state === 'completed').length;
+    const titles = scoped.map((c) => c.title).filter(Boolean);
+    return {
+      completedTasks: completed,
+      totalTasks: scoped.length,
+      assignedScopeSummary: ceremonyScope.size > 0 && titles.length > 0
+        ? `${titles.slice(0, 2).join(', ')}${titles.length > 2 ? ` +${titles.length - 2}` : ''}`
+        : `All ceremonies (${scoped.length})`,
+    };
+  }
+
+  if (pass.role === 'bts_uploader') {
+    const total = Math.max(1, context.ceremonies.length);
+    const done = Math.min(total, context.publishedBtsCount || 0);
+    return {
+      completedTasks: done,
+      totalTasks: total,
+      assignedScopeSummary: 'Moments Feed & BTS Stories',
+    };
+  }
+
+  // family_helper: handles assigned shuttles + hotel rooms
+  const scopedBatches = batchScope.size > 0
+    ? context.batches.filter((b) => batchScope.has(String(b._id)))
+    : context.batches;
+  const scopedRooms = roomScope.size > 0
+    ? context.rooms.filter((r) => roomScope.has(String(r._id)))
+    : context.rooms.filter((r) => Boolean(r.assignedHouseholdId));
+  const totalTasks = scopedBatches.length + scopedRooms.length;
+  const completedTasks =
+    scopedBatches.filter((b) => b.status === 'picked_up' || b.status === 'dropped').length +
+    scopedRooms.filter((r) => r.visibility === 'checked_in' || Boolean(r.hamperPlaced)).length;
+  return {
+    completedTasks,
+    totalTasks,
+    assignedScopeSummary: 'VIP Transfers & Room Desk',
   };
 }
 
@@ -427,7 +545,12 @@ export async function syncOfflineCrewActions(input: {
       // Update each passenger leg status & mark households for Gate 3 reminder re-sync
       for (const stop of batch.memberStops) {
         await Household.updateOne(
-          { _id: stop.householdId, 'members._id': stop.memberId },
+          {
+            _id: stop.householdId,
+            agencyId: pass.agencyId,
+            weddingId: pass.weddingId,
+            'members._id': stop.memberId,
+          },
           { $set: { 'members.$.travelLegs.$[leg].pickupStatus': nextStatus } },
           { arrayFilters: [{ 'leg._id': stop.travelLegId }] }
         );
@@ -546,9 +669,13 @@ export async function syncOfflineCrewActions(input: {
   if (touchedHouseholdIds.size > 0) {
     try {
       const [weddingDoc, ceremonyDocs, hhDocs] = await Promise.all([
-        getWeddingModelDef().findById(pass.weddingId).lean(),
-        getCeremonyModel().find({ weddingId: pass.weddingId }).lean(),
-        Household.find({ _id: { $in: Array.from(touchedHouseholdIds) }, weddingId: pass.weddingId }),
+        getWeddingModelDef().findOne({ _id: pass.weddingId, agencyId: pass.agencyId }).lean(),
+        getCeremonyModel().find({ agencyId: pass.agencyId, weddingId: pass.weddingId }).lean(),
+        Household.find({
+          _id: { $in: Array.from(touchedHouseholdIds) },
+          agencyId: pass.agencyId,
+          weddingId: pass.weddingId,
+        }),
       ]);
       if (weddingDoc && hhDocs.length > 0) {
         await Promise.all(

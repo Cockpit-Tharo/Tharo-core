@@ -228,6 +228,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   }, [hostProp]);
 
+  // Auto-close floating Share Links overlay whenever Planner navigates tabs or switches weddings
+  useEffect(() => {
+    setShareLinksOpen(false);
+  }, [currentSubTab, activeWeddingId]);
+
   const navigateSubTab = useCallback(
     (next: string) => {
       if (onSubTabChange) {
@@ -838,13 +843,13 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     >
       <TahoeDelegatedTooltips />
       <MotionConfig reducedMotion="user">
-        {/* ── UNIFIED ACTION HEADER BAR (Floating Sequoia Matte Vibrancy Overlay on Dashboard; Frosted Bar on Sub-Modules) ── */}
+        {/* ── UNIFIED ACTION HEADER BAR (Floating Sequoia Matte Vibrancy Overlay on Dashboard; Clean bg-transparent on Sub-Modules) ── */}
         <header
           ref={dashboardHeaderRef}
           className={
             currentSubTab === 'dashboard'
-              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 salon-tahoe-header flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
-              : 'px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 salon-tahoe-header flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              : 'px-3 sm:px-6 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 min-w-0 shrink-0'
           }
         >
           {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
@@ -879,10 +884,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               </div>
             ) : (
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
                   {moduleMeta.title}
                 </h1>
-                <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">
+                <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
                   {moduleMeta.subtitle}
                 </p>
               </div>
@@ -1047,10 +1052,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             className={
               currentSubTab !== 'dashboard'
                 ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 ${
-                    !standaloneMode ? 'pb-24 lg:pb-4' : 'pb-3 sm:pb-4'
+                    !standaloneMode ? 'pb-28 lg:pb-4' : 'pb-4'
                   } space-y-3 lg:space-y-0 scrollbar-none`
                 : `flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 ${
-                    !standaloneMode ? 'pb-24 lg:pb-6' : 'pb-5 sm:pb-6'
+                    !standaloneMode ? 'pb-28 lg:pb-6' : 'pb-6'
                   } space-y-3 scrollbar-none`
             }
             style={
@@ -1266,10 +1271,12 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
 
             {currentSubTab === 'wedding_setup' && activeWedding && (
-              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-6">
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6">
                 <WeddingInviteConfigPanel
                   wedding={activeWedding}
                   ceremonies={ceremonies}
+                  themes={themes}
+                  onNavigateSubTab={navigateSubTab}
                   onSaved={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
               </div>

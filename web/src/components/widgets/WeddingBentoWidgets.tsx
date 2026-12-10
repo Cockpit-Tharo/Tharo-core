@@ -16,18 +16,38 @@ import {
 } from 'lucide-react';
 import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
-import bentoStyles from './SalonBento.module.css';
+import weddingBentoStyles from './WeddingBento.module.css';
 import {
   DonutSliceDatum,
   HeroMultiSegmentRing,
   ProportionalPillTrack,
   ProportionalSegment,
-  SALON_TONE_GRADIENTS,
   SalonChartTone,
   SegmentedSpeedometerGauge,
   SpotlightChartPoint,
   SpotlightInteractiveBars
 } from './SalonBentoCharts';
+
+const WEDDING_TONE_GRADIENTS: Record<
+  SalonChartTone,
+  { solid: string; start: string; end: string }
+> = {
+  charcoal: { solid: '#334155', start: '#64748b', end: '#1e293b' },
+  mint: { solid: '#10b981', start: '#6ee7b7', end: '#059669' },
+  lavender: { solid: '#8b5cf6', start: '#c4b5fd', end: '#6d28d9' },
+  emerald: { solid: '#059669', start: '#34d399', end: '#047857' },
+  neutral: { solid: '#94a3b8', start: '#cbd5e1', end: '#64748b' },
+  pink: { solid: '#ec4899', start: '#f472b6', end: '#db2777' },
+  indigo: { solid: '#6366f1', start: '#818cf8', end: '#4f46e5' },
+  terracotta: { solid: '#ea580c', start: '#fb923c', end: '#c2410c' },
+  teal: { solid: '#0d9488', start: '#2dd4bf', end: '#0f766e' },
+  blue: { solid: '#2563eb', start: '#60a5fa', end: '#1d4ed8' },
+  purple: { solid: '#7c3aed', start: '#a78bfa', end: '#6d28d9' },
+  amber: { solid: '#d97706', start: '#fbbf24', end: '#b45309' },
+  coral: { solid: '#e11d48', start: '#fb7185', end: '#be123c' },
+  sky: { solid: '#0284c7', start: '#38bdf8', end: '#0369a1' },
+  slate: { solid: '#64748b', start: '#94a3b8', end: '#475569' },
+};
 
 const WeddingConcentricRings: React.FC<{
   rings: Array<{ label: string; count: number; pct: number; tone: SalonChartTone }>;
@@ -55,7 +75,7 @@ const WeddingConcentricRings: React.FC<{
           const circ = 2 * Math.PI * r;
           const clampedPct = Math.max(0, Math.min(100, ring.pct));
           const dashLen = (clampedPct / 100) * circ;
-          const color = SALON_TONE_GRADIENTS[ring.tone].solid;
+          const color = WEDDING_TONE_GRADIENTS[ring.tone].solid;
           return (
             <g key={ring.label}>
               <circle
@@ -89,7 +109,7 @@ const WeddingConcentricRings: React.FC<{
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: SALON_TONE_GRADIENTS[ring.tone].solid }}
+                style={{ backgroundColor: WEDDING_TONE_GRADIENTS[ring.tone].solid }}
               />
               <span className="text-slate-700 dark:text-zinc-200 font-medium truncate">
                 {ring.label}
@@ -128,7 +148,7 @@ const WeddingCompactBarChart: React.FC<{
       <div className="grid gap-1.5 items-end w-full pt-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, bars.length)}, minmax(0, 1fr))` }}>
         {bars.map((bar) => {
           const tone = bar.tone || defaultTone;
-          const fill = SALON_TONE_GRADIENTS[tone].solid;
+          const tonePalette = WEDDING_TONE_GRADIENTS[tone];
           const heightPx = bar.value <= 0 ? 4 : Math.max(10, Math.round((bar.value / maxVal) * barAreaH));
           return (
             <div key={bar.label} className="flex flex-col items-center gap-1 min-w-0">
@@ -146,7 +166,12 @@ const WeddingCompactBarChart: React.FC<{
                   className="w-full max-w-[26px] rounded-t-md rounded-b-sm transition-all duration-300"
                   style={{
                     height: `${heightPx}px`,
-                    backgroundColor: bar.value <= 0 ? (isDarkMode ? 'rgba(255,255,255,0.16)' : 'rgba(148,163,184,0.35)') : fill,
+                    background:
+                      bar.value <= 0
+                        ? isDarkMode
+                          ? 'rgba(255,255,255,0.16)'
+                          : 'rgba(148,163,184,0.35)'
+                        : `linear-gradient(180deg, ${tonePalette.start} 0%, ${tonePalette.end} 100%)`,
                   }}
                 />
               </div>
@@ -202,14 +227,14 @@ export interface WeddingBentoProps {
 function resolveWeddingSpotlightThemeClass(theme?: string): string {
   switch (theme) {
     case 'rose':
-      return bentoStyles.spotlightRose;
+      return weddingBentoStyles.spotlightRose;
     case 'purple':
-      return bentoStyles.spotlightPurple;
+      return weddingBentoStyles.spotlightPurple;
     case 'teal':
     case 'emerald':
-      return bentoStyles.spotlightTeal;
+      return weddingBentoStyles.spotlightTeal;
     default:
-      return bentoStyles.spotlightBlue;
+      return weddingBentoStyles.spotlightBlue;
   }
 }
 
@@ -217,24 +242,23 @@ function resolveWeddingBentoTintClass(widgetId: string): string {
   switch (widgetId) {
     case 'wedding_confirmed_guests':
     case 'wedding_catering_dietary':
-      return bentoStyles.bentoTintTeal;
+      return weddingBentoStyles.bentoTintTeal;
     case 'wedding_room_readiness':
-      return bentoStyles.bentoTintBlue;
+      return weddingBentoStyles.bentoTintBlue;
     case 'wedding_ceremony_pulse':
-      return bentoStyles.bentoTintIndigo;
+      return weddingBentoStyles.bentoTintIndigo;
     case 'wedding_reply_triage':
     case 'wedding_host_approvals':
-      return bentoStyles.bentoTintAmber;
+      return weddingBentoStyles.bentoTintAmber;
     case 'wedding_pickup_batches':
-      return bentoStyles.bentoTintSky;
+      return weddingBentoStyles.bentoTintSky;
     default:
-      return bentoStyles.bentoTintNeutral;
+      return weddingBentoStyles.bentoTintNeutral;
   }
 }
 
 /**
- * Resolves the 60fps Tahoe Liquid Glass + subtle Bento tonal gradient surface class for Wedding OS widgets.
- * Reuses the exact compositor-only classes in SalonBento.module.css without altering Salon OS.
+ * Resolves the isolated 60fps macOS 26 Tahoe Liquid Glass + Bento tonal wash surface class for Wedding OS widgets.
  */
 export function getWeddingWidgetSurfaceClass(
   widgetId: string,
@@ -247,17 +271,17 @@ export function getWeddingWidgetSurfaceClass(
   if (widgetId === 'wedding_readiness_radar') {
     const slides = Array.isArray(d.slides) ? d.slides : [];
     const firstTheme = slides[0]?.theme || 'teal';
-    return `${bentoStyles.salonBentoSurface} ${resolveWeddingSpotlightThemeClass(firstTheme)}`;
+    return `${weddingBentoStyles.weddingBentoSurface} ${resolveWeddingSpotlightThemeClass(firstTheme)}`;
   }
 
-  return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.matteDark : bentoStyles.matteLight} ${resolveWeddingBentoTintClass(widgetId)}`;
+  return `${weddingBentoStyles.weddingBentoSurface} ${isDarkMode ? weddingBentoStyles.matteDark : weddingBentoStyles.matteLight} ${resolveWeddingBentoTintClass(widgetId)}`;
 }
 
 const DeltaChip: React.FC<{
   text: string;
   dotTone?: SalonChartTone;
 }> = ({ text, dotTone = 'slate' }) => {
-  const dotColor = SALON_TONE_GRADIENTS[dotTone].solid;
+  const dotColor = WEDDING_TONE_GRADIENTS[dotTone].solid;
   return (
     <span className="inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 bg-slate-900/[0.055] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200">
       <span className="w-[5px] h-[5px] rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
@@ -290,7 +314,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
   const [hoveredRsvpSlice, setHoveredRsvpSlice] = useState<DonutSliceDatum | null>(null);
 
   const d = (data && typeof data === 'object' ? data : {}) as AnyRecord;
-  const innerTile = isDarkMode ? bentoStyles.innerTileDark : bentoStyles.innerTileLight;
+  const innerTile = isDarkMode ? weddingBentoStyles.innerTileDark : weddingBentoStyles.innerTileLight;
   const isSm = size === 'sm';
   const isMd = size === 'md';
   const isLgOrXl = size === 'lg' || size === 'xl';
@@ -465,7 +489,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           {Array.isArray(slide.kpis) && slide.kpis.length > 0 && (
             <div className="grid grid-cols-2 gap-2">
               {slide.kpis.slice(0, 2).map((kpi) => (
-                <div key={kpi.label} className={`px-2.5 py-2 rounded-[13px] ${bentoStyles.spotlightSubTile}`}>
+                <div key={kpi.label} className={`px-2.5 py-2 rounded-[13px] ${weddingBentoStyles.spotlightSubTile}`}>
                   <div className="text-[14px] font-bold tabular-nums leading-tight">{kpi.value}</div>
                   <div className="text-[10px] text-white/75 truncate mt-0.5">{kpi.label}</div>
                 </div>
@@ -597,7 +621,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: SALON_TONE_GRADIENTS[sl.tone || 'teal'].solid }}
+                    style={{ backgroundColor: WEDDING_TONE_GRADIENTS[sl.tone || 'teal'].solid }}
                   />
                   <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-200 truncate">
                     {sl.name}
@@ -693,7 +717,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                         cy={29}
                         r={r}
                         fill="none"
-                        stroke={SALON_TONE_GRADIENTS[ring.tone].solid}
+                        stroke={WEDDING_TONE_GRADIENTS[ring.tone].solid}
                         strokeWidth={5}
                         strokeLinecap="round"
                         strokeDasharray={`${dash} ${circ}`}

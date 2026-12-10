@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   ExternalLink,
   LayoutGrid,
@@ -11,6 +13,7 @@ import {
   ListChecks,
   MapPin,
   Minus,
+  Palette,
   Plus,
   RefreshCw,
   Sparkles,
@@ -21,7 +24,6 @@ import { buildWeddingHref } from '@/weds/lib/routing';
 import {
   COMMUNITY_TONE_RECOMMENDATIONS,
   VENUE_SETTING_OPTIONS,
-  WEDDING_THEME_CATALOG,
   WeddingVenueSetting,
 } from '@/weds/lib/themeEngine';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
@@ -39,6 +41,83 @@ import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedC
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+
+type WeddingCommunityKey =
+  | 'hindu'
+  | 'jain'
+  | 'sikh'
+  | 'muslim'
+  | 'christian'
+  | 'interfaith'
+  | 'other';
+
+const COMMUNITY_OPTIONS: Array<{
+  key: WeddingCommunityKey;
+  label: string;
+  ceremoniesHint: string;
+  defaultTonePack: string;
+  defaultTheme: string;
+  defaultCrest: string;
+}> = [
+  {
+    key: 'hindu',
+    label: 'Hindu',
+    ceremoniesHint: 'Haldi, Mehendi, Sangeet, Pheras & Reception',
+    defaultTonePack: 'pack_marwari_roman',
+    defaultTheme: 'royal_rajasthani',
+    defaultCrest: '|| Shree Ganeshay Namah ||',
+  },
+  {
+    key: 'jain',
+    label: 'Jain',
+    ceremoniesHint: 'Pithi, Mehendi, Sangeet, Hast Melap & Reception',
+    defaultTonePack: 'pack_jain_gujarati',
+    defaultTheme: 'jain_sangam',
+    defaultCrest: '|| Jai Jinendra ||',
+  },
+  {
+    key: 'sikh',
+    label: 'Sikh',
+    ceremoniesHint: 'Maiyan, Chooda, Jaggo, Anand Karaj & Reception',
+    defaultTonePack: 'pack_punjabi_warm',
+    defaultTheme: 'anand_karaj',
+    defaultCrest: '|| Ik Onkar ||',
+  },
+  {
+    key: 'muslim',
+    label: 'Muslim',
+    ceremoniesHint: 'Dholki, Mehendi, Nikah & Walima',
+    defaultTonePack: 'pack_nikah_adaab',
+    defaultTheme: 'classic_nikah',
+    defaultCrest: 'Bismillah-ir-Rahman-ir-Rahim',
+  },
+  {
+    key: 'christian',
+    label: 'Christian',
+    ceremoniesHint: 'Roce / Toast, Church Ceremony & Reception',
+    defaultTonePack: 'pack_modern_en',
+    defaultTheme: 'christian_grace',
+    defaultCrest: 'With God’s Blessings',
+  },
+  {
+    key: 'interfaith',
+    label: 'Interfaith / Fusion',
+    ceremoniesHint: 'Welcome Soiree, Dual Ceremonies & Reception',
+    defaultTonePack: 'pack_modern_en',
+    defaultTheme: 'minimal_ivory',
+    defaultCrest: 'With Love & Blessings',
+  },
+  {
+    key: 'other',
+    label: 'Other / Custom',
+    ceremoniesHint: 'Welcome, Main Ceremony & Celebration Dinner',
+    defaultTonePack: 'pack_modern_en',
+    defaultTheme: 'minimal_ivory',
+    defaultCrest: '',
+  },
+];
 
 interface WeddingPortfolioViewProps {
   agency: any;
@@ -81,23 +160,31 @@ export function WeddingPortfolioView({
   const [currentPage, setCurrentPage] = useState(1);
   const [rightDrawer, setRightDrawer] = useState<'create' | 'plan' | 'edit' | null>(null);
   const [editingWedding, setEditingWedding] = useState<any | null>(null);
-  const [launchpadStep, setLaunchpadStep] = useState<1 | 2 | 3>(1);
   const [slugTouched, setSlugTouched] = useState(false);
+  const [showAdvancedSlug, setShowAdvancedSlug] = useState(false);
   const [createdWeddingResult, setCreatedWeddingResult] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Create / Edit Wedding drawer fields (3-Step Launchpad)
+  // Create / Edit Wedding drawer fields (SalonPagedForm — zero long scroll)
   const [partner1, setPartner1] = useState('');
   const [partner2, setPartner2] = useState('');
+  const [brideParents, setBrideParents] = useState('');
+  const [groomParents, setGroomParents] = useState('');
   const [subdomainSlug, setSubdomainSlug] = useState('');
+  const [weddingMode, setWeddingMode] = useState<'destination' | 'local'>('destination');
   const [venueCity, setVenueCity] = useState('Udaipur');
+  const [venueName, setVenueName] = useState('');
+  const [venueMapUrl, setVenueMapUrl] = useState('');
   const [venueSetting, setVenueSetting] = useState<WeddingVenueSetting>('palace_fort');
+  const [community, setCommunity] = useState<WeddingCommunityKey>('hindu');
+  const [autoSeedCeremonies, setAutoSeedCeremonies] = useState(true);
   const [tonePackKey, setTonePackKey] = useState('pack_marwari_roman');
   const [themePresetKey, setThemePresetKey] = useState('royal_rajasthani');
   const [sacredCrest, setSacredCrest] = useState('|| Shree Ganeshay Namah ||');
   const [createAsDevDemo, setCreateAsDevDemo] = useState(false);
-  // Step 2: Lead Partner (persisted to Wedding + WeddingUser!) & Optional First Family Host
+  // Lead Partner (persisted to Wedding + WeddingUser) & Optional First Family Host
   const [leadPartnerName, setLeadPartnerName] = useState('');
   const [leadPartnerPhone, setLeadPartnerPhone] = useState('');
   const [initialHostName, setInitialHostName] = useState('');
@@ -148,6 +235,7 @@ export function WeddingPortfolioView({
     tableRowHeight: 60,
     gridCardHeight: 225,
     maxGridCols: 3,
+    containerRef: listContainerRef,
   });
 
   const { pagedItems: pagedWeddings, safePage } = useMemo(
@@ -192,19 +280,56 @@ export function WeddingPortfolioView({
     }
   };
 
-  const autoBuildSlug = (p1: string, p2: string) => {
+  const autoBuildSlug = (p1: string, p2: string, dateStr?: string) => {
     const c1 = p1.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12);
     const c2 = p2.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12);
+    const yr = (dateStr || startDate || '').slice(0, 4);
+    const yearSuffix = /^\d{4}$/.test(yr) ? `-${yr}` : '';
     if (!c1 && !c2) return '';
-    return c1 && c2 ? `${c1}weds${c2}` : `${c1 || c2}wedding`;
+    return c1 && c2 ? `${c1}-weds-${c2}${yearSuffix}` : `${c1 || c2}-wedding${yearSuffix}`;
+  };
+
+  const openCreateDrawer = () => {
+    setEditingWedding(null);
+    setCreatedWeddingResult(null);
+    setPartner1('');
+    setPartner2('');
+    setBrideParents('');
+    setGroomParents('');
+    setSubdomainSlug('');
+    setSlugTouched(false);
+    setShowAdvancedSlug(false);
+    setWeddingMode('destination');
+    setVenueCity('Udaipur');
+    setVenueName('');
+    setVenueMapUrl('');
+    setVenueSetting('palace_fort');
+    setCommunity('hindu');
+    setAutoSeedCeremonies(true);
+    setTonePackKey('pack_marwari_roman');
+    setThemePresetKey('royal_rajasthani');
+    setSacredCrest('|| Shree Ganeshay Namah ||');
+    setLeadPartnerName('');
+    setLeadPartnerPhone('');
+    setInitialHostName('');
+    setInitialHostPhone('');
+    setCreateAsDevDemo(false);
+    setNotice(null);
+    setRightDrawer('create');
   };
 
   const openEditDrawer = (w: any) => {
     setEditingWedding(w);
     setPartner1(w.coupleNames?.partner1 || '');
     setPartner2(w.coupleNames?.partner2 || '');
+    setBrideParents(w.parentsNames?.brideParents || '');
+    setGroomParents(w.parentsNames?.groomParents || '');
+    setWeddingMode(w.weddingMode === 'local' ? 'local' : 'destination');
     setVenueCity(w.venueCity || 'Udaipur');
+    setVenueName(w.venueName || '');
+    setVenueMapUrl(w.venueMapUrl || '');
     setVenueSetting((w.venueSetting as WeddingVenueSetting) || 'palace_fort');
+    setCommunity((w.community as WeddingCommunityKey) || 'hindu');
     setSacredCrest(w.sacredCrest || '');
     setStartDate(w.startDate ? new Date(w.startDate).toISOString().slice(0, 10) : startDate);
     setEndDate(w.endDate ? new Date(w.endDate).toISOString().slice(0, 10) : endDate);
@@ -227,10 +352,18 @@ export function WeddingPortfolioView({
         body: JSON.stringify({
           partner1: partner1.trim(),
           partner2: partner2.trim(),
+          parentsNames: {
+            brideParents: brideParents.trim(),
+            groomParents: groomParents.trim(),
+          },
           title: `${partner1.trim()} & ${partner2.trim()} Wedding`,
           startDate,
           endDate: clampedEnd,
+          weddingMode,
+          community,
           venueCity: venueCity.trim(),
+          venueName: venueName.trim(),
+          venueMapUrl: venueMapUrl.trim(),
           venueSetting,
           sacredCrest,
           status: editStatus,
@@ -251,21 +384,34 @@ export function WeddingPortfolioView({
 
   const handleCreateWedding = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!partner1.trim() || !partner2.trim()) {
+      setNotice('Please enter both partner names.');
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
       const clampedEnd = endDate < startDate ? startDate : endDate;
-      const finalSlug = (subdomainSlug.trim() || autoBuildSlug(partner1, partner2)).toLowerCase();
+      const customSlug = slugTouched && subdomainSlug.trim() ? subdomainSlug.trim().toLowerCase() : 'auto';
       const res = await weddingApiFetch('/planner/weddings', {
         method: 'POST',
         body: JSON.stringify({
           partner1: partner1.trim(),
           partner2: partner2.trim(),
+          parentsNames: {
+            brideParents: brideParents.trim() || undefined,
+            groomParents: groomParents.trim() || undefined,
+          },
           title: `${partner1.trim()} & ${partner2.trim()} Wedding`,
-          subdomainSlug: finalSlug,
+          subdomainSlug: customSlug,
           startDate,
           endDate: clampedEnd,
+          weddingMode,
+          community,
+          autoSeedCeremonies,
           venueCity: venueCity.trim(),
+          venueName: venueName.trim() || undefined,
+          venueMapUrl: venueMapUrl.trim() || undefined,
           venueSetting,
           tonePackKey,
           themePresetKey,
@@ -286,16 +432,6 @@ export function WeddingPortfolioView({
         }).catch(() => {});
       }
       setCreatedWeddingResult(created || null);
-      setLaunchpadStep(3);
-      setPartner1('');
-      setPartner2('');
-      setSubdomainSlug('');
-      setSlugTouched(false);
-      setLeadPartnerName('');
-      setLeadPartnerPhone('');
-      setInitialHostName('');
-      setInitialHostPhone('');
-      setCreateAsDevDemo(false);
       setNotice(`Created "${created?.title}" — workspace is ready!`);
       await onRefresh();
       if (created?._id) onSelectWedding(String(created._id));
@@ -310,6 +446,552 @@ export function WeddingPortfolioView({
     (isDevMode && createAsDevDemo) ||
     planType === 'pro_agency' ||
     credits > 0;
+
+  const selectedCommunityMeta =
+    COMMUNITY_OPTIONS.find((c) => c.key === community) || COMMUNITY_OPTIONS[0];
+  const autoSlugPreview =
+    (slugTouched && subdomainSlug.trim()) || autoBuildSlug(partner1, partner2, startDate) || 'couple-weds-2026';
+
+  const editWeddingBlocks: SalonPagedFormBlock[] = editingWedding
+    ? [
+        {
+          id: 'edit-couple',
+          pageGroup: 0,
+          content: (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 1</span>
+                  <input
+                    type="text"
+                    required
+                    value={partner1}
+                    onChange={(e) => setPartner1(e.target.value)}
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 2</span>
+                  <input
+                    type="text"
+                    required
+                    value={partner2}
+                    onChange={(e) => setPartner2(e.target.value)}
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Bride&apos;s Parents</span>
+                  <input
+                    type="text"
+                    value={brideParents}
+                    onChange={(e) => setBrideParents(e.target.value)}
+                    placeholder="Mrs. & Mr. Verma"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Groom&apos;s Parents</span>
+                  <input
+                    type="text"
+                    value={groomParents}
+                    onChange={(e) => setGroomParents(e.target.value)}
+                    placeholder="Mrs. & Mr. Kapoor"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'edit-dates-mode',
+          pageGroup: 0,
+          content: (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Start Date</span>
+                  <SalonDatePicker
+                    value={startDate}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setStartDate(nextStart);
+                      if (endDate < nextStart) setEndDate(nextStart);
+                    }}
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">End Date</span>
+                  <SalonDatePicker
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs"
+                  />
+                </label>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Celebration Format</span>
+                <SalonSegmentedControl
+                  layoutId="edit-wedding-mode"
+                  ariaLabel="Celebration format"
+                  value={weddingMode}
+                  onChange={(v) => setWeddingMode(v as 'destination' | 'local')}
+                  options={[
+                    { value: 'destination', label: 'Destination' },
+                    { value: 'local', label: 'Local / City' },
+                  ]}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'edit-venue',
+          pageGroup: 1,
+          strictPageBreak: true,
+          content: (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">City</span>
+                  <input
+                    type="text"
+                    required
+                    value={venueCity}
+                    onChange={(e) => setVenueCity(e.target.value)}
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Status</span>
+                  <SalonSelect
+                    aria-label="Wedding status"
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as any)}
+                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="active">Active</option>
+                    <option value="live">Live Now</option>
+                    <option value="post_wedding">Post-Wedding Memories</option>
+                    <option value="archived">Archived</option>
+                  </SalonSelect>
+                </div>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue / Hotel Name</span>
+                <input
+                  type="text"
+                  value={venueName}
+                  onChange={(e) => setVenueName(e.target.value)}
+                  placeholder="e.g. Taj Lake Palace, Udaipur"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue Google Maps Link</span>
+                <input
+                  type="url"
+                  value={venueMapUrl}
+                  onChange={(e) => setVenueMapUrl(e.target.value)}
+                  placeholder="https://maps.google.com/..."
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+            </div>
+          ),
+        },
+        {
+          id: 'edit-lead-partner',
+          pageGroup: 1,
+          content: (
+            <div className="rounded-xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                Lead Partner Assignment
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">Partner Name</span>
+                  <input
+                    type="text"
+                    value={leadPartnerName}
+                    onChange={(e) => setLeadPartnerName(e.target.value)}
+                    placeholder="e.g. Riya Kapoor"
+                    className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">WhatsApp Phone</span>
+                  <input
+                    type="tel"
+                    value={leadPartnerPhone}
+                    onChange={(e) => setLeadPartnerPhone(e.target.value)}
+                    placeholder="+91 98201 11222"
+                    className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+                  />
+                </label>
+              </div>
+            </div>
+          ),
+        },
+      ]
+    : [];
+
+  const createWeddingBlocks: SalonPagedFormBlock[] = [
+    ...(isDevMode
+      ? [
+          {
+            id: 'create-dev-demo-toggle',
+            pageGroup: 0,
+            content: (
+              <WeddingTahoeToggle
+                compact
+                checked={createAsDevDemo}
+                onChange={setCreateAsDevDemo}
+                label="Create as Dev Practice Workspace (0 credits)"
+                description="Bypasses event credit deduction in local development"
+              />
+            ),
+          },
+        ]
+      : []),
+    {
+      id: 'create-couple-parents',
+      pageGroup: 0,
+      content: (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 1</span>
+              <input
+                type="text"
+                required
+                value={partner1}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setPartner1(v);
+                  if (!slugTouched) setSubdomainSlug(autoBuildSlug(v, partner2, startDate));
+                }}
+                placeholder="Priya"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 2</span>
+              <input
+                type="text"
+                required
+                value={partner2}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setPartner2(v);
+                  if (!slugTouched) setSubdomainSlug(autoBuildSlug(partner1, v, startDate));
+                }}
+                placeholder="Pravin"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Bride&apos;s Parents</span>
+              <input
+                type="text"
+                value={brideParents}
+                onChange={(e) => setBrideParents(e.target.value)}
+                placeholder="Mrs. & Mr. Verma"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Groom&apos;s Parents</span>
+              <input
+                type="text"
+                value={groomParents}
+                onChange={(e) => setGroomParents(e.target.value)}
+                placeholder="Mrs. & Mr. Kapoor"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Start Date</span>
+              <SalonDatePicker
+                value={startDate}
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  setStartDate(nextStart);
+                  if (endDate < nextStart) setEndDate(nextStart);
+                  if (!slugTouched) setSubdomainSlug(autoBuildSlug(partner1, partner2, nextStart));
+                }}
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">End Date</span>
+              <SalonDatePicker
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+              />
+            </label>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'create-venue-tradition',
+      pageGroup: 1,
+      strictPageBreak: true,
+      content: (
+        <div className="space-y-2.5">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Celebration Mode</span>
+            <SalonSegmentedControl
+              layoutId="create-wedding-mode"
+              ariaLabel="Celebration mode"
+              value={weddingMode}
+              onChange={(v) => setWeddingMode(v as 'destination' | 'local')}
+              options={[
+                { value: 'destination', label: 'Destination' },
+                { value: 'local', label: 'Local / City' },
+              ]}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">City</span>
+              <input
+                type="text"
+                required
+                value={venueCity}
+                onChange={(e) => setVenueCity(e.target.value)}
+                placeholder="Udaipur"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <div className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Venue Setting</span>
+              <SalonSelect
+                aria-label="Venue Setting"
+                value={venueSetting}
+                onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                {VENUE_SETTING_OPTIONS.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.label}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue / Hotel Name</span>
+            <input
+              type="text"
+              value={venueName}
+              onChange={(e) => setVenueName(e.target.value)}
+              placeholder="e.g. Taj Lake Palace, Udaipur"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Google Maps Link (Optional)</span>
+            <input
+              type="url"
+              value={venueMapUrl}
+              onChange={(e) => setVenueMapUrl(e.target.value)}
+              placeholder="https://maps.google.com/..."
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <div className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Community Tradition (Starter Ceremonies)
+            </span>
+            <SalonSelect
+              aria-label="Community Tradition"
+              value={community}
+              onChange={(e) => {
+                const nextComm = e.target.value as WeddingCommunityKey;
+                setCommunity(nextComm);
+                const meta = COMMUNITY_OPTIONS.find((c) => c.key === nextComm);
+                if (meta) {
+                  setTonePackKey(meta.defaultTonePack);
+                  setThemePresetKey(meta.defaultTheme);
+                  setSacredCrest(meta.defaultCrest);
+                }
+              }}
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+            >
+              {COMMUNITY_OPTIONS.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </SalonSelect>
+            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+              Suggested starter ceremonies: {selectedCommunityMeta.ceremoniesHint}
+            </p>
+          </div>
+          <WeddingTahoeToggle
+            compact
+            checked={autoSeedCeremonies}
+            onChange={setAutoSeedCeremonies}
+            label="Auto-create starter ceremonies for this tradition"
+          />
+        </div>
+      ),
+    },
+    {
+      id: 'create-team-advanced',
+      pageGroup: 2,
+      strictPageBreak: true,
+      content: (
+        <div className="space-y-2.5">
+          <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
+            <div>
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                Lead Partner / Coordinator (Optional)
+              </h4>
+              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                Persisted directly to the wedding record for planner ownership.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={leadPartnerName}
+                onChange={(e) => setLeadPartnerName(e.target.value)}
+                placeholder="Name (e.g. Riya Kapoor)"
+                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+              />
+              <input
+                type="tel"
+                value={leadPartnerPhone}
+                onChange={(e) => setLeadPartnerPhone(e.target.value)}
+                placeholder="+91 98201 11222"
+                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
+            <div>
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                First Family Host (Optional)
+              </h4>
+              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                Parent or sibling invited to review theme proof and track RSVPs.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={initialHostName}
+                onChange={(e) => setInitialHostName(e.target.value)}
+                placeholder="e.g. Rajesh Verma"
+                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+              />
+              <input
+                type="tel"
+                value={initialHostPhone}
+                onChange={(e) => setInitialHostPhone(e.target.value)}
+                placeholder="+91 98201 00001"
+                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          {/* Advanced collapsible section: Custom URL Slug + Sacred Crest */}
+          <div className="rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedSlug((v) => !v)}
+              className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+            >
+              <span className="truncate">
+                Advanced · Link auto-generated (<span className="font-mono font-normal">/{autoSlugPreview}</span>)
+              </span>
+              {showAdvancedSlug ? (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              )}
+            </button>
+            {showAdvancedSlug && (
+              <div className="px-3 pb-3 pt-1 space-y-2 border-t border-slate-200/60 dark:border-white/[0.06]">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Custom URL Slug (Leave blank to auto-generate)
+                  </span>
+                  <input
+                    type="text"
+                    value={subdomainSlug}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      setSubdomainSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
+                    }}
+                    placeholder={autoSlugPreview}
+                    className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Sacred Crest Line
+                  </span>
+                  <input
+                    type="text"
+                    value={sacredCrest}
+                    onChange={(e) => setSacredCrest(e.target.value)}
+                    placeholder="|| Shree Ganeshay Namah ||"
+                    className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                  />
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Greeting Tone Pack
+                  </span>
+                  <SalonSelect
+                    aria-label="Greeting Tone Pack"
+                    value={tonePackKey}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTonePackKey(val);
+                      const rec = COMMUNITY_TONE_RECOMMENDATIONS[val];
+                      if (rec) {
+                        setThemePresetKey(rec.themeKey);
+                        setSacredCrest(rec.sacredCrest);
+                      }
+                    }}
+                    className="h-8 w-full rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                  >
+                    {(tonePacks.length > 0
+                      ? tonePacks
+                      : Object.keys(COMMUNITY_TONE_RECOMMENDATIONS).map((k) => ({ packKey: k, name: k }))
+                    ).map((p: any) => (
+                      <option key={p.packKey} value={p.packKey}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </div>
+              </div>
+            )}
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+            Invite Theme &amp; Stationery design is chosen right after setup so the family can confirm it in Host Lounge.
+          </p>
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
@@ -438,7 +1120,7 @@ export function WeddingPortfolioView({
                 <SalonToolbarPrimaryButton
                   label="New Wedding"
                   icon={<Plus className="w-3.5 h-3.5" />}
-                  onClick={() => setRightDrawer('create')}
+                  onClick={() => openCreateDrawer()}
                 />
               )}
             </div>
@@ -454,7 +1136,7 @@ export function WeddingPortfolioView({
           )}
 
           {viewMode === 'table' ? (
-            <div className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
+            <div ref={listContainerRef} className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -552,7 +1234,7 @@ export function WeddingPortfolioView({
               </table>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-2">
+            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-2">
               <div className="grid grid-cols-1 @[580px]:grid-cols-2 @[980px]:grid-cols-3 gap-3">
                 {pagedWeddings.map((w) => {
                   const isSelected = String(w._id) === activeWeddingId;
@@ -665,7 +1347,6 @@ export function WeddingPortfolioView({
           }
           onClose={() => {
             setRightDrawer(null);
-            setLaunchpadStep(1);
             setCreatedWeddingResult(null);
           }}
           surface="slate"
@@ -888,11 +1569,11 @@ export function WeddingPortfolioView({
               </div>
             </div>
           ) : rightDrawer === 'edit' && editingWedding ? (
-            <form onSubmit={handleSaveEditWedding} className="flex flex-col flex-1 min-h-0">
-              <div className="px-4 pt-4 pb-3 flex items-center justify-between shrink-0">
-                <div>
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
+                <div className="min-w-0">
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">Edit Wedding</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono truncate">
                     /{editingWedding.subdomainSlug}
                   </p>
                 </div>
@@ -900,518 +1581,161 @@ export function WeddingPortfolioView({
                   type="button"
                   onClick={() => setRightDrawer(null)}
                   aria-label="Close"
+                  data-tahoe-tooltip="Close"
                   className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3 scrollbar-none">
-                {notice && (
-                  <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
-                    {notice}
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 1</span>
-                    <input
-                      type="text"
-                      required
-                      value={partner1}
-                      onChange={(e) => setPartner1(e.target.value)}
-                      className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 2</span>
-                    <input
-                      type="text"
-                      required
-                      value={partner2}
-                      onChange={(e) => setPartner2(e.target.value)}
-                      className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Start Date</span>
-                    <SalonDatePicker
-                      value={startDate}
-                      onChange={(e) => {
-                        const nextStart = e.target.value;
-                        setStartDate(nextStart);
-                        if (endDate < nextStart) setEndDate(nextStart);
-                      }}
-                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">End Date</span>
-                    <SalonDatePicker
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
-                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs"
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">City</span>
-                    <input
-                      type="text"
-                      required
-                      value={venueCity}
-                      onChange={(e) => setVenueCity(e.target.value)}
-                      className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                    />
-                  </label>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Status</span>
-                    <SalonSelect
-                      aria-label="Wedding status"
-                      value={editStatus}
-                      onChange={(e) => setEditStatus(e.target.value as any)}
-                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                    >
-                      <option value="draft">Draft</option>
-                      <option value="active">Active</option>
-                      <option value="live">Live Now</option>
-                      <option value="post_wedding">Post-Wedding Memories</option>
-                      <option value="archived">Archived</option>
-                    </SalonSelect>
-                  </div>
-                </div>
-                <div className="rounded-xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Lead Partner Assignment
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">Partner Name</span>
-                      <input
-                        type="text"
-                        value={leadPartnerName}
-                        onChange={(e) => setLeadPartnerName(e.target.value)}
-                        placeholder="e.g. Riya Kapoor"
-                        className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">WhatsApp Phone</span>
-                      <input
-                        type="tel"
-                        value={leadPartnerPhone}
-                        onChange={(e) => setLeadPartnerPhone(e.target.value)}
-                        placeholder="+91 98201 11222"
-                        className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs tabular-nums"
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-              <div className="px-4 py-3 flex items-center justify-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setRightDrawer(null)}
-                  className="h-9 px-3.5 rounded-xl bg-white/80 dark:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-                >
-                  {busy ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+              <SalonPagedForm
+                resetKey={`edit-${editingWedding._id}`}
+                blocks={editWeddingBlocks}
+                onSubmit={handleSaveEditWedding}
+                onCancel={() => setRightDrawer(null)}
+                cancelLabel="Cancel"
+                submitLabel="Save Changes"
+                submittingLabel="Saving..."
+                isSubmitting={busy}
+                bodyClassName="px-4 py-2"
+                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
+                topBanner={
+                  notice ? (
+                    <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
+                      {notice}
+                    </div>
+                  ) : undefined
+                }
+              />
+            </div>
           ) : (
-            <form onSubmit={handleCreateWedding} className="flex flex-col flex-1 min-h-0">
-              <div className="px-4 pt-4 pb-3 flex items-center justify-between shrink-0">
-                <div>
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
+                <div className="min-w-0">
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    New Wedding Launchpad · Step {launchpadStep} of 3
+                    {createdWeddingResult ? 'Wedding Workspace Ready' : 'New Wedding Launchpad'}
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                    {launchpadStep === 1
-                      ? 'Details, Dates & Cultural Preset'
-                      : launchpadStep === 2
-                      ? 'Assign Lead Partner & First Family Host (Skippable)'
-                      : 'Workspace Live — Next Actions'}
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    {createdWeddingResult
+                      ? 'Next: choose invitation theme & import families'
+                      : 'Couple, Parents, Venue & Starter Ceremonies'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     setRightDrawer(null);
-                    setLaunchpadStep(1);
                     setCreatedWeddingResult(null);
                   }}
                   aria-label="Close"
+                  data-tahoe-tooltip="Close"
                   className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3 scrollbar-none">
-                {notice && (
-                  <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-500/30 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
-                    {notice}
-                  </div>
-                )}
-
-                {launchpadStep === 3 && createdWeddingResult ? (
-                  <div className="space-y-3">
-                    <div className="rounded-2xl bg-white/90 dark:bg-white/[0.06] border border-teal-500/30 p-4 space-y-2">
-                      <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                        Wedding Workspace Created
-                      </p>
-                      <h4 className="text-sm font-bold text-slate-950 dark:text-white">
-                        {createdWeddingResult.title}
-                      </h4>
-                      <p className="text-[11px] font-mono text-slate-600 dark:text-zinc-300 break-all">
-                        weds.tharo.tech/{createdWeddingResult.subdomainSlug}
-                      </p>
-                      {createdWeddingResult.leadPartnerName && (
-                        <p className="text-[11px] text-slate-600 dark:text-zinc-300">
-                          Lead Partner: <span className="font-semibold">{createdWeddingResult.leadPartnerName}</span>
-                        </p>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRightDrawer(null);
-                          setLaunchpadStep(1);
-                          onNavigateSubTab('households');
-                        }}
-                        className="h-9 px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Step 3A: Import Guest List CSV / Add Families
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRightDrawer(null);
-                          setLaunchpadStep(1);
-                          onNavigateSubTab('dashboard');
-                        }}
-                        className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold cursor-pointer"
-                      >
-                        Open Wedding Cockpit
-                      </button>
-                    </div>
-                  </div>
-                ) : launchpadStep === 2 ? (
-                  <div className="space-y-3">
-                    <div className="rounded-2xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3.5 space-y-2.5">
-                      <div>
-                        <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                          Lead Partner / Wedding Coordinator (Optional)
-                        </h4>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          Saved directly on the wedding record and linked to your studio planner access.
-                        </p>
-                      </div>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Lead Partner Name</span>
-                        <input
-                          type="text"
-                          value={leadPartnerName}
-                          onChange={(e) => setLeadPartnerName(e.target.value)}
-                          placeholder="e.g. Riya Kapoor"
-                          className="h-9 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Lead Partner Phone (WhatsApp)</span>
-                        <input
-                          type="tel"
-                          value={leadPartnerPhone}
-                          onChange={(e) => setLeadPartnerPhone(e.target.value)}
-                          placeholder="+91 98201 11222"
-                          className="h-9 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="rounded-2xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3.5 space-y-2.5">
-                      <div>
-                        <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                          Invite First Family Host (Optional)
-                        </h4>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          Parent or sibling who will log in to the Family Host Lounge to track RSVPs and E-Sign.
-                        </p>
-                      </div>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Host Name</span>
-                        <input
-                          type="text"
-                          value={initialHostName}
-                          onChange={(e) => setInitialHostName(e.target.value)}
-                          placeholder="e.g. Rajesh Verma (Bride's Father)"
-                          className="h-9 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Host WhatsApp Phone</span>
-                        <input
-                          type="tel"
-                          value={initialHostPhone}
-                          onChange={(e) => setInitialHostPhone(e.target.value)}
-                          placeholder="+91 98201 00001"
-                          className="h-9 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                {!hasCreationCapacity && (
-                  <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
-                    <p className="font-semibold">No wedding credits remaining on {planLabel}</p>
-                    <p className="text-[11px] opacity-90">
-                      Choose a plan, add custom event credits, or use a free dev demo sandbox to continue.
+              {createdWeddingResult ? (
+                <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 scrollbar-none">
+                  <div className="rounded-2xl bg-white/90 dark:bg-white/[0.06] border border-teal-500/30 p-4 space-y-2">
+                    <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                      Workspace Created
                     </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setRightDrawer('plan')}
-                        className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
-                      >
-                        Add Plan / Custom Events
-                      </button>
-                      {isDevMode && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handlePlanUpdate(
-                              { action: 'dev_topup' },
-                              'Granted +10 Dev Credits'
-                            )
-                          }
-                          className="h-7 px-2.5 rounded-lg bg-white dark:bg-white/10 border border-amber-300/70 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Grant +10 Dev Credits
-                        </button>
-                      )}
-                    </div>
+                    <h4 className="text-sm font-bold text-slate-950 dark:text-white">
+                      {createdWeddingResult.title}
+                    </h4>
+                    <p className="text-[11px] font-mono text-slate-600 dark:text-zinc-300 break-all">
+                      weds.tharo.tech/{createdWeddingResult.subdomainSlug}
+                    </p>
+                    {createdWeddingResult.leadPartnerName && (
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-300">
+                        Lead Partner: <span className="font-semibold">{createdWeddingResult.leadPartnerName}</span>
+                      </p>
+                    )}
                   </div>
-                )}
-
-                {isDevMode && (
-                  <label className="rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 py-2 flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createAsDevDemo}
-                      onChange={(e) => setCreateAsDevDemo(e.target.checked)}
-                    />
-                    <span>Create as Unlimited Dev Demo Wedding (0 credits)</span>
-                  </label>
-                )}
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 1</span>
-                  <input
-                    type="text"
-                    required
-                    value={partner1}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setPartner1(v);
-                      if (!slugTouched) setSubdomainSlug(autoBuildSlug(v, partner2));
-                    }}
-                    placeholder="Priya"
-                    className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Partner 2</span>
-                  <input
-                    type="text"
-                    required
-                    value={partner2}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setPartner2(v);
-                      if (!slugTouched) setSubdomainSlug(autoBuildSlug(partner1, v));
-                    }}
-                    placeholder="Pravin"
-                    className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Wedding Link Slug</span>
-                <input
-                  type="text"
-                  required
-                  value={subdomainSlug}
-                  onChange={(e) => {
-                    setSlugTouched(true);
-                    setSubdomainSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
-                  }}
-                  placeholder="priyawedspravin"
-                  className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white focus:outline-none"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Start Date</span>
-                  <SalonDatePicker
-                    value={startDate}
-                    onChange={(e) => {
-                      const nextStart = e.target.value;
-                      setStartDate(nextStart);
-                      if (endDate < nextStart) setEndDate(nextStart);
-                    }}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">End Date</span>
-                  <SalonDatePicker
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value < startDate ? startDate : e.target.value)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Destination City</span>
-                  <input
-                    type="text"
-                    required
-                    value={venueCity}
-                    onChange={(e) => setVenueCity(e.target.value)}
-                    className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </label>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Venue Setting</span>
-                  <SalonSelect
-                    aria-label="Venue Setting"
-                    value={venueSetting}
-                    onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    {VENUE_SETTING_OPTIONS.map((o) => (
-                      <option key={o.key} value={o.key}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Community / Tradition Preset
-                </span>
-                <SalonSelect
-                  aria-label="Community Tradition Preset"
-                  value={tonePackKey}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setTonePackKey(val);
-                    const rec = COMMUNITY_TONE_RECOMMENDATIONS[val];
-                    if (rec) {
-                      setThemePresetKey(rec.themeKey);
-                      setSacredCrest(rec.sacredCrest);
-                    }
-                  }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                >
-                  {(tonePacks.length > 0
-                    ? tonePacks
-                    : Object.keys(COMMUNITY_TONE_RECOMMENDATIONS).map((k) => ({ packKey: k, name: k }))
-                  ).map((p: any) => (
-                    <option key={p.packKey} value={p.packKey}>
-                      {p.name}
-                    </option>
-                  ))}
-                </SalonSelect>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Initial Shaadi Theme
-                </span>
-                <SalonSelect
-                  aria-label="Initial Shaadi Theme"
-                  value={themePresetKey}
-                  onChange={(e) => setThemePresetKey(e.target.value)}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                >
-                  {WEDDING_THEME_CATALOG.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {t.name} ({t.tradition})
-                    </option>
-                  ))}
-                </SalonSelect>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Sacred Crest Header</span>
-                <input
-                  type="text"
-                  value={sacredCrest}
-                  onChange={(e) => setSacredCrest(e.target.value)}
-                  className="h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white focus:outline-none"
-                />
-              </label>
-                  </>
-                )}
-            </div>
-
-            {launchpadStep !== 3 && (
-              <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (launchpadStep === 2) setLaunchpadStep(1);
-                    else setRightDrawer(null);
-                  }}
-                  className="h-9 px-3.5 rounded-xl bg-white/80 dark:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                >
-                  {launchpadStep === 2 ? 'Back' : 'Cancel'}
-                </button>
-                <div className="flex items-center gap-2">
-                  {launchpadStep === 1 && (
+                  <div className="grid grid-cols-1 gap-2">
                     <button
                       type="button"
-                      disabled={!partner1.trim() || !partner2.trim() || !hasCreationCapacity}
                       onClick={() => {
-                        if (!subdomainSlug.trim()) setSubdomainSlug(autoBuildSlug(partner1, partner2));
-                        setLaunchpadStep(2);
+                        setRightDrawer(null);
+                        setCreatedWeddingResult(null);
+                        onNavigateSubTab('wedding_setup');
                       }}
-                      className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer transition"
+                      className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      Next: Partner &amp; Host
+                      <Palette className="w-3.5 h-3.5" />
+                      <span>Choose Theme &amp; Setup Helpdesk</span>
                     </button>
-                  )}
-                  {launchpadStep === 2 && (
                     <button
-                      type="submit"
-                      disabled={busy || !hasCreationCapacity}
-                      className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer transition"
+                      type="button"
+                      onClick={() => {
+                        setRightDrawer(null);
+                        setCreatedWeddingResult(null);
+                        onNavigateSubTab('households');
+                      }}
+                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold cursor-pointer"
                     >
-                      {busy ? 'Launching...' : 'Create Wedding'}
+                      Import Guest List CSV / Add Families
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRightDrawer(null);
+                        setCreatedWeddingResult(null);
+                        onNavigateSubTab('dashboard');
+                      }}
+                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold cursor-pointer"
+                    >
+                      Open Wedding Cockpit
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-          </form>
+              ) : (
+                <SalonPagedForm
+                  resetKey={`create-${rightDrawer}`}
+                  blocks={createWeddingBlocks}
+                  onSubmit={handleCreateWedding}
+                  onCancel={() => setRightDrawer(null)}
+                  cancelLabel="Cancel"
+                  submitLabel="Create Wedding"
+                  submittingLabel="Launching..."
+                  isSubmitting={busy}
+                  submitDisabled={!partner1.trim() || !partner2.trim() || !hasCreationCapacity}
+                  bodyClassName="px-4 py-2"
+                  footerClassName="!bg-transparent !border-t-0 px-4 py-3"
+                  topBanner={
+                    !hasCreationCapacity ? (
+                      <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
+                        <p className="font-semibold">No wedding credits remaining on {planLabel}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setRightDrawer('plan')}
+                            className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Add Plan / Credits
+                          </button>
+                          {isDevMode && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePlanUpdate({ action: 'dev_topup' }, 'Granted +10 Dev Credits')
+                              }
+                              className="h-7 px-2.5 rounded-lg bg-white dark:bg-white/10 border border-amber-300/70 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Grant +10 Dev Credits
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : notice ? (
+                      <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
+                        {notice}
+                      </div>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
           )}
         </SalonSplitInspector>
       </div>

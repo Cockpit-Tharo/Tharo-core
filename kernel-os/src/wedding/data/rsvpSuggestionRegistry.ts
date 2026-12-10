@@ -3,6 +3,7 @@ import type {
   IHospQuestionConfig,
   IInviteTierConfig,
   IWeddingRsvpConfig,
+  WeddingCommunity,
 } from '../models/Wedding';
 
 export type RsvpSuggestionPresetKey =
@@ -37,22 +38,13 @@ export interface RsvpSuggestionPresetInfo {
 
 const DEFAULT_HOSPITALITY_QUESTIONS: IHospQuestionConfig[] = [
   {
-    key: 'allergy_note',
-    label: 'Food Allergies / Medical Note',
-    type: 'text',
-    required: false,
-    enabled: true,
-    pageGroup: 'dietary',
-    sortOrder: 1,
-  },
-  {
     key: 'stay_needed',
     label: 'Hotel / Accommodation Needed',
     type: 'boolean',
     required: false,
     enabled: true,
     pageGroup: 'travel_stay',
-    sortOrder: 2,
+    sortOrder: 1,
   },
   {
     key: 'arrival_travel',
@@ -61,27 +53,98 @@ const DEFAULT_HOSPITALITY_QUESTIONS: IHospQuestionConfig[] = [
     required: false,
     enabled: true,
     pageGroup: 'travel_stay',
-    sortOrder: 3,
+    sortOrder: 2,
   },
   {
     key: 'wheelchair_assist',
-    label: 'Elder / Wheelchair Mobility Support',
+    label: 'Senior / Wheelchair Mobility Support',
     type: 'boolean',
     required: false,
     enabled: true,
     pageGroup: 'travel_stay',
-    sortOrder: 4,
+    sortOrder: 3,
   },
   {
-    key: 'high_chair',
-    label: 'Baby High Chair Needed',
+    key: 'baby_crib',
+    label: 'Baby Crib / High Chair Needed',
     type: 'boolean',
     required: false,
     enabled: false,
     pageGroup: 'travel_stay',
+    sortOrder: 4,
+  },
+  {
+    key: 'song_request',
+    label: 'Song Request for Sangeet / DJ',
+    type: 'text',
+    required: false,
+    enabled: false,
+    pageGroup: 'attendance',
     sortOrder: 5,
   },
 ];
+
+export const DEFAULT_MEAL_TAGS = ['Veg', 'Non-Veg', 'Jain', 'Kids Meal', 'Bar / Drinks'] as const;
+
+export interface ICommunityCeremonyTemplate {
+  phaseKey: 'haldi' | 'mehendi' | 'sangeet' | 'pheras' | 'reception' | 'custom';
+  title: string;
+  dayOffset: number;
+  startHour: number;
+  startMinute: number;
+  durationHours: number;
+  isPrivate?: boolean;
+  isSolemnRitual?: boolean;
+  dressCode: string;
+}
+
+export const CEREMONY_TEMPLATES_BY_COMMUNITY: Record<WeddingCommunity, ICommunityCeremonyTemplate[]> = {
+  hindu: [
+    { phaseKey: 'haldi', title: 'Haldi & Mayra', dayOffset: 0, startHour: 10, startMinute: 30, durationHours: 3, isPrivate: true, dressCode: 'Marigold Yellows' },
+    { phaseKey: 'mehendi', title: 'Mehendi & Hi-Tea', dayOffset: 0, startHour: 16, startMinute: 0, durationHours: 3, dressCode: 'Emerald & Gota Patti' },
+    { phaseKey: 'sangeet', title: 'Sangeet & Cocktail Night', dayOffset: 1, startHour: 19, startMinute: 30, durationHours: 4, dressCode: 'Indo-Western Glam' },
+    { phaseKey: 'pheras', title: 'Baraat & Sacred Pheras', dayOffset: 2, startHour: 16, startMinute: 0, durationHours: 4, isSolemnRitual: true, dressCode: 'Crimson Silk & Ivory' },
+    { phaseKey: 'reception', title: 'Grand Reception', dayOffset: 2, startHour: 20, startMinute: 30, durationHours: 3, dressCode: 'Formal Evening' },
+  ],
+  jain: [
+    { phaseKey: 'haldi', title: 'Pithi & Ganesh Sthapana', dayOffset: 0, startHour: 10, startMinute: 0, durationHours: 2, isPrivate: true, dressCode: 'Saffron & Ivory' },
+    { phaseKey: 'mehendi', title: 'Mehendi & Sangeet Lunch', dayOffset: 0, startHour: 13, startMinute: 0, durationHours: 4, dressCode: 'Pastel Florals' },
+    { phaseKey: 'sangeet', title: 'Bhakti & Garba Sandhya', dayOffset: 1, startHour: 18, startMinute: 30, durationHours: 3, dressCode: 'Festive Chaniya Choli' },
+    { phaseKey: 'pheras', title: 'Varmala & Hasta Milap', dayOffset: 2, startHour: 10, startMinute: 30, durationHours: 3, isSolemnRitual: true, dressCode: 'Heritage Pastel' },
+    { phaseKey: 'reception', title: 'Sattvic Reception Feast', dayOffset: 2, startHour: 18, startMinute: 0, durationHours: 3, dressCode: 'Royal Traditional' },
+  ],
+  sikh: [
+    { phaseKey: 'haldi', title: 'Maiyan & Choora Ceremony', dayOffset: 0, startHour: 10, startMinute: 30, durationHours: 3, isPrivate: true, dressCode: 'Warm Mustard & Phulkari' },
+    { phaseKey: 'mehendi', title: 'Mehendi & Sangeet Dhol', dayOffset: 0, startHour: 17, startMinute: 0, durationHours: 3, dressCode: 'Jewel Tones' },
+    { phaseKey: 'sangeet', title: 'Jago & Ladies Sangeet', dayOffset: 1, startHour: 19, startMinute: 0, durationHours: 4, dressCode: 'Velvet & Patiala' },
+    { phaseKey: 'pheras', title: 'Milni & Anand Karaj', dayOffset: 2, startHour: 9, startMinute: 30, durationHours: 3, isSolemnRitual: true, dressCode: 'Blush Pastel & Modest Headwear' },
+    { phaseKey: 'reception', title: 'Grand Wedding Reception', dayOffset: 2, startHour: 20, startMinute: 0, durationHours: 4, dressCode: 'Black Tie & Sherwani' },
+  ],
+  muslim: [
+    { phaseKey: 'mehendi', title: 'Rasm-e-Heena (Mehendi)', dayOffset: 0, startHour: 16, startMinute: 0, durationHours: 3, dressCode: 'Emerald & Gold Sharara' },
+    { phaseKey: 'sangeet', title: 'Sangeet & Qawwali Evening', dayOffset: 1, startHour: 19, startMinute: 30, durationHours: 4, dressCode: 'Nizam Velvet & Sequins' },
+    { phaseKey: 'pheras', title: 'Nikah-e-Khair & Aarsi Mushaf', dayOffset: 2, startHour: 16, startMinute: 30, durationHours: 3, isSolemnRitual: true, dressCode: 'Ivory Zardozi' },
+    { phaseKey: 'reception', title: 'Walima Reception', dayOffset: 2, startHour: 20, startMinute: 30, durationHours: 3, dressCode: 'Evening Couture' },
+  ],
+  christian: [
+    { phaseKey: 'mehendi', title: 'Roce & Welcome Brunch', dayOffset: 0, startHour: 11, startMinute: 0, durationHours: 3, dressCode: 'Linen & Coastal Pastel' },
+    { phaseKey: 'sangeet', title: 'Rehearsal Dinner & Toasts', dayOffset: 1, startHour: 19, startMinute: 0, durationHours: 3, dressCode: 'Cocktail Attire' },
+    { phaseKey: 'pheras', title: 'Holy Matrimony Vows', dayOffset: 2, startHour: 15, startMinute: 30, durationHours: 2, isSolemnRitual: true, dressCode: 'Champagne & Classic Suits' },
+    { phaseKey: 'reception', title: 'Dinner & First Dance', dayOffset: 2, startHour: 19, startMinute: 30, durationHours: 4, dressCode: 'Black Tie Optional' },
+  ],
+  interfaith: [
+    { phaseKey: 'haldi', title: 'Morning Blessing & Haldi', dayOffset: 0, startHour: 10, startMinute: 30, durationHours: 3, isPrivate: true, dressCode: 'Sunny Yellow & Mint' },
+    { phaseKey: 'sangeet', title: 'Fusion Sangeet & Toasts', dayOffset: 1, startHour: 19, startMinute: 0, durationHours: 4, dressCode: 'Cocktail Fusion' },
+    { phaseKey: 'pheras', title: 'Dual-Tradition Ceremony & Vows', dayOffset: 2, startHour: 16, startMinute: 0, durationHours: 3, isSolemnRitual: true, dressCode: 'Pastel Formal' },
+    { phaseKey: 'reception', title: 'Celebration Gala', dayOffset: 2, startHour: 20, startMinute: 0, durationHours: 4, dressCode: 'Evening Formals' },
+  ],
+  other: [
+    { phaseKey: 'mehendi', title: 'Welcome High Tea & Gathering', dayOffset: 0, startHour: 16, startMinute: 0, durationHours: 3, dressCode: 'Festive Casual' },
+    { phaseKey: 'sangeet', title: 'Music & Celebration Night', dayOffset: 1, startHour: 19, startMinute: 30, durationHours: 4, dressCode: 'Cocktail Festive' },
+    { phaseKey: 'pheras', title: 'Main Wedding Ceremony', dayOffset: 2, startHour: 16, startMinute: 0, durationHours: 3, isSolemnRitual: true, dressCode: 'Traditional Formal' },
+    { phaseKey: 'reception', title: 'Grand Reception', dayOffset: 2, startHour: 20, startMinute: 0, durationHours: 3, dressCode: 'Evening Formal' },
+  ],
+};
 
 const DEFAULT_TIER_TEMPLATES: RsvpSuggestionPresetInfo['tierTemplates'] = [
   {
@@ -415,7 +478,25 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
         }
       : fallback.beverageConfig,
     questions:
-      Array.isArray(cfg.questions) && cfg.questions.length > 0 ? cfg.questions : fallback.questions,
+      Array.isArray(cfg.questions) && cfg.questions.length > 0
+        ? cfg.questions.filter((q) => q.key !== 'allergy_note')
+        : fallback.questions,
+    mealTags:
+      Array.isArray(cfg.mealTags) && cfg.mealTags.length > 0
+        ? cfg.mealTags
+        : ['Veg', 'Non-Veg', 'Jain', 'Kids Meal', ...(cfg.beverageConfig?.enabled === false ? [] : ['Bar / Drinks'])],
+    songRequestEnabled:
+      cfg.songRequestEnabled !== undefined
+        ? Boolean(cfg.songRequestEnabled)
+        : Boolean(cfg.questions?.some((q) => q.key === 'song_request' && q.enabled)),
+    wheelchairToggleEnabled:
+      cfg.wheelchairToggleEnabled !== undefined
+        ? Boolean(cfg.wheelchairToggleEnabled)
+        : Boolean(cfg.questions?.some((q) => q.key === 'wheelchair_assist' && q.enabled) ?? true),
+    cribToggleEnabled:
+      cfg.cribToggleEnabled !== undefined
+        ? Boolean(cfg.cribToggleEnabled)
+        : Boolean(cfg.questions?.some((q) => (q.key === 'baby_crib' || q.key === 'high_chair') && q.enabled)),
     allowMomentsViewerSharing: Boolean(cfg.allowMomentsViewerSharing),
     momentsViewerCapPerHousehold: Number(cfg.momentsViewerCapPerHousehold || 10),
     allowDeclinedGuestMomentsAccess:

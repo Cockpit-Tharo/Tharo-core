@@ -2,21 +2,28 @@ import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export type RoomVisibility = 'available' | 'draft_assigned' | 'published' | 'checked_in';
+export type RoomUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
+export type RoomPreferredSide = 'any' | 'bride' | 'groom' | 'vip';
 
 export interface IWeddingRoom extends Document {
   agencyId: Types.ObjectId;
   weddingId: Types.ObjectId;
   hotelName: string;
-  wing: 'bride' | 'groom' | 'shared' | 'vip';
-  floor: number;
+  wing: string;
+  floor: string;
+  unitType: RoomUnitType;
   roomNumber: string;
   roomType: 'standard' | 'deluxe' | 'suite';
   capacity: number;
   extraBedCount: number;
   isAccessible: boolean;
+  elderFriendly: boolean;
+  preferredSide: RoomPreferredSide;
   assignedHouseholdId?: Types.ObjectId | null;
   checkInDate?: Date;
   checkOutDate?: Date;
+  earlyArrivalReserved?: boolean;
+  lateCheckoutReserved?: boolean;
   visibility: RoomVisibility;
   hamperPlaced: boolean;
   hostPreferenceNote?: string;
@@ -30,16 +37,25 @@ const RoomSchema = new Schema<IWeddingRoom>(
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
     weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
     hotelName: { type: String, required: true, trim: true },
-    wing: { type: String, enum: ['bride', 'groom', 'shared', 'vip'], default: 'shared' },
-    floor: { type: Number, default: 1 },
+    wing: { type: String, trim: true, default: 'Main Wing' },
+    floor: { type: String, trim: true, default: '1' },
+    unitType: {
+      type: String,
+      enum: ['room', 'villa', 'cottage', 'suite', 'tent'],
+      default: 'room',
+    },
     roomNumber: { type: String, required: true, trim: true },
     roomType: { type: String, enum: ['standard', 'deluxe', 'suite'], default: 'deluxe' },
     capacity: { type: Number, default: 2, min: 1 },
     extraBedCount: { type: Number, default: 0, min: 0 },
     isAccessible: { type: Boolean, default: false },
+    elderFriendly: { type: Boolean, default: false },
+    preferredSide: { type: String, enum: ['any', 'bride', 'groom', 'vip'], default: 'any' },
     assignedHouseholdId: { type: Schema.Types.ObjectId, default: null, index: true },
     checkInDate: { type: Date },
     checkOutDate: { type: Date },
+    earlyArrivalReserved: { type: Boolean, default: false },
+    lateCheckoutReserved: { type: Boolean, default: false },
     visibility: {
       type: String,
       enum: ['available', 'draft_assigned', 'published', 'checked_in'],

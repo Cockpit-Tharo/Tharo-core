@@ -9,6 +9,8 @@ import getHouseholdModel from '../models/Household';
 import getRoomModel from '../models/Room';
 import getWeddingGameModel from '../models/WeddingGame';
 import getMessageJobModel from '../models/MessageJob';
+import getActivityLogModel from '../models/ActivityLog';
+import getTravelBatchModel from '../models/TravelBatch';
 import { getStorageAdapter } from '../adapters';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
@@ -16,9 +18,21 @@ import { buildGuestPortalUrl } from './messagingOrchestrator';
 import { resolveWeddingToneCopy } from './toneResolverService';
 import { generateSafeOperationalExport } from './householdImportExportService';
 
+const ALLOWED_MEDIA_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+]);
+
 /**
  * Generates short-lived presigned PUT upload URLs to private Cloudflare R2 vault.
- * Supports IDs, travel tickets, official BTS reels, Guest Cam photos, and custom invites.
+ * Supports IDs, travel tickets, official BTS reels, Guest Cam photos/videos, and custom invites.
  */
 export async function issuePresignedUploadUrl(input: {
   agencyId: string;
@@ -28,6 +42,28 @@ export async function issuePresignedUploadUrl(input: {
   mimeType: string;
   householdId?: string;
 }) {
+  const normalizedMime = String(input.mimeType || '').trim().toLowerCase();
+  if (input.category === 'guest_cam' || input.category === 'bts_media') {
+    const allowed =
+      normalizedMime.startsWith('image/') ||
+      ALLOWED_MEDIA_MIME_TYPES.has(normalizedMime);
+    if (!allowed) {
+      const err: any = new Error(
+        'Only photos (JPG, PNG, WEBP, HEIC) and short videos (MP4, MOV, WEBM) are allowed.'
+      );
+      err.status = 400;
+      throw err;
+    }
+  } else {
+    const allowed =
+      normalizedMime.startsWith('image/') || normalizedMime === 'application/pdf';
+    if (!allowed) {
+      const err: any = new Error('Only image files or PDF documents are supported.');
+      err.status = 400;
+      throw err;
+    }
+  }
+
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const scopePrefix = input.category === 'id_doc' || input.category === 'travel_ticket'
     ? 'private-sensitive'
@@ -36,7 +72,7 @@ export async function issuePresignedUploadUrl(input: {
 
   const uploadUrl = await getStorageAdapter().createPresignedUploadUrl(
     storageKey,
-    input.mimeType,
+    normalizedMime || input.mimeType,
     180
   );
 
@@ -44,45 +80,62 @@ export async function issuePresignedUploadUrl(input: {
 }
 
 /**
- * Queries BTS Feed & Memories Gallery strictly respecting Ceremony Privacy & Post-Wedding open toggle.
+ * Queries BTS Feed & Memories Gallery strictly respecting Ceremony Privacy, Story Expiry & Post-Wedding open toggle.
  */
 export async function getGuestMediaFeed(input: {
   weddingId: string;
   householdInvitedCeremonyIds: string[];
   postWeddingGalleryOpenToAll: boolean;
   weddingStatus: string;
+  viewerHouseholdKey?: string;
 }) {
   const MediaPost = getMediaPostModel();
-  const filter: any = {
-    weddingId: input.weddingId,
-    moderationStatus: 'published',
-  };
+  const now = new Date();
+  const andFilters: any[] = [
+    { weddingId: input.weddingId, moderationStatus: 'published' },
+    {
+      $or: [
+        { expiresAt: null },
+        { expiresAt: { $exists: false } },
+        { expiresAt: { $gt: now } },
+      ],
+    },
+  ];
 
   const allowAllCeremonies =
     (input.weddingStatus === 'post_wedding' || input.weddingStatus === 'archived') &&
     input.postWeddingGalleryOpenToAll;
 
   if (!allowAllCeremonies) {
-    filter.$or = [
-      { ceremonyId: null },
-      {
-        ceremonyId: {
-          $in: input.householdInvitedCeremonyIds.map((id) => new Types.ObjectId(id)),
+    andFilters.push({
+      $or: [
+        { ceremonyId: null },
+        { ceremonyId: { $exists: false } },
+        {
+          ceremonyId: {
+            $in: input.householdInvitedCeremonyIds.map((id) => new Types.ObjectId(id)),
+          },
         },
-      },
-    ];
+      ],
+    });
   }
 
-  const posts = await MediaPost.find(filter).sort({ createdAt: -1 }).limit(120).lean();
+  const posts = await MediaPost.find({ $and: andFilters }).sort({ createdAt: -1 }).limit(120).lean();
   const storage = getStorageAdapter();
 
   return Promise.all(
-    posts.map(async (p) => ({
+    posts.map(async (p: any) => ({
       ...p,
       signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
       thumbnailSignedUrl: p.thumbnailKey
         ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
         : undefined,
+      mediaSignedUrls: Array.isArray(p.mediaKeys) && p.mediaKeys.length > 0
+        ? await Promise.all(p.mediaKeys.map((k: string) => storage.createPresignedDownloadUrl(k, 300)))
+        : undefined,
+      viewerHasLiked: input.viewerHouseholdKey
+        ? Array.isArray(p.reactedByKeys) && p.reactedByKeys.includes(`${input.viewerHouseholdKey}:heart`)
+        : false,
     }))
   );
 }
@@ -385,17 +438,39 @@ export async function isSolemnRitualCurrentlyActive(weddingId: string): Promise<
   return Boolean(activeSolemn);
 }
 
+const BINGO_WIN_LINES = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
+
 export async function submitGameResponse(input: {
   weddingId: string;
   gameId: string;
   householdId: string;
+  memberId?: string;
   memberName: string;
-  answers: Record<string, string | number>;
+  answers: Record<string, any>;
   photoStorageKey?: string;
 }) {
   const Game = getWeddingGameModel();
   const game = await Game.findOne({ _id: input.gameId, weddingId: input.weddingId });
-  if (!game || !game.isEnabled) throw new Error('Game is unavailable.');
+  if (!game || !game.isEnabled) {
+    const err: any = new Error('Game is unavailable.');
+    err.status = 404;
+    throw err;
+  }
+
+  if (game.isPausedByHost) {
+    const err: any = new Error('This game is temporarily paused by the hosts.');
+    err.status = 423;
+    throw err;
+  }
 
   if (game.lockedDuringSolemnRitual && (await isSolemnRitualCurrentlyActive(input.weddingId))) {
     const err: any = new Error('Games are paused during the ongoing sacred ceremony.');
@@ -404,26 +479,338 @@ export async function submitGameResponse(input: {
   }
 
   let score = 0;
-  for (const q of game.questions || []) {
-    if (
-      typeof q.correctOptionIndex === 'number' &&
-      Number(input.answers[q.questionId]) === q.correctOptionIndex
-    ) {
-      score += 10;
+  if (game.type === 'bingo') {
+    const tiles = (game.bingoTiles || []).slice(0, 9);
+    const marked = new Array<boolean>(9).fill(false);
+    const rawList = Array.isArray(input.answers?.markedTileIds) ? input.answers.markedTileIds.map(String) : [];
+    tiles.forEach((t: any, idx: number) => {
+      const val = input.answers?.[t.tileId] ?? input.answers?.[String(idx)];
+      if (val === true || val === 1 || val === '1' || val === 'true' || rawList.includes(t.tileId) || rawList.includes(String(idx))) {
+        marked[idx] = true;
+      }
+    });
+    const markedCount = marked.filter(Boolean).length;
+    let completedLines = 0;
+    for (const [a, b, c] of BINGO_WIN_LINES) {
+      if (marked[a] && marked[b] && marked[c]) completedLines += 1;
     }
+    score = markedCount * 10 + completedLines * 25;
+  } else if (game.type === 'trivia') {
+    for (const q of game.questions || []) {
+      if (
+        typeof q.correctOptionIndex === 'number' &&
+        input.answers[q.questionId] !== undefined &&
+        Number(input.answers[q.questionId]) === q.correctOptionIndex
+      ) {
+        score += 10;
+      }
+    }
+  } else if (game.type === 'ispy') {
+    const answeredCount = Object.keys(input.answers || {}).filter((k) => input.answers[k] !== undefined && input.answers[k] !== '').length;
+    score = Math.max(10, answeredCount * 10) + (input.photoStorageKey ? 20 : 0);
+  } else {
+    // 'predictions' | 'this_or_that'
+    const answeredCount = Object.keys(input.answers || {}).filter((k) => input.answers[k] !== undefined && input.answers[k] !== '').length;
+    score = Math.max(10, answeredCount * 10);
   }
 
-  game.responses.push({
+  const existingIdx = (game.responses || []).findIndex((r: any) => {
+    if (String(r.householdId) !== String(input.householdId)) return false;
+    if (input.memberId && r.memberId) return String(r.memberId) === String(input.memberId);
+    return true;
+  });
+
+  const payload = {
     householdId: new Types.ObjectId(input.householdId),
+    ...(input.memberId && Types.ObjectId.isValid(input.memberId)
+      ? { memberId: new Types.ObjectId(input.memberId) }
+      : {}),
     memberName: input.memberName,
     answers: input.answers,
     photoStorageKey: input.photoStorageKey,
     score,
     submittedAt: new Date(),
-  });
+  };
+
+  if (existingIdx >= 0) {
+    game.responses[existingIdx] = payload as any;
+  } else {
+    game.responses.push(payload as any);
+  }
   await game.save();
 
   return { score, totalResponses: game.responses.length };
+}
+
+/**
+ * Projects interactive games for guest portal safely:
+ * - Masks `correctOptionIndex` until the guest household has answered
+ * - Includes live `optionCounts` for polls (`predictions` / `this_or_that`)
+ * - Returns the household's own response for instant hydration
+ */
+export function sanitizeGamesForGuest(games: any[], householdId: string) {
+  return (games || [])
+    .filter((g) => g && g.isEnabled)
+    .map((g) => {
+      const responses = Array.isArray(g.responses) ? g.responses : [];
+      const myResponse = responses.find((r: any) => String(r.householdId) === String(householdId)) || null;
+      const optionCountsByQuestion: Record<string, number[]> = {};
+      for (const q of g.questions || []) {
+        const counts = new Array<number>((q.options || []).length).fill(0);
+        for (const r of responses) {
+          const picked = r.answers?.[q.questionId];
+          if (picked !== undefined && picked !== null && picked !== '') {
+            const idx = Number(picked);
+            if (!Number.isNaN(idx) && idx >= 0 && idx < counts.length) {
+              counts[idx] += 1;
+            }
+          }
+        }
+        optionCountsByQuestion[q.questionId] = counts;
+      }
+
+      return {
+        _id: g._id,
+        type: g.type,
+        title: g.title,
+        isEnabled: g.isEnabled,
+        isPausedByHost: Boolean(g.isPausedByHost),
+        lockedDuringSolemnRitual: Boolean(g.lockedDuringSolemnRitual),
+        bingoTiles: g.bingoTiles || [],
+        questions: (g.questions || []).map((q: any) => ({
+          questionId: q.questionId,
+          prompt: q.prompt,
+          options: q.options || [],
+          correctOptionIndex: myResponse ? q.correctOptionIndex : undefined,
+          optionCounts: optionCountsByQuestion[q.questionId] || [],
+        })),
+        responseCount: responses.length,
+        myResponse: myResponse
+          ? {
+              answers: myResponse.answers,
+              score: myResponse.score,
+              submittedAt: myResponse.submittedAt,
+            }
+          : null,
+      };
+    });
+}
+
+/**
+ * Unified Wedding Leaderboard (`Family Name + Side`, zero PII):
+ * Combines interactive Game scores + +20 Completed RSVP + +15 Travel Logged + +15 ID Uploaded.
+ */
+export async function getUnifiedGamesAndActivityLeaderboard(weddingId: string) {
+  const [games, households] = await Promise.all([
+    getWeddingGameModel().find({ weddingId, isEnabled: true }).select('title type responses').lean(),
+    getHouseholdModel()
+      .find({ weddingId })
+      .select('householdName side rsvpStatus members.travelLegs members.idDocKey members.idVerifiedStatus')
+      .lean(),
+  ]);
+
+  const gameScoreByHousehold = new Map<string, number>();
+  for (const g of games as any[]) {
+    // Take highest response per household per game so multiple members don't inflate endlessly
+    const hhBest = new Map<string, number>();
+    for (const r of g.responses || []) {
+      const hid = String(r.householdId);
+      const prev = hhBest.get(hid) || 0;
+      if ((r.score || 0) >= prev) hhBest.set(hid, r.score || 0);
+    }
+    for (const [hid, pts] of hhBest.entries()) {
+      gameScoreByHousehold.set(hid, (gameScoreByHousehold.get(hid) || 0) + pts);
+    }
+  }
+
+  const rows = (households as any[]).map((hh) => {
+    const hid = String(hh._id);
+    const rsvpPoints = hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial' ? 20 : 0;
+    const hasTravel = (hh.members || []).some((m: any) => Array.isArray(m.travelLegs) && m.travelLegs.length > 0);
+    const travelPoints = hasTravel ? 15 : 0;
+    const hasId = (hh.members || []).some((m: any) => Boolean(m.idDocKey));
+    const idPoints = hasId ? 15 : 0;
+    const gamePoints = gameScoreByHousehold.get(hid) || 0;
+    const totalPoints = gamePoints + rsvpPoints + travelPoints + idPoints;
+    return {
+      householdId: hid,
+      familyName: hh.householdName,
+      side: hh.side,
+      totalPoints,
+      gamePoints,
+      milestones: {
+        rsvpDone: rsvpPoints > 0,
+        travelDone: travelPoints > 0,
+        idUploaded: idPoints > 0,
+      },
+    };
+  });
+
+  rows.sort((a, b) => b.totalPoints - a.totalPoints || a.familyName.localeCompare(b.familyName));
+  return rows.filter((r) => r.totalPoints > 0).slice(0, 20);
+}
+
+export interface GuestUpdateItem {
+  id: string;
+  kind: 'ceremony_alert' | 'room_reveal' | 'pickup_dispatch' | 'host_announcement';
+  title: string;
+  message: string;
+  createdAt: string;
+  severity: 'info' | 'important';
+}
+
+/**
+ * Computed Gate-1-safe In-Portal Guest Updates feed (max 20 items).
+ * Zero duplicate Mongo collection bloat: derives from live visible ceremonies, household room,
+ * household travel shuttle dispatch, and manual Host/Planner announcements.
+ */
+export async function buildGuestUpdatesFeed(input: {
+  weddingId: string;
+  household: any;
+  ceremonies: Array<{
+    _id: any;
+    title: string;
+    state?: string;
+    isPausedByHost?: boolean;
+    delayMinutes?: number;
+    delayReason?: string;
+    activeNoticeReason?: string;
+    activeChangeNote?: string;
+    activeVenueOverride?: string;
+    usingBackupVenue?: boolean;
+    backupVenueName?: string;
+    wayfindingNote?: string;
+    updatedAt?: Date | string;
+  }>;
+  room: {
+    _id: any;
+    hotelName?: string;
+    wing?: string;
+    floor?: string;
+    roomNumber?: string;
+    visibility?: string;
+    updatedAt?: Date | string;
+  } | null;
+}): Promise<GuestUpdateItem[]> {
+  const items: GuestUpdateItem[] = [];
+  const hhNameLower = String(input.household?.householdName || '').toLowerCase();
+  const visibleCeremonyIds = new Set((input.ceremonies || []).map((c) => String(c._id)));
+
+  // 1. Ceremony delays, venue shifts & overrides (strictly scoped to Gate-1 visibleCeremonies)
+  for (const c of input.ceremonies || []) {
+    const venueShift = c.activeVenueOverride || (c.usingBackupVenue ? c.backupVenueName : undefined);
+    const reasonText = c.delayReason || c.activeNoticeReason || c.activeChangeNote;
+    if ((c.delayMinutes || 0) > 0 || venueShift || c.isPausedByHost) {
+      const parts: string[] = [];
+      if ((c.delayMinutes || 0) > 0) parts.push(`Delayed by ${c.delayMinutes} min`);
+      if (venueShift) parts.push(`Shifted to ${venueShift}`);
+      if (reasonText) parts.push(reasonText);
+      if (c.isPausedByHost) parts.push('Temporarily paused by hosts');
+      items.push({
+        id: `cer-${String(c._id)}`,
+        kind: 'ceremony_alert',
+        title: `${c.title} Update`,
+        message: parts.join(' • '),
+        createdAt: new Date(c.updatedAt || Date.now()).toISOString(),
+        severity: 'important',
+      });
+    }
+  }
+
+  // 2. Household Room Reveal / Check-in (Gate-1 compliant — only when published or checked_in!)
+  if (input.room && (input.room.visibility === 'published' || input.room.visibility === 'checked_in')) {
+    const loc = [input.room.hotelName, input.room.wing, input.room.floor ? `Floor ${input.room.floor}` : null]
+      .filter(Boolean)
+      .join(' · ');
+    items.push({
+      id: `room-${String(input.room._id)}`,
+      kind: 'room_reveal',
+      title: input.room.visibility === 'checked_in'
+        ? `Checked In — Room #${input.room.roomNumber}`
+        : `Room #${input.room.roomNumber} Revealed`,
+      message: loc || 'Show your pass at reception to collect keys & welcome hamper.',
+      createdAt: new Date(input.room.updatedAt || Date.now()).toISOString(),
+      severity: 'important',
+    });
+  }
+
+  // 3. Household Travel Batch dispatches (filtered strictly to this household's member legs!)
+  const batchIds = new Set<string>();
+  for (const m of input.household?.members || []) {
+    for (const leg of m.travelLegs || []) {
+      if (leg.batchId) batchIds.add(String(leg.batchId));
+    }
+  }
+  if (batchIds.size > 0) {
+    const batches = await getTravelBatchModel()
+      .find({ _id: { $in: Array.from(batchIds) }, weddingId: input.weddingId })
+      .select('batchLabel direction status driverName driverPhoneE164 vehiclePlate pickupWindowStart updatedAt')
+      .lean();
+    for (const b of batches as any[]) {
+      if (b.status === 'en_route' || b.status === 'picked_up' || b.status === 'dropped') {
+        items.push({
+          id: `batch-${String(b._id)}`,
+          kind: 'pickup_dispatch',
+          title: `${b.direction === 'departure' ? 'Departure' : 'Airport/Arrival'} Transfer: ${b.status.replace('_', ' ')}`,
+          message: [
+            b.batchLabel,
+            b.driverName ? `Driver: ${b.driverName}` : null,
+            b.vehiclePlate ? `Cab ${b.vehiclePlate}` : null,
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          createdAt: new Date(b.updatedAt || Date.now()).toISOString(),
+          severity: b.status === 'en_route' ? 'important' : 'info',
+        });
+      }
+    }
+  }
+
+  // 4. Safe curated Planner/Host announcements (Gate-1 enforced: uninvited ceremony logs NEVER leak!)
+  const logs = await getActivityLogModel()
+    .find({ weddingId: input.weddingId, hostVisible: { $ne: false } })
+    .sort({ createdAt: -1 })
+    .limit(25)
+    .lean();
+  const safeAnnouncePattern = /(announce|schedule|welcome|shuttle|dress|weather|reminder|ceremony|live|delayed)/i;
+  for (const log of logs as any[]) {
+    const sum = String(log.summary || '');
+    const isInvitedCeremonyLog =
+      log.entityType === 'ceremony' &&
+      log.entityId &&
+      visibleCeremonyIds.has(String(log.entityId));
+    if (
+      (log.entityType === 'wedding' || isInvitedCeremonyLog) &&
+      safeAnnouncePattern.test(sum) &&
+      !sum.toLowerCase().includes('room') &&
+      !sum.toLowerCase().includes('id ')
+    ) {
+      items.push({
+        id: `log-${String(log._id)}`,
+        kind: 'host_announcement',
+        title: `${log.actorName || 'Concierge'} Note`,
+        message: sum,
+        createdAt: new Date(log.createdAt || Date.now()).toISOString(),
+        severity: 'info',
+      });
+    } else if (
+      log.entityType !== 'ceremony' &&
+      hhNameLower &&
+      sum.toLowerCase().includes(hhNameLower)
+    ) {
+      items.push({
+        id: `log-${String(log._id)}`,
+        kind: 'host_announcement',
+        title: 'Personal Concierge Note',
+        message: sum,
+        createdAt: new Date(log.createdAt || Date.now()).toISOString(),
+        severity: 'info',
+      });
+    }
+  }
+
+  items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return items.slice(0, 20);
 }
 
 /**
@@ -463,12 +850,31 @@ export async function updateWeddingRetentionPolicy(input: {
   weddingId: string;
   idRetentionDays?: number;
   galleryRetentionDays?: number;
+  officialAlbumUrl?: string;
+  officialAlbumLabel?: string;
   actorUserId: string;
   actorName: string;
 }) {
   const Wedding = getWeddingModelDef();
   const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId });
   if (!wedding) throw new Error('Wedding not found.');
+
+  if (input.officialAlbumUrl !== undefined) {
+    const trimmed = String(input.officialAlbumUrl || '').trim();
+    if (!trimmed) {
+      wedding.officialAlbumUrl = undefined;
+    } else {
+      if (!/^https:\/\//i.test(trimmed)) {
+        const err: any = new Error('Official Photographer Album URL must start with https://');
+        err.status = 400;
+        throw err;
+      }
+      wedding.officialAlbumUrl = trimmed;
+    }
+  }
+  if (input.officialAlbumLabel !== undefined) {
+    wedding.officialAlbumLabel = String(input.officialAlbumLabel || '').trim() || undefined;
+  }
 
   const schedule = computeRetentionSchedule(
     wedding.endDate,

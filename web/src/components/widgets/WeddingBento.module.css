@@ -1,0 +1,178 @@
+/* ==========================================================================
+   Tharo Wedding OS — Isolated macOS 26 Tahoe Liquid Glass Bento Surfaces
+   Strictly scoped to Wedding OS Dashboard widgets (zero Salon OS coupling).
+   Uses compositor-only translucent frost, directional inset specular bevels,
+   soft corner tonal washes, and vibrant Spotlight gradients.
+   ========================================================================== */
+
+.weddingBentoSurface {
+  position: relative;
+  overflow: visible;
+  isolation: isolate;
+}
+
+/* ── Tier-2 Translucent Liquid Glass Matte Cards ── */
+.matteLight {
+  background-color: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04),
+    0 12px 30px -16px rgba(15, 23, 42, 0.16),
+    0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.matteDark {
+  background-color: rgba(22, 24, 30, 0.74);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  backdrop-filter: blur(22px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
+    0 16px 34px -18px rgba(0, 0, 0, 0.56),
+    0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+/* ── Soft Corner Bento Radial Washes (Daylight & Dark Mode Compatible) ── */
+.bentoTintTeal {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(20, 184, 166, 0.13) 0%, rgba(20, 184, 166, 0.03) 48%, transparent 78%),
+    radial-gradient(90% 80% at 0% 100%, rgba(13, 148, 136, 0.07) 0%, transparent 70%);
+}
+
+.bentoTintBlue {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(59, 130, 246, 0.13) 0%, rgba(37, 99, 235, 0.03) 48%, transparent 78%),
+    radial-gradient(90% 80% at 0% 100%, rgba(14, 165, 233, 0.07) 0%, transparent 70%);
+}
+
+.bentoTintIndigo {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(124, 58, 237, 0.13) 0%, rgba(99, 102, 241, 0.035) 48%, transparent 78%),
+    radial-gradient(90% 80% at 0% 100%, rgba(168, 85, 247, 0.06) 0%, transparent 70%);
+}
+
+.bentoTintAmber {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(245, 158, 11, 0.14) 0%, rgba(217, 119, 6, 0.035) 48%, transparent 78%),
+    radial-gradient(90% 80% at 0% 100%, rgba(251, 191, 36, 0.06) 0%, transparent 70%);
+}
+
+.bentoTintSky {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(14, 165, 233, 0.14) 0%, rgba(2, 132, 199, 0.035) 48%, transparent 78%),
+    radial-gradient(90% 80% at 0% 100%, rgba(56, 189, 248, 0.06) 0%, transparent 70%);
+}
+
+.bentoTintRose {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(244, 63, 94, 0.13) 0%, rgba(225, 29, 72, 0.03) 48%, transparent 78%),
+    radial-gradient(90% 80% at 0% 100%, rgba(251, 113, 133, 0.06) 0%, transparent 70%);
+}
+
+.bentoTintNeutral {
+  background-image:
+    radial-gradient(120% 90% at 100% 0%, rgba(148, 163, 184, 0.1) 0%, transparent 72%);
+}
+
+/* ── Hero Spotlight Liquid Gradients (Readiness Radar) ── */
+.spotlightTeal {
+  background-color: #0d6e68;
+  background-image:
+    radial-gradient(110% 90% at 12% 8%, rgba(45, 212, 191, 0.36) 0%, transparent 62%),
+    radial-gradient(95% 85% at 92% 96%, rgba(6, 78, 59, 0.65) 0%, transparent 66%),
+    linear-gradient(135deg, #0f766e 0%, #0d9488 46%, #115e59 100%);
+  border: 1px solid rgba(153, 246, 228, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 18px 34px -16px rgba(13, 148, 136, 0.45);
+}
+
+.spotlightBlue {
+  background-color: #1d4ed8;
+  background-image:
+    radial-gradient(110% 90% at 12% 8%, rgba(96, 165, 250, 0.38) 0%, transparent 62%),
+    radial-gradient(95% 85% at 92% 96%, rgba(30, 58, 138, 0.68) 0%, transparent 66%),
+    linear-gradient(135deg, #1d4ed8 0%, #2563eb 48%, #1e40af 100%);
+  border: 1px solid rgba(191, 219, 254, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 18px 34px -16px rgba(37, 99, 235, 0.46);
+}
+
+.spotlightPurple {
+  background-color: #5b21b6;
+  background-image:
+    radial-gradient(110% 90% at 12% 8%, rgba(192, 132, 252, 0.36) 0%, transparent 62%),
+    radial-gradient(95% 85% at 92% 96%, rgba(59, 7, 100, 0.68) 0%, transparent 66%),
+    linear-gradient(135deg, #6d28d9 0%, #7c3aed 48%, #4c1d95 100%);
+  border: 1px solid rgba(233, 213, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 18px 34px -16px rgba(109, 40, 217, 0.46);
+}
+
+.spotlightRose {
+  background-color: #be123c;
+  background-image:
+    radial-gradient(110% 90% at 12% 8%, rgba(251, 113, 133, 0.36) 0%, transparent 62%),
+    radial-gradient(95% 85% at 92% 96%, rgba(136, 19, 55, 0.68) 0%, transparent 66%),
+    linear-gradient(135deg, #be123c 0%, #e11d48 48%, #9f1239 100%);
+  border: 1px solid rgba(254, 205, 211, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 18px 34px -16px rgba(225, 29, 72, 0.44);
+}
+
+.spotlightSubTile {
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* ── Recessed Inner Sub-Tiles inside Bento Cards ── */
+.innerTileLight {
+  background-color: rgba(255, 255, 255, 0.66);
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.innerTileLight:hover {
+  background-color: rgba(255, 255, 255, 0.86);
+}
+
+.innerTileDark {
+  background-color: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.innerTileDark:hover {
+  background-color: rgba(255, 255, 255, 0.095);
+}
+
+/* ── Accessibility Fallbacks (Reduced Transparency / Contrast) ── */
+@supports not (backdrop-filter: blur(1px)) {
+  .matteLight {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+  .matteDark {
+    background-color: rgba(22, 24, 30, 0.96);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .matteLight {
+    background-color: #ffffff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .matteDark {
+    background-color: #16181e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

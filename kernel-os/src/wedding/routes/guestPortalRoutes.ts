@@ -32,10 +32,13 @@ import { submitGuestRsvp } from '../services/householdImportExportService';
 import { resolveActiveGuestLocale, resolveWeddingToneCopy } from '../services/toneResolverService';
 import {
   buildCeremonyZipArchive,
+  buildGuestUpdatesFeed,
   getGuestMediaFeed,
+  getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   isSolemnRitualCurrentlyActive,
   purgeMemberIdDocument,
+  sanitizeGamesForGuest,
   submitGameResponse,
 } from '../services/mediaAndArchiveService';
 import { getStorageAdapter } from '../adapters';
@@ -218,6 +221,11 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         id: String(wedding._id),
         title: wedding.title,
         coupleNames: wedding.coupleNames,
+        parentsNames: wedding.parentsNames || null,
+        weddingMode: wedding.weddingMode || 'destination',
+        community: wedding.community || 'hindu',
+        venueName: wedding.venueName || '',
+        venueMapUrl: wedding.venueMapUrl || '',
         startDate: wedding.startDate,
         endDate: wedding.endDate,
         venueCity: wedding.venueCity,
@@ -225,13 +233,19 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         venueSetting: wedding.venueSetting || 'city_banquet',
         sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
         themePresetKey: wedding.themePresetKey,
+        themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
         customCrestUrl: wedding.customCrestUrl || '',
         customCoverBannerUrl: wedding.customCoverBannerUrl || '',
         customPaletteOverrides: wedding.customPaletteOverrides || null,
         hospitalityDeskPhoneE164: isVerifiedSession ? wedding.hospitalityDeskPhoneE164 : undefined,
+        hospitalityDirectory: isVerifiedSession ? wedding.hospitalityDirectory || null : null,
         helpdeskContacts: isVerifiedSession ? wedding.helpdeskContacts || [] : [],
         privacyContactEmail: isVerifiedSession ? wedding.privacyContactEmail || '' : undefined,
         privacyContactPhoneE164: isVerifiedSession ? wedding.privacyContactPhoneE164 || '' : undefined,
+        officialAlbumUrl: isVerifiedSession ? wedding.officialAlbumUrl || null : null,
+        officialAlbumLabel: isVerifiedSession ? wedding.officialAlbumLabel || null : null,
+        galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
+        galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
         status: wedding.status,
         customInviteMedia: inviteMedia,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
@@ -292,13 +306,21 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         ),
         postWeddingGalleryOpenToAll: Boolean(wedding.postWeddingGalleryOpenToAll),
         weddingStatus: wedding.status,
+        viewerHouseholdKey: String(household._id),
       }),
       getWeddingGameModel()
         .find({ weddingId: wedding._id, isEnabled: true })
-        .select('type title description ceremonyId lockedDuringSolemnRitual questions')
+        .select('type title description ceremonyId isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
         .lean(),
       isSolemnRitualCurrentlyActive(String(wedding._id)),
     ]);
+
+    const guestUpdates = await buildGuestUpdatesFeed({
+      weddingId: String(wedding._id),
+      household,
+      ceremonies: publicVisibleCeremonies as any,
+      room: (publishedRooms as any[])[0] || null,
+    });
 
     return res.json({
       ...publicInvitePayload,
@@ -326,9 +348,10 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         publishedRooms,
         pickupBatches,
         btsFeed,
-        games: games.map((g) => ({
+        guestUpdates,
+        games: sanitizeGamesForGuest(games, String(household._id)).map((g) => ({
           ...g,
-          isPaused: Boolean(g.lockedDuringSolemnRitual && solemnLocked),
+          isPaused: Boolean(g.isPausedByHost || (g.lockedDuringSolemnRitual && solemnLocked)),
         })),
       },
     });
@@ -529,6 +552,10 @@ router.post('/portal/:slug/g/:accessToken/rsvp', async (req: Request, res: Respo
       householdId: String(ctx.household._id),
       mode: req.body.mode || 'attending',
       declineBlessingNote: req.body.declineBlessingNote,
+      songRequest: req.body.songRequest,
+      guestOrigin: req.body.guestOrigin,
+      earlyArrivalRequested: req.body.earlyArrivalRequested,
+      lateCheckoutRequested: req.body.lateCheckoutRequested,
       memberUpdates: req.body.memberUpdates,
       applyFirstTravelToAllMembers: req.body.applyFirstTravelToAllMembers,
       source: 'portal',
@@ -543,19 +570,23 @@ router.post('/portal/:slug/g/:accessToken/upload-url', async (req: Request, res:
   const ctx = await requireVerifiedGuest(req, res);
   if (!ctx) return;
 
-  const category = req.body.category === 'id_doc' || req.body.category === 'travel_ticket'
-    ? req.body.category
-    : 'guest_cam';
+  try {
+    const category = req.body.category === 'id_doc' || req.body.category === 'travel_ticket'
+      ? req.body.category
+      : 'guest_cam';
 
-  const signed = await issuePresignedUploadUrl({
-    agencyId: String(ctx.wedding.agencyId),
-    weddingId: String(ctx.wedding._id),
-    householdId: String(ctx.household._id),
-    category,
-    fileName: req.body.fileName || 'guest-upload.jpg',
-    mimeType: req.body.mimeType || 'image/jpeg',
-  });
-  return res.json(signed);
+    const signed = await issuePresignedUploadUrl({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      category,
+      fileName: req.body.fileName || 'guest-upload.jpg',
+      mimeType: req.body.mimeType || 'image/jpeg',
+    });
+    return res.json(signed);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
 });
 
 router.post('/portal/:slug/g/:accessToken/member-docs', async (req: Request, res: Response) => {
@@ -616,9 +647,12 @@ router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Resp
     authorType: 'guest',
     authorHouseholdId: ctx.household._id,
     authorName: req.body.authorName || ctx.household.householdName,
-    mediaType: req.body.mediaType || 'photo',
+    mediaType: ['story_video', 'photo', 'carousel', 'reel'].includes(String(req.body.mediaType || ''))
+      ? req.body.mediaType
+      : 'photo',
     storageKey: req.body.storageKey,
     thumbnailKey: req.body.thumbnailKey,
+    mediaKeys: Array.isArray(req.body.mediaKeys) ? req.body.mediaKeys.slice(0, 5) : undefined,
     mimeType: req.body.mimeType || 'image/jpeg',
     caption: req.body.caption,
     moderationStatus,
@@ -631,13 +665,22 @@ router.post('/portal/:slug/g/:accessToken/media/:postId/react', async (req: Requ
   if (!ctx) return;
 
   const reaction = req.body.reaction === 'fire' ? 'fire' : req.body.reaction === 'pray' ? 'pray' : 'heart';
+  const reactKey = `${String(ctx.household._id)}:${reaction}`;
+  const existing = await getMediaPostModel().findOne({
+    _id: req.params.postId,
+    weddingId: ctx.wedding._id,
+    moderationStatus: 'published',
+  });
+  if (!existing) return res.status(404).json({ error: 'Post not found.' });
+  const already = Array.isArray(existing.reactedByKeys) && existing.reactedByKeys.includes(reactKey);
   const post = await getMediaPostModel().findOneAndUpdate(
-    { _id: req.params.postId, weddingId: ctx.wedding._id, moderationStatus: 'published' },
-    { $inc: { [`reactions.${reaction}`]: 1 } },
+    { _id: existing._id },
+    already
+      ? { $pull: { reactedByKeys: reactKey }, $inc: { [`reactions.${reaction}`]: -1 } }
+      : { $addToSet: { reactedByKeys: reactKey }, $inc: { [`reactions.${reaction}`]: 1 } },
     { new: true }
   );
-  if (!post) return res.status(404).json({ error: 'Post not found.' });
-  return res.json({ reactions: post.reactions });
+  return res.json({ reactions: post?.reactions, viewerHasLiked: !already });
 });
 
 router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Request, res: Response) => {
@@ -649,6 +692,7 @@ router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Req
       weddingId: String(ctx.wedding._id),
       gameId: String(req.params.gameId),
       householdId: String(ctx.household._id),
+      memberId: req.body.memberId ? String(req.body.memberId) : undefined,
       memberName: String(req.body.memberName || ctx.household.householdName),
       answers: req.body.answers || {},
       photoStorageKey: req.body.photoStorageKey,
@@ -857,12 +901,13 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       householdInvitedCeremonyIds: invitedCeremonyIds,
       postWeddingGalleryOpenToAll: Boolean(wedding.postWeddingGalleryOpenToAll),
       weddingStatus: wedding.status,
+      viewerHouseholdKey: String(household._id),
     }),
     isMomentsViewer
       ? Promise.resolve([])
       : getWeddingGameModel()
           .find({ weddingId: wedding._id, isEnabled: true })
-          .select('type title description ceremonyId lockedDuringSolemnRitual questions')
+          .select('type title description ceremonyId isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
           .lean(),
     isSolemnRitualCurrentlyActive(String(wedding._id)),
     getWeddingBlessingModel()
@@ -912,6 +957,14 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
     null;
 
   const isPhysicallyCheckedIn = (publishedRooms as any[]).some((r) => r.visibility === 'checked_in');
+  const guestUpdates = isMomentsViewer
+    ? []
+    : await buildGuestUpdatesFeed({
+        weddingId: String(wedding._id),
+        household,
+        ceremonies: ceremonyView.visibleCeremonies as any,
+        room: (publishedRooms as any[])[0] || null,
+      });
   const travelGateNotices = isMomentsViewer
     ? []
     : (ceremonyView.visibleCeremonies || [])
@@ -959,15 +1012,26 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       customCoverBannerUrl: wedding.customCoverBannerUrl || '',
       customPaletteOverrides: wedding.customPaletteOverrides || null,
       coupleNames: wedding.coupleNames,
+      parentsNames: wedding.parentsNames || null,
+      weddingMode: wedding.weddingMode || 'destination',
+      community: wedding.community || 'hindu',
+      venueName: wedding.venueName || '',
+      venueMapUrl: wedding.venueMapUrl || '',
       startDate: wedding.startDate,
       endDate: wedding.endDate,
       venueCity: wedding.venueCity,
       venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
       hospitalityDeskPhoneE164: isMomentsViewer ? undefined : wedding.hospitalityDeskPhoneE164,
+      hospitalityDirectory: isMomentsViewer ? null : wedding.hospitalityDirectory || null,
       helpdeskContacts: isMomentsViewer ? [] : wedding.helpdeskContacts || [],
       weddingGuideItems: isMomentsViewer ? [] : wedding.weddingGuideItems || [],
       privacyContactEmail: isMomentsViewer ? undefined : wedding.privacyContactEmail || '',
       privacyContactPhoneE164: isMomentsViewer ? undefined : wedding.privacyContactPhoneE164 || '',
+      officialAlbumUrl: wedding.officialAlbumUrl || null,
+      officialAlbumLabel: wedding.officialAlbumLabel || null,
+      galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
+      galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
+      themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
       status: wedding.status,
       themePresetKey: wedding.themePresetKey,
       customInviteMedia: wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null,
@@ -979,6 +1043,10 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       id: String(household._id),
       householdName: household.householdName,
       salutation: household.salutation,
+      guestOrigin: household.guestOrigin || 'outstation',
+      songRequest: household.songRequest || '',
+      earlyArrivalRequested: Boolean(household.earlyArrivalRequested),
+      lateCheckoutRequested: Boolean(household.lateCheckoutRequested),
       accessToken: household.accessToken,
       familyInviteCode:
         isMomentsViewer || effectiveScope === 'individual' || effectiveScope === 'named_only'
@@ -1019,12 +1087,59 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       pickupBatches,
       btsFeed,
       blessingsFeed,
-      games: games.map((g) => ({
+      guestUpdates,
+      games: sanitizeGamesForGuest(games, String(household._id)).map((g) => ({
         ...g,
-        isPaused: Boolean(g.lockedDuringSolemnRitual && solemnLocked),
+        isPaused: Boolean(g.isPausedByHost || (g.lockedDuringSolemnRitual && solemnLocked)),
       })),
     },
   });
+});
+
+/**
+ * Gate-1-Filtered In-Portal Guest Updates (`GET /api/wedding/guest/portal/:slug/me/updates`)
+ */
+router.get('/portal/:slug/me/updates', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') return res.json({ updates: [] });
+
+  const [ceremonies, publishedRooms] = await Promise.all([
+    getCeremonyModel().find({ weddingId: ctx.wedding._id }).sort({ sortOrder: 1 }).lean(),
+    getRoomModel()
+      .find({
+        weddingId: ctx.wedding._id,
+        assignedHouseholdId: ctx.household._id,
+        visibility: { $in: ['published', 'checked_in'] },
+      })
+      .select('hotelName wing floor roomNumber visibility updatedAt')
+      .lean(),
+  ]);
+  const cerView = await resolvePortalCeremonyStateForHousehold(
+    ctx.wedding,
+    ceremonies as any,
+    ctx.household
+  );
+  const updates = await buildGuestUpdatesFeed({
+    weddingId: String(ctx.wedding._id),
+    household: ctx.household,
+    ceremonies: cerView.visibleCeremonies as any,
+    room: (publishedRooms as any[])[0] || null,
+  });
+  return res.json({ updates });
+});
+
+/**
+ * Unified PII-Free Wedding Leaderboard (`GET /api/wedding/guest/portal/:slug/me/games/leaderboard`)
+ * Combines interactive game points + RSVP (+20), Travel (+15) & ID Upload (+15) milestones.
+ */
+router.get('/portal/:slug/me/games/leaderboard', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') return res.json({ leaderboard: [] });
+
+  const leaderboard = await getUnifiedGamesAndActivityLeaderboard(String(ctx.wedding._id));
+  return res.json({ leaderboard });
 });
 
 /**
@@ -1156,6 +1271,10 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
       householdId: String(ctx.household._id),
       mode: req.body.mode || 'attending',
       declineBlessingNote: req.body.declineBlessingNote,
+      songRequest: req.body.songRequest,
+      guestOrigin: req.body.guestOrigin,
+      earlyArrivalRequested: req.body.earlyArrivalRequested,
+      lateCheckoutRequested: req.body.lateCheckoutRequested,
       memberUpdates: req.body.memberUpdates,
       applyFirstTravelToAllMembers: req.body.applyFirstTravelToAllMembers,
       source: 'portal',
@@ -1170,19 +1289,23 @@ router.post('/portal/:slug/me/upload-url', async (req: Request, res: Response) =
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
   if (!assertGuestWriteAllowed(ctx, res)) return;
-  const category =
-    req.body.category === 'id_doc' || req.body.category === 'travel_ticket'
-      ? req.body.category
-      : 'guest_cam';
-  const signed = await issuePresignedUploadUrl({
-    agencyId: String(ctx.wedding.agencyId),
-    weddingId: String(ctx.wedding._id),
-    householdId: String(ctx.household._id),
-    category,
-    fileName: req.body.fileName || 'guest-upload.jpg',
-    mimeType: req.body.mimeType || 'image/jpeg',
-  });
-  return res.json(signed);
+  try {
+    const category =
+      req.body.category === 'id_doc' || req.body.category === 'travel_ticket'
+        ? req.body.category
+        : 'guest_cam';
+    const signed = await issuePresignedUploadUrl({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      category,
+      fileName: req.body.fileName || 'guest-upload.jpg',
+      mimeType: req.body.mimeType || 'image/jpeg',
+    });
+    return res.json(signed);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
 });
 
 router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) => {
@@ -1353,9 +1476,12 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
     authorType: 'guest',
     authorHouseholdId: ctx.household._id,
     authorName: req.body.authorName || ctx.household.householdName,
-    mediaType: req.body.mediaType || 'photo',
+    mediaType: ['story_video', 'photo', 'carousel', 'reel'].includes(String(req.body.mediaType || ''))
+      ? req.body.mediaType
+      : 'photo',
     storageKey: req.body.storageKey,
     thumbnailKey: req.body.thumbnailKey,
+    mediaKeys: Array.isArray(req.body.mediaKeys) ? req.body.mediaKeys.slice(0, 5) : undefined,
     mimeType: req.body.mimeType || 'image/jpeg',
     caption: req.body.caption,
     moderationStatus,
@@ -1366,15 +1492,25 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
 router.post('/portal/:slug/me/media/:postId/react', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
   const reaction =
     req.body.reaction === 'fire' ? 'fire' : req.body.reaction === 'pray' ? 'pray' : 'heart';
+  const reactKey = `${String(ctx.household._id)}:${reaction}`;
+  const existing = await getMediaPostModel().findOne({
+    _id: req.params.postId,
+    weddingId: ctx.wedding._id,
+    moderationStatus: 'published',
+  });
+  if (!existing) return res.status(404).json({ error: 'Post not found.' });
+  const already = Array.isArray(existing.reactedByKeys) && existing.reactedByKeys.includes(reactKey);
   const post = await getMediaPostModel().findOneAndUpdate(
-    { _id: req.params.postId, weddingId: ctx.wedding._id, moderationStatus: 'published' },
-    { $inc: { [`reactions.${reaction}`]: 1 } },
+    { _id: existing._id },
+    already
+      ? { $pull: { reactedByKeys: reactKey }, $inc: { [`reactions.${reaction}`]: -1 } }
+      : { $addToSet: { reactedByKeys: reactKey }, $inc: { [`reactions.${reaction}`]: 1 } },
     { new: true }
   );
-  if (!post) return res.status(404).json({ error: 'Post not found.' });
-  return res.json({ reactions: post.reactions });
+  return res.json({ reactions: post?.reactions, viewerHasLiked: !already });
 });
 
 router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: Response) => {
@@ -1386,6 +1522,7 @@ router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: R
       weddingId: String(ctx.wedding._id),
       gameId: String(req.params.gameId),
       householdId: String(ctx.household._id),
+      memberId: req.body.memberId ? String(req.body.memberId) : undefined,
       memberName: String(req.body.memberName || ctx.household.householdName),
       answers: req.body.answers || {},
       photoStorageKey: req.body.photoStorageKey,

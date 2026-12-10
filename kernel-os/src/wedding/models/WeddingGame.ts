@@ -5,11 +5,16 @@ export interface IWeddingGame extends Document {
   agencyId: Types.ObjectId;
   weddingId: Types.ObjectId;
   ceremonyId?: Types.ObjectId | null;
-  type: 'predictions' | 'trivia' | 'ispy';
+  type: 'predictions' | 'trivia' | 'ispy' | 'bingo' | 'this_or_that';
   title: string;
   description?: string;
   isEnabled: boolean;
+  isPausedByHost?: boolean;
   lockedDuringSolemnRitual: boolean;
+  bingoTiles?: Array<{
+    tileId: string;
+    label: string;
+  }>;
   questions: Array<{
     questionId: string;
     prompt: string;
@@ -34,11 +39,26 @@ const WeddingGameSchema = new Schema<IWeddingGame>(
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
     weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
     ceremonyId: { type: Schema.Types.ObjectId, default: null },
-    type: { type: String, enum: ['predictions', 'trivia', 'ispy'], required: true },
+    type: {
+      type: String,
+      enum: ['predictions', 'trivia', 'ispy', 'bingo', 'this_or_that'],
+      required: true,
+    },
     title: { type: String, required: true, trim: true },
     description: { type: String },
     isEnabled: { type: Boolean, default: true },
+    isPausedByHost: { type: Boolean, default: false },
     lockedDuringSolemnRitual: { type: Boolean, default: true },
+    bingoTiles: {
+      type: [
+        {
+          _id: false,
+          tileId: { type: String, required: true },
+          label: { type: String, required: true, trim: true },
+        },
+      ],
+      default: [],
+    },
     questions: [
       {
         _id: false,

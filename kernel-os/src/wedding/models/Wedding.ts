@@ -4,6 +4,24 @@ import { IThemeTokens } from './ThemePreset';
 
 export type WeddingStatus = 'draft' | 'active' | 'live' | 'post_wedding' | 'archived';
 
+export type WeddingCommunity =
+  | 'hindu'
+  | 'jain'
+  | 'sikh'
+  | 'muslim'
+  | 'christian'
+  | 'interfaith'
+  | 'other';
+
+export type WeddingMode = 'destination' | 'local';
+
+export interface IHospitalityDirectory {
+  hotelDeskPhone?: string;
+  transportDeskPhone?: string;
+  medicalDeskPhone?: string;
+  plannerConciergePhone?: string;
+}
+
 export type WeddingVenueSetting =
   | 'palace_fort'
   | 'beach_resort'
@@ -87,6 +105,10 @@ export interface IWeddingRsvpConfig {
   gate3TravelFilterEnabled?: boolean;
   transitBufferMinutes?: number;
   minAttendanceWindowMinutes?: number;
+  songRequestEnabled?: boolean;
+  wheelchairToggleEnabled?: boolean;
+  cribToggleEnabled?: boolean;
+  mealTags?: string[];
   hotelCheckInHour?: number; // Default: 14 (2:00 PM venue local time)
   hotelCheckInMinute?: number; // Default: 0 (0 or 30)
   hotelCheckOutHour?: number; // Default: 11 (11:00 AM venue local time)
@@ -138,14 +160,23 @@ export interface IWedding extends Document {
     partner1: string;
     partner2: string;
   };
+  parentsNames?: {
+    brideParents?: string;
+    groomParents?: string;
+  };
   subdomainSlug: string;
   customDomain?: string | null;
   startDate: Date;
   endDate: Date;
+  weddingMode?: WeddingMode;
+  community?: WeddingCommunity;
+  venueName?: string;
+  venueMapUrl?: string;
   venueCity: string;
   venueSetting: WeddingVenueSetting;
   sacredCrest?: string;
   hospitalityDeskPhoneE164?: string;
+  hospitalityDirectory?: IHospitalityDirectory;
   venueTimezone?: string;
   helpdeskContacts?: IHelpdeskContact[];
   weddingGuideItems?: IWeddingGuideItem[];
@@ -155,6 +186,10 @@ export interface IWedding extends Document {
   leadPartnerName?: string;
   leadPartnerPhoneE164?: string;
   leadPartnerUserId?: Types.ObjectId | null;
+  themeConfirmedByHost?: boolean;
+  themeConfirmedAt?: Date | null;
+  officialAlbumUrl?: string;
+  officialAlbumLabel?: string;
   isDemo: boolean;
   isPublished: boolean;
   status: WeddingStatus;
@@ -284,10 +319,22 @@ const WeddingSchema = new Schema<IWedding>(
       partner1: { type: String, required: true, trim: true },
       partner2: { type: String, required: true, trim: true },
     },
+    parentsNames: {
+      brideParents: { type: String, trim: true },
+      groomParents: { type: String, trim: true },
+    },
     subdomainSlug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     customDomain: { type: String, default: null, lowercase: true, trim: true },
     startDate: { type: Date, required: true },
     endDate: { type: Date, required: true },
+    weddingMode: { type: String, enum: ['destination', 'local'], default: 'destination' },
+    community: {
+      type: String,
+      enum: ['hindu', 'jain', 'sikh', 'muslim', 'christian', 'interfaith', 'other'],
+      default: 'hindu',
+    },
+    venueName: { type: String, trim: true },
+    venueMapUrl: { type: String, trim: true },
     venueCity: { type: String, required: true, trim: true },
     venueSetting: {
       type: String,
@@ -296,6 +343,12 @@ const WeddingSchema = new Schema<IWedding>(
     },
     sacredCrest: { type: String, trim: true, default: '' },
     hospitalityDeskPhoneE164: { type: String },
+    hospitalityDirectory: {
+      hotelDeskPhone: { type: String, trim: true },
+      transportDeskPhone: { type: String, trim: true },
+      medicalDeskPhone: { type: String, trim: true },
+      plannerConciergePhone: { type: String, trim: true },
+    },
     venueTimezone: { type: String, trim: true, default: 'Asia/Kolkata' },
     helpdeskContacts: {
       type: [
@@ -339,6 +392,10 @@ const WeddingSchema = new Schema<IWedding>(
     leadPartnerName: { type: String, trim: true },
     leadPartnerPhoneE164: { type: String, trim: true },
     leadPartnerUserId: { type: Schema.Types.ObjectId, default: null },
+    themeConfirmedByHost: { type: Boolean, default: false },
+    themeConfirmedAt: { type: Date, default: null },
+    officialAlbumUrl: { type: String, trim: true },
+    officialAlbumLabel: { type: String, trim: true },
     isDemo: { type: Boolean, default: false, index: true },
     isPublished: { type: Boolean, default: false },
     status: {

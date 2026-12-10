@@ -1,24 +1,62 @@
 import { Types } from 'mongoose';
-import getRoomModel, { IWeddingRoom } from '../models/Room';
+import { parse } from 'csv-parse/sync';
+import getRoomModel, { IWeddingRoom, RoomPreferredSide, RoomUnitType } from '../models/Room';
 import getHouseholdModel from '../models/Household';
+import getWeddingModelDef from '../models/Wedding';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 
 export interface BulkRoomBlockSpec {
   hotelName: string;
-  wing: 'bride' | 'groom' | 'shared' | 'vip';
-  floor?: number;
+  wing?: string;
+  floor?: string | number;
+  unitType?: RoomUnitType;
   startRoom?: number;
   endRoom?: number;
   startNumber?: number;
   count?: number;
-  roomType: 'standard' | 'deluxe' | 'suite';
+  roomListText?: string;
+  roomType?: 'standard' | 'deluxe' | 'suite';
   capacity?: number;
   isAccessible?: boolean;
+  elderFriendly?: boolean;
+  preferredSide?: RoomPreferredSide;
+  earlyArrivalReserved?: boolean;
+  lateCheckoutReserved?: boolean;
+}
+
+export function parseFloorRank(floor?: string | number | null): number {
+  if (floor === undefined || floor === null) return 9;
+  if (typeof floor === 'number' && Number.isFinite(floor)) return floor;
+  const raw = String(floor).trim().toLowerCase();
+  if (!raw) return 9;
+  if (
+    raw === 'g' ||
+    raw === 'gf' ||
+    raw.includes('ground') ||
+    raw.includes('garden') ||
+    raw.includes('pool') ||
+    raw.includes('lawn')
+  ) {
+    return 0;
+  }
+  const m = raw.match(/\d+/);
+  return m ? Number(m[0]) : 5;
+}
+
+function parseMixedRoomTokens(rawText: string): string[] {
+  return Array.from(
+    new Set(
+      String(rawText || '')
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 250);
 }
 
 /**
- * Generates or imports bulk room inventory in seconds (e.g., 201–230 Deluxe [Bride Wing]).
- * Accepts either `{ startRoom, endRoom }` or `{ startNumber, count }`.
+ * Generates or imports bulk room inventory cleanly across multi-hotel properties & free-text wings.
+ * Supports `{ startRoom, endRoom }`, `{ startNumber, count }`, OR mixed comma/newline `roomListText`.
  */
 export async function bulkGenerateHotelRooms(input: {
   agencyId: string;
@@ -29,37 +67,81 @@ export async function bulkGenerateHotelRooms(input: {
   let createdCount = 0;
 
   for (const blk of input.blocks) {
-    const rawStart = Number(blk.startRoom ?? blk.startNumber);
-    const rawEnd =
-      blk.endRoom !== undefined && blk.endRoom !== null
-        ? Number(blk.endRoom)
-        : blk.count !== undefined && blk.count !== null
-        ? rawStart + Math.max(1, Math.min(250, Number(blk.count))) - 1
-        : rawStart;
-    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawEnd < rawStart) {
-      continue;
-    }
-    const cappedEnd = Math.min(rawEnd, rawStart + 249);
-    const floorVal =
-      blk.floor !== undefined && Number.isFinite(Number(blk.floor))
-        ? Number(blk.floor)
-        : Math.max(1, Math.floor(rawStart / 100));
-    const capacityVal = Math.max(1, Math.min(10, Number(blk.capacity || (blk.roomType === 'suite' ? 4 : 2))));
+    const hotelName = String(blk.hotelName || '').trim() || 'Main Resort';
+    const wing = String(blk.wing || '').trim() || 'Main Wing';
+    const unitType: RoomUnitType = ['room', 'villa', 'cottage', 'suite', 'tent'].includes(
+      String(blk.unitType || '').toLowerCase()
+    )
+      ? (String(blk.unitType).toLowerCase() as RoomUnitType)
+      : blk.roomType === 'suite'
+      ? 'suite'
+      : 'room';
+    const roomType = blk.roomType || (unitType === 'suite' || unitType === 'villa' ? 'suite' : 'deluxe');
+    const capacityVal = Math.max(1, Math.min(10, Number(blk.capacity || (roomType === 'suite' ? 4 : 2))));
+    const preferredSide: RoomPreferredSide = ['any', 'bride', 'groom', 'vip'].includes(
+      String(blk.preferredSide || '').toLowerCase()
+    )
+      ? (String(blk.preferredSide).toLowerCase() as RoomPreferredSide)
+      : 'any';
 
-    for (let num = rawStart; num <= cappedEnd; num++) {
+    let roomEntries: Array<{ roomNumber: string; floorLabel: string }> = [];
+
+    if (blk.roomListText && blk.roomListText.trim()) {
+      const tokens = parseMixedRoomTokens(blk.roomListText);
+      const fallbackFloor = blk.floor !== undefined && String(blk.floor).trim() ? String(blk.floor).trim() : '1';
+      roomEntries = tokens.map((tok) => {
+        const numMatch = tok.match(/\d+/);
+        const inferredFloor =
+          blk.floor !== undefined && String(blk.floor).trim()
+            ? fallbackFloor
+            : numMatch && Number(numMatch[0]) >= 100
+            ? String(Math.floor(Number(numMatch[0]) / 100))
+            : fallbackFloor;
+        return { roomNumber: tok, floorLabel: inferredFloor };
+      });
+    } else {
+      const rawStart = Number(blk.startRoom ?? blk.startNumber);
+      const rawEnd =
+        blk.endRoom !== undefined && blk.endRoom !== null
+          ? Number(blk.endRoom)
+          : blk.count !== undefined && blk.count !== null
+          ? rawStart + Math.max(1, Math.min(250, Number(blk.count))) - 1
+          : rawStart;
+      if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawEnd < rawStart) {
+        continue;
+      }
+      const cappedEnd = Math.min(rawEnd, rawStart + 249);
+      const inferredFloor =
+        blk.floor !== undefined && String(blk.floor).trim()
+          ? String(blk.floor).trim()
+          : String(Math.max(1, Math.floor(rawStart / 100)));
+      for (let num = rawStart; num <= cappedEnd; num++) {
+        roomEntries.push({ roomNumber: String(num), floorLabel: inferredFloor });
+      }
+    }
+
+    for (const entry of roomEntries) {
+      const floorRank = parseFloorRank(entry.floorLabel);
+      const isAcc = Boolean(blk.isAccessible ?? floorRank <= 1);
+      const isElder = Boolean(blk.elderFriendly ?? isAcc);
       const res = await Room.updateOne(
-        { weddingId: input.weddingId, hotelName: blk.hotelName, roomNumber: String(num) },
+        { weddingId: input.weddingId, hotelName, roomNumber: entry.roomNumber },
         {
           $setOnInsert: {
             agencyId: input.agencyId,
             weddingId: input.weddingId,
-            hotelName: blk.hotelName,
-            wing: blk.wing || 'shared',
-            floor: floorVal,
-            roomNumber: String(num),
-            roomType: blk.roomType || 'deluxe',
+            hotelName,
+            wing,
+            floor: entry.floorLabel,
+            unitType,
+            roomNumber: entry.roomNumber,
+            roomType,
             capacity: capacityVal,
-            isAccessible: Boolean(blk.isAccessible ?? floorVal <= 1),
+            isAccessible: isAcc,
+            elderFriendly: isElder,
+            preferredSide,
+            earlyArrivalReserved: Boolean(blk.earlyArrivalReserved),
+            lateCheckoutReserved: Boolean(blk.lateCheckoutReserved),
             visibility: 'available',
             version: 1,
           },
@@ -85,9 +167,61 @@ export async function bulkGenerateHotelRooms(input: {
 }
 
 /**
+ * Imports mixed hotel rooms cleanly from uploaded CSV text (`hotelName,wing,floor,unitType,roomNumber,roomType,capacity,preferredSide,elderFriendly`).
+ */
+export async function importRoomsFromCsv(input: {
+  agencyId: string;
+  weddingId: string;
+  csvText: string;
+  defaultHotelName?: string;
+}) {
+  const rows = parse(input.csvText || '', {
+    columns: true,
+    skip_empty_lines: true,
+    trim: true,
+    relax_column_count: true,
+  }) as Record<string, string>[];
+
+  const blocks: BulkRoomBlockSpec[] = [];
+  for (const row of rows.slice(0, 400)) {
+    const pick = (...keys: string[]) => {
+      for (const k of keys) {
+        const hit = Object.keys(row).find((rk) => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === k.toLowerCase().replace(/[^a-z0-9]/g, ''));
+        if (hit && row[hit]) return String(row[hit]).trim();
+      }
+      return '';
+    };
+    const roomNumber = pick('roomNumber', 'room', 'unit', 'roomNo', 'number');
+    if (!roomNumber) continue;
+    blocks.push({
+      hotelName: pick('hotelName', 'hotel', 'property') || input.defaultHotelName || 'Main Resort',
+      wing: pick('wing', 'block', 'zone') || 'Main Wing',
+      floor: pick('floor', 'level') || '1',
+      unitType: (pick('unitType', 'kind') || 'room').toLowerCase() as RoomUnitType,
+      roomListText: roomNumber,
+      roomType: (pick('roomType', 'category') || 'deluxe').toLowerCase() as 'standard' | 'deluxe' | 'suite',
+      capacity: Number(pick('capacity', 'pax')) || 2,
+      preferredSide: (pick('preferredSide', 'side') || 'any').toLowerCase() as RoomPreferredSide,
+      elderFriendly: ['1', 'true', 'yes', 'y'].includes(pick('elderFriendly', 'elder', 'accessible').toLowerCase()),
+      earlyArrivalReserved: ['1', 'true', 'yes', 'y'].includes(pick('earlyArrivalReserved', 'earlyArrival').toLowerCase()),
+    });
+  }
+
+  const out = await bulkGenerateHotelRooms({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    blocks,
+  });
+
+  return { parsedRows: rows.length, createdCount: out.createdCount };
+}
+
+/**
  * Deterministic Auto-Suggest Room Allotment Engine (Zero AI):
- * Priority: VIP suites -> Elderly/accessible lower-floor -> Bride/Groom wing -> Household pax count (extra beds / adjacent).
- * ALWAYS leaves rooms in `draft_assigned` (visible to Planner/Host, hidden from Guests until Reveal Lock opens).
+ * - Manual assignment by default: runs ONLY when planner explicitly triggers Auto-Assign.
+ * - Strictly excludes Early-Arrival / Late-Checkout households and rooms so Early Arrival remains 100% manual.
+ * - Honors hostPreferenceNote, elderFriendly, preferredSide, VIP tier, and property/wing/floor proximity clustering.
+ * - ALWAYS saves as `draft_assigned` (Reveal Lock stays closed until published).
  */
 export async function autoSuggestRoomAllotment(input: {
   agencyId: string;
@@ -95,25 +229,55 @@ export async function autoSuggestRoomAllotment(input: {
 }) {
   const Room = getRoomModel();
   const Household = getHouseholdModel();
+  const Wedding = getWeddingModelDef();
 
-  const [availableRooms, households] = await Promise.all([
+  const [availableRooms, households, wedding] = await Promise.all([
     Room.find({
       weddingId: input.weddingId,
       agencyId: input.agencyId,
       assignedHouseholdId: null,
       visibility: 'available',
+      earlyArrivalReserved: { $ne: true },
+      lateCheckoutReserved: { $ne: true },
     })
-      .sort({ floor: 1, roomNumber: 1 })
+      .sort({ hotelName: 1, wing: 1, floor: 1, roomNumber: 1 })
       .lean(),
     Household.find({
       weddingId: input.weddingId,
       agencyId: input.agencyId,
       rsvpStatus: { $in: ['confirmed', 'partial'] },
     }).lean(),
+    Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId })
+      .select('startDate hotelCheckInHour')
+      .lean(),
   ]);
 
-  // Filter out households that already have rooms assigned
-  const unassignedHouseholds = households.filter((hh) => !hh.roomIds || hh.roomIds.length === 0);
+  const checkInThresholdMs = wedding?.startDate
+    ? new Date(wedding.startDate).getTime() - 12 * 3600 * 1000
+    : null;
+
+  const isEarlyOrLateHousehold = (hh: any): boolean => {
+    if (hh.earlyArrivalRequested || hh.lateCheckoutRequested) return true;
+    if (!checkInThresholdMs) return false;
+    return (hh.members || []).some((m: any) =>
+      (m.travelLegs || []).some(
+        (leg: any) =>
+          leg.direction === 'arrival' &&
+          leg.arrivalTime &&
+          new Date(leg.arrivalTime).getTime() < checkInThresholdMs
+      )
+    );
+  };
+
+  let skippedEarlyArrivalCount = 0;
+  const unassignedHouseholds = households.filter((hh) => {
+    if (hh.roomIds && hh.roomIds.length > 0) return false;
+    if (isEarlyOrLateHousehold(hh)) {
+      skippedEarlyArrivalCount += 1;
+      return false;
+    }
+    return true;
+  });
 
   // Deterministic priority sort: VVIP -> VIP -> Elderly -> Larger Pax
   const tierWeight: Record<string, number> = { vvip: 3, vip: 2, standard: 1 };
@@ -126,27 +290,59 @@ export async function autoSuggestRoomAllotment(input: {
 
   type LeanRoomCandidate = Pick<
     IWeddingRoom,
-    '_id' | 'hotelName' | 'wing' | 'floor' | 'roomNumber' | 'roomType' | 'capacity' | 'isAccessible'
+    | '_id'
+    | 'hotelName'
+    | 'wing'
+    | 'floor'
+    | 'unitType'
+    | 'roomNumber'
+    | 'roomType'
+    | 'capacity'
+    | 'isAccessible'
+    | 'elderFriendly'
+    | 'preferredSide'
+    | 'hostPreferenceNote'
   >;
   const pool: LeanRoomCandidate[] = [...(availableRooms as unknown as LeanRoomCandidate[])];
+  const assignedPropertyBySide = new Map<string, { hotelName: string; wing: string }>();
   const assignments: Array<{ householdId: string; roomIds: string[]; extraBeds: number }> = [];
 
   for (const hh of unassignedHouseholds) {
     const pax = Math.max(1, hh.members?.length || 1);
+    const sideAnchor = assignedPropertyBySide.get(String(hh.side || 'bride'));
 
     const scoreRoom = (r: LeanRoomCandidate): number => {
       let score = 0;
-      if ((hh.vipTier === 'vvip' || hh.vipTier === 'vip') && r.roomType === 'suite') score += 50;
-      if (hh.elderlyFlag && (r.isAccessible || r.floor <= 1)) score += 40;
-      if (r.wing === hh.side) score += 20;
+      const floorRank = parseFloorRank(r.floor);
+      const note = String(r.hostPreferenceNote || '').toLowerCase();
+      const isElderRoom = Boolean(r.elderFriendly || r.isAccessible || floorRank <= 1);
+      const isVipRoom = r.roomType === 'suite' || r.unitType === 'suite' || r.unitType === 'villa' || r.preferredSide === 'vip';
+
+      if ((hh.vipTier === 'vvip' || hh.vipTier === 'vip') && isVipRoom) score += 50;
+      if (hh.elderlyFlag && isElderRoom) score += 45;
+      if (r.preferredSide && r.preferredSide === hh.side) score += 30;
+      if (String(r.wing || '').toLowerCase().includes(String(hh.side || '').toLowerCase())) score += 20;
+      if (note && (hh.elderlyFlag && /elder|lift|ground|wheelchair|dada|nana|senior/.test(note))) score += 35;
+      if (note && ((hh.vipTier === 'vvip' || hh.vipTier === 'vip') && /vip|parent|suite|family|couple/.test(note))) score += 35;
+      if (sideAnchor && r.hotelName === sideAnchor.hotelName && r.wing === sideAnchor.wing) score += 18;
       if (r.capacity >= pax) score += 15;
       return score;
     };
 
     if (pool.length === 0) break;
-    pool.sort((a, b) => scoreRoom(b) - scoreRoom(a) || a.floor - b.floor);
+    pool.sort(
+      (a, b) =>
+        scoreRoom(b) - scoreRoom(a) || parseFloorRank(a.floor) - parseFloorRank(b.floor)
+    );
 
     const chosen = pool.shift()!;
+    if (!sideAnchor && hh.side) {
+      assignedPropertyBySide.set(String(hh.side), {
+        hotelName: chosen.hotelName,
+        wing: chosen.wing,
+      });
+    }
+
     const assignedRoomIds = [chosen._id];
     let remainingPax = pax - chosen.capacity;
     let extraBeds = 0;
@@ -155,16 +351,15 @@ export async function autoSuggestRoomAllotment(input: {
       extraBeds = 1;
       remainingPax = 0;
     } else if (remainingPax > 1 && pool.length > 0) {
-      // Grab adjacent room in same hotel/floor/wing if available
       const adjIdx = pool.findIndex(
-        (r) => r.hotelName === chosen.hotelName && r.floor === chosen.floor && r.wing === chosen.wing
+        (r) => r.hotelName === chosen.hotelName && r.wing === chosen.wing && r.floor === chosen.floor
       );
       const second = adjIdx >= 0 ? pool.splice(adjIdx, 1)[0] : pool.shift()!;
       assignedRoomIds.push(second._id);
     }
 
     await Room.updateMany(
-      { _id: { $in: assignedRoomIds } },
+      { _id: { $in: assignedRoomIds }, agencyId: input.agencyId, weddingId: input.weddingId },
       {
         $set: {
           assignedHouseholdId: hh._id,
@@ -174,11 +369,14 @@ export async function autoSuggestRoomAllotment(input: {
       }
     );
     if (extraBeds > 0) {
-      await Room.updateOne({ _id: chosen._id }, { $set: { extraBedCount: extraBeds } });
+      await Room.updateOne(
+        { _id: chosen._id, agencyId: input.agencyId, weddingId: input.weddingId },
+        { $set: { extraBedCount: extraBeds } }
+      );
     }
 
     await Household.updateOne(
-      { _id: hh._id },
+      { _id: hh._id, agencyId: input.agencyId, weddingId: input.weddingId },
       { $set: { roomIds: assignedRoomIds } }
     );
 
@@ -192,6 +390,7 @@ export async function autoSuggestRoomAllotment(input: {
   return {
     assignedHouseholds: assignments.length,
     assignedCount: assignments.length,
+    skippedEarlyArrivalCount,
     remainingAvailableRooms: pool.length,
     assignments,
   };
@@ -204,8 +403,21 @@ export async function assignOrUnassignRoom(input: {
   agencyId: string;
   weddingId: string;
   roomId: string;
-  assignedHouseholdId: string | null;
+  assignedHouseholdId?: string | null;
   visibility?: 'available' | 'draft_assigned' | 'published';
+  hotelName?: string;
+  wing?: string;
+  floor?: string | number;
+  unitType?: RoomUnitType;
+  roomType?: 'standard' | 'deluxe' | 'suite';
+  capacity?: number;
+  extraBedCount?: number;
+  isAccessible?: boolean;
+  elderFriendly?: boolean;
+  preferredSide?: RoomPreferredSide;
+  earlyArrivalReserved?: boolean;
+  lateCheckoutReserved?: boolean;
+  hostPreferenceNote?: string;
   actorName: string;
 }) {
   const Room = getRoomModel();
@@ -223,35 +435,100 @@ export async function assignOrUnassignRoom(input: {
   }
 
   const prevHouseholdId = room.assignedHouseholdId ? String(room.assignedHouseholdId) : null;
-  const nextHouseholdId = input.assignedHouseholdId ? String(input.assignedHouseholdId).trim() : null;
+  const hasAssignChange = input.assignedHouseholdId !== undefined;
+  const nextHouseholdId = hasAssignChange
+    ? input.assignedHouseholdId
+      ? String(input.assignedHouseholdId).trim()
+      : null
+    : prevHouseholdId;
 
-  if (nextHouseholdId) {
-    const targetHh = await Household.findOne({ _id: nextHouseholdId, weddingId: input.weddingId }).select('_id').lean();
-    if (!targetHh) {
-      const err: any = new Error('Selected household not found.');
-      err.status = 404;
-      throw err;
+  if (hasAssignChange) {
+    if (nextHouseholdId) {
+      const targetHh = await Household.findOne({ _id: nextHouseholdId, weddingId: input.weddingId }).select('_id').lean();
+      if (!targetHh) {
+        const err: any = new Error('Selected household not found.');
+        err.status = 404;
+        throw err;
+      }
+      room.assignedHouseholdId = new Types.ObjectId(nextHouseholdId);
+      room.visibility =
+        input.visibility && input.visibility !== 'available'
+          ? input.visibility
+          : room.visibility === 'published'
+          ? 'published'
+          : 'draft_assigned';
+    } else {
+      room.assignedHouseholdId = null;
+      room.visibility = 'available';
     }
-    room.assignedHouseholdId = new Types.ObjectId(nextHouseholdId);
-    room.visibility = input.visibility && input.visibility !== 'available'
-      ? input.visibility
-      : room.visibility === 'published'
-      ? 'published'
-      : 'draft_assigned';
-  } else {
-    room.assignedHouseholdId = null;
-    room.visibility = 'available';
+  } else if (input.visibility) {
+    room.visibility = input.visibility;
   }
+
+  if (input.hotelName !== undefined && String(input.hotelName).trim()) {
+    room.hotelName = String(input.hotelName).trim();
+  }
+  if (input.wing !== undefined && String(input.wing).trim()) {
+    room.wing = String(input.wing).trim();
+  }
+  if (input.floor !== undefined && String(input.floor).trim()) {
+    room.floor = String(input.floor).trim();
+  }
+  if (input.unitType && ['room', 'villa', 'cottage', 'suite', 'tent'].includes(input.unitType)) {
+    room.unitType = input.unitType;
+  }
+  if (input.roomType && ['standard', 'deluxe', 'suite'].includes(input.roomType)) {
+    room.roomType = input.roomType;
+  }
+  if (input.capacity !== undefined && Number.isFinite(Number(input.capacity))) {
+    room.capacity = Math.max(1, Math.min(10, Number(input.capacity)));
+  }
+  if (input.extraBedCount !== undefined && Number.isFinite(Number(input.extraBedCount))) {
+    room.extraBedCount = Math.max(0, Math.min(5, Number(input.extraBedCount)));
+  }
+  if (input.isAccessible !== undefined) room.isAccessible = Boolean(input.isAccessible);
+  if (input.elderFriendly !== undefined) room.elderFriendly = Boolean(input.elderFriendly);
+  if (input.preferredSide && ['any', 'bride', 'groom', 'vip'].includes(input.preferredSide)) {
+    room.preferredSide = input.preferredSide;
+  }
+  if (input.earlyArrivalReserved !== undefined) {
+    room.earlyArrivalReserved = Boolean(input.earlyArrivalReserved);
+  }
+  if (input.lateCheckoutReserved !== undefined) {
+    room.lateCheckoutReserved = Boolean(input.lateCheckoutReserved);
+  }
+  if (input.hostPreferenceNote !== undefined) {
+    room.hostPreferenceNote = String(input.hostPreferenceNote).trim().slice(0, 240);
+  }
+
   room.version += 1;
   await room.save();
 
-  if (prevHouseholdId && prevHouseholdId !== nextHouseholdId) {
-    const prevRooms = await Room.find({ weddingId: input.weddingId, assignedHouseholdId: prevHouseholdId }).select('_id').lean();
-    await Household.updateOne({ _id: prevHouseholdId }, { $set: { roomIds: prevRooms.map((r) => r._id) } });
+  if (hasAssignChange && prevHouseholdId && prevHouseholdId !== nextHouseholdId) {
+    const prevRooms = await Room.find({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      assignedHouseholdId: prevHouseholdId,
+    })
+      .select('_id')
+      .lean();
+    await Household.updateOne(
+      { _id: prevHouseholdId, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { roomIds: prevRooms.map((r) => r._id) } }
+    );
   }
-  if (nextHouseholdId) {
-    const nextRooms = await Room.find({ weddingId: input.weddingId, assignedHouseholdId: nextHouseholdId }).select('_id').lean();
-    await Household.updateOne({ _id: nextHouseholdId }, { $set: { roomIds: nextRooms.map((r) => r._id) } });
+  if (hasAssignChange && nextHouseholdId) {
+    const nextRooms = await Room.find({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      assignedHouseholdId: nextHouseholdId,
+    })
+      .select('_id')
+      .lean();
+    await Household.updateOne(
+      { _id: nextHouseholdId, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { roomIds: nextRooms.map((r) => r._id) } }
+    );
   }
 
   await emitWeddingDomainEvent({
@@ -269,9 +546,11 @@ export async function assignOrUnassignRoom(input: {
     activity: {
       actorRole: 'planner',
       actorName: input.actorName,
-      summary: nextHouseholdId
-        ? `Assigned Room ${room.roomNumber} (${room.visibility})`
-        : `Cleared assignment on Room ${room.roomNumber}`,
+      summary: hasAssignChange
+        ? nextHouseholdId
+          ? `Assigned Room ${room.roomNumber} (${room.visibility})`
+          : `Cleared assignment on Room ${room.roomNumber}`
+        : `Updated Room ${room.roomNumber} details`,
       entityType: 'room',
       entityId: String(room._id),
       hostVisible: true,
@@ -315,12 +594,30 @@ export async function swapAssignedRooms(input: {
   await Promise.all([roomA.save(), roomB.save()]);
 
   if (hhA) {
-    const roomsA = await Room.find({ weddingId: input.weddingId, assignedHouseholdId: hhA }).select('_id').lean();
-    await Household.updateOne({ _id: hhA }, { $set: { roomIds: roomsA.map((r) => r._id) } });
+    const roomsA = await Room.find({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      assignedHouseholdId: hhA,
+    })
+      .select('_id')
+      .lean();
+    await Household.updateOne(
+      { _id: hhA, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { roomIds: roomsA.map((r) => r._id) } }
+    );
   }
   if (hhB) {
-    const roomsB = await Room.find({ weddingId: input.weddingId, assignedHouseholdId: hhB }).select('_id').lean();
-    await Household.updateOne({ _id: hhB }, { $set: { roomIds: roomsB.map((r) => r._id) } });
+    const roomsB = await Room.find({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      assignedHouseholdId: hhB,
+    })
+      .select('_id')
+      .lean();
+    await Household.updateOne(
+      { _id: hhB, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { roomIds: roomsB.map((r) => r._id) } }
+    );
   }
 
   return { roomA, roomB };
@@ -352,7 +649,11 @@ export async function publishAssignedRooms(input: {
   if (targetRooms.length === 0) return { publishedCount: 0, affectedHouseholdIds: [] as string[] };
 
   await Room.updateMany(
-    { _id: { $in: targetRooms.map((r) => r._id) } },
+    {
+      _id: { $in: targetRooms.map((r) => r._id) },
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+    },
     { $set: { visibility: 'published' }, $inc: { version: 1 } }
   );
 

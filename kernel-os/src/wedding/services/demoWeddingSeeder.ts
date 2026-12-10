@@ -12,6 +12,7 @@ import getWeddingGameModel from '../models/WeddingGame';
 import getWeddingUserModel from '../models/WeddingUser';
 import getCrewPassModel from '../models/CrewPass';
 import getGuestGroupModel from '../models/GuestGroup';
+import getActivityLogModel from '../models/ActivityLog';
 import { generateUrlToken, hashWeddingSecret } from '../utils/cryptoUtils';
 import {
   buildStarterInviteTiersFromCeremonies,
@@ -489,11 +490,13 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
   const Wedding = getWeddingModelDef();
   const existing = await Wedding.findOne({ agencyId, isDemo: true });
   if (existing) {
-    const [groupCount, firstCeremony, departureCount, badRoom200] = await Promise.all([
+    const [groupCount, firstCeremony, departureCount, badRoom200, genericRajeshExists, gameCount] = await Promise.all([
       getGuestGroupModel().countDocuments({ weddingId: existing._id }),
       getCeremonyModel().findOne({ weddingId: existing._id }).sort({ sortOrder: 1 }).select('startTime').lean(),
       getTravelBatchModel().countDocuments({ weddingId: existing._id, direction: 'departure' }),
       getRoomModel().exists({ weddingId: existing._id, roomNumber: '200' }),
+      getHouseholdModel().exists({ weddingId: existing._id, 'members.0.fullName': /^Rajesh / }),
+      getWeddingGameModel().countDocuments({ weddingId: existing._id }),
     ]);
 
     const firstStartIstMins = firstCeremony?.startTime
@@ -503,6 +506,9 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
       groupCount === 0 ||
       departureCount === 0 ||
       Boolean(badRoom200) ||
+      Boolean(genericRajeshExists) ||
+      gameCount < 4 ||
+      !existing.hospitalityDirectory?.hotelDeskPhone ||
       firstStartIstMins % 30 !== 0;
 
     if (isStaleDemo) {
@@ -548,6 +554,7 @@ export async function resetDemoWeddingForAgency(
       getWeddingGameModel().deleteMany({ weddingId: { $in: oldIds } }),
       getCrewPassModel().deleteMany({ weddingId: { $in: oldIds } }),
       getGuestGroupModel().deleteMany({ weddingId: { $in: oldIds } }),
+      getActivityLogModel().deleteMany({ weddingId: { $in: oldIds } }),
       Wedding.deleteMany({ _id: { $in: oldIds } }),
     ]);
   }
@@ -587,13 +594,28 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     agencyId,
     title: 'Ananya & Kabir — Demo Royal Udaipur Wedding',
     coupleNames: { partner1: 'Ananya', partner2: 'Kabir' },
+    parentsNames: {
+      brideParents: 'Smt. Kavita & Shri Rajeshwar Singhania',
+      groomParents: 'Smt. Meenakshi & Shri Devendra Malhotra',
+    },
+    weddingMode: 'destination',
+    community: 'hindu',
+    venueName: 'Heritage Lake Resort Udaipur',
+    venueMapUrl: 'https://maps.google.com/?q=Heritage+Lake+Resort+Udaipur',
     subdomainSlug: preserveSlug || `demo-${agencyId.slice(-6)}-${generateUrlToken(2).toLowerCase()}`,
     startDate,
     endDate,
     venueCity: 'Udaipur',
     venueSetting: 'palace_fort',
     sacredCrest: '|| Shree Ganeshay Namah ||',
-    hospitalityDeskPhoneE164: '+919820000100',
+    hospitalityDeskPhoneE164: '+919820110001',
+    hospitalityDirectory: {
+      hotelDeskPhone: '+919820110001',
+      transportDeskPhone: '+919820110002',
+      medicalDeskPhone: '+919820110003',
+      plannerConciergePhone: '+919820111222',
+    },
+    themeConfirmedByHost: false,
     leadPartnerName: 'Riya Kapoor',
     leadPartnerPhoneE164: '+919820111222',
     isDemo: true,
@@ -637,7 +659,14 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       isPrivate: true,
       isSolemnRitual: false,
       venueName: 'Zana Courtyard Pool',
+      venueMode: 'in_property' as const,
+      wayfindingNote: 'Exit Main Heritage Lobby via Gate B; poolside stone walkway is on the left.',
       dressCode: 'Marigold Yellows & Bandhani',
+      dressColorSwatches: [
+        { label: 'Marigold', hex: '#F59E0B' },
+        { label: 'Sunshine', hex: '#FDE047' },
+        { label: 'Ivory', hex: '#FFFBEB' },
+      ],
     },
     {
       phaseKey: 'mehendi' as const,
@@ -649,7 +678,14 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       isPrivate: false,
       isSolemnRitual: false,
       venueName: 'Lakeview Verandah',
+      venueMode: 'in_property' as const,
+      wayfindingNote: 'Garden Level Lawn behind Lakeview Wing; golf carts available at Porch.',
       dressCode: 'Emerald Green & Gota Patti',
+      dressColorSwatches: [
+        { label: 'Emerald', hex: '#15803D' },
+        { label: 'Gota Gold', hex: '#B68D40' },
+        { label: 'Mint Pistachio', hex: '#ECFDF5' },
+      ],
     },
     {
       phaseKey: 'sangeet' as const,
@@ -661,11 +697,18 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       isPrivate: false,
       isSolemnRitual: false,
       venueName: 'Darbar Ballroom',
+      venueMode: 'in_property' as const,
+      wayfindingNote: 'Lobby Level East Foyer — take Grand Lift or Courtyard steps beside Reception.',
       dressCode: 'Royal Indo-Western & Sequins',
+      dressColorSwatches: [
+        { label: 'Midnight Navy', hex: '#1E1B4B' },
+        { label: 'Zari Gold', hex: '#E2B857' },
+        { label: 'Lilac Shimmer', hex: '#C084FC' },
+      ],
     },
     {
       phaseKey: 'pheras' as const,
-      title: 'Safai, Baraat & Sacred Pheras',
+      title: 'Safa, Baraat & Sacred Pheras',
       dayOffset: 2,
       startHour: 16,
       startMinute: 0,
@@ -673,7 +716,14 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       isPrivate: false,
       isSolemnRitual: true,
       venueName: 'Zenana Mahal Courtyard',
+      venueMode: 'external_map' as const,
+      wayfindingNote: 'Shuttle buggies depart Royal Porch from 3:30 PM; wheelchair ramp via East Arch.',
       dressCode: 'Crimson Silk & Pastel Ivory',
+      dressColorSwatches: [
+        { label: 'Vermilion Rose', hex: '#9F1239' },
+        { label: 'Antique Saffron', hex: '#D97706' },
+        { label: 'Alabaster Ivory', hex: '#FAF7F2' },
+      ],
     },
     {
       phaseKey: 'reception' as const,
@@ -685,7 +735,14 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       isPrivate: false,
       isSolemnRitual: false,
       venueName: 'Lotus Heritage Terrace',
+      venueMode: 'in_property' as const,
+      wayfindingNote: 'Upper Terrace above Zenana Courtyard — take Palace Lift directly to Floor 3.',
       dressCode: 'Velvet Noir & Zari Gold',
+      dressColorSwatches: [
+        { label: 'Velvet Noir', hex: '#1C1917' },
+        { label: 'Champagne Gold', hex: '#D4AF37' },
+        { label: 'Pearl Silk', hex: '#F5F5F4' },
+      ],
     },
   ];
 
@@ -708,9 +765,12 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         isPrivate: cfg.isPrivate,
         isSolemnRitual: cfg.isSolemnRitual,
         venueName: cfg.venueName,
-        venueMapUrl: 'https://maps.google.com/?q=Udaipur+Palace',
+        venueMode: cfg.venueMode,
+        wayfindingNote: cfg.wayfindingNote,
+        venueMapUrl: cfg.venueMode === 'external_map' ? 'https://maps.google.com/?q=Zenana+Mahal+Udaipur' : undefined,
         backupVenueName: `${cfg.venueName} Indoor Pavilion`,
         dressCode: cfg.dressCode,
+        dressColorSwatches: cfg.dressColorSwatches,
         themeTokens: skin,
       };
     })
@@ -773,67 +833,52 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         'rsvpConfig.hotelCheckInHour': 14,
         'rsvpConfig.hotelCheckOutHour': 11,
         'rsvpConfig.hotelCheckoutNote': 'Express bag-drop is available at the Royal Lobby Concierge from 9:30 AM.',
-        weddingGuideItems: [
-          {
-            itemId: 'guide_arrival',
-            category: 'arrival',
-            title: 'Airport & Station Transfers',
-            summary: 'Chauffeur pickups run every 45 mins from Udaipur Airport (UDR). Share flight details in My Stay for auto-dispatch.',
-          },
-          {
-            itemId: 'guide_weather',
-            category: 'weather',
-            title: 'Evening Courtyard Weather',
-            summary: 'Pleasant mornings (~24°C) and breezy lakeside evenings (~13°C). Carry a light shawl or jacket for Sangeet.',
-          },
-          {
-            itemId: 'guide_attire',
-            category: 'attire',
-            title: 'Lawn & Heritage Footwear Tip',
-            summary: 'Mehndi & Sangeet are set on manicured palace lawns—wedges, juttis, or block heels are most comfortable.',
-          },
-          {
-            itemId: 'guide_venue',
-            category: 'venue',
-            title: 'Senior & Mobility Assistance',
-            summary: 'Dedicated golf carts & wheelchairs are stationed at Lobby Gate B and elevator lobbies across every ceremony.',
-          },
-        ],
       },
     }
   );
 
-  // 15 Hotel Rooms (clean sequential room numbers: 301-303 VIP Suites, 101-106 Accessible Deluxe, 201-206 Deluxe)
-  const roomDocs = [];
-  const floorSeq: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
-  for (let i = 1; i <= 15; i++) {
-    const isVip = i <= 3;
-    const floor = isVip ? 3 : i <= 9 ? 1 : 2;
-    floorSeq[floor] += 1;
-    roomDocs.push({
+  // 16 Multi-Hotel / Multi-Wing Inventory Units (Suites, Lakeview Rooms & Garden Cottages with realistic wing/floor names)
+  const roomSpecs = [
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '301', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'vip', elder: false, access: false, early: true, note: 'VIP Suite near Royal Courtyard for Parents (Early-Arrival Hold)' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '302', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'vip', elder: false, access: false, early: false, note: 'Bridal Suite — extra dressing mirror arranged' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Royal Courtyard', floor: '3rd Floor', num: '303', unitType: 'suite', roomType: 'suite', cap: 4, pref: 'vip', elder: false, access: false, early: false, note: 'Groom Parents Suite' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '101', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: true, access: true, early: false, note: 'Ground-floor near elevator for elders' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '102', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'groom', elder: true, access: true, early: false, note: 'Close to East Lift' },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '103', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: true, access: true, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '104', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'groom', elder: true, access: true, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '105', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: true, access: true, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '1st Floor', num: '106', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'groom', elder: true, access: true, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '2nd Floor', num: '201', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: false, access: false, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '2nd Floor', num: '202', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'groom', elder: false, access: false, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '2nd Floor', num: '203', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'bride', elder: false, access: false, early: false },
+    { hotel: 'Heritage Lake Resort Udaipur', wing: 'Lakeview Wing', floor: '2nd Floor', num: '204', unitType: 'room', roomType: 'deluxe', cap: 3, pref: 'groom', elder: false, access: false, early: false },
+    { hotel: 'Lakeview Garden Annexe', wing: 'Palace Garden Cottages', floor: 'Garden Level', num: 'G01', unitType: 'cottage', roomType: 'suite', cap: 4, pref: 'any', elder: true, access: true, early: false, note: 'Quiet garden cottage for multi-gen family' },
+    { hotel: 'Lakeview Garden Annexe', wing: 'Palace Garden Cottages', floor: 'Poolside', num: 'G02', unitType: 'cottage', roomType: 'suite', cap: 4, pref: 'any', elder: false, access: false, early: false },
+    { hotel: 'Lakeview Garden Annexe', wing: 'Palace Garden Cottages', floor: 'Poolside', num: 'G03', unitType: 'cottage', roomType: 'suite', cap: 4, pref: 'any', elder: false, access: false, early: false },
+  ];
+  const rooms = await Room.insertMany(
+    roomSpecs.map((spec, i) => ({
       agencyId,
       weddingId: wedding._id,
-      hotelName: 'Heritage Lake Resort Udaipur',
-      wing: isVip ? 'vip' : i % 2 === 0 ? 'bride' : 'groom',
-      floor,
-      roomNumber: `${floor}${String(floorSeq[floor]).padStart(2, '0')}`,
-      roomType: isVip ? 'suite' : 'deluxe',
-      capacity: isVip ? 4 : 3,
+      hotelName: spec.hotel,
+      wing: spec.wing,
+      floor: spec.floor,
+      roomNumber: spec.num,
+      unitType: spec.unitType,
+      roomType: spec.roomType,
+      capacity: spec.cap,
       extraBedCount: 0,
-      isAccessible: floor === 1,
+      isAccessible: spec.access,
+      elderFriendly: spec.elder,
+      preferredSide: spec.pref,
+      earlyArrivalReserved: spec.early,
       visibility: 'available' as const,
-      hamperPlaced: i <= 7,
-      hostPreferenceNote:
-        i === 1
-          ? 'VIP Suite near Royal Courtyard for Parents'
-          : i === 4
-          ? 'Ground-floor near elevator for Dada-Dadi'
-          : undefined,
-    });
-  }
-  const rooms = await Room.insertMany(roomDocs);
+      hamperPlaced: i < 7,
+      hostPreferenceNote: spec.note,
+    }))
+  );
 
-  // 40 Realistic Indian Baraati Households (Bride & Groom sides, Elders, VIPs, Jain/Veg/Non-Veg mix, Flight & Train arrivals)
+  // 40 Realistic Indian Baraati Households with diverse multi-generational names & guestOrigin tiers
   const lastNames = [
     'Verma', 'Singhania', 'Agarwal', 'Mehta', 'Patel', 'Kothari', 'Maheshwari', 'Joshi',
     'Bhandari', 'Malhotra', 'Kapoor', 'Rathore', 'Parekh', 'Shah', 'Bansal', 'Chaudhary',
@@ -841,6 +886,21 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     'Saxena', 'Bhatia', 'Doshi', 'Soni', 'Tandon', 'Arora', 'Chopra', 'Mittal',
     'Sethi', 'Birla', 'Poddar', 'Somani', 'Singhi', 'Kabra', 'Taparia', 'Bangur',
   ];
+  const primaryFirstNames = [
+    'Aarav', 'Vikramaditya', 'Nandini', 'Harshvardhan', 'Devansh', 'Suhani', 'Karan', 'Aditi',
+    'Siddharth', 'Anirudh', 'Meera', 'Pranav', 'Rohan', 'Kavya', 'Arjun', 'Niharika',
+    'Vivek', 'Shruti', 'Manish', 'Deepak', 'Aakash', 'Pallavi', 'Nikhil', 'Tanvi',
+    'Gaurav', 'Ritu', 'Saurabh', 'Isha', 'Abhinav', 'Priyanka', 'Varun', 'Aanchal',
+    'Tushar', 'Divya', 'Hemant', 'Neha', 'Raghav', 'Sakshi', 'Kunal', 'Shreya',
+  ];
+  const companionFirstNames = [
+    'Ritika', 'Ananya', 'Mahesh', 'Gayatri', 'Pankaj', 'Pooja', 'Neha', 'Keshav',
+    'Vasudha', 'Shashank', 'Radhika', 'Sneha', 'Akshita', 'Sameer', 'Payal', 'Chetan',
+    'Bhavna', 'Rahul', 'Mansi', 'Kirti', 'Nidhi', 'Alok', 'Preeti', 'Harsh',
+    'Swati', 'Tarun', 'Garima', 'Yash', 'Komal', 'Mohit', 'Aarti', 'Vikas',
+    'Shilpa', 'Ritesh', 'Anjali', 'Sandeep', 'Kanak', 'Mayank', 'Richa', 'Ashish',
+  ];
+  const elderFirstNames = ['Dada Ji', 'Dadi Ji', 'Nana Ji', 'Nani Ji', 'Bua Ji', 'Tau Ji', 'Chacha Ji', 'Mausa Ji'];
 
   const householdDocs = lastNames.map((surname, idx) => {
     const isPrivateHaldiInvited = idx < 18;
@@ -857,9 +917,12 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     const declined = idx >= 29 && idx < 32;
     const rsvpStatus = confirmed ? 'confirmed' : partial ? 'partial' : declined ? 'declined' : 'pending';
     const vipTier = idx < 4 ? 'vvip' : idx < 14 ? 'vip' : 'standard';
+    const guestOrigin = idx >= 34 ? 'local' : idx === 2 || idx === 9 || idx === 16 ? 'nri' : 'outstation';
+    const earlyArrivalRequested = idx === 12 || idx === 13;
     const phoneNum = `+9198201${String(10000 + idx).slice(-5)}`;
     const member1Id = new mongoose.Types.ObjectId();
     const member2Id = new mongoose.Types.ObjectId();
+    const member3Id = new mongoose.Types.ObjectId();
 
     const isAudioHousehold = idx === 1 || idx === 3;
     const isTextHousehold = idx === 2 || idx === 4 || idx === 6;
@@ -869,6 +932,94 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       : isTextHousehold || hasChangedFollowUp
       ? ['text']
       : [];
+
+    const membersList: any[] = [
+      {
+        _id: member1Id,
+        fullName: `${primaryFirstNames[idx]} ${surname}`,
+        salutation: 'Ji',
+        isPrimary: true,
+        phoneE164: phoneNum,
+        ageGroup: idx % 5 === 0 ? 'elder' : 'adult',
+        invitedCeremonyIds: invitedIds,
+        ceremonyRsvps: invitedIds.map((cid) => ({
+          ceremonyId: cid,
+          status: confirmed || partial ? 'attending' : declined ? 'declined' : 'pending',
+        })),
+        dietaryTags: idx % 3 === 0 ? ['Jain'] : idx % 7 === 0 ? ['Non-Veg'] : ['Veg'],
+        accessibilityTags: idx % 5 === 0 ? ['Wheelchair Assist'] : [],
+        travelLegs:
+          (confirmed || partial) && guestOrigin !== 'local'
+            ? (() => {
+                const batchSlot = Math.floor(idx / 3) % 4;
+                const arrivalSpecs = [
+                  { hour: 9, minute: 30, mode: 'flight' as const, carrier: '6E-2045', origin: 'Mumbai', gate: 'UDR Terminal 1' },
+                  { hour: 10, minute: 30, mode: 'flight' as const, carrier: 'AI-471', origin: 'Delhi', gate: 'UDR Terminal 1' },
+                  { hour: 11, minute: 30, mode: 'train' as const, carrier: '12964 Mewar Exp', origin: 'Jaipur', gate: 'UDZ Junction PF-1' },
+                  { hour: 13, minute: 0, mode: 'flight' as const, carrier: 'UK-613', origin: 'Bengaluru', gate: 'UDR Terminal 1' },
+                ];
+                const spec = arrivalSpecs[batchSlot];
+                const legs: any[] = [
+                  {
+                    direction: 'arrival',
+                    mode: spec.mode,
+                    carrierCode: spec.carrier,
+                    arrivalTime: istTimestamp(baseUtcDayStartMs, earlyArrivalRequested ? -1 : 0, spec.hour, spec.minute),
+                    originCity: spec.origin,
+                    terminalOrStation: spec.gate,
+                    pickupStatus: idx < 6 ? 'picked_up' : 'pending',
+                  },
+                ];
+                if (idx < 12) {
+                  const depHour = idx < 6 ? 9 : 11;
+                  legs.push({
+                    direction: 'departure',
+                    mode: 'flight',
+                    carrierCode: idx < 6 ? '6E-2046' : 'AI-472',
+                    departureTime: istTimestamp(baseUtcDayStartMs, 3, depHour, 30),
+                    arrivalTime: istTimestamp(baseUtcDayStartMs, 3, depHour, 30),
+                    originCity: 'Udaipur',
+                    terminalOrStation: 'Heritage Lake Resort Porch',
+                    pickupStatus: 'pending',
+                  });
+                }
+                return legs;
+              })()
+            : [],
+      },
+      {
+        _id: member2Id,
+        fullName: `${companionFirstNames[idx]} ${surname}`,
+        salutation: 'Ji',
+        ageGroup: 'adult',
+        invitedCeremonyIds: invitedIds,
+        ceremonyRsvps: invitedIds.map((cid) => ({
+          ceremonyId: cid,
+          status: confirmed ? 'attending' : declined ? 'declined' : 'pending',
+        })),
+        dietaryTags: idx % 3 === 0 ? ['Jain'] : ['Veg'],
+        accessibilityTags: [],
+        travelLegs: [],
+      },
+    ];
+
+    if (idx % 4 === 0) {
+      const elderIdx = Math.floor(idx / 4) % elderFirstNames.length;
+      membersList.push({
+        _id: member3Id,
+        fullName: idx % 8 === 0 ? `Little Ira ${surname}` : `${elderFirstNames[elderIdx]} (${surname})`,
+        salutation: idx % 8 === 0 ? '' : 'Ji',
+        ageGroup: idx % 8 === 0 ? 'child' : 'elder',
+        invitedCeremonyIds: invitedIds,
+        ceremonyRsvps: invitedIds.map((cid) => ({
+          ceremonyId: cid,
+          status: confirmed ? 'attending' : declined ? 'declined' : 'pending',
+        })),
+        dietaryTags: idx % 8 === 0 ? ['Kids Meal'] : ['Veg'],
+        accessibilityTags: idx % 8 === 0 ? [] : ['Wheelchair Assist'],
+        travelLegs: [],
+      });
+    }
 
     return {
       agencyId,
@@ -883,6 +1034,9 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       maxMembersCap: assignedSeatCap,
       side: idx % 2 === 0 ? 'bride' : 'groom',
       vipTier,
+      guestOrigin,
+      earlyArrivalRequested,
+      songRequest: confirmed && idx < 8 ? (idx % 2 === 0 ? 'London Thumakda' : 'Kesariya — Sangeet Medley') : undefined,
       primaryPhoneE164: phoneNum,
       preferredLocale: idx < 20 ? 'marwari_en' : 'hi',
       inviteStatus: idx < 36 ? 'sent' : 'pending',
@@ -901,76 +1055,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       elderlyFlag: idx % 5 === 0,
       accessibilityNeeds: idx % 5 === 0 ? ['Ground/1st Floor Near Lift'] : [],
       roomIds: idx < 12 ? [rooms[idx]._id] : [],
-      members: [
-        {
-          _id: member1Id,
-          fullName: `Rajesh ${surname}`,
-          salutation: 'Ji',
-          isPrimary: true,
-          phoneE164: phoneNum,
-          ageGroup: idx % 5 === 0 ? 'elder' : 'adult',
-          invitedCeremonyIds: invitedIds,
-          ceremonyRsvps: invitedIds.map((cid) => ({
-            ceremonyId: cid,
-            status: confirmed || partial ? 'attending' : declined ? 'declined' : 'pending',
-          })),
-          dietaryTags: idx % 3 === 0 ? ['Jain'] : idx % 7 === 0 ? ['Non-Vegetarian'] : ['Vegetarian'],
-          accessibilityTags: idx % 5 === 0 ? ['Wheelchair Assist'] : [],
-          travelLegs:
-            confirmed || partial
-              ? (() => {
-                  const batchSlot = Math.floor(idx / 3) % 4;
-                  const arrivalSpecs = [
-                    { hour: 9, minute: 30, mode: 'flight' as const, carrier: '6E-2045', origin: 'Mumbai', gate: 'UDR Terminal 1' },
-                    { hour: 10, minute: 30, mode: 'flight' as const, carrier: 'AI-471', origin: 'Delhi', gate: 'UDR Terminal 1' },
-                    { hour: 11, minute: 30, mode: 'train' as const, carrier: '12964 Mewar Exp', origin: 'Jaipur', gate: 'UDZ Junction PF-1' },
-                    { hour: 13, minute: 0, mode: 'flight' as const, carrier: 'UK-613', origin: 'Bengaluru', gate: 'UDR Terminal 1' },
-                  ];
-                  const spec = arrivalSpecs[batchSlot];
-                  const legs: any[] = [
-                    {
-                      direction: 'arrival',
-                      mode: spec.mode,
-                      carrierCode: spec.carrier,
-                      arrivalTime: istTimestamp(baseUtcDayStartMs, 0, spec.hour, spec.minute),
-                      originCity: spec.origin,
-                      terminalOrStation: spec.gate,
-                      pickupStatus: idx < 6 ? 'picked_up' : 'pending',
-                    },
-                  ];
-                  if (idx < 12) {
-                    const depHour = idx < 6 ? 9 : 11;
-                    const depMin = idx < 6 ? 30 : 30;
-                    legs.push({
-                      direction: 'departure',
-                      mode: 'flight',
-                      carrierCode: idx < 6 ? '6E-2046' : 'AI-472',
-                      departureTime: istTimestamp(baseUtcDayStartMs, 3, depHour, depMin),
-                      arrivalTime: istTimestamp(baseUtcDayStartMs, 3, depHour, depMin),
-                      originCity: 'Udaipur',
-                      terminalOrStation: 'Heritage Lake Resort Porch',
-                      pickupStatus: 'pending',
-                    });
-                  }
-                  return legs;
-                })()
-              : [],
-        },
-        {
-          _id: member2Id,
-          fullName: `Sunita ${surname}`,
-          salutation: 'Ji',
-          ageGroup: 'adult',
-          invitedCeremonyIds: invitedIds,
-          ceremonyRsvps: invitedIds.map((cid) => ({
-            ceremonyId: cid,
-            status: confirmed ? 'attending' : declined ? 'declined' : 'pending',
-          })),
-          dietaryTags: idx % 3 === 0 ? ['Jain'] : ['Vegetarian'],
-          accessibilityTags: [],
-          travelLegs: [],
-        },
-      ],
+      members: membersList,
     };
   });
 
@@ -1234,7 +1319,8 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     },
   ]);
 
-  // Sample BTS Posts & Games
+  // Sample BTS Stories, Feed Moments & Blessings
+  const storyExpiresAt = new Date(Date.now() + 24 * 3600 * 1000);
   await MediaPost.create([
     {
       agencyId,
@@ -1243,13 +1329,68 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       authorType: 'content_creator',
       authorName: 'Studio Udaipur BTS',
       mediaType: 'story_video',
+      storyTitle: 'Mandap Floral Setup',
       storageKey: `demo/${String(wedding._id)}/bts-mandap-setup.mp4`,
       mimeType: 'video/mp4',
-      caption: 'Sunset mandap floral reveal preview!',
+      caption: 'Sunset mandap floral reveal preview from Lakeview courtyard!',
       moderationStatus: 'published',
+      expiresAt: storyExpiresAt,
       reactions: { heart: 14, fire: 9, pray: 4 },
     },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      ceremonyId: ceremonies[2]._id,
+      authorType: 'content_creator',
+      authorName: 'DJ & Sangeet Crew',
+      mediaType: 'story_video',
+      storyTitle: 'Sangeet Soundcheck',
+      storageKey: `demo/${String(wedding._id)}/sangeet-rehearsal.mp4`,
+      mimeType: 'video/mp4',
+      caption: 'Family choreo rehearsal lighting check in Darbar Ballroom!',
+      moderationStatus: 'published',
+      expiresAt: storyExpiresAt,
+      reactions: { heart: 21, fire: 12, pray: 2 },
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      ceremonyId: ceremonies[1]._id,
+      authorType: 'content_creator',
+      authorName: 'Ananya & Kabir Feed',
+      mediaType: 'photo',
+      isOfficialHighlight: true,
+      storageKey: `demo/${String(wedding._id)}/mehendi-courtyard.jpg`,
+      mimeType: 'image/jpeg',
+      caption: 'Fresh marigold garlands & lake breeze ahead of Sunset Mehendi.',
+      moderationStatus: 'published',
+      reactions: { heart: 28, fire: 7, pray: 6 },
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      ceremonyId: ceremonies[3]._id,
+      authorType: 'guest',
+      authorHouseholdId: households[0]._id,
+      authorName: `${households[0].householdName}`,
+      mediaType: 'photo',
+      storageKey: `demo/${String(wedding._id)}/guest-welcome-hamper.jpg`,
+      mimeType: 'image/jpeg',
+      caption: 'Touchdown in Udaipur! Thank you Singhania & Malhotra families for the sweetest room hamper.',
+      moderationStatus: 'published',
+      reactions: { heart: 19, fire: 4, pray: 5 },
+    },
   ]);
+
+  // 4 Interactive Demo Wedding Games + Seeded Responses for Live Leaderboard
+  const sampleResponses = (baseScore: number) =>
+    households.slice(0, 8).map((hh, i) => ({
+      householdId: hh._id,
+      memberName: hh.members[0].fullName,
+      answers: { q1: i % 3 },
+      score: baseScore + ((8 - i) * 5),
+      submittedAt: new Date(now - (i + 1) * 1200 * 1000),
+    }));
 
   await WeddingGame.create([
     {
@@ -1267,7 +1408,122 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
           options: ['Mumbai Coffee Shop', 'Jaipur Literature Fest', 'Bengaluru Office'],
           correctOptionIndex: 1,
         },
+        {
+          questionId: 'q2',
+          prompt: 'Where did Kabir propose to Ananya?',
+          options: ['Gulmarg Gondola', 'Udaipur Lake Pichola', 'Alibaug Sunset Pier'],
+          correctOptionIndex: 1,
+        },
+        {
+          questionId: 'q3',
+          prompt: 'Which song will definitely bring both families onto the floor?',
+          options: ['London Thumakda', 'Badtameez Dil', 'Kesariya'],
+          correctOptionIndex: 0,
+        },
       ],
+      responses: sampleResponses(10),
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      ceremonyId: ceremonies[1]._id,
+      type: 'bingo',
+      title: 'Shaadi Moment Bingo (3x3)',
+      isEnabled: true,
+      lockedDuringSolemnRitual: true,
+      bingoTiles: [
+        { tileId: 'b1', label: 'Found an Aunty in sunglasses indoors' },
+        { tileId: 'b2', label: 'Caught Uncle practicing Baraat step' },
+        { tileId: 'b3', label: 'Selfie with the Couple' },
+        { tileId: 'b4', label: 'Jalebi / Chaat second helping' },
+        { tileId: 'b5', label: 'Bride & Groom happy tear moment' },
+        { tileId: 'b6', label: 'Spotted matching family outfits' },
+        { tileId: 'b7', label: 'Zero-phone Pheras blessing' },
+        { tileId: 'b8', label: 'Dhol player steals the spotlight' },
+        { tileId: 'b9', label: 'Late-night chai at the courtyard' },
+      ],
+      responses: households.slice(0, 6).map((hh, i) => ({
+        householdId: hh._id,
+        memberName: hh.members[0].fullName,
+        answers: { b1: true, b2: true, b3: i % 2 === 0, b5: true },
+        score: i % 2 === 0 ? 65 : 30,
+        submittedAt: new Date(now - (i + 2) * 900 * 1000),
+      })),
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      ceremonyId: ceremonies[3]._id,
+      type: 'predictions',
+      title: 'Sangeet & Baraat Predictions',
+      isEnabled: true,
+      lockedDuringSolemnRitual: true,
+      questions: [
+        {
+          questionId: 'p1',
+          prompt: 'Which side will win the Sangeet dance-off?',
+          options: ['Bride Squad (#TeamAnanya)', 'Ladkewale (#TeamKabir)', 'Grand Tie!'],
+        },
+        {
+          questionId: 'p2',
+          prompt: 'Who cries happy tears first during the Vidaai?',
+          options: ['Kabir', 'Ananya’s Dad', 'Bridesmaids & Brothers'],
+        },
+      ],
+      responses: sampleResponses(10),
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      ceremonyId: ceremonies[2]._id,
+      type: 'this_or_that',
+      title: 'This or That: Couple Edition',
+      isEnabled: true,
+      lockedDuringSolemnRitual: false,
+      questions: [
+        {
+          questionId: 'tot1',
+          prompt: 'Late-night post-Sangeet craving?',
+          options: ['Kadak Masala Chai + Pakora', 'Filter Coffee + Tiramisu'],
+        },
+        {
+          questionId: 'tot2',
+          prompt: 'Who takes longer to get ready?',
+          options: ['Always Kabir (hair check!)', 'Ananya (kalire & dupatta pin)'],
+        },
+        {
+          questionId: 'tot3',
+          prompt: 'Dream honeymoon vibe?',
+          options: ['Swiss Alps Chalet', 'Amalfi Coast Yacht'],
+        },
+      ],
+      responses: sampleResponses(10),
+    },
+  ]);
+
+  // Manual Host/Planner concierge announcements for Guest Updates Bell
+  await getActivityLogModel().create([
+    {
+      agencyId,
+      weddingId: wedding._id,
+      actorRole: 'planner',
+      actorName: 'Riya Kapoor (Lead Planner)',
+      action: 'guest.announcement',
+      summary: 'Welcome to Udaipur! Airport buggy shuttles & welcome drinks await you at the Royal Porch.',
+      entityType: 'wedding',
+      entityId: String(wedding._id),
+      hostVisible: true,
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      actorRole: 'host',
+      actorName: 'Singhania & Malhotra Families',
+      action: 'guest.announcement',
+      summary: 'Evening reminder: Carry a warm shawl for Sunset Mehendi & Sufi Sangeet by the lakeside lawns.',
+      entityType: 'wedding',
+      entityId: String(wedding._id),
+      hostVisible: true,
     },
   ]);
 
@@ -1289,7 +1545,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     });
   }
 
-  // Sample 72h crew passes (PIN 1234) — Airport Runner + Hotel Check-In & Hamper Desk
+  // Sample 72h crew passes (PIN 1234) across Airport, Hotel Desk, Ceremony Runner & BTS Creator
   const crewExpiry = new Date(Date.now() + 72 * 3600 * 1000);
   const crewCreatorId = new mongoose.Types.ObjectId();
   await getCrewPassModel().create([
@@ -1311,6 +1567,32 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       role: 'hotel_desk',
       label: 'Heritage Resort Check-In & Hamper Desk (Demo)',
       passToken: `demo-crew-hotel-${generateUrlToken(5)}`,
+      pinRequired: true,
+      pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
+      assignedHotelNames: ['Heritage Lake Resort Udaipur'],
+      createdByRole: 'planner',
+      createdByUserId: crewCreatorId,
+      expiresAt: crewExpiry,
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      role: 'ceremony_runner',
+      label: 'Darbar & Zenana Stage Runner (Demo)',
+      passToken: `demo-crew-stage-${generateUrlToken(5)}`,
+      pinRequired: true,
+      pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
+      assignedCeremonyIds: [ceremonies[2]._id, ceremonies[3]._id],
+      createdByRole: 'planner',
+      createdByUserId: crewCreatorId,
+      expiresAt: crewExpiry,
+    },
+    {
+      agencyId,
+      weddingId: wedding._id,
+      role: 'bts_uploader',
+      label: 'Studio Udaipur BTS Creator (Demo)',
+      passToken: `demo-crew-bts-${generateUrlToken(5)}`,
       pinRequired: true,
       pinHash: hashWeddingSecret('1234', 'crew_pin_v1'),
       createdByRole: 'planner',

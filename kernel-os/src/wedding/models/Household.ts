@@ -23,6 +23,7 @@ export function generateMomentsViewerCode(householdName?: string): string {
 export type HouseholdSide = 'bride' | 'groom' | 'both' | 'vip';
 export type VipTier = 'standard' | 'vip' | 'vvip';
 export type HouseholdInviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
+export type GuestOriginTier = 'local' | 'outstation' | 'nri';
 export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'declined' | 'partial';
 export type RsvpSource = 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
 export type IdDocumentType = 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
@@ -87,6 +88,10 @@ export interface IHousehold extends Document {
   familyLinkLocked?: boolean;
   side: HouseholdSide;
   vipTier: VipTier;
+  guestOrigin?: GuestOriginTier;
+  songRequest?: string;
+  earlyArrivalRequested?: boolean;
+  lateCheckoutRequested?: boolean;
   primaryPhoneE164: string;
   primaryEmail?: string;
   preferredLocale?: string;
@@ -209,6 +214,10 @@ const HouseholdSchema = new Schema<IHousehold>(
     familyLinkLocked: { type: Boolean, default: false },
     side: { type: String, enum: ['bride', 'groom', 'both', 'vip'], default: 'bride' },
     vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
+    guestOrigin: { type: String, enum: ['local', 'outstation', 'nri'], default: 'outstation' },
+    songRequest: { type: String, trim: true, maxlength: 200 },
+    earlyArrivalRequested: { type: Boolean, default: false },
+    lateCheckoutRequested: { type: Boolean, default: false },
     primaryPhoneE164: { type: String, required: true, trim: true },
     primaryEmail: { type: String, trim: true, lowercase: true },
     preferredLocale: { type: String },

@@ -93,13 +93,16 @@ export async function upgradeAgencyPlanOrCustomCredits(
   }
 
   const isProd = process.env.NODE_ENV === 'production';
+  if (isProd) {
+    const err: any = new Error(
+      'Self-serve plan or credit changes are disabled in production. Use verified payment checkout.'
+    );
+    err.status = 403;
+    err.code = 'PROD_PAYMENT_VERIFICATION_REQUIRED';
+    throw err;
+  }
 
   if (input.action === 'dev_topup') {
-    if (isProd) {
-      const err: any = new Error('Dev credit top-up is disabled in production.');
-      err.status = 403;
-      throw err;
-    }
     agency.entitlements.planType = 'pro_agency';
     agency.entitlements.eventCreditsRemaining = Math.max(
       25,
@@ -180,7 +183,7 @@ export async function assertWithinGuestQuota(
   additionalGuestsCount: number
 ): Promise<void> {
   const Wedding = getWeddingModelDef();
-  const wedding = await Wedding.findById(weddingId).select('isDemo').lean();
+  const wedding = await Wedding.findOne({ _id: weddingId, agencyId }).select('isDemo').lean();
   if (wedding?.isDemo) return;
 
   const Agency = getWeddingAgencyModel();

@@ -120,6 +120,9 @@ export async function stageHouseholdSpreadsheetImport(input: {
       side: (['bride', 'groom', 'both', 'vip'].includes(String(r.side || '').toLowerCase())
         ? String(r.side).toLowerCase()
         : 'bride') as 'bride' | 'groom' | 'both' | 'vip',
+      guestOrigin: (['local', 'outstation', 'nri'].includes(String(r.guestorigin || r.origin || '').toLowerCase())
+        ? String(r.guestorigin || r.origin).toLowerCase()
+        : 'outstation') as 'local' | 'outstation' | 'nri',
       vipTier: (['standard', 'vip', 'vvip'].includes(String(r.viptier || r.vip || '').toLowerCase())
         ? String(r.viptier || r.vip).toLowerCase()
         : 'standard') as 'standard' | 'vip' | 'vvip',
@@ -171,6 +174,7 @@ export async function commitStagedHouseholds(input: {
     phoneE164: string;
     email?: string;
     side?: 'bride' | 'groom' | 'both' | 'vip';
+    guestOrigin?: 'local' | 'outstation' | 'nri';
     vipTier?: 'standard' | 'vip' | 'vvip';
     invitedCeremonies?: string;
     inviteTier?: string;
@@ -185,8 +189,11 @@ export async function commitStagedHouseholds(input: {
   const Household = getHouseholdModel();
   const Ceremony = getCeremonyModel();
   const [ceremonies, wedding] = await Promise.all([
-    Ceremony.find({ weddingId: input.weddingId }).lean(),
-    getWeddingModelDef().findById(input.weddingId).select('inviteTiers rsvpConfig tonePackKey').lean(),
+    Ceremony.find({ agencyId: input.agencyId, weddingId: input.weddingId }).lean(),
+    getWeddingModelDef()
+      .findOne({ _id: input.weddingId, agencyId: input.agencyId })
+      .select('inviteTiers rsvpConfig tonePackKey')
+      .lean(),
   ]);
   const tiers = wedding?.inviteTiers || [];
 
@@ -313,6 +320,7 @@ export async function commitStagedHouseholds(input: {
       invitedSeatCap: effectiveSeatCap,
       maxMembersCap: effectiveSeatCap,
       side: first.side || 'bride',
+      guestOrigin: first.guestOrigin || 'outstation',
       vipTier: first.vipTier || matchedTier?.vipTier || 'standard',
       primaryPhoneE164: first.phoneE164,
       primaryEmail: first.email,
@@ -337,6 +345,10 @@ export async function submitGuestRsvp(input: {
   householdId: string;
   mode: 'attending' | 'declined';
   declineBlessingNote?: string;
+  songRequest?: string;
+  guestOrigin?: 'local' | 'outstation' | 'nri';
+  earlyArrivalRequested?: boolean;
+  lateCheckoutRequested?: boolean;
   source?: 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
   memberUpdates?: Array<{
     memberId: string;
@@ -369,6 +381,7 @@ export async function submitGuestRsvp(input: {
   const Household = getHouseholdModel();
   const household = await Household.findOne({
     _id: input.householdId,
+    agencyId: input.agencyId,
     weddingId: input.weddingId,
   });
   if (!household) throw new Error('Household not found.');
@@ -477,6 +490,19 @@ export async function submitGuestRsvp(input: {
     household.rsvpSource = input.source || 'portal';
   }
 
+  if (input.songRequest !== undefined) {
+    household.songRequest = String(input.songRequest || '').trim().slice(0, 160) || undefined;
+  }
+  if (input.guestOrigin && ['local', 'outstation', 'nri'].includes(input.guestOrigin)) {
+    household.guestOrigin = input.guestOrigin;
+  }
+  if (input.earlyArrivalRequested !== undefined) {
+    household.earlyArrivalRequested = Boolean(input.earlyArrivalRequested);
+  }
+  if (input.lateCheckoutRequested !== undefined) {
+    household.lateCheckoutRequested = Boolean(input.lateCheckoutRequested);
+  }
+
   await household.save();
 
   // Auto-Tighten on RSVP: Immediately revoke active GUEST sessions for declined non-primary members
@@ -556,6 +582,7 @@ export async function submitGuestRsvp(input: {
   // Auto-cancel pending RSVP nudges immediately upon confirm or decline!
   const cancelled = await getMessageJobModel().updateMany(
     {
+      agencyId: household.agencyId,
       weddingId: household.weddingId,
       householdId: household._id,
       autoStage: 'rsvp_nudge',
@@ -567,8 +594,12 @@ export async function submitGuestRsvp(input: {
   // Sync automated T-2h ceremony prep reminders cleanly with confirmed Split RSVP attendance
   try {
     const [weddingDoc, ceremonyDocs] = await Promise.all([
-      getWeddingModelDef().findById(household.weddingId).lean(),
-      getCeremonyModel().find({ weddingId: household.weddingId }).lean(),
+      getWeddingModelDef()
+        .findOne({ _id: household.weddingId, agencyId: household.agencyId })
+        .lean(),
+      getCeremonyModel()
+        .find({ agencyId: household.agencyId, weddingId: household.weddingId })
+        .lean(),
     ]);
     if (weddingDoc) {
       await syncHouseholdPrepReminders({

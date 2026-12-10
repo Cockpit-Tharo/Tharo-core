@@ -5,7 +5,11 @@ import getHouseholdModel, { IHousehold } from '../models/Household';
 import { IThemeTokens } from '../models/ThemePreset';
 import { computeCanonicalHash } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
-import { queueCeremonyLiveAlert, syncWeddingAutomatedReminders } from './messagingOrchestrator';
+import {
+  dispatchDueWeddingMessageJobs,
+  queueCeremonyLiveAlert,
+  syncWeddingAutomatedReminders,
+} from './messagingOrchestrator';
 
 export type WeddingThemeContext = Pick<
   IWedding,
@@ -28,6 +32,8 @@ export type CeremonyRecordView = Pick<
   | 'isPrivate'
   | 'isSolemnRitual'
   | 'venueName'
+  | 'venueMode'
+  | 'wayfindingNote'
   | 'venueMapUrl'
   | 'backupVenueName'
   | 'backupVenueMapUrl'
@@ -38,6 +44,7 @@ export type CeremonyRecordView = Pick<
   | 'activeChangeNote'
   | 'icsSequence'
   | 'dressCode'
+  | 'dressColorSwatches'
   | 'themeTokens'
 >;
 
@@ -427,6 +434,9 @@ export async function applyPlannerCeremonyOverride(input: {
       customWhatsappMessage: alertMessageTemplate,
     });
     queuedAlerts = alertRes.queuedAlerts;
+    if (queuedAlerts > 0) {
+      await dispatchDueWeddingMessageJobs(25, String(wedding._id)).catch(() => null);
+    }
   }
 
   const actorRole = input.actorRole || 'planner';

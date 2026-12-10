@@ -516,17 +516,22 @@ export async function queueWeddingInviteCampaign(input: {
  * Atomic ticker processor for due Wedding `MessageJob`s.
  * Respects `isDemo: true` -> `MockMessagingAdapter` (zero external charges) and Redis leaky bucket pacing.
  */
-export async function dispatchDueWeddingMessageJobs(limit = 50) {
+export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?: string) {
   const MessageJob = getMessageJobModel();
   const Wedding = getWeddingModelDef();
   const Agency = getWeddingAgencyModel();
   const Household = getHouseholdModel();
   const Ceremony = getCeremonyModel();
 
+  const weddingScopeFilter =
+    scopedWeddingId && Types.ObjectId.isValid(scopedWeddingId)
+      ? { weddingId: new Types.ObjectId(scopedWeddingId) }
+      : {};
+
   const now = new Date();
   const staleCutoff = new Date(now.getTime() - 5 * 60 * 1000);
   await MessageJob.updateMany(
-    { status: 'processing', lockedAt: { $lt: staleCutoff } },
+    { ...weddingScopeFilter, status: 'processing', lockedAt: { $lt: staleCutoff } },
     { $set: { status: 'queued' }, $unset: { lockedAt: 1 } }
   );
 
@@ -539,7 +544,7 @@ export async function dispatchDueWeddingMessageJobs(limit = 50) {
   // never double-claim or double-send the same WhatsApp message.
   for (let claimed = 0; claimed < limit; claimed++) {
     const locked = await MessageJob.findOneAndUpdate(
-      { status: 'queued', scheduledFor: { $lte: now } },
+      { ...weddingScopeFilter, status: 'queued', scheduledFor: { $lte: now } },
       { $set: { status: 'processing', lockedAt: new Date() } },
       { sort: { priority: 1, scheduledFor: 1 }, new: true }
     );
@@ -547,7 +552,7 @@ export async function dispatchDueWeddingMessageJobs(limit = 50) {
 
     try {
       const [wedding, agency] = await Promise.all([
-        Wedding.findById(locked.weddingId).lean(),
+        Wedding.findOne({ _id: locked.weddingId, agencyId: locked.agencyId }).lean(),
         Agency.findById(locked.agencyId).lean(),
       ]);
       if (!wedding || !agency) {
@@ -560,7 +565,13 @@ export async function dispatchDueWeddingMessageJobs(limit = 50) {
 
       // Re-validate RSVP nudge eligibility even when ceremonyId is absent
       if (locked.householdId && !locked.ceremonyId && locked.autoStage === 'rsvp_nudge') {
-        const hh = await Household.findById(locked.householdId).select('rsvpStatus').lean();
+        const hh = await Household.findOne({
+          _id: locked.householdId,
+          agencyId: locked.agencyId,
+          weddingId: locked.weddingId,
+        })
+          .select('rsvpStatus')
+          .lean();
         if (hh && hh.rsvpStatus !== 'pending') {
           locked.status = 'cancelled';
           locked.lastError = 'ALREADY_RSVPED';
@@ -574,9 +585,18 @@ export async function dispatchDueWeddingMessageJobs(limit = 50) {
       if (locked.householdId && locked.ceremonyId) {
         const Room = getRoomModel();
         const [hh, ceremony, checkedInRoom] = await Promise.all([
-          Household.findById(locked.householdId).lean(),
-          Ceremony.findById(locked.ceremonyId).lean(),
+          Household.findOne({
+            _id: locked.householdId,
+            agencyId: locked.agencyId,
+            weddingId: locked.weddingId,
+          }).lean(),
+          Ceremony.findOne({
+            _id: locked.ceremonyId,
+            agencyId: locked.agencyId,
+            weddingId: locked.weddingId,
+          }).lean(),
           Room.exists({
+            agencyId: locked.agencyId,
             weddingId: wedding._id,
             assignedHouseholdId: locked.householdId,
             visibility: 'checked_in',

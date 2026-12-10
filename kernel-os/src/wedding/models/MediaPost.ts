@@ -10,6 +10,8 @@ export interface IMediaPost extends Document {
   authorName: string;
   mediaType: 'story_video' | 'photo' | 'carousel' | 'reel';
   storageKey: string;
+  mediaKeys?: string[];
+  storyTitle?: string;
   thumbnailKey?: string;
   mimeType: string;
   sizeBytes?: number;
@@ -20,6 +22,7 @@ export interface IMediaPost extends Document {
     fire: number;
     pray: number;
   };
+  reactedByKeys?: string[];
   isOfficialHighlight: boolean;
   expiresAt?: Date | null;
   createdAt: Date;
@@ -44,6 +47,8 @@ const MediaPostSchema = new Schema<IMediaPost>(
       default: 'photo',
     },
     storageKey: { type: String, required: true },
+    mediaKeys: { type: [String], default: [] },
+    storyTitle: { type: String, trim: true, maxlength: 100 },
     thumbnailKey: { type: String },
     mimeType: { type: String, default: 'image/jpeg' },
     sizeBytes: { type: Number },
@@ -59,6 +64,7 @@ const MediaPostSchema = new Schema<IMediaPost>(
       fire: { type: Number, default: 0 },
       pray: { type: Number, default: 0 },
     },
+    reactedByKeys: { type: [String], default: [] },
     isOfficialHighlight: { type: Boolean, default: false },
     expiresAt: { type: Date, default: null },
   },
