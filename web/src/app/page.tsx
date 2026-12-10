@@ -8,6 +8,7 @@ import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
 import { UtilityRail, UtilityPanelType } from '@/components/layout/UtilityRail';
 import { UtilitySidePanels } from '@/components/layout/UtilitySidePanels';
+import SupportImpersonationBanner from '@/components/layout/SupportImpersonationBanner';
 import { ChatsView } from '@/components/chats/ChatsView';
 import { ContactsView } from '@/components/contacts/ContactsView';
 import { TemplatesView } from '@/components/templates/TemplatesView';
@@ -692,10 +693,10 @@ function HomeContent() {
   // Load tenant metadata & authentication
   const fetchTenantData = async (forceRefresh = false) => {
     try {
-      if (forceRefresh) {
-        await getAuthToken(true);
-      } else {
-        await getAuthToken();
+      const token = forceRefresh ? await getAuthToken(true) : await getAuthToken();
+      if (!token && process.env.NODE_ENV === 'production') {
+        window.location.replace('/login');
+        return;
       }
       // Fetch tenant metadata
       let res;
@@ -709,7 +710,7 @@ function HomeContent() {
           err.message?.includes('Not authenticated') ||
           err.message?.includes('token');
 
-        if (isAuthOrMissing) {
+        if (isAuthOrMissing && process.env.NODE_ENV !== 'production') {
           console.log('Bootstrapping demo tenant on fresh run...');
           await getAuthToken(true);
           try {
@@ -892,6 +893,9 @@ function HomeContent() {
       ? 'dark bg-[#0a0a0c] text-zinc-100'
       : 'bg-[#f8fafc] text-[#111b21]'
       } font-sans antialiased transition-colors duration-150 relative`}>
+      {/* Persistent Red Top Banner during Active JIT Support Impersonation */}
+      <SupportImpersonationBanner />
+
       {/* Mobile Browser Pull-Down-to-Refresh Gesture Controller */}
       <MobilePullToRefresh onRefresh={() => fetchTenantData(true)} />
 

@@ -8,7 +8,12 @@ import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
 import User from '../auth/User';
 import WalletTransaction from '../wallet/WalletTransaction';
-import { enqueueBroadcastJob, isBullMqActive } from '../queue/bullmqQueues';
+import {
+  enqueueBroadcastJobsBulk,
+  isBullMqActive,
+  removeBullMqJobsByScheduledIds,
+} from '../queue/bullmqQueues';
+import { resolveTierLimit } from '../resilience/circuitBreaker';
 
 export const TEMPLATE_CATEGORY_RATES_INR: Record<TemplateCategory, number> = {
   MARKETING: 0.85,
@@ -271,6 +276,10 @@ async function resolveAndUpsertCsvAudience(
   }[] = [];
   let optOutCount = 0;
 
+  const BULK_CHUNK_SIZE = 500;
+  const updateOps: any[] = [];
+  const newRows: Array<{ phone: string; name: string }> = [];
+
   for (const row of deduped) {
     const existing = existingByNormPhone.get(row.phone);
     if (existing) {
@@ -279,27 +288,35 @@ async function resolveAndUpsertCsvAudience(
         continue;
       }
 
-      let modified = false;
+      const $set: Record<string, any> = {};
+      const $unset: Record<string, any> = {};
       if (existing.isDeleted) {
-        existing.isDeleted = false;
-        existing.deletedAt = undefined;
+        $set.isDeleted = false;
+        $unset.deletedAt = 1;
         if (row.name && row.name !== row.phone) {
-          existing.name = row.name;
+          $set.name = row.name;
         }
         if (vertical) {
-          if (!existing.customFields) existing.customFields = new Map();
-          existing.customFields.set('vertical', vertical);
+          $set['customFields.vertical'] = vertical;
         }
-        modified = true;
-      } else if (vertical && (!existing.customFields || !existing.customFields.get('vertical'))) {
-        if (!existing.customFields) existing.customFields = new Map();
-        existing.customFields.set('vertical', vertical);
-        modified = true;
+      } else if (vertical && (!existing.customFields || !existing.customFields.get?.('vertical'))) {
+        $set['customFields.vertical'] = vertical;
       }
 
-      if (modified) {
-        await existing.save();
+      if (Object.keys($set).length > 0 || Object.keys($unset).length > 0) {
+        updateOps.push({
+          updateOne: {
+            filter: { _id: existing._id, tenantId: tenantObjId },
+            update: {
+              ...(Object.keys($set).length > 0 ? { $set } : {}),
+              ...(Object.keys($unset).length > 0 ? { $unset } : {}),
+            },
+          },
+        });
       }
+
+      const existingCf = normalizeCustomFields(existing.customFields);
+      if (vertical && !existingCf.vertical) existingCf.vertical = vertical;
 
       audience.push({
         customerId: existing._id.toString(),
@@ -307,30 +324,56 @@ async function resolveAndUpsertCsvAudience(
         name: (row.name && row.name !== row.phone ? row.name : existing.name) || 'Customer',
         assignedTo: existing.assignedTo ? existing.assignedTo.toString() : undefined,
         lastChannelPhoneNumberId: existing.lastChannelPhoneNumberId || undefined,
-        customFields: normalizeCustomFields(existing.customFields),
+        customFields: existingCf,
       });
     } else {
-      const customFields = new Map<string, any>();
-      if (vertical) {
-        customFields.set('vertical', vertical);
-      }
+      newRows.push(row);
+    }
+  }
 
-      const created = await Customer.create({
-        tenantId: tenantObjId,
-        phone: row.phone,
-        name: row.name || row.phone,
-        tags: ['broadcast_csv'],
-        chatStatus: 'open',
-        leadStage: 'new_lead',
-        lastInteraction: new Date(),
-        ...(customFields.size > 0 ? { customFields } : {})
-      });
+  // Execute existing-customer updates in chunked bulkWrite batches of 500
+  for (let i = 0; i < updateOps.length; i += BULK_CHUNK_SIZE) {
+    await Customer.bulkWrite(updateOps.slice(i, i + BULK_CHUNK_SIZE), { ordered: false });
+  }
 
+  // Execute new-customer inserts in chunked bulkWrite batches of 500
+  const now = new Date();
+  for (let i = 0; i < newRows.length; i += BULK_CHUNK_SIZE) {
+    const chunk = newRows.slice(i, i + BULK_CHUNK_SIZE);
+    const ops: any[] = chunk.map((row) => ({
+      updateOne: {
+        filter: { tenantId: tenantObjId, phone: row.phone },
+        update: {
+          $setOnInsert: {
+            tenantId: tenantObjId,
+            phone: row.phone,
+            name: row.name || row.phone,
+            tags: ['broadcast_csv'],
+            chatStatus: 'open',
+            leadStage: 'new_lead',
+            lastInteraction: now,
+            ...(vertical ? { customFields: { vertical } } : {}),
+          },
+        },
+        upsert: true,
+      },
+    }));
+    await Customer.bulkWrite(ops, { ordered: false });
+
+    const insertedDocs = await Customer.find({
+      tenantId: tenantObjId,
+      phone: { $in: chunk.map((r) => r.phone) },
+    })
+      .select('_id phone name assignedTo lastChannelPhoneNumberId customFields')
+      .lean();
+    for (const doc of insertedDocs) {
       audience.push({
-        customerId: created._id.toString(),
-        phone: created.phone,
-        name: created.name || 'Customer',
-        customFields: normalizeCustomFields(created.customFields),
+        customerId: doc._id.toString(),
+        phone: doc.phone,
+        name: doc.name || 'Customer',
+        assignedTo: doc.assignedTo ? doc.assignedTo.toString() : undefined,
+        lastChannelPhoneNumberId: doc.lastChannelPhoneNumberId || undefined,
+        customFields: normalizeCustomFields((doc as any).customFields),
       });
     }
   }
@@ -428,18 +471,11 @@ export function buildBroadcastGroupCustomerQuery(group: Pick<IBroadcastGroup, 't
  * Step 1: Resolve customer audience for the campaign using segment filters and/or BroadcastGroup.
  * Returns array of customer IDs matching the filters for a specific tenant.
  */
-export async function resolveAudience(
+export async function buildAudienceQuery(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters'],
   broadcastGroupIdOverride?: string
-): Promise<{
-  customerId: string;
-  phone: string;
-  name: string;
-  assignedTo?: string;
-  lastChannelPhoneNumberId?: string;
-  customFields?: Record<string, any>;
-}[]> {
+): Promise<Record<string, any> | null> {
   const tenantObjId = new mongoose.Types.ObjectId(tenantId);
   const query: any = {
     tenantId: tenantObjId,
@@ -447,7 +483,6 @@ export async function resolveAudience(
   };
   const andClauses: any[] = [];
 
-  // Always enforce opt-out exclusion (non-negotiable legal requirement)
   if (filters?.excludeOptedOut !== false) {
     query.optOut = { $ne: true };
   }
@@ -465,7 +500,7 @@ export async function resolveAudience(
       throw new Error('Broadcast group not found.');
     }
     if (group.type === 'static' && (!group.customerIds || group.customerIds.length === 0)) {
-      return [];
+      return null;
     }
     const groupClause = buildBroadcastGroupCustomerQuery(group as any);
     if (Object.keys(groupClause).length > 0) {
@@ -510,7 +545,6 @@ export async function resolveAudience(
     query.channelLabel = filters.channelLabel;
   }
 
-  // Dormancy filters (e.g. customers not seen in >30 days)
   if (filters?.lastInteractionBeforeDays) {
     const cutoff = new Date(Date.now() - filters.lastInteractionBeforeDays * 24 * 60 * 60 * 1000);
     query.lastInteraction = { ...query.lastInteraction, $lte: cutoff };
@@ -523,18 +557,81 @@ export async function resolveAudience(
   if (andClauses.length > 0) {
     query.$and = andClauses;
   }
+  return query;
+}
 
-  const customers = await Customer.find(query)
+export async function resolveAudience(
+  tenantId: string,
+  filters: IBroadcastCampaign['segmentFilters'],
+  broadcastGroupIdOverride?: string
+): Promise<{
+  customerId: string;
+  phone: string;
+  name: string;
+  assignedTo?: string;
+  lastChannelPhoneNumberId?: string;
+  customFields?: Record<string, any>;
+}[]> {
+  const query = await buildAudienceQuery(tenantId, filters, broadcastGroupIdOverride);
+  if (!query) return [];
+
+  const out: {
+    customerId: string;
+    phone: string;
+    name: string;
+    assignedTo?: string;
+    lastChannelPhoneNumberId?: string;
+    customFields?: Record<string, any>;
+  }[] = [];
+
+  // Stream via MongoDB cursor (batchSize 500) to keep heap overhead flat
+  const cursor = Customer.find(query)
     .select('_id phone name assignedTo lastChannelPhoneNumberId customFields')
-    .lean();
-  return customers.map(c => ({
-    customerId: c._id.toString(),
-    phone: c.phone,
-    name: c.name || 'Customer',
-    assignedTo: c.assignedTo ? c.assignedTo.toString() : undefined,
-    lastChannelPhoneNumberId: c.lastChannelPhoneNumberId || undefined,
-    customFields: normalizeCustomFields((c as any).customFields),
-  }));
+    .lean()
+    .cursor({ batchSize: 500 });
+
+  for await (const c of cursor) {
+    out.push({
+      customerId: c._id.toString(),
+      phone: c.phone,
+      name: c.name || 'Customer',
+      assignedTo: c.assignedTo ? c.assignedTo.toString() : undefined,
+      lastChannelPhoneNumberId: c.lastChannelPhoneNumberId || undefined,
+      customFields: normalizeCustomFields((c as any).customFields),
+    });
+  }
+  return out;
+}
+
+function assertWithinDailyTierCapacity(
+  tenant: any,
+  channelPhoneNumberId: string | undefined,
+  totalRecipients: number
+): void {
+  const selectedChannelId = String(channelPhoneNumberId || '').trim();
+  const targetChannel =
+    (selectedChannelId
+      ? tenant.channels?.find((c: any) => c.phoneNumberId === selectedChannelId || c.channelId === selectedChannelId)
+      : undefined) ||
+    tenant.channels?.find((c: any) => c.isDefault) ||
+    tenant.channels?.[0];
+
+  const tierLimit = targetChannel ? resolveTierLimit(targetChannel.messagingLimitTier) : 250;
+  if (tierLimit === Infinity) return;
+
+  const resetMs = targetChannel?.dailyUniqueContactsResetAt
+    ? new Date(targetChannel.dailyUniqueContactsResetAt).getTime()
+    : 0;
+  const within24h = resetMs > 0 && Date.now() - resetMs < 24 * 60 * 60 * 1000;
+  const used24h = within24h ? Math.max(0, Number(targetChannel?.dailyUniqueContacts24h || 0)) : 0;
+  const remaining = Math.max(0, tierLimit - used24h);
+
+  if (totalRecipients > remaining) {
+    throw new Error(
+      `Campaign audience (${totalRecipients}) exceeds your remaining daily WhatsApp tier capacity (${remaining} left of ${tierLimit}/day; ${used24h} already used in current 24h window). ` +
+      `Increase your tier via Meta Business Manager or reduce audience size.`
+    );
+  }
 }
 
 /**
@@ -577,16 +674,31 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     audience = await resolveAudience(options.tenantId, options.segmentFilters, resolvedGroupId || undefined);
   }
 
-  // Frequency Capping: exclude recipients who already received a broadcast within N hours
+  // Frequency Capping: exclude recipients who already received a broadcast within N hours (chunked $group avoids 16MB distinct() cap)
   if (typeof options.frequencyCapHours === 'number' && options.frequencyCapHours > 0 && audience.length > 0) {
     const cutoff = new Date(Date.now() - options.frequencyCapHours * 60 * 60 * 1000);
-    const recentlyMessagedIds = await ScheduledMessage.distinct('customerId', {
-      tenantId: new mongoose.Types.ObjectId(options.tenantId),
-      jobType: 'broadcast',
-      status: 'sent',
-      executedAt: { $gte: cutoff },
-    });
-    const cappedSet = new Set(recentlyMessagedIds.map((id: any) => String(id)));
+    const tenantObjId = new mongoose.Types.ObjectId(options.tenantId);
+    const cappedSet = new Set<string>();
+    for (let i = 0; i < audience.length; i += 500) {
+      const chunkIds = audience
+        .slice(i, i + 500)
+        .map((a) => new mongoose.Types.ObjectId(a.customerId));
+      const rows = await ScheduledMessage.aggregate([
+        {
+          $match: {
+            tenantId: tenantObjId,
+            jobType: 'broadcast',
+            status: 'sent',
+            executedAt: { $gte: cutoff },
+            customerId: { $in: chunkIds },
+          },
+        },
+        { $group: { _id: '$customerId' } },
+      ]);
+      for (const r of rows) {
+        if (r._id) cappedSet.add(String(r._id));
+      }
+    }
     audience = audience.filter((item) => !cappedSet.has(item.customerId));
   }
 
@@ -600,29 +712,8 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     );
   }
 
-  // Check messaging tier limit (Meta allows TIER_250 = 250 new contacts/day)
-  const tierLimits: Record<string, number> = {
-    TIER_250: 250,
-    TIER_1K: 1000,
-    TIER_10K: 10000,
-    TIER_100K: 100000,
-    UNLIMITED: Infinity
-  };
-  const selectedChannelId = String((options as any).channelPhoneNumberId || '').trim();
-  const targetChannel =
-    (selectedChannelId
-      ? tenant.channels.find(c => c.phoneNumberId === selectedChannelId || c.channelId === selectedChannelId)
-      : undefined) ||
-    tenant.channels.find(c => c.isDefault) ||
-    tenant.channels[0];
-  const tierLimit = targetChannel ? (tierLimits[targetChannel.messagingLimitTier] || 250) : 250;
-
-  if (totalRecipients > tierLimit) {
-    throw new Error(
-      `Campaign audience (${totalRecipients}) exceeds your WhatsApp tier limit of ${tierLimit} per day. ` +
-      `Increase your tier via Meta Business Manager or reduce audience size.`
-    );
-  }
+  // Enforce unified messaging tier limit subtracting current 24h usage
+  assertWithinDailyTierCapacity(tenant, options.channelPhoneNumberId, totalRecipients);
 
   // Estimated Meta direct spend (paid to Meta Business Manager, never debited from Tharo credits)
   const resolvedCategory = await resolveCampaignTemplateCategory(
@@ -709,6 +800,10 @@ export async function approveCampaign(
   if (audience.length === 0) {
     throw new Error('No eligible recipients remain for this campaign.');
   }
+
+  const tenant = await Tenant.findById(resolvedTenantId);
+  if (!tenant) throw new Error('Tenant not found.');
+  assertWithinDailyTierCapacity(tenant, campaign.channelPhoneNumberId, audience.length);
 
   const effectiveScheduledAt =
     campaign.scheduledAt && new Date(campaign.scheduledAt).getTime() > Date.now()
@@ -943,57 +1038,67 @@ async function hydrateCampaignQueue(
     return out;
   };
 
-  const scheduledMessages = audience.map((item, idx) => {
-    const isVariantB = abEnabled && idx >= aThreshold;
-    const rawParams = isVariantB
-      ? options.abTest?.variantBTemplateParams || options.templateParams || []
-      : options.templateParams || [];
-    const mappedParams = applyCsvMap(rawParams, item.customFields);
-
-    return {
-      tenantId: new mongoose.Types.ObjectId(tenantId),
-      customerId: new mongoose.Types.ObjectId(item.customerId),
-      recipientPhone: item.phone,
-      campaignId: new mongoose.Types.ObjectId(campaignId),
-      channelPhoneNumberId: resolveRecipientPhoneNumberId(item),
-      jobType: 'broadcast' as const,
-      scheduledAt: options.scheduledAt,
-      payload: {
-        templateName: isVariantB ? options.abTest!.variantBTemplateName! : options.templateName,
-        templateLanguage: options.templateLanguage || 'en',
-        components: personalizeParams(mappedParams, {
-          name: item.name,
-          phone: item.phone,
-          customFields: item.customFields,
-        }),
-        ...(mediaUrl ? { mediaUrl } : {}),
-        ...(abEnabled ? { abVariant: (isVariantB ? 'B' : 'A') as 'A' | 'B' } : {}),
-        ...(options.channelMode ? { channelMode: options.channelMode } : {}),
-        ...(options.voiceScript ? { voiceScript: options.voiceScript } : {}),
-      },
-      status: 'pending' as const,
-    };
-  });
-
-  // Insert in batches and optionally push to BullMQ when REDIS_URL is active
+  // Stream & checkpoint in chunks of BATCH_HYDRATE_SIZE (500) without buffering all ScheduledMessage docs in RAM
   let queuedCount = 0;
   const delayMs = Math.max(0, new Date(options.scheduledAt).getTime() - Date.now());
   const useBullMq = isBullMqActive();
-  for (let i = 0; i < scheduledMessages.length; i += BATCH_HYDRATE_SIZE) {
-    const batch = scheduledMessages.slice(i, i + BATCH_HYDRATE_SIZE);
+  const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+  const campaignObjId = new mongoose.Types.ObjectId(campaignId);
+
+  for (let i = 0; i < audience.length; i += BATCH_HYDRATE_SIZE) {
+    // Re-check campaign status before every chunk so pause/cancel stops hydration immediately
+    const liveCampaign = await BroadcastCampaign.findById(campaignObjId).select('status').lean();
+    if (!liveCampaign || liveCampaign.status === 'cancelled' || liveCampaign.status === 'paused') {
+      console.log(`[Campaign] Stopping hydration for ${campaignId} (status=${liveCampaign?.status || 'deleted'}) at ${queuedCount}/${audience.length}`);
+      break;
+    }
+
+    const slice = audience.slice(i, i + BATCH_HYDRATE_SIZE);
+    const batch = slice.map((item, offset) => {
+      const idx = i + offset;
+      const isVariantB = abEnabled && idx >= aThreshold;
+      const rawParams = isVariantB
+        ? options.abTest?.variantBTemplateParams || options.templateParams || []
+        : options.templateParams || [];
+      const mappedParams = applyCsvMap(rawParams, item.customFields);
+
+      return {
+        tenantId: tenantObjId,
+        customerId: new mongoose.Types.ObjectId(item.customerId),
+        recipientPhone: item.phone,
+        campaignId: campaignObjId,
+        channelPhoneNumberId: resolveRecipientPhoneNumberId(item),
+        jobType: 'broadcast' as const,
+        scheduledAt: options.scheduledAt,
+        payload: {
+          templateName: isVariantB ? options.abTest!.variantBTemplateName! : options.templateName,
+          templateLanguage: options.templateLanguage || 'en',
+          components: personalizeParams(mappedParams, {
+            name: item.name,
+            phone: item.phone,
+            customFields: item.customFields,
+          }),
+          ...(mediaUrl ? { mediaUrl } : {}),
+          ...(abEnabled ? { abVariant: (isVariantB ? 'B' : 'A') as 'A' | 'B' } : {}),
+          ...(options.channelMode ? { channelMode: options.channelMode } : {}),
+          ...(options.voiceScript ? { voiceScript: options.voiceScript } : {}),
+        },
+        status: 'pending' as const,
+      };
+    });
+
     const inserted = await ScheduledMessage.insertMany(batch, { ordered: false });
-    if (useBullMq) {
-      await Promise.all(
-        inserted.map((doc) => enqueueBroadcastJob(doc._id.toString(), delayMs))
+    if (useBullMq && inserted.length > 0) {
+      await enqueueBroadcastJobsBulk(
+        inserted.map((doc) => ({ scheduledMessageId: doc._id.toString(), delayMs }))
       ).catch(() => {});
     }
-    queuedCount += batch.length;
-    console.log(`[Campaign] Queued ${queuedCount}/${scheduledMessages.length} messages for campaign ${campaignId}`);
-  }
+    queuedCount += inserted.length;
 
-  await BroadcastCampaign.findByIdAndUpdate(campaignId, {
-    $set: { queuedCount }
-  });
+    // Checkpoint hydration progress in DB per chunk
+    await BroadcastCampaign.updateOne({ _id: campaignObjId }, { $set: { queuedCount } });
+    console.log(`[Campaign] Queued ${queuedCount}/${audience.length} messages for campaign ${campaignId}`);
+  }
 }
 
 /**
@@ -1032,10 +1137,18 @@ export async function cancelCampaign(campaignId: string, tenantId?: string): Pro
     throw new Error(`Cannot cancel a campaign in "${campaign.status}" status.`);
   }
 
+  const pendingJobs = isBullMqActive()
+    ? await ScheduledMessage.find({ campaignId, status: 'pending' }).select('_id').limit(5000).lean()
+    : [];
+
   await ScheduledMessage.updateMany(
     { campaignId, status: 'pending' },
-    { $set: { status: 'cancelled' } }
+    { $set: { status: 'cancelled', executedAt: new Date() } }
   );
+
+  if (pendingJobs.length > 0) {
+    await removeBullMqJobsByScheduledIds(pendingJobs.map((j) => String(j._id))).catch(() => {});
+  }
 
   campaign.status = 'cancelled';
   campaign.completedAt = new Date();
@@ -1055,6 +1168,16 @@ export async function pauseCampaign(campaignId: string, tenantId?: string): Prom
 
   campaign.status = 'paused';
   await campaign.save();
+
+  if (isBullMqActive()) {
+    const pendingJobs = await ScheduledMessage.find({ campaignId, status: 'pending' })
+      .select('_id')
+      .limit(5000)
+      .lean();
+    if (pendingJobs.length > 0) {
+      await removeBullMqJobsByScheduledIds(pendingJobs.map((j) => String(j._id))).catch(() => {});
+    }
+  }
 }
 
 /**
@@ -1070,6 +1193,25 @@ export async function resumeCampaign(campaignId: string, tenantId?: string): Pro
 
   campaign.status = 'scheduled';
   await campaign.save();
+
+  if (isBullMqActive()) {
+    const cursor = ScheduledMessage.find({ campaignId, status: 'pending' })
+      .select('_id scheduledAt')
+      .lean()
+      .cursor({ batchSize: 500 });
+    let batch: Array<{ scheduledMessageId: string; delayMs?: number }> = [];
+    for await (const doc of cursor) {
+      const delayMs = Math.max(0, new Date(doc.scheduledAt).getTime() - Date.now());
+      batch.push({ scheduledMessageId: String(doc._id), delayMs });
+      if (batch.length >= 500) {
+        await enqueueBroadcastJobsBulk(batch).catch(() => {});
+        batch = [];
+      }
+    }
+    if (batch.length > 0) {
+      await enqueueBroadcastJobsBulk(batch).catch(() => {});
+    }
+  }
 }
 
 /**
@@ -1207,7 +1349,7 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
   const jobs = await ScheduledMessage.find({ campaignId: campaign._id })
-    .select('customerId recipientPhone status deliveryStatus repliedAt buttonClickedAt whatsappMessageId executedAt')
+    .select('customerId recipientPhone status deliveryStatus repliedAt clickedAt whatsappMessageId executedAt')
     .lean();
 
   const buckets: Record<RetargetSegmentKey, { label: string; description: string; customerIds: string[] }> = {
@@ -1287,7 +1429,7 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
       ? (job as any).deliveryStatus
       : job.status;
     const hasReplied = Boolean((job as any).repliedAt);
-    const hasButtonClick = Boolean((job as any).buttonClickedAt);
+    const hasButtonClick = Boolean((job as any).clickedAt);
 
     if (hasButtonClick) {
       pushToBucket('button_clicked', cid);

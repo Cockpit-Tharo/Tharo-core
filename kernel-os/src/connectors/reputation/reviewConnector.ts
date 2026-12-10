@@ -28,7 +28,7 @@ export async function handleReviewRedirectProxy(req: Request, res: Response) {
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).send('Business not found');
 
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId: tenant._id });
     if (customer) {
       // Record click event in customFields
       const currentFields = customer.customFields || new Map();
@@ -40,8 +40,9 @@ export async function handleReviewRedirectProxy(req: Request, res: Response) {
       console.log(`[Review Shield] Customer ${customer.phone} clicked review tracking link for Tenant: ${tenant.slug}`);
     }
 
-    // Default fallback to Google Review URL configured for tenant
-    const targetUrl = (tenant as any).googleReviewUrl || 'https://maps.google.com';
+    // Default fallback to Google Review URL configured for tenant (scheme-validated)
+    const rawTarget = String((tenant as any).googleReviewUrl || '').trim();
+    const targetUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : 'https://maps.google.com';
     return res.redirect(302, targetUrl);
   } catch (err: any) {
     console.error('[Review Redirect Error]:', err.message);

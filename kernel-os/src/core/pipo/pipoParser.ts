@@ -60,7 +60,8 @@ function isOffTopicPrompt(transcript: string): boolean {
 export async function parsePipoVoiceIntent(
   rawTranscript: string,
   vertical: string = 'clinic',
-  _mode: 'auto' | 'command' | 'qa' = 'auto'
+  _mode: 'auto' | 'command' | 'qa' = 'auto',
+  tenantId?: string
 ): Promise<PipoParsedCommand> {
   if (isOffTopicPrompt(rawTranscript)) {
     return {
@@ -80,7 +81,8 @@ export async function parsePipoVoiceIntent(
     userPrompt: rawTranscript,
     temperature: 0.0,
     maxOutputTokens: 450,
-    fallbackFn: () => fallbackRuleBasedParser(rawTranscript, vertical)
+    fallbackFn: () => fallbackRuleBasedParser(rawTranscript, vertical),
+    ...(tenantId ? { usageTracking: { tenantId, mode: 'pipo_copilot' as const } } : {})
   });
 
   if (data && data.action && data.summaryText) {

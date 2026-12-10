@@ -168,15 +168,24 @@ async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promi
   return { profile: cached, syncedFromMeta: false };
 }
 
+import { assertSafeOutboundUrlSyntax } from '../security/safeHttpClient';
+import { decryptSecret, encryptSecret } from '../security/secretCrypto';
+
+function maskWebhookSecret(storedOrPlain?: string | null): string {
+  const plain = decryptSecret(storedOrPlain);
+  if (!plain) return '';
+  if (plain.length <= 6) return '••••••';
+  return `${plain.slice(0, 6)}••••${plain.slice(-4)}`;
+}
+
 function validateWebhookUrl(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return 'Webhook URL must begin with https:// or http://.';
-    }
+    assertSafeOutboundUrlSyntax(rawUrl, {
+      allowHttp: process.env.NODE_ENV !== 'production',
+    });
     return null;
-  } catch {
-    return 'Please enter a valid webhook URL.';
+  } catch (err: any) {
+    return err?.message || 'Please enter a valid public webhook URL.';
   }
 }
 
@@ -199,9 +208,13 @@ async function listMergedTenantWebhooks(tenantId: string) {
     const id = String(doc._id);
     seenIds.add(id);
     const ep = tenantEpById.get(id);
+    const maskedSecret = maskWebhookSecret(doc.secret);
     merged.push({
       ...doc,
       id,
+      secret: maskedSecret,
+      secretMasked: maskedSecret,
+      hasSecret: Boolean(decryptSecret(doc.secret)),
       httpMethod: normalizeWebhookMethod(ep?.httpMethod),
       payloadFormat: normalizeWebhookPayloadFormat(ep?.payloadFormat),
       customHeaders: sanitizeStringRecord(ep?.customHeaders),
@@ -213,13 +226,16 @@ async function listMergedTenantWebhooks(tenantId: string) {
   for (const ep of ((tenantDoc as any)?.webhookEndpoints || []) as any[]) {
     const id = String(ep?.id || '');
     if (!id || seenIds.has(id)) continue;
+    const maskedSecret = maskWebhookSecret(ep.secret);
     merged.push({
       _id: id,
       id,
       tenantId,
       name: ep.name,
       url: ep.url,
-      secret: ep.secret,
+      secret: maskedSecret,
+      secretMasked: maskedSecret,
+      hasSecret: Boolean(decryptSecret(ep.secret)),
       events: Array.isArray(ep.events) ? ep.events : [],
       enabled: ep.enabled !== false,
       httpMethod: normalizeWebhookMethod(ep.httpMethod),
@@ -356,13 +372,14 @@ async function createTenantWebhookHandler(tenantId: string, body: any) {
   }
 
   const secret = String(body?.secret || '').trim() || `whsec_${crypto.randomBytes(20).toString('hex')}`;
+  const encryptedSecret = encryptSecret(secret);
   const tId = new mongoose.Types.ObjectId(tenantId);
 
   const hook = await OutboundWebhook.create({
     tenantId: tId,
     name,
     url,
-    secret,
+    secret: encryptedSecret,
     events,
     enabled,
   });
@@ -372,7 +389,7 @@ async function createTenantWebhookHandler(tenantId: string, body: any) {
     id: String(hook._id),
     name,
     url,
-    secret,
+    secret: encryptedSecret,
     events,
     enabled,
     httpMethod: parsedOpts.httpMethod!,
@@ -397,6 +414,9 @@ async function createTenantWebhookHandler(tenantId: string, body: any) {
       webhook: {
         ...hookObj,
         id: String(hook._id),
+        secret,
+        secretMasked: maskWebhookSecret(secret),
+        hasSecret: true,
         httpMethod: endpointConfig.httpMethod,
         payloadFormat: endpointConfig.payloadFormat,
         customHeaders: endpointConfig.customHeaders,
@@ -875,6 +895,13 @@ publicV1Router.post('/messages/send', requireScope('messages:send'), async (req:
     if (!targetCustomerId) {
       return res.status(400).json({ error: 'Provide either customerId or phone.' });
     }
+    if (!mongoose.Types.ObjectId.isValid(String(targetCustomerId))) {
+      return res.status(400).json({ error: 'Invalid customerId format.' });
+    }
+    const customerBelongs = await Customer.exists({ _id: targetCustomerId, tenantId });
+    if (!customerBelongs) {
+      return res.status(404).json({ error: 'Customer not found in this tenant.' });
+    }
     if (!text && !templateName && !location) {
       return res.status(400).json({ error: 'Provide text, templateName, or location.' });
     }
@@ -936,7 +963,7 @@ publicV1Router.post(
   }
 );
 
-publicV1Router.get('/messages/:messageId/status', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.get('/messages/:messageId/status', requireScope('messages:read'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const tId = new mongoose.Types.ObjectId(req.apiTenantId!);
     const rawId = String(req.params.messageId || '').trim();
@@ -1078,6 +1105,10 @@ publicV1Router.post('/flows/:id/send', requireScope('flows:send'), async (req: A
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
       return res.status(400).json({ error: 'Valid customerId is required.' });
     }
+    const flowCustomerExists = await Customer.exists({ _id: customerId, tenantId: tId });
+    if (!flowCustomerExists) {
+      return res.status(404).json({ error: 'Customer not found in this tenant.' });
+    }
 
     const result = await sendWhatsAppSmartMessage({
       tenantId,
@@ -1103,7 +1134,7 @@ publicV1Router.post('/flows/:id/send', requireScope('flows:send'), async (req: A
 });
 
 // ── DoubleTick §8.15 Outbound Webhooks Public API v1 Routes ───────────────────
-publicV1Router.get('/webhooks', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.get('/webhooks', requireScope('webhooks:read'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const webhooks = await listMergedTenantWebhooks(req.apiTenantId!);
     return res.status(200).json({
@@ -1115,7 +1146,7 @@ publicV1Router.get('/webhooks', async (req: ApiKeyRequest, res: Response) => {
   }
 });
 
-publicV1Router.post('/webhooks/register', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/webhooks/register', requireScope('webhooks:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const result = await createTenantWebhookHandler(req.apiTenantId!, req.body);
     return res.status(result.status).json(result.payload);
@@ -1124,7 +1155,7 @@ publicV1Router.post('/webhooks/register', async (req: ApiKeyRequest, res: Respon
   }
 });
 
-publicV1Router.post('/webhooks', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/webhooks', requireScope('webhooks:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const result = await createTenantWebhookHandler(req.apiTenantId!, req.body);
     return res.status(result.status).json(result.payload);
@@ -1133,7 +1164,7 @@ publicV1Router.post('/webhooks', async (req: ApiKeyRequest, res: Response) => {
   }
 });
 
-publicV1Router.patch('/webhooks/:id', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.patch('/webhooks/:id', requireScope('webhooks:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const result = await updateTenantWebhookHandler(req.apiTenantId!, req.params.id, req.body);
     return res.status(result.status).json(result.payload);
@@ -1142,7 +1173,7 @@ publicV1Router.patch('/webhooks/:id', async (req: ApiKeyRequest, res: Response) 
   }
 });
 
-publicV1Router.delete('/webhooks/:id', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.delete('/webhooks/:id', requireScope('webhooks:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const result = await deleteTenantWebhookHandler(req.apiTenantId!, req.params.id);
     return res.status(result.status).json(result.payload);
@@ -1151,7 +1182,7 @@ publicV1Router.delete('/webhooks/:id', async (req: ApiKeyRequest, res: Response)
   }
 });
 
-publicV1Router.post('/webhooks/:id/test', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/webhooks/:id/test', requireScope('webhooks:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const result = await sendTestWebhook(req.params.id, req.apiTenantId!);
     return res.status(200).json({ result });
@@ -1161,7 +1192,7 @@ publicV1Router.post('/webhooks/:id/test', async (req: ApiKeyRequest, res: Respon
 });
 
 // ── DoubleTick §8.1 Organization Channel Profile Parity Routes ────────────────
-publicV1Router.get('/organization/channel/profile', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.get('/organization/channel/profile', requireScope('profile:read'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const rawWabaFilter = req.query.wabaNumbers || req.query.wabaIds || req.query.channels;
     const filterList: string[] = Array.isArray(rawWabaFilter)
@@ -1228,7 +1259,7 @@ publicV1Router.get('/organization/channel/profile', async (req: ApiKeyRequest, r
   }
 });
 
-publicV1Router.patch('/organization/channel/profile/:integrationId', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.patch('/organization/channel/profile/:integrationId', requireScope('profile:write'), async (req: ApiKeyRequest, res: Response) => {
   const parse = UpdateOrgBusinessProfileSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({
@@ -1327,7 +1358,7 @@ publicV1Router.patch('/organization/channel/profile/:integrationId', async (req:
 });
 
 // ── Custom Events & Trigger Fire Engine (/api/v1/events/fire, /api/v1/custom-events) ──
-publicV1Router.get('/custom-events', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.get('/custom-events', requireScope('events:read'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const events = await listTenantCustomEvents(req.apiTenantId!);
     return res.status(200).json({ events });
@@ -1336,7 +1367,7 @@ publicV1Router.get('/custom-events', async (req: ApiKeyRequest, res: Response) =
   }
 });
 
-publicV1Router.post('/custom-events', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/custom-events', requireScope('events:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const event = await createTenantCustomEvent(req.apiTenantId!, req.body);
     return res.status(201).json({ event });
@@ -1345,7 +1376,7 @@ publicV1Router.post('/custom-events', async (req: ApiKeyRequest, res: Response) 
   }
 });
 
-publicV1Router.post('/events/fire', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/events/fire', requireScope('events:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const eventKey = String(req.body?.eventKey || req.body?.key || '').trim();
     const result = await fireCustomEvent(req.apiTenantId!, eventKey, {
@@ -1361,7 +1392,7 @@ publicV1Router.post('/events/fire', async (req: ApiKeyRequest, res: Response) =>
 });
 
 // ── Broadcast Recipient Groups & Dynamic Saved Segments (/api/v1/broadcast-groups) ──
-publicV1Router.get('/broadcast-groups', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.get('/broadcast-groups', requireScope('groups:read'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const groups = await listBroadcastGroups(req.apiTenantId!);
     return res.status(200).json({ groups, total: groups.length });
@@ -1370,7 +1401,7 @@ publicV1Router.get('/broadcast-groups', async (req: ApiKeyRequest, res: Response
   }
 });
 
-publicV1Router.get('/broadcast-groups/:id', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.get('/broadcast-groups/:id', requireScope('groups:read'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const group = await getBroadcastGroupById(req.apiTenantId!, req.params.id);
     return res.status(200).json({ group });
@@ -1379,7 +1410,7 @@ publicV1Router.get('/broadcast-groups/:id', async (req: ApiKeyRequest, res: Resp
   }
 });
 
-publicV1Router.post('/broadcast-groups', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/broadcast-groups', requireScope('groups:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const group = await createBroadcastGroup(req.apiTenantId!, req.body);
     return res.status(201).json({ group });
@@ -1388,7 +1419,7 @@ publicV1Router.post('/broadcast-groups', async (req: ApiKeyRequest, res: Respons
   }
 });
 
-publicV1Router.put('/broadcast-groups/:id', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.put('/broadcast-groups/:id', requireScope('groups:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const group = await updateBroadcastGroup(req.apiTenantId!, req.params.id, req.body);
     return res.status(200).json({ group });
@@ -1397,7 +1428,7 @@ publicV1Router.put('/broadcast-groups/:id', async (req: ApiKeyRequest, res: Resp
   }
 });
 
-publicV1Router.delete('/broadcast-groups/:id', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.delete('/broadcast-groups/:id', requireScope('groups:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const result = await deleteBroadcastGroup(req.apiTenantId!, req.params.id);
     return res.status(200).json(result);
@@ -1406,7 +1437,7 @@ publicV1Router.delete('/broadcast-groups/:id', async (req: ApiKeyRequest, res: R
   }
 });
 
-publicV1Router.post('/broadcast-groups/:id/members', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.post('/broadcast-groups/:id/members', requireScope('groups:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const ids = req.body?.customerIds ?? req.body?.customerId;
     const group = await addBroadcastGroupMembers(req.apiTenantId!, req.params.id, ids);
@@ -1416,7 +1447,7 @@ publicV1Router.post('/broadcast-groups/:id/members', async (req: ApiKeyRequest, 
   }
 });
 
-publicV1Router.delete('/broadcast-groups/:id/members', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.delete('/broadcast-groups/:id/members', requireScope('groups:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const ids =
       req.body?.customerIds ??
@@ -1429,7 +1460,7 @@ publicV1Router.delete('/broadcast-groups/:id/members', async (req: ApiKeyRequest
   }
 });
 
-publicV1Router.put('/broadcast-groups/:id/access', async (req: ApiKeyRequest, res: Response) => {
+publicV1Router.put('/broadcast-groups/:id/access', requireScope('groups:write'), async (req: ApiKeyRequest, res: Response) => {
   try {
     const group = await updateBroadcastGroupAccess(req.apiTenantId!, req.params.id, {
       restrictedToTeams: req.body?.restrictedToTeams,

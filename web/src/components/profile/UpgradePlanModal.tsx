@@ -32,10 +32,18 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   const [selectedPlan, setSelectedPlan] = useState<'PRO' | 'ENTERPRISE'>('PRO');
   const [isProcessing, setIsProcessing] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleUpgrade = async (plan: 'PRO' | 'ENTERPRISE') => {
+    setErrorMessage(null);
+    if (process.env.NODE_ENV === 'production') {
+      setErrorMessage(
+        'Direct one-click plan upgrades are disabled in production. Complete Razorpay or Cashfree subscription checkout from Settings → Billing.'
+      );
+      return;
+    }
     setIsProcessing(true);
     try {
       await simulateUpgrade(plan);
@@ -44,6 +52,8 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         setSuccessMessage(null);
         onClose();
       }, 1800);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to process plan upgrade.');
     } finally {
       setIsProcessing(false);
     }
@@ -159,11 +169,17 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
           <span className="font-medium">{reason}</span>
         </div>
 
-        {/* Success Alert */}
+        {/* Success / Error Alert */}
         {successMessage && (
           <div className="mx-6 mt-4 p-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 shadow-md animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{successMessage}</span>
+          </div>
+        )}
+        {errorMessage && (
+          <div className="mx-6 mt-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>{errorMessage}</span>
           </div>
         )}
 

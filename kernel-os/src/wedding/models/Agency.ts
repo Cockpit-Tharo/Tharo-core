@@ -80,6 +80,12 @@ const AgencySchema = new Schema<IWeddingAgency>(
 );
 
 AgencySchema.index({ 'wabaConfig.phoneNumberId': 1 }, { sparse: true });
+AgencySchema.pre('save', function (next) {
+  if (Array.isArray(this.processedEntitlementKeys) && this.processedEntitlementKeys.length > 500) {
+    this.processedEntitlementKeys = this.processedEntitlementKeys.slice(-500);
+  }
+  next();
+});
 
 export default function getWeddingAgencyModel() {
   return getWeddingModel<IWeddingAgency>('WeddingAgency', AgencySchema, 'agencies');

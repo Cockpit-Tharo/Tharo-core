@@ -95,6 +95,8 @@ const WalletTransactionSchema = new Schema<IWalletTransaction>({
 });
 
 WalletTransactionSchema.index({ tenantId: 1, createdAt: -1 });
+WalletTransactionSchema.index({ tenantId: 1, walletScope: 1, createdAt: -1 });
+WalletTransactionSchema.index({ tenantId: 1, reference: 1 }, { sparse: true });
 WalletTransactionSchema.index({ tenantId: 1, category: 1 });
 
 export default mongoose.model<IWalletTransaction>('WalletTransaction', WalletTransactionSchema);

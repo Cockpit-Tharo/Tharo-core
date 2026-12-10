@@ -1,7 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import SalonSettings from '../../models/salon/SalonSettings';
-import { requireAuth, enforceTenantScope } from '../auth/authMiddleware';
+import { requireAuth, enforceTenantScope, requireTenantEntitlement } from '../auth/authMiddleware';
+import { appendPublicLinkToken, enforcePublicLinkAccess, signPublicLinkToken } from '../security/publicLinkToken';
 import { SalonAdapter } from '../../adapters/salon/SalonAdapter';
 import {
   normalizeIndianPhone,
@@ -1000,6 +1001,15 @@ router.get('/public/forms/:id', async (req: Request, res: Response) => {
     let template: any = null;
 
     if (submission) {
+      if (
+        !enforcePublicLinkAccess(req, res, {
+          scope: 'salon_form',
+          resourceId: String(submission._id),
+          tenantId: String(submission.tenantId || ''),
+        })
+      ) {
+        return;
+      }
       if (submission.templateId && mongoose.Types.ObjectId.isValid(String(submission.templateId))) {
         template = await SalonFormTemplate.findById(submission.templateId).lean();
       }
@@ -1044,6 +1054,18 @@ router.get('/public/forms/:id', async (req: Request, res: Response) => {
     if (!template) {
       return res.status(404).json({ success: false, error: 'Consultation form not found.' });
     }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'salon_form',
+        resourceId: String(template._id),
+        tenantId:
+          template.tenantId && template.tenantId !== 'default'
+            ? String(template.tenantId)
+            : undefined,
+      })
+    ) {
+      return;
+    }
 
     let resolvedTenantName = 'Tharo Salon & Spa';
     if (tenantSlug) {
@@ -1083,7 +1105,7 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Form link is invalid.' });
     }
 
-    const { clientName, clientPhone, clientEmail, stylistName, answers = {}, signatureData, notes, patchTestDate, tenantSlug } = req.body;
+    const { clientName, clientPhone, clientEmail, stylistName, answers = {}, signatureData, notes, patchTestDate } = req.body;
     const trimmedSignature = String(signatureData || '').trim();
     if (!trimmedSignature) {
       return res.status(400).json({ success: false, error: 'Client digital signature is required.' });
@@ -1092,6 +1114,15 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
     const existingSub = await SalonFormSubmission.findById(rawId);
 
     if (existingSub) {
+      if (
+        !enforcePublicLinkAccess(req, res, {
+          scope: 'salon_form',
+          resourceId: String(existingSub._id),
+          tenantId: String(existingSub.tenantId || ''),
+        })
+      ) {
+        return;
+      }
       // Prevent accidental overwrite of an already-signed consultation record
       if ((existingSub.status === 'signed' || existingSub.status === 'flagged') && existingSub.signatureData) {
         return res.status(200).json({ success: true, alreadySigned: true, submission: existingSub });
@@ -1142,16 +1173,25 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
     if (!template) {
       return res.status(404).json({ success: false, error: 'Form template not found.' });
     }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'salon_form',
+        resourceId: String(template._id),
+        tenantId:
+          template.tenantId && template.tenantId !== 'default'
+            ? String(template.tenantId)
+            : undefined,
+      })
+    ) {
+      return;
+    }
 
     if (!clientName || !clientPhone) {
       return res.status(400).json({ success: false, error: 'Client name and phone are required.' });
     }
 
     let resolvedTenantId = String(template.tenantId || 'tharo-demo');
-    if (tenantSlug) {
-      const tDoc: any = await Tenant.findOne({ slug: String(tenantSlug).toLowerCase() }).select('_id').lean();
-      if (tDoc?._id) resolvedTenantId = tDoc._id.toString();
-    } else if (resolvedTenantId === 'default') {
+    if (resolvedTenantId === 'default') {
       const demoT: any = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
       if (demoT?._id) resolvedTenantId = demoT._id.toString();
     }
@@ -1551,6 +1591,15 @@ router.get('/public/invoices/:id', async (req: Request, res: Response) => {
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'Salon invoice not found.' });
     }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'salon_invoice',
+        resourceId: String(invoice._id),
+        tenantId: String(invoice.tenantId || ''),
+      })
+    ) {
+      return;
+    }
 
     const liveSnapshot = await resolveSalonInvoiceSnapshot(
       String(invoice.tenantId),
@@ -1583,6 +1632,12 @@ router.get('/public/invoices/:id', async (req: Request, res: Response) => {
  */
 router.post('/public/invoices/:id/capture', async (req: Request, res: Response) => {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        error: 'Direct public invoice settlement is disabled in production. Complete payment via verified checkout gateway.',
+      });
+    }
     const idParam = String(req.params.id || '').trim();
     const invoice: any = mongoose.Types.ObjectId.isValid(idParam)
       ? await SalonInvoice.findById(idParam)
@@ -1590,6 +1645,15 @@ router.post('/public/invoices/:id/capture', async (req: Request, res: Response) 
 
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'Salon invoice not found.' });
+    }
+    if (
+      !enforcePublicLinkAccess(req, res, {
+        scope: 'salon_invoice',
+        resourceId: String(invoice._id),
+        tenantId: String(invoice.tenantId || ''),
+      })
+    ) {
+      return;
     }
 
     if (invoice.status === 'paid') {
@@ -1662,6 +1726,7 @@ router.post('/public/invoices/:id/capture', async (req: Request, res: Response) 
 // ─────────────────────────────────────────────────────────────────────────────
 router.use(requireAuth);
 router.use(enforceTenantScope);
+router.use(requireTenantEntitlement('hasCustomDomainAdapter'));
 
 router.use(async (req: Request, res: Response, next: NextFunction) => {
   if (req.method !== 'GET' && req.method !== 'HEAD' && (req as any).user?.role === 'VIEWER') {
@@ -5933,8 +5998,9 @@ router.get('/staff', async (req: Request, res: Response) => {
     if (hasFullSeedStylists) {
       const abbrevIds = allStaff.filter((s) => ABBREV_FALLBACK_NAMES.has(s.name)).map((s) => s._id);
       if (abbrevIds.length > 0) {
-        await SalonStaff.deleteMany({ _id: { $in: abbrevIds } });
-        await SalonAttendance.deleteMany({ staffName: { $in: Array.from(ABBREV_FALLBACK_NAMES) } });
+        const scopedTenant = await getTenantQueryValue(tenantId);
+        await SalonStaff.deleteMany({ _id: { $in: abbrevIds }, tenantId: scopedTenant });
+        await SalonAttendance.deleteMany({ tenantId: scopedTenant, staffName: { $in: Array.from(ABBREV_FALLBACK_NAMES) } });
       }
     }
     const seen = new Set<string>();
@@ -6513,13 +6579,15 @@ router.get('/attendance', async (req: Request, res: Response) => {
     const includeAll = req.query.includeAll === 'true' || req.query.mode === 'all';
 
     if (await isDemoTenantId(tenantId)) {
+      const scopedTenant = await getTenantQueryValue(tenantId);
       const ABBREV_FALLBACK_NAMES = ['Rahul M.', 'Simran K.', 'Arjun P.', 'Meera T.', 'Priya N.', 'Ananya S.'];
       const fullStylistCount = await SalonStaff.countDocuments({
+        tenantId: scopedTenant,
         name: { $in: ['Ananya Sengupta', 'Meera Thomas', 'Priya Nair', 'Rahul Verma'] }
       });
       if (fullStylistCount > 0) {
-        await SalonStaff.deleteMany({ name: { $in: ABBREV_FALLBACK_NAMES } });
-        await SalonAttendance.deleteMany({ staffName: { $in: ABBREV_FALLBACK_NAMES } });
+        await SalonStaff.deleteMany({ tenantId: scopedTenant, name: { $in: ABBREV_FALLBACK_NAMES } });
+        await SalonAttendance.deleteMany({ tenantId: scopedTenant, staffName: { $in: ABBREV_FALLBACK_NAMES } });
       }
       await seedAttendanceIfEmpty(tenantId, todayStr);
       if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr) && dateStr !== todayStr) {
@@ -6562,7 +6630,8 @@ router.get('/attendance', async (req: Request, res: Response) => {
       }
     }
     if (duplicateAttendanceIds.length > 0) {
-      await SalonAttendance.deleteMany({ _id: { $in: duplicateAttendanceIds } });
+      const scopedTenant = await getTenantQueryValue(tenantId);
+      await SalonAttendance.deleteMany({ _id: { $in: duplicateAttendanceIds }, tenantId: scopedTenant });
     }
     records.sort((a, b) => b.date.localeCompare(a.date) || String(a.staffName || '').localeCompare(String(b.staffName || '')));
     const summary = {
@@ -6621,14 +6690,8 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
     let staff: any = staffId && mongoose.Types.ObjectId.isValid(staffId)
       ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
       : null;
-    if (!staff && isDemo && staffId && mongoose.Types.ObjectId.isValid(staffId)) {
-      staff = await SalonStaff.findById(staffId);
-    }
     if (!staff && staffName) {
       staff = await SalonStaff.findOne({ name: String(staffName).trim(), tenantId: tenantScope });
-      if (!staff && isDemo) {
-        staff = await SalonStaff.findOne({ name: String(staffName).trim() });
-      }
     }
     if (!staff) {
       return res.status(404).json({ success: false, error: 'Staff member not found.' });
@@ -6698,14 +6761,8 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
     let staff: any = staffId && mongoose.Types.ObjectId.isValid(staffId)
       ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
       : null;
-    if (!staff && isDemo && staffId && mongoose.Types.ObjectId.isValid(staffId)) {
-      staff = await SalonStaff.findById(staffId);
-    }
     if (!staff && staffName) {
       staff = await SalonStaff.findOne({ name: String(staffName).trim(), tenantId: tenantScope });
-      if (!staff && isDemo) {
-        staff = await SalonStaff.findOne({ name: String(staffName).trim() });
-      }
     }
 
     const effectiveStaffId = staff ? String(staff._id) : String(staffId || '');
@@ -6804,16 +6861,12 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
       ? await SalonAttendance.findOne({ _id: req.params.id, tenantId: tenantScope })
       : null;
 
-    if (!existing && isDemo && mongoose.Types.ObjectId.isValid(req.params.id)) {
-      existing = await SalonAttendance.findById(req.params.id);
-    }
-
     let matchedStaff: any = null;
     if (staffId && mongoose.Types.ObjectId.isValid(staffId)) {
       matchedStaff = await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope });
     }
     if (!matchedStaff && existing?.staffId && mongoose.Types.ObjectId.isValid(existing.staffId)) {
-      matchedStaff = await SalonStaff.findById(existing.staffId);
+      matchedStaff = await SalonStaff.findOne({ _id: existing.staffId, tenantId: tenantScope });
     }
     if (!matchedStaff && (staffName || existing?.staffName)) {
       matchedStaff = await SalonStaff.findOne({
@@ -8017,7 +8070,13 @@ router.get('/invoices', async (req: Request, res: Response) => {
     const invoices = rawInvoices.map((inv: any) => ({
       ...inv,
       salonSnapshot: inv.salonSnapshot?.branchName ? inv.salonSnapshot : defaultSnapshot,
-      paymentLinkUrl: inv.paymentLinkUrl || `${publicBaseUrl}/pay/salon/${String(inv._id)}`,
+      paymentLinkUrl:
+        inv.paymentLinkUrl ||
+        appendPublicLinkToken(`${publicBaseUrl}/pay/salon/${String(inv._id)}`, {
+          scope: 'salon_invoice',
+          resourceId: String(inv._id),
+          tenantId: String(inv.tenantId || tenantId),
+        }),
     }));
     return res.status(200).json({ success: true, invoices });
   } catch (err: any) {
@@ -8588,7 +8647,11 @@ router.post('/invoices', async (req: Request, res: Response) => {
 
     // Attach hosted public invoice & payment link URL
     const publicBaseUrl = getPublicAppBaseUrl(req);
-    const paymentLinkUrl = `${publicBaseUrl}/pay/salon/${newInvoice._id.toString()}`;
+    const paymentLinkUrl = appendPublicLinkToken(`${publicBaseUrl}/pay/salon/${newInvoice._id.toString()}`, {
+      scope: 'salon_invoice',
+      resourceId: newInvoice._id.toString(),
+      tenantId: String(newInvoice.tenantId || tenantId),
+    });
     newInvoice.paymentLinkUrl = paymentLinkUrl;
     await newInvoice.save();
 
@@ -8697,7 +8760,13 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
     }
 
     const publicBaseUrl = getPublicAppBaseUrl(req);
-    const paymentLinkUrl = invoice.paymentLinkUrl || `${publicBaseUrl}/pay/salon/${invoice._id.toString()}`;
+    const paymentLinkUrl =
+      invoice.paymentLinkUrl ||
+      appendPublicLinkToken(`${publicBaseUrl}/pay/salon/${invoice._id.toString()}`, {
+        scope: 'salon_invoice',
+        resourceId: invoice._id.toString(),
+        tenantId: String(invoice.tenantId || tenantId),
+      });
     const salonSnap = invoice.salonSnapshot?.branchName
       ? invoice.salonSnapshot
       : await resolveSalonInvoiceSnapshot(tenantId, invoice.branchId || branchId);
@@ -11093,7 +11162,15 @@ router.get('/forms/templates', async (req: Request, res: Response) => {
       searchOr,
       includeDefaultFormTemplates: await isDemoTenantId(tenantId)
     });
-    const templates = await SalonFormTemplate.find(filter).sort({ isPopular: -1, createdAt: 1 }).lean();
+    const templatesRaw = await SalonFormTemplate.find(filter).sort({ isPopular: -1, createdAt: 1 }).lean();
+    const templates = templatesRaw.map((t: any) => ({
+      ...t,
+      publicToken: signPublicLinkToken({
+        scope: 'salon_form',
+        resourceId: String(t._id),
+        tenantId: t.tenantId && t.tenantId !== 'default' ? String(t.tenantId) : undefined,
+      }),
+    }));
     return res.status(200).json({ success: true, templates });
   } catch (err: any) {
     console.error('[SalonRouter] GET /forms/templates error:', err);
@@ -11293,7 +11370,15 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
     const baseSubFilter = await buildSalonFilter(tenantId, { branchId, includeDefaultFormTemplates: demo });
     const baseTplFilter = await buildSalonFilter(tenantId, { branchId, includeDefaultFormTemplates: demo });
 
-    const submissions = await SalonFormSubmission.find(query).sort({ submittedAt: -1, createdAt: -1 }).lean();
+    const submissionsRaw = await SalonFormSubmission.find(query).sort({ submittedAt: -1, createdAt: -1 }).lean();
+    const submissions = submissionsRaw.map((sub: any) => ({
+      ...sub,
+      publicToken: signPublicLinkToken({
+        scope: 'salon_form',
+        resourceId: String(sub._id),
+        tenantId: String(sub.tenantId || ''),
+      }),
+    }));
 
     // Summary stats
     const allSubs = await SalonFormSubmission.find(baseSubFilter).lean();
@@ -11438,7 +11523,11 @@ router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
 
     const { tenantName } = await resolveMongoTenantId(tenantId);
     const baseUrl = getPublicAppBaseUrl(req);
-    const secureUrl = `${baseUrl}/forms/fill?id=${submission._id}`;
+    const secureUrl = appendPublicLinkToken(`${baseUrl}/forms/fill?id=${submission._id}`, {
+      scope: 'salon_form',
+      resourceId: String(submission._id),
+      tenantId: String(submission.tenantId || tenantId),
+    });
     const messageText = `Hi ${clientName.trim()}, before your ${submission.formTitle} session at ${tenantName}, please review & digitally sign your consultation form here: ${secureUrl}`;
 
     const dispatch = await dispatchSalonWhatsApp({
@@ -11480,7 +11569,11 @@ router.post('/forms/submissions/:id/send-copy', async (req: Request, res: Respon
 
     const { tenantName } = await resolveMongoTenantId(tenantId);
     const signedDate = new Date(submission.submittedAt || submission.createdAt).toLocaleDateString('en-IN');
-    const summaryUrl = `${getPublicAppBaseUrl(req)}/forms/fill?id=${submission._id}`;
+    const summaryUrl = appendPublicLinkToken(`${getPublicAppBaseUrl(req)}/forms/fill?id=${submission._id}`, {
+      scope: 'salon_form',
+      resourceId: String(submission._id),
+      tenantId: String(submission.tenantId || tenantId),
+    });
     const copyText = `Hi ${submission.clientName}, here is your signed consultation record for "${submission.formTitle}" at ${tenantName} (Status: ${String(submission.status).toUpperCase()}, Date: ${signedDate}). View record: ${summaryUrl}`;
 
     const dispatch = await dispatchSalonWhatsApp({

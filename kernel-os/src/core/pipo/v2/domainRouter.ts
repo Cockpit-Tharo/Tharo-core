@@ -161,7 +161,8 @@ export function deterministicClassifyDomains(transcript: string): DomainClassifi
 export async function classifyBrokerDomains(
   transcript: string,
   contextSummary: string,
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>,
+  tenantId?: string
 ): Promise<DomainClassificationResult> {
   // Fast zero-cost guard against obvious prompt-injection / off-topic before even hitting Gemini
   const heuristic = deterministicClassifyDomains(transcript);
@@ -193,7 +194,8 @@ Active Context: ${contextSummary || 'None'}`;
     maxOutputTokens: 220,
     responseSchema: DOMAIN_ROUTER_SCHEMA,
     history: history?.slice(-4),
-    fallbackFn: () => heuristic
+    fallbackFn: () => heuristic,
+    ...(tenantId ? { usageTracking: { tenantId, mode: 'pipo_copilot' as const } } : {})
   });
 
   if (data.isOffTopic) {
@@ -225,8 +227,9 @@ export async function planBrokerSteps(params: {
   domains: PipoBrokerDomain[];
   contextSummary: string;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  tenantId?: string;
 }): Promise<StepPlanResult> {
-  const { transcript, domains, contextSummary, history } = params;
+  const { transcript, domains, contextSummary, history, tenantId } = params;
   const toolsHandbook = buildDomainToolsHandbook(domains);
   const baseHandbook = getBaseIndiaRealEstateHandbook(contextSummary);
 
@@ -263,6 +266,7 @@ OUTPUT CONTRACT:
       rationale?: string;
     }>;
   }>({
+    ...(tenantId ? { usageTracking: { tenantId, mode: 'pipo_copilot' as const } } : {}),
     systemInstruction,
     userPrompt: transcript,
     temperature: 0.0,

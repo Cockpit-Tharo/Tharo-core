@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, IJwtPayload } from './authService';
 import UserSession from './UserSession';
 import Tenant from '../tenant/Tenant';
+import { enforceJitSupportControls } from '../hq/supportImpersonationMiddleware';
 
 function normalizeClientIp(raw: string): string {
   const first = String(raw || '').split(',')[0].trim();
@@ -29,7 +30,10 @@ function parseIpv4Int(ip: string): number | null {
 export function isIpAllowedByCidrs(clientIp: string, allowedCidrs: string[]): boolean {
   if (!Array.isArray(allowedCidrs) || allowedCidrs.length === 0) return true;
   const cleanIp = normalizeClientIp(clientIp);
-  if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1') return true;
+  if (!cleanIp) return false;
+  if (process.env.NODE_ENV !== 'production' && (cleanIp === '127.0.0.1' || cleanIp === '::1')) {
+    return true;
+  }
 
   const clientInt = parseIpv4Int(cleanIp);
   for (const rawRule of allowedCidrs) {
@@ -96,13 +100,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       const tenant = await Tenant.findById(payload.tenantId).select('securityPolicy').lean();
       const policy = (tenant as any)?.securityPolicy;
       if (policy?.enforceIpAllowlist && Array.isArray(policy.allowedCidrs) && policy.allowedCidrs.length > 0) {
-        const forwarded = req.headers['x-forwarded-for'];
-        const rawIp =
-          typeof forwarded === 'string' && forwarded.length > 0
-            ? forwarded
-            : Array.isArray(forwarded) && forwarded.length > 0
-            ? forwarded[0]
-            : req.ip || req.socket?.remoteAddress || '';
+        const rawIp = req.ip || req.socket?.remoteAddress || '';
         if (!isIpAllowedByCidrs(rawIp, policy.allowedCidrs)) {
           return res.status(403).json({
             error: 'Access denied from this IP address.',
@@ -113,10 +111,17 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     }
 
     req.user = payload;
+    if (payload.supportSessionId && payload.impersonatingTenantId) {
+      await enforceJitSupportControls(req, res, next);
+      return;
+    }
     next();
-  } catch {
-    req.user = payload;
-    next();
+  } catch (err: any) {
+    console.error('[AuthMiddleware] Verification check failed (fail-closed):', err?.message || err);
+    return res.status(503).json({
+      error: 'Authentication verification temporarily unavailable. Please retry.',
+      code: 'AUTH_VERIFICATION_UNAVAILABLE',
+    });
   }
 };
 
@@ -210,6 +215,52 @@ export const requireActiveBilling = async (req: Request, res: Response, next: Ne
   } catch (err: any) {
     return res.status(500).json({ error: 'Failed to verify tenant billing status.' });
   }
+};
+
+export type TenantEntitlementFlag =
+  | 'hasCustomDomainAdapter'
+  | 'hasVoiceTranscription'
+  | 'hasMultiBranchRouting';
+
+/**
+ * requireTenantEntitlement: Enforces Tenant.entitlements flags (e.g. hasCustomDomainAdapter,
+ * hasVoiceTranscription, hasMultiBranchRouting) on protected vertical/voice routes.
+ * SUPER_ADMIN bypasses entitlement gating.
+ */
+export const requireTenantEntitlement = (
+  flag: TenantEntitlementFlag,
+  options?: { requireEnterpriseForFalse?: boolean }
+) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user || req.user.role === 'SUPER_ADMIN' || !req.user.tenantId) {
+      return next();
+    }
+    try {
+      const tenant = await Tenant.findById(req.user.tenantId)
+        .select('entitlements planTier active')
+        .lean();
+      if (!tenant || tenant.active === false) {
+        return res.status(403).json({ error: 'Tenant account is inactive.' });
+      }
+      const ent: any = (tenant as any).entitlements || {};
+      const isEnterprise = (tenant as any).planTier === 'enterprise';
+      const allowed =
+        flag === 'hasMultiBranchRouting'
+          ? Boolean(ent.hasMultiBranchRouting || isEnterprise)
+          : ent[flag] !== false;
+
+      if (!allowed && (!options?.requireEnterpriseForFalse || !isEnterprise)) {
+        return res.status(403).json({
+          error: `Your current plan does not include "${flag}". Upgrade your subscription to unlock this feature.`,
+          code: 'ENTITLEMENT_REQUIRED',
+          entitlement: flag,
+        });
+      }
+      return next();
+    } catch {
+      return res.status(503).json({ error: 'Unable to verify tenant entitlements.' });
+    }
+  };
 };
 
 export { enforceTenantScope, extractTenantCandidates } from './enforceTenantScope';

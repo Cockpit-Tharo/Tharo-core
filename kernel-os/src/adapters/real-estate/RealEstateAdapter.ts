@@ -39,7 +39,7 @@ export class RealEstateAdapter implements IVerticalAdapter {
   }
 
   async onServiceCompleted(tenantId: string, customerId: string, serviceData: any): Promise<void> {
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (!customer) return;
 
     // Send Site Visit Follow-up / Cost Sheet PDF over WhatsApp

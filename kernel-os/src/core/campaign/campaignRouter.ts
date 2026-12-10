@@ -26,9 +26,14 @@ import {
   updateBroadcastGroupAccess,
 } from './broadcastService';
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import BroadcastCampaign from './BroadcastCampaign';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import ShortLink from './ShortLink';
+import Customer from '../messaging/Customer';
+import Tenant from '../tenant/Tenant';
+import User from '../auth/User';
+import { canUserViewCustomer, resolvePodUserIds } from '../messaging/leadRoutingService';
 import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 
 const router = Router();
@@ -99,7 +104,7 @@ const CreateCampaignSchema = z.object({
     channelLabel: z.string().optional(),
     dynamicRules: z.record(z.any()).optional()
   }).default({ excludeOptedOut: true }),
-  csvRecipients: z.array(CsvRecipientSchema).optional(),
+  csvRecipients: z.array(CsvRecipientSchema).max(10000, 'Maximum 10,000 CSV recipients per campaign').optional(),
   scheduledAt: z.string().datetime({ message: 'scheduledAt must be a valid ISO 8601 datetime' })
     .refine(d => new Date(d) > new Date(), 'scheduledAt must be in the future'),
   timezone: z.string().default('Asia/Kolkata'),
@@ -140,9 +145,10 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
       excludeOptedOut: z.boolean().default(true),
       lastInteractionBeforeDays: z.number().optional(),
       lastInteractionAfterDays: z.number().optional(),
-      channelLabel: z.string().optional()
+      channelLabel: z.string().optional(),
+      dynamicRules: z.record(z.any()).optional()
     }).default({ excludeOptedOut: true }),
-    csvRecipients: z.array(CsvRecipientSchema).optional()
+    csvRecipients: z.array(CsvRecipientSchema).max(10000, 'Maximum 10,000 CSV recipients per preview').optional()
   });
 
   const parse = schema.safeParse(req.body);
@@ -444,14 +450,26 @@ router.post('/short-links', async (req: Request, res: Response) => {
     if (!isSafeExternalWebhookUrl(targetUrl)) {
       return res.status(400).json({ error: 'targetUrl must be a safe public https:// or http:// URL.' });
     }
-    const shortCode = crypto.randomBytes(4).toString('hex');
-    const doc = await ShortLink.create({
-      shortCode,
-      tenantId,
-      ...(req.body?.campaignId ? { campaignId: req.body.campaignId } : {}),
-      ...(req.body?.customerId ? { customerId: req.body.customerId } : {}),
-      targetUrl,
-    });
+    let doc: any = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const shortCode = crypto.randomBytes(4).toString('hex');
+      try {
+        doc = await ShortLink.create({
+          shortCode,
+          tenantId,
+          ...(req.body?.campaignId ? { campaignId: req.body.campaignId } : {}),
+          ...(req.body?.customerId ? { customerId: req.body.customerId } : {}),
+          targetUrl,
+        });
+        break;
+      } catch (createErr: any) {
+        if (createErr?.code === 11000 && attempt < 4) continue;
+        throw createErr;
+      }
+    }
+    if (!doc) {
+      return res.status(500).json({ error: 'Unable to allocate unique short link code.' });
+    }
     const baseUrl = process.env.PUBLIC_APP_URL || `${req.protocol}://${req.get('host')}`;
     return res.status(201).json({
       shortCode: doc.shortCode,
@@ -505,10 +523,21 @@ router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (
         sourceCampaignName: retargetData.campaignName,
       });
     }
+    if (!/^[a-z0-9_]+$/.test(templateName)) {
+      return res.status(400).json({ error: 'templateName must be lowercase alphanumeric with underscores.' });
+    }
+
+    const parsedScheduledAt = req.body?.scheduledAt
+      ? new Date(req.body.scheduledAt)
+      : new Date(Date.now() + 15000);
+    if (Number.isNaN(parsedScheduledAt.getTime())) {
+      return res.status(400).json({ error: 'scheduledAt must be a valid ISO 8601 datetime.' });
+    }
 
     const campaign = await createCampaign({
       tenantId,
       createdBy: req.user!.userId,
+      creatorRole: req.user!.role,
       name: String(req.body?.name || `Retarget (${chosen.label}): ${retargetData.campaignName}`).slice(0, 200),
       templateName,
       templateLanguage: req.body?.templateLanguage || 'en',
@@ -518,7 +547,7 @@ router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (
         customerIds: chosen.customerIds,
         excludeOptedOut: true,
       },
-      scheduledAt: req.body?.scheduledAt ? new Date(req.body.scheduledAt) : new Date(Date.now() + 15000),
+      scheduledAt: parsedScheduledAt,
       retargetFromCampaignId: req.params.id,
       retargetSegment: segmentKey,
     });
@@ -535,9 +564,43 @@ router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (
 // ── GET /api/campaigns/customer/:customerId/history ─────────────────────
 router.get('/customer/:customerId/history', async (req: Request, res: Response) => {
   try {
+    const customerId = String(req.params.customerId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({ error: 'Invalid customerId.' });
+    }
     const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
-    const query: any = { customerId: req.params.customerId, jobType: 'broadcast' };
-    if (tenantId) query.tenantId = tenantId;
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+
+    const customerQuery: any = { _id: new mongoose.Types.ObjectId(customerId), isDeleted: { $ne: true } };
+    if (tenantId) customerQuery.tenantId = new mongoose.Types.ObjectId(tenantId);
+    const customer = await Customer.findOne(customerQuery).lean();
+    if (!customer) {
+      return res.status(404).json({ error: 'Customer not found.' });
+    }
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.role !== 'TENANT_ADMIN') {
+      const [scopeUser, scopeTenant] = await Promise.all([
+        User.findById(req.user!.userId).select('_id role assignedQueues tenantId').lean(),
+        Tenant.findById(customer.tenantId).select('settings').lean(),
+      ]);
+      const podUserIds = scopeUser ? await resolvePodUserIds(scopeUser as any, customer.tenantId.toString()) : [];
+      if (
+        !scopeUser ||
+        !canUserViewCustomer({
+          user: scopeUser as any,
+          tenant: scopeTenant as any,
+          customer: customer as any,
+          podUserIds,
+        })
+      ) {
+        return res.status(403).json({ error: 'Access denied to this customer campaign history.' });
+      }
+    }
+
+    const query: any = { customerId: customer._id, jobType: 'broadcast' };
+    if (tenantId) query.tenantId = new mongoose.Types.ObjectId(tenantId);
 
     const messages = await ScheduledMessage.find(query)
       .populate('campaignId', 'name templateName category status')

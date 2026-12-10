@@ -8,15 +8,21 @@ import ShortLink from '../campaign/ShortLink';
 import Tenant from '../tenant/Tenant';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { requireAuth } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
 
 const router = Router();
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 function getTenantId(req: Request): string | null {
-  if (req.user!.role === 'SUPER_ADMIN') {
-    return (req.query.tenantId as string) || req.user!.tenantId;
+  const candidate =
+    req.user!.role === 'SUPER_ADMIN'
+      ? (req.query.tenantId as string) || req.user!.tenantId
+      : req.user!.tenantId;
+  if (!candidate || !mongoose.Types.ObjectId.isValid(candidate)) {
+    return null;
   }
-  return req.user!.tenantId;
+  return candidate;
 }
 
 // ── GET /api/analytics/dashboard :  Overview Stats for Dashboard ─────────────
@@ -172,7 +178,7 @@ router.get('/agents', async (req: Request, res: Response) => {
     const days = Math.max(1, Math.min(365, Number.isFinite(parsedDays) ? parsedDays : 30));
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-    const [users, customerStatsAgg, activeAssignedCustomers, resolvedCustomers, messageStatsAgg] =
+    const [users, customerStatsAgg, resolvedArtAgg, frtByAgentAgg] =
       await Promise.all([
         User.find({ tenantId: tId, isActive: { $ne: false } })
           .select('_id name displayName role isOnline')
@@ -211,22 +217,41 @@ router.get('/agents', async (req: Request, res: Response) => {
             },
           },
         ]),
-        Customer.find({
-          tenantId: tId,
-          isDeleted: { $ne: true },
-          assignedTo: { $ne: null },
-        })
-          .select('_id assignedTo')
-          .lean(),
-        Customer.find({
-          tenantId: tId,
-          isDeleted: { $ne: true },
-          assignedTo: { $ne: null },
-          chatStatus: 'resolved',
-          updatedAt: { $gte: since },
-        })
-          .select('_id assignedTo createdAt updatedAt')
-          .lean(),
+        // Compute Average Resolution Time (ART) directly in MongoDB without loading raw customers
+        Customer.aggregate([
+          {
+            $match: {
+              tenantId: tId,
+              isDeleted: { $ne: true },
+              assignedTo: { $ne: null },
+              chatStatus: 'resolved',
+              updatedAt: { $gte: since },
+            },
+          },
+          {
+            $project: {
+              assignedTo: 1,
+              resMins: {
+                $max: [
+                  0,
+                  {
+                    $divide: [
+                      { $subtract: ['$updatedAt', '$createdAt'] },
+                      60000,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            $group: {
+              _id: '$assignedTo',
+              avgResolutionMinutes: { $avg: '$resMins' },
+            },
+          },
+        ]),
+        // Compute First Response Time (FRT) directly in MongoDB without unbounded $push arrays
         Message.aggregate([
           {
             $match: {
@@ -246,8 +271,8 @@ router.get('/agents', async (req: Request, res: Response) => {
                   $cond: [{ $eq: ['$direction', 'inbound'] }, '$createdAt', null],
                 },
               },
-              outboundAgentMsgs: {
-                $push: {
+              firstOutboundAgentAt: {
+                $min: {
                   $cond: [
                     {
                       $and: [
@@ -255,11 +280,67 @@ router.get('/agents', async (req: Request, res: Response) => {
                         { $eq: ['$senderType', 'agent'] },
                       ],
                     },
-                    { createdAt: '$createdAt', senderId: '$senderId' },
+                    '$createdAt',
+                    null,
+                  ],
+                },
+              },
+              firstOutboundAgentId: {
+                $first: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ['$direction', 'outbound'] },
+                        { $eq: ['$senderType', 'agent'] },
+                        { $ne: ['$senderId', null] },
+                      ],
+                    },
+                    '$senderId',
                     '$$REMOVE',
                   ],
                 },
               },
+            },
+          },
+          {
+            $match: {
+              firstInboundAt: { $ne: null },
+              firstOutboundAgentAt: { $ne: null },
+              $expr: { $gte: ['$firstOutboundAgentAt', '$firstInboundAt'] },
+            },
+          },
+          {
+            $lookup: {
+              from: 'customers',
+              localField: '_id',
+              foreignField: '_id',
+              pipeline: [{ $project: { assignedTo: 1 } }],
+              as: 'cust',
+            },
+          },
+          {
+            $project: {
+              agentId: {
+                $ifNull: ['$firstOutboundAgentId', { $arrayElemAt: ['$cust.assignedTo', 0] }],
+              },
+              frtMins: {
+                $max: [
+                  0,
+                  {
+                    $divide: [
+                      { $subtract: ['$firstOutboundAgentAt', '$firstInboundAt'] },
+                      60000,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          { $match: { agentId: { $ne: null } } },
+          {
+            $group: {
+              _id: '$agentId',
+              avgFirstResponseMinutes: { $avg: '$frtMins' },
             },
           },
         ]),
@@ -270,73 +351,26 @@ router.get('/agents', async (req: Request, res: Response) => {
       if (row._id) customerStatsByAgent.set(String(row._id), row);
     }
 
-    const customerAssignedMap = new Map<string, string>();
-    for (const cust of activeAssignedCustomers as any[]) {
-      if (cust._id && cust.assignedTo) {
-        customerAssignedMap.set(String(cust._id), String(cust.assignedTo));
+    const frtByAgent = new Map<string, number>();
+    for (const row of frtByAgentAgg as any[]) {
+      if (row._id && Number.isFinite(row.avgFirstResponseMinutes)) {
+        frtByAgent.set(String(row._id), Number(row.avgFirstResponseMinutes.toFixed(1)));
       }
     }
 
-    const frtByAgent = new Map<string, number[]>();
-    const firstInboundByCustomer = new Map<string, number>();
-
-    for (const msgGroup of messageStatsAgg as any[]) {
-      const custId = String(msgGroup._id || '');
-      if (!custId || !msgGroup.firstInboundAt) continue;
-      const firstInboundMs = new Date(msgGroup.firstInboundAt).getTime();
-      if (!Number.isFinite(firstInboundMs)) continue;
-      firstInboundByCustomer.set(custId, firstInboundMs);
-
-      const replies: Array<{ createdAt: Date; senderId?: any }> = Array.isArray(msgGroup.outboundAgentMsgs)
-        ? msgGroup.outboundAgentMsgs
-        : [];
-      const firstReply = replies.find((r) => {
-        const ms = new Date(r.createdAt).getTime();
-        return Number.isFinite(ms) && ms >= firstInboundMs;
-      });
-      if (!firstReply) continue;
-
-      const agentId = firstReply.senderId
-        ? String(firstReply.senderId)
-        : customerAssignedMap.get(custId);
-      if (!agentId) continue;
-
-      const frtMins = Math.max(0, (new Date(firstReply.createdAt).getTime() - firstInboundMs) / 60000);
-      const bucket = frtByAgent.get(agentId) || [];
-      bucket.push(frtMins);
-      frtByAgent.set(agentId, bucket);
-    }
-
-    const artByAgent = new Map<string, number[]>();
-    for (const cust of resolvedCustomers as any[]) {
-      const agentId = cust.assignedTo ? String(cust.assignedTo) : '';
-      if (!agentId) continue;
-      const startMs =
-        firstInboundByCustomer.get(String(cust._id)) ??
-        (cust.createdAt ? new Date(cust.createdAt).getTime() : NaN);
-      const endMs = cust.updatedAt ? new Date(cust.updatedAt).getTime() : NaN;
-      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) continue;
-
-      const resMins = Math.max(0, (endMs - startMs) / 60000);
-      const bucket = artByAgent.get(agentId) || [];
-      bucket.push(resMins);
-      artByAgent.set(agentId, bucket);
+    const artByAgent = new Map<string, number>();
+    for (const row of resolvedArtAgg as any[]) {
+      if (row._id && Number.isFinite(row.avgResolutionMinutes)) {
+        artByAgent.set(String(row._id), Number(row.avgResolutionMinutes.toFixed(1)));
+      }
     }
 
     const agents = (users as any[])
       .map((u) => {
         const uid = String(u._id);
         const cStats = customerStatsByAgent.get(uid);
-        const frtSamples = frtByAgent.get(uid) || [];
-        const artSamples = artByAgent.get(uid) || [];
-        const avgFirstResponseMinutes =
-          frtSamples.length > 0
-            ? Number((frtSamples.reduce((sum, v) => sum + v, 0) / frtSamples.length).toFixed(1))
-            : 0;
-        const avgResolutionMinutes =
-          artSamples.length > 0
-            ? Number((artSamples.reduce((sum, v) => sum + v, 0) / artSamples.length).toFixed(1))
-            : 0;
+        const avgFirstResponseMinutes = frtByAgent.get(uid) || 0;
+        const avgResolutionMinutes = artByAgent.get(uid) || 0;
 
         return {
           agentId: uid,

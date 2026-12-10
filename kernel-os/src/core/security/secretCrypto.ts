@@ -5,11 +5,29 @@ const IV_BYTES = 12;
 const AUTH_TAG_BYTES = 16;
 
 function deriveEncryptionKey(): Buffer {
-  const seed =
-    process.env.CONNECTOR_ENCRYPTION_KEY ||
-    process.env.PORTAL_CREDENTIALS_KEY ||
-    process.env.JWT_SECRET ||
-    'tharo-dev-secret-key';
+  const dedicated =
+    (process.env.CONNECTOR_ENCRYPTION_KEY || '').trim() ||
+    (process.env.PORTAL_CREDENTIALS_KEY || '').trim() ||
+    (process.env.PORTAL_ENCRYPTION_KEY || '').trim();
+  if (dedicated) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      (dedicated === 'tharo-dev-secret-key' || dedicated.length < 16)
+    ) {
+      throw new Error(
+        'CONNECTOR_ENCRYPTION_KEY (or PORTAL_CREDENTIALS_KEY) must be a strong secret (>=16 chars) in production.'
+      );
+    }
+    return crypto.createHash('sha256').update(dedicated, 'utf8').digest();
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'CONNECTOR_ENCRYPTION_KEY (or PORTAL_CREDENTIALS_KEY) must be configured in production.'
+    );
+  }
+
+  const seed = (process.env.JWT_SECRET || '').trim() || 'tharo-dev-secret-key';
   return crypto.createHash('sha256').update(seed, 'utf8').digest();
 }
 

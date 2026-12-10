@@ -6,9 +6,11 @@
     "dev": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
+    "type-check": "tsc --noEmit",
     "lint": "eslint"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.25.0",
     "@tailwindcss/postcss": "^4.3.3",
     "framer-motion": "^14.14.0",
     "html2canvas": "^1.4.1",

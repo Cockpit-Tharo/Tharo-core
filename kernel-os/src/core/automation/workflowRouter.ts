@@ -10,6 +10,7 @@ function normalizeE164Phone(raw: string): string {
   return `+${digits}`;
 }
 import { requireAuth, requireRole } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
 import Workflow from './Workflow';
 import WorkflowRun from './WorkflowRun';
 import CustomEvent from './CustomEvent';
@@ -102,6 +103,7 @@ router.post('/hook/:workflowId/:hookSecret', async (req: Request, res: Response)
 });
 
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 const VALID_VERTICALS = ['dental', 'salon', 'developer_os', 'broker_os'] as const;
 type ActiveVertical = (typeof VALID_VERTICALS)[number];
@@ -1002,6 +1004,7 @@ export async function createTenantCustomEvent(tenantId: string, body: any) {
 
 export const customEventsRouter = Router();
 customEventsRouter.use(requireAuth);
+customEventsRouter.use(enforceTenantScope);
 
 customEventsRouter.get('/', async (req: Request, res: Response) => {
   try {

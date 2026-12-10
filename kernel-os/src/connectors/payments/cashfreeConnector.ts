@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import Tenant from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
 import Message from '../../core/messaging/Message';
-import { acquireLock } from '../../core/resilience/redisClient';
+import { acquireLock, releaseLock } from '../../core/resilience/redisClient';
 import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor';
 import { sendMetaCAPIEvent } from '../meta-ads/capiConnector';
 import { generateAndStorePdfDocument } from '../documents/pdfConnector';
@@ -685,6 +685,10 @@ async function reconcilePaidCashfreeTransaction(params: {
 
   // 3.5 Atomic (tenantId, paymentId) idempotency guard before customer notes, receipts, CAPI, workflows & SSE
   const normalizedPaymentId = String(paymentId || orderId || '').trim();
+  const reconcileLockKey = normalizedPaymentId
+    ? `cf:reconcile:${String(tenantId)}:${normalizedPaymentId}`
+    : '';
+  let reconcileLockToken: string | null = null;
   if (normalizedPaymentId) {
     const existingNote = await Message.findOne({
       tenantId,
@@ -706,8 +710,8 @@ async function reconcilePaidCashfreeTransaction(params: {
       };
     }
 
-    const lockToken = await acquireLock(`cf:reconcile:${String(tenantId)}:${normalizedPaymentId}`, 300);
-    if (!lockToken) {
+    reconcileLockToken = await acquireLock(reconcileLockKey, 300);
+    if (!reconcileLockToken) {
       return {
         success: true,
         deduplicated: true,
@@ -716,8 +720,10 @@ async function reconcilePaidCashfreeTransaction(params: {
         confirmedBookingId,
       };
     }
+  }
 
-    if (mongoose.connection.readyState === 1) {
+  try {
+    if (normalizedPaymentId && mongoose.connection.readyState === 1) {
       try {
         await CashfreePaymentMarker.create({
           tenantId: String(tenantId),
@@ -737,7 +743,6 @@ async function reconcilePaidCashfreeTransaction(params: {
         throw dupErr;
       }
     }
-  }
 
   // 4. Resolve Customer, generate PDF receipt, send WhatsApp confirmation & fire CAPI
   let customer =
@@ -870,13 +875,18 @@ async function reconcilePaidCashfreeTransaction(params: {
     pdfUrl,
   });
 
-  return {
-    success: true,
-    paymentId,
-    amount: amountInRupees,
-    confirmedBookingId,
-    pdfUrl,
-  };
+    return {
+      success: true,
+      paymentId,
+      amount: amountInRupees,
+      confirmedBookingId,
+      pdfUrl,
+    };
+  } finally {
+    if (reconcileLockToken && reconcileLockKey) {
+      await releaseLock(reconcileLockKey, reconcileLockToken).catch(() => {});
+    }
+  }
 }
 
 /**

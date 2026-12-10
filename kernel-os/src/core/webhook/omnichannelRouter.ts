@@ -27,6 +27,7 @@ import {
   ensureTenantCreditWalletsInitialized,
 } from '../wallet/walletService';
 import { verifyAccessToken } from '../auth/authService';
+import { enqueueWebhookInbox, processWebhookInboxById } from './webhookDurabilityService';
 
 const router = Router();
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
@@ -208,8 +209,9 @@ router.get('/instagram', (req: Request, res: Response) => {
   const challenge = req.query['hub.challenge'];
 
   const expectedToken =
-    process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.META_VERIFY_TOKEN || 'kernel_verify_token';
-  if (mode === 'subscribe' && token === expectedToken) {
+    (process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.META_VERIFY_TOKEN || '').trim() ||
+    (process.env.NODE_ENV === 'production' ? '' : 'kernel_verify_token');
+  if (expectedToken && mode === 'subscribe' && token === expectedToken) {
     return res.status(200).send(String(challenge || ''));
   }
   return res.status(403).send('Forbidden');
@@ -217,14 +219,17 @@ router.get('/instagram', (req: Request, res: Response) => {
 
 // ── 2. POST /api/webhook/instagram : IG DM, Story Reply & Comment Ingestion ─
 router.post('/instagram', async (req: Request, res: Response) => {
-  const appSecret = process.env.META_APP_SECRET || '';
+  const appSecret = (process.env.META_APP_SECRET || '').trim();
   const sigHeader = req.header('x-hub-signature-256') || '';
   if (!appSecret) {
     if (process.env.NODE_ENV === 'production') {
       return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
     }
-  } else if (process.env.NODE_ENV === 'production' || sigHeader) {
-    const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
+  } else {
+    const rawBody = (req as any).rawBody;
+    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+      return res.status(400).json({ error: 'Raw webhook payload missing.' });
+    }
     const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
     const expectedBuf = Buffer.from(expected);
     const sigBuf = Buffer.from(sigHeader);
@@ -233,10 +238,21 @@ router.post('/instagram', async (req: Request, res: Response) => {
     }
   }
 
+  let inboxDoc: any = null;
+  try {
+    inboxDoc = await enqueueWebhookInbox({
+      source: 'meta_instagram',
+      rawPayload: req.body,
+      headers: { signature: sigHeader },
+    });
+  } catch {
+    // Best-effort write-ahead
+  }
+
   res.status(200).send('EVENT_RECEIVED');
 
-  try {
-    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+  const runInstagramIngestion = async (payload: any) => {
+    const entries = Array.isArray(payload?.entry) ? payload.entry : [];
     const now = new Date();
 
     for (const entry of entries) {
@@ -568,8 +584,18 @@ router.post('/instagram', async (req: Request, res: Response) => {
         }
       }
     }
-  } catch (err: any) {
-    console.error('[Instagram Webhook Error]', err.message);
+  };
+
+  if (inboxDoc?._id) {
+    void processWebhookInboxById(inboxDoc._id.toString(), async (doc) => {
+      await runInstagramIngestion(doc.rawPayload);
+    }).catch((err: any) => {
+      console.error('[Instagram Webhook Error]', err?.message || err);
+    });
+  } else {
+    void runInstagramIngestion(req.body).catch((err: any) => {
+      console.error('[Instagram Webhook Error]', err?.message || err);
+    });
   }
 });
 
@@ -589,8 +615,17 @@ router.post('/portal-lead', async (req: Request, res: Response) => {
         return res.status(401).json({ error: 'Invalid Bearer token.' });
       }
     } else {
-      const configuredSecret = process.env.OMNICHANNEL_INGEST_SECRET || process.env.CRON_SECRET || 'kernel_cron_secret_123';
-      if (!ingestSecret || ingestSecret !== configuredSecret) {
+      const configuredSecret =
+        (process.env.OMNICHANNEL_INGEST_SECRET || process.env.CRON_SECRET || '').trim() ||
+        (process.env.NODE_ENV === 'production' ? '' : 'kernel_cron_secret_123');
+      const providedBuf = Buffer.from(ingestSecret, 'utf8');
+      const expectedBuf = Buffer.from(configuredSecret, 'utf8');
+      if (
+        !configuredSecret ||
+        !ingestSecret ||
+        providedBuf.length !== expectedBuf.length ||
+        !crypto.timingSafeEqual(providedBuf, expectedBuf)
+      ) {
         return res.status(401).json({ error: 'Unauthorized portal webhook secret.' });
       }
     }

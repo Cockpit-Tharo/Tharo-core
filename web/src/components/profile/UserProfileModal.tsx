@@ -19,6 +19,7 @@ import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
+import SupportAccessAuditPanel from './SupportAccessAuditPanel';
 import {
   SETTINGS_GROUPS,
   SettingsSectionId,
@@ -1571,47 +1572,49 @@ function SectionPersonalProfile({
         </div>
       </div>
 
-      {/* Multiple Super Admins Overview (Section 7) */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            <h5 className="font-semibold text-sm text-slate-900 dark:text-white">
-              Organisation Super Admins (Concurrent Multi-Admin)
-            </h5>
-          </div>
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-            Independent Sessions
-          </span>
-        </div>
-
-        <p className="text-xs text-slate-500 dark:text-zinc-400">
-          Multiple Super Admins can operate simultaneously. All updates, billing actions, and branch configurations are individually attributed with concurrency protection.
-        </p>
-
-        <div className="space-y-2 text-xs">
-          {[
-            { name: 'Dr. Aryan Mehta', email: 'aryan@tharo.tech', title: 'Chief Medical & Operations Lead (Primary Owner)', isSelf: true },
-            { name: 'Dr. Rahul Shah', email: 'rahul.shah@dentalhospital.org', title: 'Co-Founder & Clinical Director', isSelf: false },
-            { name: 'Dr. Neha Patel', email: 'neha.patel@dentalhospital.org', title: 'Head of Orthodontics & Surgery', isSelf: false }
-          ].map((admin, idx) => (
-            <div key={idx} className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08] flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                  <span>{admin.name}</span>
-                  {admin.isSelf && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                      You
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400">{admin.email} · {admin.title}</div>
-              </div>
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Active Super Admin</span>
+      {/* Multiple Super Admins Overview (Section 7 - non-production preview only) */}
+      {process.env.NODE_ENV !== 'production' && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <h5 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Organisation Super Admins (Concurrent Multi-Admin)
+              </h5>
             </div>
-          ))}
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+              Independent Sessions
+            </span>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Multiple Super Admins can operate simultaneously. All updates, billing actions, and branch configurations are individually attributed with concurrency protection.
+          </p>
+
+          <div className="space-y-2 text-xs">
+            {[
+              { name: 'Dr. Aryan Mehta', email: 'aryan@tharo.tech', title: 'Chief Medical & Operations Lead (Primary Owner)', isSelf: true },
+              { name: 'Dr. Rahul Shah', email: 'rahul.shah@dentalhospital.org', title: 'Co-Founder & Clinical Director', isSelf: false },
+              { name: 'Dr. Neha Patel', email: 'neha.patel@dentalhospital.org', title: 'Head of Orthodontics & Surgery', isSelf: false }
+            ].map((admin, idx) => (
+              <div key={idx} className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08] flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                    <span>{admin.name}</span>
+                    {admin.isSelf && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        You
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">{admin.email} · {admin.title}</div>
+                </div>
+                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Active Super Admin</span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -3393,6 +3396,11 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
   const handlePipoPackPurchase = async (packId: string) => {
     if (busyAction) return;
+    if (process.env.NODE_ENV === 'production') {
+      setNotice('Prepaid Pipo credit pack recharges require a verified Razorpay or Cashfree payment checkout in production.');
+      setTimeout(() => setNotice(null), 4500);
+      return;
+    }
     setBusyAction(packId);
     try {
       const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/topup', {
@@ -3415,6 +3423,11 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
   const handleCallingPackPurchase = async (packId: string) => {
     if (busyAction) return;
+    if (process.env.NODE_ENV === 'production') {
+      setNotice('Calling credit pack recharges require a verified Razorpay or Cashfree payment checkout in production.');
+      setTimeout(() => setNotice(null), 4500);
+      return;
+    }
     setBusyAction(packId);
     try {
       const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/calling-topup', {
@@ -3437,6 +3450,11 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
   const handleActivateIndiaDid = async () => {
     if (busyAction) return;
+    if (process.env.NODE_ENV === 'production') {
+      setNotice('+91 Calling Line DID activation requires verified checkout confirmation in production.');
+      setTimeout(() => setNotice(null), 4500);
+      return;
+    }
     setBusyAction('activate_did');
     try {
       const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/activate-did', {
@@ -4152,12 +4170,12 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
           lastActive: new Date(s.lastActiveAt).toLocaleString(),
           isLive: true,
         }))
-      : activeDemoSize === 'no_data'
-      ? []
-      : [
+      : process.env.NODE_ENV !== 'production' && activeDemoSize !== 'no_data'
+      ? [
           { sid: 'demo-1', device: 'MacBook Pro 16" (Sonoma 14.5)', browser: 'Chrome 126.0 (Apple Silicon)', ip: '103.21.144.92 (Calicut, India)', isCurrent: true, lastActive: 'Active Now', isLive: false },
           { sid: 'demo-2', device: 'iPhone 15 Pro Max (iOS 17.5.1)', browser: 'Mobile Safari', ip: '49.37.199.12 (Kochi, India)', isCurrent: false, lastActive: '24 mins ago', isLive: false },
-        ];
+        ]
+      : [];
 
   const handleToggleTwoFactor = async (next: boolean) => {
     setData((prev) => ({ ...prev, settings: { ...prev.settings, twoFactorEnabled: next } }));
@@ -4243,6 +4261,8 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
             onChange={(next) => void handleToggleSupportAccess(next)}
           />
         </div>
+
+        <SupportAccessAuditPanel />
       </div>
 
       {/* Active Administrative Sessions */}
@@ -5623,9 +5643,55 @@ function SectionAIReceptionist({
 function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
   const { terminology } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const [cashfree, setCashfree] = useState({
+    enabled: false,
+    environment: 'sandbox' as 'sandbox' | 'production',
+    appId: '',
+    secretKey: '',
+    webhookSecret: '',
+    whatsappPayConfigName: '',
+    hasSecretKey: false,
+    hasWebhookSecret: false,
+  });
+  const [cashfreeNotice, setCashfreeNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    apiClient<{
+      success?: boolean;
+      gateways?: {
+        cashfree?: {
+          enabled?: boolean;
+          environment?: 'sandbox' | 'production';
+          appId?: string;
+          hasSecretKey?: boolean;
+          hasWebhookSecret?: boolean;
+          whatsappPayConfigName?: string;
+        };
+      };
+    }>('/api/payments/gateways/config')
+      .then((res) => {
+        const cf = res?.gateways?.cashfree;
+        if (!mounted || !cf) return;
+        setCashfree((prev) => ({
+          ...prev,
+          enabled: Boolean(cf.enabled),
+          environment: cf.environment === 'production' ? 'production' : 'sandbox',
+          appId: cf.appId || '',
+          hasSecretKey: Boolean(cf.hasSecretKey),
+          hasWebhookSecret: Boolean(cf.hasWebhookSecret),
+          whatsappPayConfigName: cf.whatsappPayConfigName || '',
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [tenant?.slug, tenant?.id]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCashfreeNotice(null);
     await saveSection(
       {
         paymentGateways: {
@@ -5641,10 +5707,41 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
       },
       'Payments, UPI & GST invoicing settings saved'
     );
+
+    try {
+      await apiClient('/api/payments/gateways/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          gateway: 'cashfree',
+          config: {
+            enabled: cashfree.enabled,
+            environment: cashfree.environment,
+            appId: cashfree.appId,
+            ...(cashfree.secretKey ? { secretKey: cashfree.secretKey } : {}),
+            ...(cashfree.webhookSecret ? { webhookSecret: cashfree.webhookSecret } : {}),
+            whatsappPayConfigName: cashfree.whatsappPayConfigName,
+          },
+        }),
+      });
+      setCashfree((prev) => ({
+        ...prev,
+        secretKey: '',
+        webhookSecret: '',
+        hasSecretKey: prev.hasSecretKey || Boolean(prev.secretKey),
+        hasWebhookSecret: prev.hasWebhookSecret || Boolean(prev.webhookSecret),
+      }));
+    } catch (err: unknown) {
+      setCashfreeNotice(err instanceof Error ? err.message : 'Could not update Cashfree gateway config.');
+    }
   };
 
   return (
     <form onSubmit={handleSave} className="space-y-4">
+      {cashfreeNotice && (
+        <div className="p-3 rounded-xl text-xs font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20">
+          {cashfreeNotice}
+        </div>
+      )}
       {feedback && (
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
@@ -5717,6 +5814,92 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                 }))
               }
               placeholder={`${terminology.orgLabel} or Legal Business Name`}
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div
+        data-settings-anchor="payments-cashfree"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              Cashfree Payment Gateway
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Connect Cashfree v6 credentials for payment links, WhatsApp Pay, and instant UPI reconciliation
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={cashfree.enabled}
+            onChange={(val) => setCashfree((prev) => ({ ...prev, enabled: val }))}
+            label="Toggle Cashfree"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Environment
+            </label>
+            <SalonSelect
+              aria-label="Cashfree Environment"
+              disabled={loading}
+              value={cashfree.environment}
+              onValueChange={(val) =>
+                setCashfree((prev) => ({
+                  ...prev,
+                  environment: val === 'production' ? 'production' : 'sandbox',
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="sandbox">Sandbox (Test Mode)</option>
+              <option value="production">Production (Live)</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              App ID
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={cashfree.appId}
+              onChange={(e) => setCashfree((prev) => ({ ...prev, appId: e.target.value }))}
+              placeholder="CF App ID"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Secret Key
+            </label>
+            <input
+              type="password"
+              disabled={loading}
+              value={cashfree.secretKey}
+              onChange={(e) => setCashfree((prev) => ({ ...prev, secretKey: e.target.value }))}
+              placeholder={cashfree.hasSecretKey ? 'Configured (Leave blank to keep)' : 'cfsk_...'}
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Webhook Secret
+            </label>
+            <input
+              type="password"
+              disabled={loading}
+              value={cashfree.webhookSecret}
+              onChange={(e) => setCashfree((prev) => ({ ...prev, webhookSecret: e.target.value }))}
+              placeholder={cashfree.hasWebhookSecret ? 'Configured (Leave blank to keep)' : 'Optional if separate from Secret Key'}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>

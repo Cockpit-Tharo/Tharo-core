@@ -1,4 +1,5 @@
 import { sendTypingIndicator, uploadMediaToMeta } from './smartInterceptor';
+import { uploadDirectBufferToR2WithKey, mimeToExtension } from '../media/r2StorageService';
 
 /**
  * Validates an outbound WhatsApp location payload (`latitude`, `longitude`, optional `name` & `address`).
@@ -40,7 +41,8 @@ export function validateLocationPayload(raw: any): {
 }
 
 /**
- * Uploads binary media to Meta WhatsApp Cloud API via `smartInterceptor.uploadMediaToMeta`.
+ * Uploads binary media to Meta WhatsApp Cloud API AND mirrors it concurrently
+ * into tenant-scoped Cloudflare R2 so media persists past Meta's 30-day purge.
  */
 export async function uploadWhatsAppMedia(params: {
   tenantId: string;
@@ -48,14 +50,32 @@ export async function uploadWhatsAppMedia(params: {
   buffer: Buffer;
   mimeType: string;
   fileName?: string;
-}): Promise<{ mediaId: string; phoneNumberId: string }> {
-  return uploadMediaToMeta({
-    tenantId: params.tenantId,
-    buffer: params.buffer,
-    mimeType: params.mimeType,
-    filename: params.fileName,
-    channelPhoneNumberId: params.channelId,
-  });
+}): Promise<{ mediaId: string; phoneNumberId: string; r2Key?: string; mediaUrl?: string }> {
+  const fallbackName = params.fileName || `outbound.${mimeToExtension(params.mimeType)}`;
+  const [metaResult, r2Mirror] = await Promise.all([
+    uploadMediaToMeta({
+      tenantId: params.tenantId,
+      buffer: params.buffer,
+      mimeType: params.mimeType,
+      filename: params.fileName,
+      channelPhoneNumberId: params.channelId,
+    }),
+    uploadDirectBufferToR2WithKey(
+      params.tenantId,
+      fallbackName,
+      params.buffer,
+      params.mimeType,
+      { r2Subdir: 'outbound-media', localSubdir: 'chat-media', localUrlPrefix: '/api/messages/media' }
+    ).catch((err: any) => {
+      console.warn('[Outbound Media R2 Mirror] Warning:', err?.message || err);
+      return null;
+    }),
+  ]);
+
+  return {
+    ...metaResult,
+    ...(r2Mirror ? { r2Key: r2Mirror.r2Key, mediaUrl: r2Mirror.publicUrl } : {}),
+  };
 }
 
 /**

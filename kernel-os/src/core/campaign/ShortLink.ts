@@ -9,6 +9,7 @@ export interface IShortLink extends Document {
   clickCount: number;
   clickedAtList: Date[];
   lastClickedAt?: Date;
+  expiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,8 +24,18 @@ const ShortLinkSchema = new Schema<IShortLink>(
     clickCount: { type: Number, default: 0 },
     clickedAtList: { type: [Date], default: [] },
     lastClickedAt: { type: Date },
+    expiresAt: { type: Date, default: () => new Date(Date.now() + 180 * 24 * 60 * 60 * 1000) },
   },
   { timestamps: true }
 );
+
+ShortLinkSchema.index({ tenantId: 1, campaignId: 1 });
+ShortLinkSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+ShortLinkSchema.pre('save', function (next) {
+  if (Array.isArray(this.clickedAtList) && this.clickedAtList.length > 500) {
+    this.clickedAtList = this.clickedAtList.slice(-500);
+  }
+  next();
+});
 
 export default mongoose.model<IShortLink>('ShortLink', ShortLinkSchema);

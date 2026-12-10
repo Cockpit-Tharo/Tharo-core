@@ -97,14 +97,15 @@ export async function resolveTenantId(req: Request, res: Response): Promise<stri
   if (candidates.length > 0) return candidates[0];
   if (req.user?.tenantId) return req.user.tenantId;
 
-  const defaultTenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne({}));
+  const defaultTenant = await Tenant.findOne({ slug: 'tharo-demo' });
   if (defaultTenant) {
     return defaultTenant._id.toString();
   }
-  return 'tharo-demo';
+  res.status(404).json({ error: 'Tenant not found.', code: 'TENANT_NOT_FOUND' });
+  return null;
 }
 
 export async function resolvePublicDemoTenantId(): Promise<string> {
-  const defaultTenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne({}));
+  const defaultTenant = await Tenant.findOne({ slug: 'tharo-demo' });
   return defaultTenant ? defaultTenant._id.toString() : 'tharo-demo';
 }

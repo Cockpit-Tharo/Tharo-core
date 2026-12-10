@@ -25,8 +25,8 @@ import {
   ensureDirectoriesSynced
 } from './directoryRouter';
 
-import { requireAuth } from '../auth/authMiddleware';
-import { enforceTenantScope } from '../auth/enforceTenantScope';
+import { requireAuth, requireTenantEntitlement } from '../auth/authMiddleware';
+import { enforceTenantScope, rejectViewerMutations } from '../auth/enforceTenantScope';
 import RealEstateMilestone from '../../models/real_estate/RealEstateMilestone';
 import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
 import RealEstateChannelPartner from '../../models/real_estate/RealEstateChannelPartner';
@@ -437,6 +437,12 @@ router.post('/public/units/:unitIdOrSlug/inquire', async (req: Request, res: Res
         $or: [{ slug: rawKey }, { unitNumber: rawKey }]
       });
     }
+    if (unit && (unit as any).isPublicHidden === true) {
+      return res.status(404).json({ success: false, error: 'Listing is not publicly available.' });
+    }
+    if (!unit && (mongoose.Types.ObjectId.isValid(rawKey) || process.env.NODE_ENV === 'production')) {
+      return res.status(404).json({ success: false, error: 'Listing not found.' });
+    }
 
     const tenantId = unit?.tenantId || (await resolvePublicDemoTenantId());
 
@@ -772,6 +778,12 @@ router.post('/public/properties/:idOrCode/inquire', async (req: Request, res: Re
         propertyCode: { $regex: `^${safe}$`, $options: 'i' }
       }).lean();
     }
+    if (prop && prop.isPublicHidden === true) {
+      return res.status(404).json({ success: false, error: 'Property listing is not publicly available.' });
+    }
+    if (!prop && (mongoose.Types.ObjectId.isValid(rawKey) || process.env.NODE_ENV === 'production')) {
+      return res.status(404).json({ success: false, error: 'Property not found.' });
+    }
 
     const tenantId = prop?.tenantId || (await resolvePublicDemoTenantId());
     let lead = await RealEstateLead.findOne({ tenantId, phone });
@@ -856,6 +868,9 @@ const mediaUpload = multer({
 });
 
 router.get('/public/media/:filename', async (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ success: false, error: 'Media asset not found.' });
+  }
   try {
     const rawName = typeof req.params.filename === 'string' ? req.params.filename : '';
     if (!rawName || rawName.includes('/') || rawName.includes('\\') || rawName.includes('..')) {
@@ -881,7 +896,9 @@ router.use('/', publicPortalRouter);
 
 // ── ZERO-TRUST AUTH & TENANT ISOLATION FIREWALL ─────────────────────────────
 router.use(requireAuth);
+router.use(requireTenantEntitlement('hasCustomDomainAdapter'));
 router.use(enforceTenantScope);
+router.use(rejectViewerMutations);
 router.use('/', developerModulesRouter);
 router.use('/', authenticatedDirectoryRouter);
 router.use('/', authenticatedPortalRouter);

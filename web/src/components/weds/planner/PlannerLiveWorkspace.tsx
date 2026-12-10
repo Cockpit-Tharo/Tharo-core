@@ -122,8 +122,9 @@ export function PlannerLiveWorkspace({ slug, host }: PlannerLiveWorkspaceProps) 
   // Live SSE stream for instant updates from Hosts, Guests & Ground Crew
   useEffect(() => {
     if (!weddingId || typeof EventSource === 'undefined') return;
+    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const es = new EventSource(
-      `/api/wedding/planner/weddings/${encodeURIComponent(weddingId)}/events/stream`,
+      `${sseBase}/api/wedding/planner/weddings/${encodeURIComponent(weddingId)}/events/stream`,
       { withCredentials: true }
     );
     const refresh = () => {

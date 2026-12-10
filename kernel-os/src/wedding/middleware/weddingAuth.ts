@@ -208,7 +208,12 @@ export function canUserAccessWedding(
   weddingId: string
 ): boolean {
   if (user.agencyId !== String(weddingAgencyId)) return false;
-  if (user.role === 'planner') return true;
+  if (user.role === 'planner') {
+    if (Array.isArray(user.allowedWeddingIds) && user.allowedWeddingIds.length > 0) {
+      return user.allowedWeddingIds.includes(String(weddingId));
+    }
+    return true;
+  }
   return user.allowedWeddingIds.includes(String(weddingId));
 }
 

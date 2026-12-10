@@ -119,7 +119,16 @@ const DentalAuditLogSchema = new Schema<IDentalAuditLog>(
 );
 
 DentalAuditLogSchema.index({ tenantId: 1, timestamp: -1 });
+DentalAuditLogSchema.index({ tenantId: 1, createdAt: -1 });
 DentalAuditLogSchema.index({ tenantId: 1, branchId: 1, action: 1, timestamp: -1 });
+DentalAuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
+
+DentalAuditLogSchema.pre('save', function (next) {
+  if (Array.isArray(this.editHistory) && this.editHistory.length > 50) {
+    this.editHistory = this.editHistory.slice(-50);
+  }
+  next();
+});
 
 export default mongoose.models.DentalAuditLog ||
   mongoose.model<IDentalAuditLog>('DentalAuditLog', DentalAuditLogSchema);

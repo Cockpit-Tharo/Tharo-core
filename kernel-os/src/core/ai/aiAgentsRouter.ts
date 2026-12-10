@@ -1,11 +1,17 @@
 import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
+import rateLimit from 'express-rate-limit';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
 import Tenant, { ITenant, invalidateTenantCache } from '../tenant/Tenant';
 import { decryptSecret, encryptSecret } from '../security/secretCrypto';
 import AiUsageLog from './AiUsageLog';
 import { buildPipoBrainSystemPrompt } from './aiReplyEngine';
+import {
+  debitPipoCredits,
+  ensureTenantCreditWalletsInitialized,
+  PIPO_CREDIT_COSTS,
+} from '../wallet/walletService';
 import {
   AiProviderType,
   GEMINI_DEFAULT_MODEL,
@@ -20,6 +26,19 @@ import {
 const router = Router();
 router.use(requireAuth);
 router.use(enforceTenantScope);
+
+const aiPlaygroundLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  keyGenerator: (req: Request) =>
+    `ai_pg:${(req as any).user?.tenantId || (req as any).user?.userId || req.ip || 'anon'}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'AI Playground rate limit exceeded (max 20 requests/minute).',
+    code: 'AI_PLAYGROUND_RATE_LIMIT',
+  },
+});
 
 const VALID_PROVIDERS: AiProviderType[] = ['gemini', 'openai', 'anthropic', 'groq', 'custom'];
 
@@ -359,10 +378,11 @@ router.delete('/config', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req:
   }
 });
 
-// ── POST /api/ai/playground : Multi-turn stateless AI test (0 Pipo credits) ───
+// ── POST /api/ai/playground : Admin-only multi-turn AI test (billed when using platform keys) ──
 router.post(
   '/playground',
-  requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'),
+  requireRole('SUPER_ADMIN', 'TENANT_ADMIN'),
+  aiPlaygroundLimiter,
   async (req: Request, res: Response) => {
     try {
       const tenant = await resolveTargetTenant(req);
@@ -388,6 +408,20 @@ router.post(
       const overrideInput =
         req.body?.overrideConfig && typeof req.body.overrideConfig === 'object' ? req.body.overrideConfig : {};
 
+      // Disallow arbitrary provider/endpoint/key/billing overrides in playground requests
+      if (
+        overrideInput.customEndpoint !== undefined ||
+        overrideInput.customApiKey !== undefined ||
+        overrideInput.keyMode !== undefined ||
+        overrideInput.provider !== undefined
+      ) {
+        return res.status(400).json({
+          error:
+            'Playground overrideConfig cannot override provider, keyMode, customEndpoint, or customApiKey. Save provider credentials via PUT /api/ai/config first.',
+          code: 'PLAYGROUND_OVERRIDE_FORBIDDEN',
+        });
+      }
+
       const baseCfg: NonNullable<ITenant['aiConfig']> = tenant.aiConfig
         ? { ...(typeof (tenant.aiConfig as any).toObject === 'function' ? (tenant.aiConfig as any).toObject() : tenant.aiConfig) }
         : {
@@ -399,18 +433,31 @@ router.post(
             maxTokens: 220,
           };
 
+      // Only allow safe prompt/behavior preview overrides
       const mergedAiConfig: NonNullable<ITenant['aiConfig']> = {
         ...baseCfg,
-        ...overrideInput,
-        customApiKey:
-          overrideInput.customApiKey && !String(overrideInput.customApiKey).startsWith('••')
-            ? String(overrideInput.customApiKey).trim()
-            : baseCfg.customApiKey,
+        ...(overrideInput.systemPromptOverride !== undefined
+          ? { systemPromptOverride: String(overrideInput.systemPromptOverride).slice(0, 8000) }
+          : {}),
+        ...(overrideInput.knowledgeBaseText !== undefined
+          ? { knowledgeBaseText: String(overrideInput.knowledgeBaseText).slice(0, 50000) }
+          : {}),
+        ...(overrideInput.temperature !== undefined
+          ? { temperature: Math.max(0, Math.min(1, Number(overrideInput.temperature) || 0.2)) }
+          : {}),
+        ...(overrideInput.maxTokens !== undefined
+          ? { maxTokens: Math.max(80, Math.min(800, Number(overrideInput.maxTokens) || 220)) }
+          : {}),
+        ...(overrideInput.tonePreset !== undefined ? { tonePreset: overrideInput.tonePreset } : {}),
+        ...(overrideInput.responseLength !== undefined ? { responseLength: overrideInput.responseLength } : {}),
+        ...(Array.isArray(overrideInput.habits) ? { habits: overrideInput.habits.slice(0, 20) } : {}),
+        ...(overrideInput.customHabitsText !== undefined
+          ? { customHabitsText: String(overrideInput.customHabitsText).slice(0, 4000) }
+          : {}),
+        ...(Array.isArray(overrideInput.extraKnowledge)
+          ? { extraKnowledge: overrideInput.extraKnowledge.slice(0, 25) }
+          : {}),
       };
-
-      if (mergedAiConfig.provider === 'custom' && mergedAiConfig.customEndpoint) {
-        mergedAiConfig.customEndpoint = validateCustomAiEndpoint(mergedAiConfig.customEndpoint);
-      }
 
       const mergedTenant: Pick<ITenant, 'name' | 'vertical' | 'settings' | 'aiConfig'> = {
         name: tenant.name,
@@ -426,6 +473,37 @@ router.post(
       );
 
       const execCfg = resolveTenantAiExecutionConfig(mergedAiConfig);
+      let creditsCharged = 0;
+
+      // Deduct Pipo credits when using platform keys (BYOK remains 0 platform credits)
+      if (execCfg.keySource === 'default_pipo') {
+        const creditCost = PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY || 1;
+        const freshWalletTenant = await ensureTenantCreditWalletsInitialized(tenant._id.toString());
+        const avail =
+          Math.max(0, Number(freshWalletTenant.pipoCredits?.monthlyRemaining || 0)) +
+          Math.max(0, Number(freshWalletTenant.pipoCredits?.topUpBalance || 0));
+        if (avail < creditCost) {
+          return res.status(402).json({
+            error: 'Insufficient Pipo AI credits for playground test.',
+            code: 'PIPO_CREDITS_EXHAUSTED',
+          });
+        }
+        try {
+          await debitPipoCredits({
+            tenantId: tenant._id.toString(),
+            credits: creditCost,
+            category: 'adjustment',
+            description: 'AI Playground test prompt (platform key)',
+          });
+        } catch (debitErr: any) {
+          return res.status(402).json({
+            error: debitErr?.message || 'Insufficient Pipo AI credits for playground test.',
+            code: 'PIPO_CREDITS_EXHAUSTED',
+          });
+        }
+        creditsCharged = creditCost;
+      }
+
       const history = normalizedMessages.slice(0, -1);
       const pgStart = Date.now();
 
@@ -445,7 +523,7 @@ router.post(
         usageTracking: {
           tenantId: tenant._id.toString(),
           mode: 'playground',
-          creditsCharged: 0,
+          creditsCharged,
         },
       });
 
@@ -465,7 +543,7 @@ router.post(
         keySource: execCfg.keySource,
         usage: llmRes.usage,
         latencyMs: Date.now() - pgStart,
-        creditsCharged: 0,
+        creditsCharged,
       });
     } catch (err: any) {
       const msg = err?.response?.data?.error?.message || err?.message || 'Playground run failed.';
@@ -475,7 +553,7 @@ router.post(
   }
 );
 
-// ── GET /api/ai/usage : Aggregated token, credit, and handoff telemetry ───────
+// ── GET /api/ai/usage : MongoDB $group aggregated token, credit, COGS & handoff telemetry ──
 router.get('/usage', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenant = await resolveTargetTenant(req);
@@ -507,209 +585,193 @@ router.get('/usage', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Req
       dayKeys.push(dt.toISOString().slice(0, 10));
     }
 
-    const dailyMap = new Map<
-      string,
-      {
-        date: string;
-        requests: number;
-        calls: number;
-        promptTokens: number;
-        completionTokens: number;
-        totalTokens: number;
-        defaultTokens: number;
-        byokTokens: number;
-        creditsCharged: number;
-        credits: number;
-        byokRequests: number;
-        defaultPipoRequests: number;
-        handoffs: number;
-      }
-    >();
-    for (const key of dayKeys) {
-      dailyMap.set(key, {
-        date: key,
-        requests: 0,
-        calls: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        defaultTokens: 0,
-        byokTokens: 0,
-        creditsCharged: 0,
-        credits: 0,
-        byokRequests: 0,
-        defaultPipoRequests: 0,
-        handoffs: 0,
-      });
-    }
-
     const cutoffDate = new Date(Date.now() - (days + 1) * 24 * 60 * 60 * 1000);
-    const logs = await AiUsageLog.find({
-      tenantId: tenant._id,
-      createdAt: { $gte: cutoffDate },
-    })
-      .select(
-        'mode keySource provider model promptTokens completionTokens totalTokens creditsCharged handoffTriggered latencyMs createdAt'
-      )
-      .lean();
+    const [aggResult] = await AiUsageLog.aggregate([
+      {
+        $match: {
+          tenantId: tenant._id,
+          createdAt: { $gte: cutoffDate },
+        },
+      },
+      {
+        $addFields: {
+          dayKey: {
+            $dateToString: {
+              format: '%Y-%m-%d',
+              date: '$createdAt',
+              timezone: tz,
+            },
+          },
+          effTotalTokens: {
+            $ifNull: ['$totalTokens', { $add: [{ $ifNull: ['$promptTokens', 0] }, { $ifNull: ['$completionTokens', 0] }] }],
+          },
+        },
+      },
+      {
+        $match: {
+          dayKey: { $in: dayKeys },
+        },
+      },
+      {
+        $facet: {
+          totals: [
+            {
+              $group: {
+                _id: null,
+                requests: { $sum: 1 },
+                promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+                completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+                totalTokens: { $sum: '$effTotalTokens' },
+                creditsCharged: { $sum: { $ifNull: ['$creditsCharged', 0] } },
+                estimatedCostUsd: { $sum: { $ifNull: ['$estimatedCostUsd', 0] } },
+                estimatedCostInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+                byokRequests: { $sum: { $cond: [{ $eq: ['$keySource', 'byok'] }, 1, 0] } },
+                defaultPipoRequests: { $sum: { $cond: [{ $ne: ['$keySource', 'byok'] }, 1, 0] } },
+                handoffs: { $sum: { $cond: [{ $eq: ['$handoffTriggered', true] }, 1, 0] } },
+                avgLatencyMs: { $avg: '$latencyMs' },
+              },
+            },
+          ],
+          byMode: [
+            {
+              $group: {
+                _id: { $ifNull: ['$mode', 'unknown'] },
+                requests: { $sum: 1 },
+                promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+                completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+                totalTokens: { $sum: '$effTotalTokens' },
+                creditsCharged: { $sum: { $ifNull: ['$creditsCharged', 0] } },
+                estimatedCostUsd: { $sum: { $ifNull: ['$estimatedCostUsd', 0] } },
+                estimatedCostInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+              },
+            },
+            { $sort: { requests: -1 } },
+          ],
+          byModel: [
+            {
+              $group: {
+                _id: {
+                  provider: { $ifNull: ['$provider', 'unknown'] },
+                  model: { $ifNull: ['$model', 'unknown'] },
+                  keySource: { $ifNull: ['$keySource', 'default_pipo'] },
+                },
+                requests: { $sum: 1 },
+                promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+                completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+                totalTokens: { $sum: '$effTotalTokens' },
+                creditsCharged: { $sum: { $ifNull: ['$creditsCharged', 0] } },
+                estimatedCostUsd: { $sum: { $ifNull: ['$estimatedCostUsd', 0] } },
+                estimatedCostInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+              },
+            },
+            { $sort: { requests: -1 } },
+          ],
+          daily: [
+            {
+              $group: {
+                _id: '$dayKey',
+                requests: { $sum: 1 },
+                promptTokens: { $sum: { $ifNull: ['$promptTokens', 0] } },
+                completionTokens: { $sum: { $ifNull: ['$completionTokens', 0] } },
+                totalTokens: { $sum: '$effTotalTokens' },
+                defaultTokens: { $sum: { $cond: [{ $ne: ['$keySource', 'byok'] }, '$effTotalTokens', 0] } },
+                byokTokens: { $sum: { $cond: [{ $eq: ['$keySource', 'byok'] }, '$effTotalTokens', 0] } },
+                creditsCharged: { $sum: { $ifNull: ['$creditsCharged', 0] } },
+                estimatedCostUsd: { $sum: { $ifNull: ['$estimatedCostUsd', 0] } },
+                estimatedCostInr: { $sum: { $ifNull: ['$estimatedCostInr', 0] } },
+                byokRequests: { $sum: { $cond: [{ $eq: ['$keySource', 'byok'] }, 1, 0] } },
+                defaultPipoRequests: { $sum: { $cond: [{ $ne: ['$keySource', 'byok'] }, 1, 0] } },
+                handoffs: { $sum: { $cond: [{ $eq: ['$handoffTriggered', true] }, 1, 0] } },
+              },
+            },
+          ],
+        },
+      },
+    ]);
 
+    const tRow = aggResult?.totals?.[0] || {};
     const totals = {
-      requests: 0,
-      calls: 0,
-      totalCalls: 0,
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      creditsCharged: 0,
-      pipoCreditsUsed: 0,
-      byokRequests: 0,
-      byokCalls: 0,
-      defaultPipoRequests: 0,
-      defaultPipoCalls: 0,
-      handoffs: 0,
-      avgLatencyMs: 0,
+      requests: tRow.requests || 0,
+      calls: tRow.requests || 0,
+      totalCalls: tRow.requests || 0,
+      promptTokens: tRow.promptTokens || 0,
+      completionTokens: tRow.completionTokens || 0,
+      totalTokens: tRow.totalTokens || 0,
+      creditsCharged: tRow.creditsCharged || 0,
+      pipoCreditsUsed: tRow.creditsCharged || 0,
+      estimatedCostUsd: Number((tRow.estimatedCostUsd || 0).toFixed(6)),
+      estimatedCostInr: Number((tRow.estimatedCostInr || 0).toFixed(4)),
+      byokRequests: tRow.byokRequests || 0,
+      byokCalls: tRow.byokRequests || 0,
+      defaultPipoRequests: tRow.defaultPipoRequests || 0,
+      defaultPipoCalls: tRow.defaultPipoRequests || 0,
+      handoffs: tRow.handoffs || 0,
+      avgLatencyMs: tRow.avgLatencyMs ? Math.round(tRow.avgLatencyMs) : 0,
     };
 
-    let latencySum = 0;
-    let latencyCount = 0;
-
-    const modeMap = new Map<
-      string,
-      {
-        mode: string;
-        requests: number;
-        calls: number;
-        promptTokens: number;
-        completionTokens: number;
-        totalTokens: number;
-        tokens: number;
-        creditsCharged: number;
-        credits: number;
-      }
-    >();
-    const modelMap = new Map<
-      string,
-      {
-        provider: string;
-        model: string;
-        keySource: string;
-        requests: number;
-        calls: number;
-        promptTokens: number;
-        completionTokens: number;
-        totalTokens: number;
-        tokens: number;
-        creditsCharged: number;
-        credits: number;
-      }
-    >();
-
-    for (const log of logs) {
-      const dayKey = dayFormatter.format(new Date(log.createdAt));
-      const dayBucket = dailyMap.get(dayKey);
-      if (!dayBucket) continue;
-
-      const pTok = Number(log.promptTokens || 0);
-      const cTok = Number(log.completionTokens || 0);
-      const tTok = Number(log.totalTokens || pTok + cTok);
-      const cr = Number(log.creditsCharged || 0);
-      const isByok = log.keySource === 'byok';
-      const isHandoff = Boolean(log.handoffTriggered);
-
-      totals.requests += 1;
-      totals.calls += 1;
-      totals.totalCalls += 1;
-      totals.promptTokens += pTok;
-      totals.completionTokens += cTok;
-      totals.totalTokens += tTok;
-      totals.creditsCharged += cr;
-      totals.pipoCreditsUsed += cr;
-      if (isByok) {
-        totals.byokRequests += 1;
-        totals.byokCalls += 1;
-      } else {
-        totals.defaultPipoRequests += 1;
-        totals.defaultPipoCalls += 1;
-      }
-      if (isHandoff) totals.handoffs += 1;
-
-      if (typeof log.latencyMs === 'number' && Number.isFinite(log.latencyMs)) {
-        latencySum += log.latencyMs;
-        latencyCount += 1;
-      }
-
-      dayBucket.requests += 1;
-      dayBucket.calls += 1;
-      dayBucket.promptTokens += pTok;
-      dayBucket.completionTokens += cTok;
-      dayBucket.totalTokens += tTok;
-      dayBucket.creditsCharged += cr;
-      dayBucket.credits += cr;
-      if (isByok) {
-        dayBucket.byokRequests += 1;
-        dayBucket.byokTokens += tTok;
-      } else {
-        dayBucket.defaultPipoRequests += 1;
-        dayBucket.defaultTokens += tTok;
-      }
-      if (isHandoff) dayBucket.handoffs += 1;
-
-      const mKey = String(log.mode || 'unknown');
-      const mEntry = modeMap.get(mKey) || {
-        mode: mKey,
-        requests: 0,
-        calls: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        tokens: 0,
-        creditsCharged: 0,
-        credits: 0,
-      };
-      mEntry.requests += 1;
-      mEntry.calls += 1;
-      mEntry.promptTokens += pTok;
-      mEntry.completionTokens += cTok;
-      mEntry.totalTokens += tTok;
-      mEntry.tokens += tTok;
-      mEntry.creditsCharged += cr;
-      mEntry.credits += cr;
-      modeMap.set(mKey, mEntry);
-
-      const modKey = `${log.provider || 'unknown'}::${log.model || 'unknown'}::${log.keySource || 'default_pipo'}`;
-      const modEntry = modelMap.get(modKey) || {
-        provider: log.provider || 'unknown',
-        model: log.model || 'unknown',
-        keySource: log.keySource || 'default_pipo',
-        requests: 0,
-        calls: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        tokens: 0,
-        creditsCharged: 0,
-        credits: 0,
-      };
-      modEntry.requests += 1;
-      modEntry.calls += 1;
-      modEntry.promptTokens += pTok;
-      modEntry.completionTokens += cTok;
-      modEntry.totalTokens += tTok;
-      modEntry.tokens += tTok;
-      modEntry.creditsCharged += cr;
-      modEntry.credits += cr;
-      modelMap.set(modKey, modEntry);
+    const dailyLookup = new Map<string, any>();
+    for (const d of aggResult?.daily || []) {
+      dailyLookup.set(String(d._id), d);
     }
 
-    totals.avgLatencyMs = latencyCount > 0 ? Math.round(latencySum / latencyCount) : 0;
+    const daily = dayKeys.map((date) => {
+      const row = dailyLookup.get(date);
+      return {
+        date,
+        requests: row?.requests || 0,
+        calls: row?.requests || 0,
+        promptTokens: row?.promptTokens || 0,
+        completionTokens: row?.completionTokens || 0,
+        totalTokens: row?.totalTokens || 0,
+        defaultTokens: row?.defaultTokens || 0,
+        byokTokens: row?.byokTokens || 0,
+        creditsCharged: row?.creditsCharged || 0,
+        credits: row?.creditsCharged || 0,
+        estimatedCostUsd: Number((row?.estimatedCostUsd || 0).toFixed(6)),
+        estimatedCostInr: Number((row?.estimatedCostInr || 0).toFixed(4)),
+        byokRequests: row?.byokRequests || 0,
+        defaultPipoRequests: row?.defaultPipoRequests || 0,
+        handoffs: row?.handoffs || 0,
+      };
+    });
+
+    const byMode = (aggResult?.byMode || []).map((m: any) => ({
+      mode: m._id,
+      requests: m.requests,
+      calls: m.requests,
+      promptTokens: m.promptTokens,
+      completionTokens: m.completionTokens,
+      totalTokens: m.totalTokens,
+      tokens: m.totalTokens,
+      creditsCharged: m.creditsCharged,
+      credits: m.creditsCharged,
+      estimatedCostUsd: Number((m.estimatedCostUsd || 0).toFixed(6)),
+      estimatedCostInr: Number((m.estimatedCostInr || 0).toFixed(4)),
+    }));
+
+    const byModel = (aggResult?.byModel || []).map((m: any) => ({
+      provider: m._id?.provider || 'unknown',
+      model: m._id?.model || 'unknown',
+      keySource: m._id?.keySource || 'default_pipo',
+      requests: m.requests,
+      calls: m.requests,
+      promptTokens: m.promptTokens,
+      completionTokens: m.completionTokens,
+      totalTokens: m.totalTokens,
+      tokens: m.totalTokens,
+      creditsCharged: m.creditsCharged,
+      credits: m.creditsCharged,
+      estimatedCostUsd: Number((m.estimatedCostUsd || 0).toFixed(6)),
+      estimatedCostInr: Number((m.estimatedCostInr || 0).toFixed(4)),
+    }));
 
     return res.status(200).json({
       days,
       tz,
       totals,
-      byMode: Array.from(modeMap.values()).sort((a, b) => b.requests - a.requests),
-      byModel: Array.from(modelMap.values()).sort((a, b) => b.requests - a.requests),
-      daily: dayKeys.map((k) => dailyMap.get(k)!),
+      byMode,
+      byModel,
+      daily,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Failed to compute AI usage telemetry.' });

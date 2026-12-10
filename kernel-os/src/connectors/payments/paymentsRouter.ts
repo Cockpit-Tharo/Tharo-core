@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
 import { paymentLinkLimiter } from '../../core/resilience/rateLimiter';
 import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
+import { enqueueWebhookInbox, processWebhookInboxById } from '../../core/webhook/webhookDurabilityService';
 import { onPaymentConfirmed } from '../../core/billing/zeroGlueLoopService';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import {
@@ -425,10 +426,12 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
     const paymentEntity = payload?.payment?.entity;
     const notes = paymentLinkEntity?.notes || paymentEntity?.notes || {};
 
-    let tenantId: string | undefined =
-      (typeof notes.tenantId === 'string' && notes.tenantId.trim()) ||
-      (typeof req.query.tenantId === 'string' && req.query.tenantId.trim()) ||
-      undefined;
+    const queryTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+    const notesTenantId = typeof notes.tenantId === 'string' ? notes.tenantId.trim() : '';
+    if (queryTenantId && notesTenantId && queryTenantId !== notesTenantId) {
+      return res.status(401).json({ error: 'Tenant webhook context mismatch.' });
+    }
+    let tenantId: string | undefined = queryTenantId || notesTenantId || undefined;
 
     if (!tenantId) {
       const refCandidates = [
@@ -455,11 +458,20 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
     }
 
     let tenantWebhookSecret = '';
-    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+    if (tenantId) {
+      if (!mongoose.Types.ObjectId.isValid(tenantId)) {
+        return res.status(401).json({ error: 'Invalid tenant webhook context.' });
+      }
       const tenant = await Tenant.findById(tenantId)
         .select('paymentGateways.razorpay.webhookSecret')
         .lean();
+      if (!tenant) {
+        return res.status(401).json({ error: 'Unknown tenant webhook context.' });
+      }
       tenantWebhookSecret = decryptSecret(tenant?.paymentGateways?.razorpay?.webhookSecret);
+      if (queryTenantId && !tenantWebhookSecret) {
+        return res.status(401).json({ error: 'Razorpay webhook secret not configured for tenant.' });
+      }
     }
 
     const secret = tenantWebhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET || '';
@@ -468,20 +480,25 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Webhook secret not configured.' });
     }
 
-    const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+    const rawBody = (req as any).rawBody;
+    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+      return res.status(400).json({ error: 'Raw webhook payload missing.' });
+    }
     const isValid = verifyRazorpaySignature(rawBody, signature, secret);
     if (!isValid) {
       console.warn('[Razorpay Webhook] Invalid signature detected.');
       return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
-    const result: any = await processRazorpayWebhook(req.body);
+    const result: any = await processRazorpayWebhook(req.body, {
+      verifiedTenantId: tenantId
+    });
     if (result && !result.ignored) {
       const linkEntity = req.body?.payload?.payment_link?.entity;
       const payEntity = req.body?.payload?.payment?.entity;
       const notes = linkEntity?.notes || payEntity?.notes || {};
       const amountInr = Number(result.amount || (linkEntity?.amount_paid || payEntity?.amount || 0) / 100);
-      const tId = String(notes.tenantId || result.tenantId || '').trim();
+      const tId = String(tenantId || notes.tenantId || result.tenantId || '').trim();
       if (tId && amountInr > 0) {
         void onPaymentConfirmed({
           tenantId: tId,
@@ -498,7 +515,7 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
     return res.status(200).json(result);
   } catch (err: any) {
     console.error('[Razorpay Webhook Error]:', err.message);
-    return res.status(200).json({ error: err.message });
+    return res.status(500).json({ error: err.message });
   }
 });
 
@@ -564,17 +581,28 @@ router.post('/stripe/webhook', async (req: Request, res: Response) => {
 
     const session = req.body?.data?.object;
     const metadata = session?.metadata || {};
-    const tenantId: string | undefined =
-      (typeof metadata.tenantId === 'string' && metadata.tenantId.trim()) ||
-      (typeof req.query.tenantId === 'string' && req.query.tenantId.trim()) ||
-      undefined;
+    const queryTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+    const metaTenantId = typeof metadata.tenantId === 'string' ? metadata.tenantId.trim() : '';
+    if (queryTenantId && metaTenantId && queryTenantId !== metaTenantId) {
+      return res.status(401).json({ error: 'Tenant webhook context mismatch.' });
+    }
+    const tenantId: string | undefined = queryTenantId || metaTenantId || undefined;
 
     let tenantWebhookSecret = '';
-    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+    if (tenantId) {
+      if (!mongoose.Types.ObjectId.isValid(tenantId)) {
+        return res.status(401).json({ error: 'Invalid tenant webhook context.' });
+      }
       const tenant = await Tenant.findById(tenantId)
         .select('paymentGateways.stripe.webhookSecret')
         .lean();
+      if (!tenant) {
+        return res.status(401).json({ error: 'Unknown tenant webhook context.' });
+      }
       tenantWebhookSecret = decryptSecret(tenant?.paymentGateways?.stripe?.webhookSecret);
+      if (queryTenantId && !tenantWebhookSecret) {
+        return res.status(401).json({ error: 'Stripe webhook secret not configured for tenant.' });
+      }
     }
 
     const secret = tenantWebhookSecret || process.env.STRIPE_WEBHOOK_SECRET || '';
@@ -583,19 +611,24 @@ router.post('/stripe/webhook', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Webhook secret not configured.' });
     }
 
-    const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+    const rawBody = (req as any).rawBody;
+    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+      return res.status(400).json({ error: 'Raw webhook payload missing.' });
+    }
     const isValid = verifyStripeSignature(rawBody, signature, secret);
     if (!isValid) {
       console.warn('[Stripe Webhook] Invalid signature detected.');
       return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
-    const result: any = await processStripeWebhook(req.body);
+    const result: any = await processStripeWebhook(req.body, {
+      verifiedTenantId: tenantId
+    });
     if (result && !result.ignored) {
       const sessionObj = req.body?.data?.object;
       const md = sessionObj?.metadata || {};
       const amountInr = Number(result.amount || (sessionObj?.amount_total || sessionObj?.amount || 0) / 100);
-      const tId = String(md.tenantId || result.tenantId || '').trim();
+      const tId = String(tenantId || md.tenantId || result.tenantId || '').trim();
       if (tId && amountInr > 0) {
         void onPaymentConfirmed({
           tenantId: tId,
@@ -613,7 +646,7 @@ router.post('/stripe/webhook', async (req: Request, res: Response) => {
     return res.status(200).json(result);
   } catch (err: any) {
     console.error('[Stripe Webhook Error]:', err.message);
-    return res.status(200).json({ error: err.message });
+    return res.status(500).json({ error: err.message });
   }
 });
 
@@ -832,6 +865,9 @@ router.post('/cashfree/webhook', async (req: Request, res: Response) => {
       tenantSecret =
         decryptSecret(tenant?.paymentGateways?.cashfree?.webhookSecret) ||
         decryptSecret(tenant?.paymentGateways?.cashfree?.secretKey);
+      if (queryTenantId && !tenantSecret) {
+        return res.status(401).json({ error: 'Cashfree webhook secret not configured for tenant.' });
+      }
       if (!tenantSecret && !(process.env.CASHFREE_WEBHOOK_SECRET || process.env.CASHFREE_SECRET_KEY)) {
         return res.status(401).json({ error: 'Cashfree webhook secret not configured for tenant.' });
       }
@@ -857,41 +893,68 @@ router.post('/cashfree/webhook', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid Cashfree webhook signature.' });
     }
 
+    // Write-ahead durability BEFORE acknowledging Cashfree with 200 OK
+    let cfInboxDoc: any = null;
+    try {
+      cfInboxDoc = await enqueueWebhookInbox({
+        source: 'cashfree',
+        tenantId: candidateTenantId,
+        idempotencyKey,
+        rawPayload: req.body,
+        headers: {
+          signature,
+          timestamp,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        },
+      });
+    } catch (inboxErr: any) {
+      console.warn('[Cashfree Webhook] Inbox write-ahead warning:', inboxErr?.message || inboxErr);
+    }
+
     // Acknowledge immediately per Cashfree webhook contract, then process asynchronously
     res.status(200).send('OK');
-    void processCashfreeWebhook(req.body, {
-      verifiedTenantId: candidateTenantId,
-      idempotencyKey,
-    })
-      .then((result: any) => {
-        if (!result || result.ignored || result.success === false) return;
-        const data = req.body?.data || {};
-        const tags = data?.link_notes || data?.order?.order_tags || {};
-        const tId = String(candidateTenantId || tags?.tenantId || '').trim();
-        const amountInr = Number(
-          result.amount || data?.link_amount_paid || data?.payment?.payment_amount || 0
-        );
-        if (tId && amountInr > 0) {
-          void onPaymentConfirmed({
-            tenantId: tId,
-            customerId: tags?.customerId ? String(tags.customerId) : undefined,
-            amountInr,
-            paymentRef: String(
-              result.paymentId || data?.payment?.cf_payment_id || data?.order?.order_id || `cf_${Date.now()}`
-            ),
-            provider: 'cashfree',
-            bookingId: result.confirmedBookingId
-              ? String(result.confirmedBookingId)
-              : tags?.bookingId
-              ? String(tags.bookingId)
-              : undefined,
-            skipWhatsAppReceipt: Boolean(result.pdfUrl),
-          }).catch(() => {});
-        }
-      })
-      .catch((err: any) => {
+    const runCashfreeProcessing = async (payloadBody: any) => {
+      const result: any = await processCashfreeWebhook(payloadBody, {
+        verifiedTenantId: candidateTenantId,
+        idempotencyKey,
+      });
+      if (!result || result.ignored || result.success === false) return;
+      const bodyData = payloadBody?.data || {};
+      const tags = bodyData?.link_notes || bodyData?.order?.order_tags || {};
+      const tId = String(candidateTenantId || tags?.tenantId || '').trim();
+      const amountInr = Number(
+        result.amount || bodyData?.link_amount_paid || bodyData?.payment?.payment_amount || 0
+      );
+      if (tId && amountInr > 0) {
+        void onPaymentConfirmed({
+          tenantId: tId,
+          customerId: tags?.customerId ? String(tags.customerId) : undefined,
+          amountInr,
+          paymentRef: String(
+            result.paymentId || bodyData?.payment?.cf_payment_id || bodyData?.order?.order_id || `cf_${Date.now()}`
+          ),
+          provider: 'cashfree',
+          bookingId: result.confirmedBookingId
+            ? String(result.confirmedBookingId)
+            : tags?.bookingId
+            ? String(tags.bookingId)
+            : undefined,
+          skipWhatsAppReceipt: Boolean(result.pdfUrl),
+        }).catch(() => {});
+      }
+    };
+
+    if (cfInboxDoc?._id) {
+      void processWebhookInboxById(cfInboxDoc._id.toString(), async (doc) => {
+        await runCashfreeProcessing(doc.rawPayload);
+      }).catch((err: any) => {
         console.error('[Cashfree Webhook Async Error]:', err.message);
       });
+    } else {
+      void runCashfreeProcessing(req.body).catch((err: any) => {
+        console.error('[Cashfree Webhook Async Error]:', err.message);
+      });
+    }
   } catch (err: any) {
     console.error('[Cashfree Webhook Error]:', err.message);
     if (!res.headersSent) {

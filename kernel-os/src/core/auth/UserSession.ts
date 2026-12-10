@@ -9,6 +9,7 @@ export interface IUserSession extends Document {
   deviceLabel: string;
   createdAt: Date;
   lastActiveAt: Date;
+  expiresAt?: Date | null;
   revokedAt?: Date | null;
 }
 
@@ -21,11 +22,16 @@ const UserSessionSchema = new Schema<IUserSession>(
     userAgent: { type: String, default: '' },
     deviceLabel: { type: String, default: 'Browser Session' },
     lastActiveAt: { type: Date, default: Date.now },
-    revokedAt: { type: Date, default: null, index: true },
+    expiresAt: { type: Date, default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+    revokedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
 UserSessionSchema.index({ tenantId: 1, revokedAt: 1, lastActiveAt: -1 });
+UserSessionSchema.index({ sid: 1, revokedAt: 1 });
+UserSessionSchema.index({ userId: 1, revokedAt: 1, lastActiveAt: -1 });
+UserSessionSchema.index({ revokedAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
+UserSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.model<IUserSession>('UserSession', UserSessionSchema);

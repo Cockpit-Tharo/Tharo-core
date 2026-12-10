@@ -325,7 +325,8 @@ Give 2-3 concise, high-impact recommendations strictly citing real lead names, S
       systemInstruction: playbook,
       userPrompt: `User Question: ${question}\nWorkspace Snapshot: ${snapshotText}`,
       temperature: 0.2,
-      maxOutputTokens: 280
+      maxOutputTokens: 280,
+      usageTracking: { tenantId, mode: 'pipo_copilot' }
     });
 
     const topLead = priorityLeads[0] as any;
@@ -382,7 +383,8 @@ Give 2-3 concise, high-impact recommendations strictly citing real lead names, S
         'You are Pipo Salon Growth Advisor. Cite exact client & service names from the snapshot. Never invent metrics. Under 80 words.',
       userPrompt: `Question: ${question}\nSnapshot: ${JSON.stringify({ atRiskClients, topServices })}`,
       temperature: 0.2,
-      maxOutputTokens: 250
+      maxOutputTokens: 250,
+      usageTracking: { tenantId, mode: 'pipo_copilot' }
     });
 
     const topClient = atRiskClients[0] as any;
@@ -426,7 +428,8 @@ Give 2-3 concise, high-impact recommendations strictly citing real lead names, S
       'You are Pipo Clinical Practice Advisor. Cite exact contact names from snapshot. Never make clinical diagnoses or invent numbers. Under 80 words.',
     userPrompt: `Question: ${question}\nSnapshot: ${JSON.stringify({ topContacts })}`,
     temperature: 0.2,
-    maxOutputTokens: 250
+    maxOutputTokens: 250,
+    usageTracking: { tenantId, mode: 'pipo_copilot' }
   });
 
   const first = topContacts[0] as any;

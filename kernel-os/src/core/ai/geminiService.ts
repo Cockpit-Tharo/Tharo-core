@@ -4,10 +4,70 @@ import net from 'node:net';
 import { GoogleGenAI } from '@google/genai';
 import { ITenant } from '../tenant/Tenant';
 import { decryptSecret } from '../security/secretCrypto';
-import AiUsageLog, { AiKeySource, AiUsageMode } from './AiUsageLog';
+import AiUsageLog, { AiKeySource, AiOperationType, AiUsageMode } from './AiUsageLog';
 
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 export const HANDOFF_SENTINEL = '[[HANDOFF]]';
+export const DEFAULT_USD_TO_INR_FX = Number(process.env.USD_TO_INR_FX_RATE || 85);
+
+/**
+ * Estimates provider COGS in USD for LLM tokens or STT audio minutes.
+ * Conservative public list-price estimates used for margin & COGS telemetry.
+ */
+export function estimateAiCostUsd(params: {
+  provider: string;
+  model: string;
+  operationType?: AiOperationType;
+  promptTokens?: number;
+  completionTokens?: number;
+  audioDurationSeconds?: number;
+}): number {
+  const op = params.operationType || 'llm';
+  const provider = String(params.provider || '').toLowerCase();
+  const model = String(params.model || '').toLowerCase();
+
+  if (op === 'stt') {
+    const mins = Math.max(0, Number(params.audioDurationSeconds || 0)) / 60;
+    if (provider.includes('soniox')) {
+      const ratePerMin = model.includes('rt') ? 0.004 : 0.002;
+      return Number((mins * ratePerMin).toFixed(6));
+    }
+    // Groq whisper-large-v3 (~$0.111/hr = $0.00185/min)
+    return Number((mins * 0.00185).toFixed(6));
+  }
+
+  const inTok = Math.max(0, Number(params.promptTokens || 0));
+  const outTok = Math.max(0, Number(params.completionTokens || 0));
+
+  // Per-1M token rates (USD)
+  let inPer1M = 0.10;
+  let outPer1M = 0.40;
+  if (model.includes('flash-lite') || model.includes('8b')) {
+    inPer1M = 0.075;
+    outPer1M = 0.30;
+  } else if (model.includes('gemini') && model.includes('pro')) {
+    inPer1M = 1.25;
+    outPer1M = 5.00;
+  } else if (model.includes('gpt-4o-mini')) {
+    inPer1M = 0.15;
+    outPer1M = 0.60;
+  } else if (model.includes('gpt-4o')) {
+    inPer1M = 2.50;
+    outPer1M = 10.00;
+  } else if (model.includes('claude') && model.includes('haiku')) {
+    inPer1M = 0.80;
+    outPer1M = 4.00;
+  } else if (model.includes('claude')) {
+    inPer1M = 3.00;
+    outPer1M = 15.00;
+  } else if (provider.includes('groq') || model.includes('llama')) {
+    inPer1M = 0.59;
+    outPer1M = 0.79;
+  }
+
+  const usd = (inTok / 1_000_000) * inPer1M + (outTok / 1_000_000) * outPer1M;
+  return Number(usd.toFixed(6));
+}
 
 export type AiProviderType = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'custom';
 
@@ -80,79 +140,15 @@ export function parseHandoffSentinel(raw: string): { cleanText: string; handoff:
   return { cleanText, handoff };
 }
 
-function isPrivateOrMetadataIp(ip: string, isProd: boolean): boolean {
-  const normalized = ip.toLowerCase().replace(/^::ffff:/, '');
-  if (!net.isIP(normalized)) return false;
-
-  // Always block cloud metadata link-local range (169.254.0.0/16) & IPv6 link-local (fe80::/10)
-  if (normalized.startsWith('169.254.') || normalized.startsWith('fe80:')) {
-    return true;
-  }
-
-  if (!isProd) return false;
-
-  if (normalized === '::1' || normalized === '0.0.0.0' || normalized.startsWith('127.')) {
-    return true;
-  }
-  if (normalized.startsWith('10.') || normalized.startsWith('192.168.')) {
-    return true;
-  }
-  if (normalized.startsWith('172.')) {
-    const secondOctet = Number(normalized.split('.')[1]);
-    if (secondOctet >= 16 && secondOctet <= 31) return true;
-  }
-  // IPv6 Unique Local Addresses (fc00::/7)
-  if (normalized.startsWith('fc') || normalized.startsWith('fd')) {
-    return true;
-  }
-  return false;
-}
+import { assertSafeOutboundUrlSyntax, safeAxiosRequest } from '../security/safeHttpClient';
 
 /**
  * Validates custom OpenAI-compatible AI endpoint URLs against SSRF vectors.
  */
 export function validateCustomAiEndpoint(rawUrl: string): string {
-  const trimmed = String(rawUrl || '').trim();
-  if (!trimmed) {
-    throw new Error('Custom AI endpoint URL is required.');
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error('Invalid custom AI endpoint URL.');
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Custom AI endpoint must use http:// or https:// protocol.');
-  }
-
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const isProd = process.env.NODE_ENV === 'production';
-
-  if (
-    host === 'metadata.google.internal' ||
-    host === 'metadata' ||
-    host.startsWith('169.254.')
-  ) {
-    throw new Error('Custom AI endpoint cannot target cloud metadata hosts.');
-  }
-
-  if (isPrivateOrMetadataIp(host, isProd)) {
-    throw new Error('Custom AI endpoint cannot target private or loopback network ranges.');
-  }
-
-  if (
-    isProd &&
-    (host === 'localhost' ||
-      host.endsWith('.localhost') ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal'))
-  ) {
-    throw new Error('Custom AI endpoint cannot target localhost or internal hostnames in production.');
-  }
-
+  const parsed = assertSafeOutboundUrlSyntax(rawUrl, {
+    allowHttp: process.env.NODE_ENV !== 'production',
+  });
   return parsed.toString();
 }
 
@@ -183,36 +179,63 @@ export function resolveTenantAiExecutionConfig(
 export async function logAiUsage(params: {
   tenantId: string;
   mode: AiUsageMode;
+  operationType?: AiOperationType;
   keySource: AiKeySource;
   provider: string;
   model: string;
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  audioDurationSeconds?: number;
   creditsCharged?: number;
+  succeeded?: boolean;
+  errorMessage?: string;
   customerId?: string;
   handoffTriggered?: boolean;
   latencyMs?: number;
 }): Promise<void> {
   try {
     if (!params.tenantId || !mongoose.Types.ObjectId.isValid(params.tenantId)) return;
+    const operationType: AiOperationType = params.operationType || 'llm';
     const promptTokens = Math.max(0, Number(params.promptTokens || 0));
     const completionTokens = Math.max(0, Number(params.completionTokens || 0));
     const totalTokens = Math.max(
       0,
       Number(params.totalTokens ?? promptTokens + completionTokens)
     );
+    const fxRateSnapshot =
+      Number.isFinite(DEFAULT_USD_TO_INR_FX) && DEFAULT_USD_TO_INR_FX > 0
+        ? DEFAULT_USD_TO_INR_FX
+        : 85;
+    const estimatedCostUsd = estimateAiCostUsd({
+      provider: params.provider || 'unknown',
+      model: params.model || 'unknown',
+      operationType,
+      promptTokens,
+      completionTokens,
+      audioDurationSeconds: params.audioDurationSeconds,
+    });
+    const estimatedCostInr = Number((estimatedCostUsd * fxRateSnapshot).toFixed(4));
 
     await AiUsageLog.create({
       tenantId: new mongoose.Types.ObjectId(params.tenantId),
       mode: params.mode,
+      operationType,
       keySource: params.keySource,
       provider: params.provider || 'unknown',
       model: params.model || 'unknown',
       promptTokens,
       completionTokens,
       totalTokens,
+      ...(params.audioDurationSeconds !== undefined
+        ? { audioDurationSeconds: Math.max(0, Number(params.audioDurationSeconds)) }
+        : {}),
       creditsCharged: Math.max(0, Number(params.creditsCharged || 0)),
+      estimatedCostUsd,
+      estimatedCostInr,
+      fxRateSnapshot,
+      succeeded: params.succeeded !== false,
+      ...(params.errorMessage ? { errorMessage: String(params.errorMessage).slice(0, 500) } : {}),
       ...(params.customerId && mongoose.Types.ObjectId.isValid(params.customerId)
         ? { customerId: new mongoose.Types.ObjectId(params.customerId) }
         : {}),
@@ -393,9 +416,12 @@ async function executeOpenAiCompatibleCall(params: {
     headers.Authorization = `Bearer ${params.apiKey}`;
   }
 
-  const response = await axios.post(params.endpoint, payload, {
+  const response = await safeAxiosRequest(params.endpoint, {
+    method: 'POST',
+    data: payload,
     headers,
     timeout: 15000,
+    allowHttp: process.env.NODE_ENV !== 'production',
   });
 
   const text = String(response.data?.choices?.[0]?.message?.content || '').trim();
@@ -667,14 +693,15 @@ export async function runGeminiAdvisorOrChat(params: GeminiChatParams): Promise<
   const effectiveEndpoint = override?.customEndpoint ?? params.customEndpoint;
 
   const recordTelemetry = (provider: string, model: string, text: string, usage: AiTokenUsage) => {
-    if (params.usageTracking?.tenantId && params.usageTracking?.mode && text) {
+    if (params.usageTracking?.tenantId && params.usageTracking?.mode) {
       const handoffTriggered =
         params.usageTracking.handoffTriggered !== undefined
           ? params.usageTracking.handoffTriggered
-          : parseHandoffSentinel(text).handoff;
+          : parseHandoffSentinel(text || '').handoff;
       void logAiUsage({
         tenantId: params.usageTracking.tenantId,
         mode: params.usageTracking.mode,
+        operationType: 'llm',
         keySource,
         provider,
         model,
@@ -682,6 +709,7 @@ export async function runGeminiAdvisorOrChat(params: GeminiChatParams): Promise<
         completionTokens: usage.completionTokens,
         totalTokens: usage.totalTokens,
         creditsCharged: params.usageTracking.creditsCharged ?? 0,
+        succeeded: Boolean(text && text.trim().length > 0),
         customerId: params.usageTracking.customerId,
         handoffTriggered,
         latencyMs: Date.now() - startMs,

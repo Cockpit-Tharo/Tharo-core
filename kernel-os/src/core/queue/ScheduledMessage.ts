@@ -8,7 +8,7 @@ export interface IScheduledMessage extends Document {
 
   campaignId?: mongoose.Types.ObjectId; // Optional link to broadcast campaign
 
-  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'one_to_one' | 'reminder' | 'custom';
+  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'one_to_one' | 'reminder' | 'ai_auto_reply' | 'custom';
   priority: number; // 1 = Highest (Transactional / OTP / Reminders), 10 = Lowest (Bulk Broadcast)
   scheduledAt: Date;
   status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
@@ -37,6 +37,7 @@ export interface IScheduledMessage extends Document {
     abVariant?: 'A' | 'B';
     channelMode?: 'whatsapp' | 'ai_voice_broadcast';
     voiceScript?: string;
+    aiReplyContext?: any;
   };
 
   lockedAt?: Date;       // Timestamp when a ticker node claims the job
@@ -58,7 +59,7 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
 
   jobType: {
     type: String,
-    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'one_to_one', 'reminder', 'custom'],
+    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'one_to_one', 'reminder', 'ai_auto_reply', 'custom'],
     required: true,
     index: true
   },
@@ -80,7 +81,7 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     default: 'pending',
     index: true
   },
-  whatsappMessageId: { type: String, index: true },
+  whatsappMessageId: { type: String, index: true, sparse: true },
   deliveredAt: { type: Date },
   readAt: { type: Date },
   repliedAt: { type: Date },
@@ -104,6 +105,7 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     abVariant: { type: String },
     channelMode: { type: String },
     voiceScript: { type: String },
+    aiReplyContext: { type: Schema.Types.Mixed },
   },
 
   lockedAt: { type: Date },
@@ -114,10 +116,15 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
 }, { timestamps: true });
 
 // CRITICAL INDEX: Used by the 1-minute ticker to query and lock due jobs atomically in < 1ms
-ScheduledMessageSchema.index({ status: 1, priority: 1, scheduledAt: 1 });
+ScheduledMessageSchema.index({ status: 1, scheduledAt: 1, priority: 1 });
+ScheduledMessageSchema.index({ status: 1, lockedAt: 1 });
 ScheduledMessageSchema.index({ 'payload.appointmentId': 1, jobType: 1, status: 1 });
+ScheduledMessageSchema.index({ 'payload.workflowRunId': 1, status: 1 });
+ScheduledMessageSchema.index({ campaignId: 1, status: 1 });
+ScheduledMessageSchema.index({ tenantId: 1, jobType: 1, status: 1, executedAt: 1 });
+ScheduledMessageSchema.index({ tenantId: 1, customerId: 1, jobType: 1, status: 1 });
 
-// Automated TTL index: Completed/Cancelled jobs are purged after 30 days to keep DB under 512MB
+// Automated TTL index: Completed/Failed/Cancelled jobs are purged after 30 days to keep DB under 512MB
 ScheduledMessageSchema.index({ executedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
 export default mongoose.model<IScheduledMessage>('ScheduledMessage', ScheduledMessageSchema);

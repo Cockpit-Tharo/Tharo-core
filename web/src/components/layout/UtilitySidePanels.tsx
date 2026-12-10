@@ -428,21 +428,23 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onMouseEnter={() => handleRowHover('demo')}
-                    onClick={() => handleRowClick('demo')}
-                    className={rowClass(activeSubmenu === 'demo')}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Sliders className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
-                      <span className="truncate">Demo &amp; Test Data</span>
-                    </span>
-                    <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
-                      <span>{demoPlan === 'BASIC' ? 'Basic' : demoPlan === 'PRO' ? 'Pro' : 'Ultra'}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
-                  </button>
+                  {process.env.NODE_ENV !== 'production' && (
+                    <button
+                      type="button"
+                      onMouseEnter={() => handleRowHover('demo')}
+                      onClick={() => handleRowClick('demo')}
+                      className={rowClass(activeSubmenu === 'demo')}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Sliders className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                        <span className="truncate">Demo &amp; Test Data</span>
+                      </span>
+                      <span className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                        <span>{demoPlan === 'BASIC' ? 'Basic' : demoPlan === 'PRO' ? 'Pro' : 'Ultra'}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -819,11 +821,38 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                               </button>
                             );
                           })}
+
+                          <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 dark:border-white/10">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleClose();
+                                if (typeof window !== 'undefined') {
+                                  window.location.href = '/hq';
+                                }
+                              }}
+                              data-testid="switch-os-option-owner-hq"
+                              className="w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left transition-colors cursor-pointer hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-700 dark:text-zinc-200"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-7.5 h-7.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center shrink-0">
+                                  <ShieldCheck className="w-4 h-4" />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-[12.5px] font-semibold truncate">Owner HQ</div>
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                    Margins, Vendors, Health, Logs &amp; JIT Support
+                                  </div>
+                                </div>
+                              </div>
+                              <ArrowRight className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
 
-                    {activeSubmenu === 'demo' && (
+                    {process.env.NODE_ENV !== 'production' && activeSubmenu === 'demo' && (
                       <div className="flex flex-col min-h-0 space-y-2.5 overflow-y-auto max-h-[420px] pr-0.5 [scrollbar-width:thin]">
                         <div>
                           <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">

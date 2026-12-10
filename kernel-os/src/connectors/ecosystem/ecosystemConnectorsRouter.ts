@@ -3,6 +3,7 @@ import axios from 'axios';
 import Tenant from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
 import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
+import { enforceTenantScope } from '../../core/auth/enforceTenantScope';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import { isSafeExternalWebhookUrl, assertSafeWebhookDns } from '../../core/automation/workflowValidator';
 import { triggerWorkflowsForEvent } from '../../core/automation/workflowEngine';
@@ -10,6 +11,7 @@ import SalonInvoice from '../../models/salon/SalonInvoice';
 
 const router = Router();
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 async function resolveTenant(req: Request) {
   const tenantId =

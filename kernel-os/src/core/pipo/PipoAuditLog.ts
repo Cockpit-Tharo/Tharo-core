@@ -49,7 +49,11 @@ const PipoAuditLogSchema = new Schema<IPipoAuditLog>({
   undoExpiresAt: { type: Date },
   revertedAt: { type: Date },
   latencyMs: { type: Number, default: 0 },
-  createdAt: { type: Date, default: Date.now, index: true },
+  createdAt: { type: Date, default: Date.now },
 });
+
+PipoAuditLogSchema.index({ tenantId: 1, createdAt: -1 });
+PipoAuditLogSchema.index({ tenantId: 1, userId: 1, createdAt: -1 });
+PipoAuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
 
 export default mongoose.models.PipoAuditLog || mongoose.model<IPipoAuditLog>('PipoAuditLog', PipoAuditLogSchema);

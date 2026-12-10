@@ -569,7 +569,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const url = `${window.location.origin}/forms/fill?id=${activeSub._id}`;
+                      const url = `${window.location.origin}/forms/fill?id=${activeSub._id}${activeSub.publicToken ? `&token=${encodeURIComponent(activeSub.publicToken)}` : ''}`;
                       navigator.clipboard.writeText(url).catch(() => {});
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 3000);

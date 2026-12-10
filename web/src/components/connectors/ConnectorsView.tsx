@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { TabType, Tenant } from '@/types';
-import { apiClient } from '@/lib/api';
+import { apiClient, getAuthToken } from '@/lib/api';
 import {
   AlertCircle,
   Calendar,
@@ -860,10 +860,11 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
   const handleDownloadTallyXml = async () => {
     setTallyExporting(true);
     try {
-      const token = typeof window !== 'undefined' ? window.localStorage.getItem('token') : null;
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
+      const token = await getAuthToken();
+      const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
       const resp = await fetch(`${apiBase}/api/connectors/ecosystem/tally/export`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
       });
       if (!resp.ok) throw new Error('Tally export failed');
       const blob = await resp.blob();

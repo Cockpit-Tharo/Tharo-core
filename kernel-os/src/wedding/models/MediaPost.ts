@@ -66,6 +66,7 @@ const MediaPostSchema = new Schema<IMediaPost>(
 );
 
 MediaPostSchema.index({ weddingId: 1, ceremonyId: 1, moderationStatus: 1, createdAt: -1 });
+MediaPostSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default function getMediaPostModel() {
   return getWeddingModel<IMediaPost>('WeddingMediaPost', MediaPostSchema, 'mediaPosts');

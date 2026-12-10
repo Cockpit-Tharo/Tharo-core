@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Mic, Square, Loader2, Sparkles, Send, Volume2 } from 'lucide-react';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import { PipoActionToast, PipoToastData } from './PipoActionToast';
+import { getAuthToken } from '@/lib/api';
 
 interface PipoFloatingMicProps {
   tenantId?: string;
@@ -23,12 +24,15 @@ export const PipoFloatingMic: React.FC<PipoFloatingMicProps> = ({
 
   const handleAudioComplete = async (audioBlob: Blob) => {
     try {
+      const token = await getAuthToken();
       const formData = new FormData();
       formData.append('audio', audioBlob, 'command.webm');
 
       const response = await fetch('/api/pipo/command', {
         method: 'POST',
+        credentials: 'include',
         headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
         },
         body: formData,
@@ -71,10 +75,13 @@ export const PipoFloatingMic: React.FC<PipoFloatingMicProps> = ({
 
     setIsTextSubmitting(true);
     try {
+      const token = await getAuthToken();
       const response = await fetch('/api/pipo/command', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
         },
         body: JSON.stringify({ transcript: textCommand }),

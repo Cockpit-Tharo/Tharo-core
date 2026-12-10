@@ -1,6 +1,7 @@
-import axios from 'axios';
 import mongoose from 'mongoose';
 import Tenant from '../../core/tenant/Tenant';
+import { decryptSecret } from '../../core/security/secretCrypto';
+import { isTwilioApiUrl, safeAxiosRequest } from '../../core/security/safeHttpClient';
 import ScheduledMessage from '../../core/queue/ScheduledMessage';
 import CallRecord, { CallSentiment, ICallRecord } from '../../models/telephony/CallRecord';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -172,7 +173,7 @@ function buildHeuristicAnalysis(transcript: string): ICallAIAnalysisResult {
  */
 export async function analyzeCallTranscript(
   transcript: string,
-  context?: { contactName?: string; project?: string; resolveSpeakers?: boolean }
+  context?: { contactName?: string; project?: string; resolveSpeakers?: boolean; tenantId?: string }
 ): Promise<ICallAIAnalysisResult> {
   if (!transcript || transcript.trim().length === 0) {
     return {
@@ -221,7 +222,8 @@ Output STRICT JSON matching:
     userPrompt,
     temperature: 0.0,
     maxOutputTokens: 700,
-    fallbackFn: () => heuristic as any
+    fallbackFn: () => heuristic as any,
+    ...(context?.tenantId ? { usageTracking: { tenantId: context.tenantId, mode: 'voice_analysis' as const } } : {})
   });
 
   return {
@@ -266,10 +268,17 @@ export async function downloadTwilioRecording(
     httpGet?: (url: string, config: any) => Promise<{ data: any }>;
   } = {}
 ): Promise<{ buffer: Buffer; extension: 'mp3' | 'wav' }> {
-  const httpGet = options.httpGet || axios.get.bind(axios);
+  const httpGet =
+    options.httpGet ||
+    ((url: string, config: any) =>
+      safeAxiosRequest(url, {
+        method: 'GET',
+        maxResponseBytes: 25 * 1024 * 1024,
+        ...config,
+      }));
   const retryDelays = options.retryDelaysMs ?? [1500, 3000];
   const baseUrl = recordingUrl.replace(/\.(json|wav|mp3)$/i, '');
-  const isTwilioHost = baseUrl.includes('api.twilio.com');
+  const isTwilioHost = isTwilioApiUrl(baseUrl);
 
   const urlsToTry: Array<{ url: string; ext: 'mp3' | 'wav' }> = isTwilioHost
     ? [
@@ -455,7 +464,7 @@ export async function processEndedCall(payload: ICallEndedPayload) {
         ? await downloadPlivoRecording(recordingUrl)
         : await downloadTwilioRecording(recordingUrl, {
             accountSid: tenant.integrations?.telephony?.twilioAccountSid || process.env.TWILIO_ACCOUNT_SID,
-            authToken: tenant.integrations?.telephony?.twilioAuthToken || process.env.TWILIO_AUTH_TOKEN
+            authToken: decryptSecret(tenant.integrations?.telephony?.twilioAuthToken) || process.env.TWILIO_AUTH_TOKEN
           });
 
       const sttRes = await transcribeAudioResilient(
@@ -487,7 +496,8 @@ export async function processEndedCall(payload: ICallEndedPayload) {
       : await analyzeCallTranscript(transcript, {
           contactName: lead?.name || callRecord.contactName,
           project: lead?.interestedProject,
-          resolveSpeakers: true
+          resolveSpeakers: true,
+          tenantId: callRecord.tenantId?.toString(),
         });
 
   callRecord.transcript = analysis.transcript || transcript || callRecord.transcript;

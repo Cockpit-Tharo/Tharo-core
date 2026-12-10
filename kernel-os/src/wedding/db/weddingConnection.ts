@@ -1,10 +1,17 @@
 import mongoose, { Connection, Model, Schema } from 'mongoose';
 
-const WEDDING_DB_NAME = process.env.WEDDING_DB_NAME || 'tharo_wedding_os';
+function getWeddingDbName(): string {
+  return (process.env.WEDDING_DB_NAME || 'tharo_wedding_os').trim() || 'tharo_wedding_os';
+}
 
 let dedicatedConn: Connection | null = null;
 let dedicatedConnPromise: Promise<Connection> | null = null;
+let isDedicatedPool = false;
 const modelCache = new WeakMap<Connection, Map<string, Model<any>>>();
+
+export function isWeddingDedicatedPool(): boolean {
+  return isDedicatedPool;
+}
 
 function isValidExternalMongoUri(uri?: string): uri is string {
   if (!uri) return false;
@@ -33,7 +40,7 @@ export async function initWeddingConnection(explicitUri?: string): Promise<Conne
     if (!dedicatedConnPromise) {
       dedicatedConnPromise = mongoose
         .createConnection(candidateUri, {
-          dbName: WEDDING_DB_NAME,
+          dbName: getWeddingDbName(),
           maxPoolSize: 15,
           minPoolSize: 2,
           serverSelectionTimeoutMS: 5000,
@@ -42,9 +49,11 @@ export async function initWeddingConnection(explicitUri?: string): Promise<Conne
         .asPromise()
         .then((conn) => {
           dedicatedConn = conn;
+          isDedicatedPool = true;
           return conn;
         })
         .catch((err) => {
+          isDedicatedPool = false;
           dedicatedConnPromise = null;
           throw err;
         });
@@ -53,7 +62,8 @@ export async function initWeddingConnection(explicitUri?: string): Promise<Conne
   }
 
   if (mongoose.connection.readyState === 1) {
-    dedicatedConn = mongoose.connection.useDb(WEDDING_DB_NAME, { useCache: true });
+    dedicatedConn = mongoose.connection.useDb(getWeddingDbName(), { useCache: true });
+    isDedicatedPool = false;
     return dedicatedConn;
   }
 
@@ -68,19 +78,20 @@ export function getWeddingConnection(): Connection {
   if (dedicatedConn) {
     return dedicatedConn;
   }
-  const dbConn = mongoose.connection.useDb(WEDDING_DB_NAME, { useCache: true });
+  const dbConn = mongoose.connection.useDb(getWeddingDbName(), { useCache: true });
   return dbConn;
 }
 
 /**
- * Resets cached connection state (primarily used in isolated test suites).
+ * Resets cached connection state (primarily used in server shutdown and isolated test suites).
  */
 export async function closeWeddingConnection(): Promise<void> {
-  if (dedicatedConn && dedicatedConn !== mongoose.connection && !dedicatedConn.name?.startsWith(WEDDING_DB_NAME)) {
+  if (dedicatedConn && isDedicatedPool && dedicatedConn !== mongoose.connection) {
     await dedicatedConn.close();
   }
   dedicatedConn = null;
   dedicatedConnPromise = null;
+  isDedicatedPool = false;
 }
 
 /**
@@ -113,4 +124,5 @@ export function getWeddingModel<T>(
   return compiled;
 }
 
-export { WEDDING_DB_NAME };
+export { getWeddingDbName };
+export const WEDDING_DB_NAME = getWeddingDbName();

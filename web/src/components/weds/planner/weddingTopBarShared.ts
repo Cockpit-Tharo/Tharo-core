@@ -359,7 +359,8 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
     const wid = encodeURIComponent(String(wedding._id));
     let es: EventSource | null = null;
     try {
-      es = new EventSource(`/api/wedding/planner/weddings/${wid}/events/stream`, {
+      const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+      es = new EventSource(`${sseBase}/api/wedding/planner/weddings/${wid}/events/stream`, {
         withCredentials: true,
       });
       const onUpdate = () => {

@@ -1,0 +1,73 @@
+name: Nightly Encrypted MongoDB Backup to R2 WORM
+
+on:
+  schedule:
+    # 21:30 UTC daily = 03:00 AM IST
+    - cron: '30 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-mongo-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Install MongoDB Database Tools & AWS CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://fastdl.mongodb.org/tools/db/mongodb-database-tools-ubuntu2204-x86_64-100.10.0.deb -o mongo-tools.deb
+          sudo dpkg -i mongo-tools.deb
+          rm -f mongo-tools.deb
+          mongodump --version
+          aws --version
+
+      - name: Dump, Encrypt (AES-256-CBC PBKDF2) & Upload Core DB to R2 WORM
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          WEDDING_MONGO_URI: ${{ secrets.WEDDING_MONGO_URI }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          R2_BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MONGO_URI}" ] || [ -z "${BACKUP_ENCRYPTION_PASSPHRASE}" ] || [ -z "${R2_BACKUP_BUCKET}" ]; then
+            echo "Missing required backup secrets (MONGO_URI, BACKUP_ENCRYPTION_PASSPHRASE, R2_BACKUP_BUCKET)."
+            exit 1
+          fi
+
+          STAMP="$(date -u +%Y/%m/%d/tharo-core-%Y%m%dT%H%M%SZ)"
+          OUT_FILE="/tmp/core-backup.archive.gz.enc"
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          mongodump --uri="${MONGO_URI}" --archive --gzip \
+            | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE \
+            > "${OUT_FILE}"
+
+          sha256sum "${OUT_FILE}" > "${OUT_FILE}.sha256"
+          SIZE_BYTES=$(stat -c%s "${OUT_FILE}")
+          echo "Core backup encrypted size: ${SIZE_BYTES} bytes"
+
+          aws s3 cp "${OUT_FILE}" "s3://${R2_BACKUP_BUCKET}/backups/core/${STAMP}.archive.gz.enc" \
+            --endpoint-url "${ENDPOINT}" --region auto
+          aws s3 cp "${OUT_FILE}.sha256" "s3://${R2_BACKUP_BUCKET}/backups/core/${STAMP}.archive.gz.enc.sha256" \
+            --endpoint-url "${ENDPOINT}" --region auto
+          rm -f "${OUT_FILE}" "${OUT_FILE}.sha256"
+
+          if [ -n "${WEDDING_MONGO_URI:-}" ]; then
+            W_STAMP="$(date -u +%Y/%m/%d/tharo-wedding-%Y%m%dT%H%M%SZ)"
+            W_OUT="/tmp/wedding-backup.archive.gz.enc"
+            mongodump --uri="${WEDDING_MONGO_URI}" --archive --gzip \
+              | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE \
+              > "${W_OUT}"
+            sha256sum "${W_OUT}" > "${W_OUT}.sha256"
+            aws s3 cp "${W_OUT}" "s3://${R2_BACKUP_BUCKET}/backups/wedding/${W_STAMP}.archive.gz.enc" \
+              --endpoint-url "${ENDPOINT}" --region auto
+            aws s3 cp "${W_OUT}.sha256" "s3://${R2_BACKUP_BUCKET}/backups/wedding/${W_STAMP}.archive.gz.enc.sha256" \
+              --endpoint-url "${ENDPOINT}" --region auto
+            rm -f "${W_OUT}" "${W_OUT}.sha256"
+          fi

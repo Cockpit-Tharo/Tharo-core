@@ -34,6 +34,7 @@ const CrewSyncReceiptSchema = new Schema<ICrewSyncReceipt>(
 );
 
 CrewSyncReceiptSchema.index({ weddingId: 1, clientActionId: 1 }, { unique: true });
+CrewSyncReceiptSchema.index({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
 export default function getCrewSyncReceiptModel() {
   return getWeddingModel<ICrewSyncReceipt>(

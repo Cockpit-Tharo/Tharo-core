@@ -30,7 +30,8 @@ export interface IMessage extends Document {
   };
 
   // Persistent Media (Cloudflare R2 Storage Vault)
-  mediaUrl?: string;      // Persistent Cloudflare CDN URL
+  mediaUrl?: string;      // Persistent Cloudflare CDN / signed URL
+  r2Key?: string;         // Private tenant-scoped Cloudflare R2 object key
   mediaId?: string;       // Ephemeral Meta ID (expires after 30 days)
   mimeType?: string;
   fileName?: string;
@@ -129,6 +130,7 @@ const MessageSchema = new Schema<IMessage>({
   },
 
   mediaUrl: { type: String },
+  r2Key: { type: String },
   mediaId: { type: String },
   mimeType: { type: String },
   fileName: { type: String },
@@ -164,8 +166,12 @@ const MessageSchema = new Schema<IMessage>({
   deletedAt: { type: Date }
 }, { timestamps: true });
 
-// Compound indexes for rapid conversation history queries
+// Compound indexes for rapid conversation history queries & atomic E11000 webhook dedup
 MessageSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
 MessageSchema.index({ tenantId: 1, groupId: 1, createdAt: -1 });
+MessageSchema.index({ tenantId: 1, whatsappMessageId: 1 }, { unique: true, sparse: true });
+MessageSchema.index({ tenantId: 1, direction: 1, isDeleted: 1, isInternalNote: 1, createdAt: -1 });
+// 30-day TTL on soft-deleted messages for M0 storage protection
+MessageSchema.index({ deletedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
 export default mongoose.model<IMessage>('Message', MessageSchema);

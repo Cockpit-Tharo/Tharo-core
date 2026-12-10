@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express';
+import crypto from 'node:crypto';
+import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import Tenant from '../tenant/Tenant';
 import Customer from '../messaging/Customer';
@@ -15,18 +16,53 @@ import { seedBrokerDataset } from '../seed/brokerSeed';
 
 const devRouter = Router();
 
+function requireDemoSeedSecret(req: Request, res: Response, next: NextFunction) {
+  const expected = (process.env.DEMO_SEED_SECRET || '').trim();
+  if (process.env.NODE_ENV === 'production' && !expected) {
+    return res.status(404).json({ error: 'Route not found.' });
+  }
+  if (expected) {
+    const supplied = String(req.headers['x-demo-seed-secret'] || '').trim();
+    if (!supplied) {
+      return res.status(401).json({ error: 'Missing x-demo-seed-secret header.' });
+    }
+    const a = Buffer.from(supplied, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(403).json({ error: 'Invalid x-demo-seed-secret header.' });
+    }
+  }
+  return next();
+}
+
+function requireNonProdDevRouter(_req: Request, res: Response, next: NextFunction) {
+  const env = process.env.NODE_ENV;
+  if (env === 'production') {
+    return res.status(404).json({ error: 'Route not found.' });
+  }
+  if (env !== 'development' && env !== 'test' && process.env.ENABLE_DEV_ROUTER !== 'true') {
+    return res.status(404).json({ error: 'Route not found.' });
+  }
+  return next();
+}
+
 /**
  * 1. GET /api/dev/demo-token
- * Returns a ready-to-use JWT token for local testing without manual password prompt.
+ * Returns a ready-to-use JWT token for the isolated `tharo-demo` workspace (protected by DEMO_SEED_SECRET).
  */
-devRouter.get('/demo-token', async (_req: Request, res: Response) => {
+devRouter.get('/demo-token', requireDemoSeedSecret, async (_req: Request, res: Response) => {
   try {
-    let tenant = await Tenant.findOne({ slug: 'tharo-demo' });
+    const tenant = await Tenant.findOne({ slug: 'tharo-demo' });
     if (!tenant) {
-      tenant = await Tenant.findOne({});
+      return res.status(404).json({
+        error: 'Demo tenant "tharo-demo" not found. Run POST /api/dev/seed-demo first.'
+      });
     }
 
-    let user = await User.findOne({ role: 'SUPER_ADMIN' });
+    let user =
+      (await User.findOne({ tenantId: tenant._id, email: 'admin@tharo.io' })) ||
+      (await User.findOne({ tenantId: tenant._id, role: 'SUPER_ADMIN' })) ||
+      (await User.findOne({ email: 'admin@tharo.io' }));
     if (!user) {
       const salt = await bcrypt.genSalt(10);
       const hash = await bcrypt.hash('TharoDev123!', salt);
@@ -35,16 +71,15 @@ devRouter.get('/demo-token', async (_req: Request, res: Response) => {
         email: 'admin@tharo.io',
         passwordHash: hash,
         role: 'SUPER_ADMIN',
-        tenantId: tenant ? tenant._id : undefined,
+        tenantId: tenant._id,
         isActive: true
       });
-    }
-
-    const effectiveTenantId = tenant ? tenant._id.toString() : (user.tenantId ? user.tenantId.toString() : null);
-    if (!user.tenantId && tenant) {
+    } else if (!user.tenantId && user.email === 'admin@tharo.io') {
       user.tenantId = tenant._id;
       await user.save();
     }
+
+    const effectiveTenantId = tenant._id.toString();
 
     const token = signAccessToken({
       userId: user._id.toString(),
@@ -77,7 +112,7 @@ devRouter.get('/demo-token', async (_req: Request, res: Response) => {
  * 2. POST /api/dev/seed-demo
  * 1-Click Environment Bootstrapper: seeds demo tenant, verified channel, customers & sample messages.
  */
-devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
+devRouter.post('/seed-demo', requireDemoSeedSecret, async (_req: Request, res: Response) => {
   try {
     // 1. Create or update Demo Tenant
     let tenant = await Tenant.findOne({ slug: 'tharo-demo' });
@@ -332,7 +367,7 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
  * 3. POST /api/dev/simulate-inbound
  * Injects a synthetic Meta WhatsApp webhook event directly into the pipeline without needing a live Meta webhook tunnel.
  */
-devRouter.post('/simulate-inbound', async (req: Request, res: Response) => {
+devRouter.post('/simulate-inbound', requireNonProdDevRouter, async (req: Request, res: Response) => {
   const {
     fromPhone = '+919811122233',
     customerName = 'Test User',
@@ -411,7 +446,7 @@ devRouter.post('/simulate-inbound', async (req: Request, res: Response) => {
  * 4. POST /api/dev/trigger-cron
  * Manually triggers the 1-minute serverless queue dispatcher & SLA scanner without waiting for cron-job.org.
  */
-devRouter.post('/trigger-cron', async (req: Request, res: Response) => {
+devRouter.post('/trigger-cron', requireNonProdDevRouter, async (req: Request, res: Response) => {
   // Synthesize authorization header
   req.headers.authorization = `Bearer ${process.env.CRON_SECRET || 'kernel_cron_secret_123'}`;
   return handleCronDispatch(req, res);
@@ -421,9 +456,9 @@ devRouter.post('/trigger-cron', async (req: Request, res: Response) => {
  * 5. GET /api/dev/demo-seed-state
  * Returns current persisted demo dataset tier ('no_data' | 'medium' | 'large') for each of the 4 OS verticals.
  */
-devRouter.get('/demo-seed-state', async (_req: Request, res: Response) => {
+devRouter.get('/demo-seed-state', requireDemoSeedSecret, async (_req: Request, res: Response) => {
   try {
-    const tenant = (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
+    const tenant = await Tenant.findOne({ slug: 'tharo-demo' }).lean();
     const state = (tenant as any)?.demoSeedState || {};
     return res.status(200).json({
       success: true,
@@ -443,13 +478,10 @@ devRouter.get('/demo-seed-state', async (_req: Request, res: Response) => {
  * 6. POST /api/dev/seed-all-os
  * Sequentially seeds all 4 OS verticals with distinct, OS-isolated datasets at the requested size tier.
  */
-devRouter.post('/seed-all-os', async (req: Request, res: Response) => {
+devRouter.post('/seed-all-os', requireNonProdDevRouter, async (req: Request, res: Response) => {
   try {
     const size = normalizeDemoSize(req.body?.size ?? req.query.size, 'medium');
-    let tenant = await Tenant.findOne({ slug: 'tharo-demo' });
-    if (!tenant) {
-      tenant = await Tenant.findOne({});
-    }
+    const tenant = await Tenant.findOne({ slug: 'tharo-demo' });
     if (!tenant) {
       return res.status(404).json({ success: false, error: 'Demo tenant not found. Run /api/dev/seed-demo first.' });
     }
@@ -480,7 +512,7 @@ devRouter.post('/seed-all-os', async (req: Request, res: Response) => {
  * across all 4 vertical systems (Clinic OS, Salon OS, Developer OS, Broker OS) and optionally syncs
  * the 24-hour customer reply window.
  */
-devRouter.post('/seed-test-suite', async (req: Request, res: Response) => {
+devRouter.post('/seed-test-suite', requireNonProdDevRouter, async (req: Request, res: Response) => {
   try {
     const name = String(req.body?.name || 'Himank').trim();
     const rawPhone = String(req.body?.phone || '+919167672850').trim();
@@ -495,9 +527,9 @@ devRouter.post('/seed-test-suite', async (req: Request, res: Response) => {
     const age = Number(req.body?.age || 22);
     const syncSessionWindow = req.body?.syncSessionWindow !== false;
 
-    const tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne({}));
+    const tenant = await Tenant.findOne({ slug: 'tharo-demo' });
     if (!tenant) {
-      return res.status(404).json({ error: 'No tenant found to seed test suite.' });
+      return res.status(404).json({ error: 'Demo tenant "tharo-demo" not found to seed test suite.' });
     }
     const tenantId = tenant._id.toString();
 

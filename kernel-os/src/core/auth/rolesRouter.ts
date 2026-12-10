@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth } from './authMiddleware';
+import { enforceTenantScope } from './enforceTenantScope';
 import User from './User';
 import Tenant from '../tenant/Tenant';
 import { systemLogService } from '../logging';
@@ -12,6 +13,7 @@ import SalonStaff from '../../models/salon/SalonStaff';
 
 const router = Router();
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 export type CanonicalAuditVertical = WorkspaceRoleVertical;
 
@@ -695,8 +697,39 @@ export async function resolveAuditAccess(
 const ROLE_MANAGEMENT_PRIVILEGES = new Set([
   'Assign Roles',
   'Delegate Permissions',
-  'Invite Staff',
 ]);
+
+const PROTECTED_ADMIN_MODULES = new Set([
+  'Audit & System Logs',
+  'System Configuration',
+  'Roles & Permissions',
+]);
+
+const PROTECTED_ADMIN_PRIVILEGES = new Set([
+  'Edit Audit & Logs',
+  'Assign Roles',
+  'Delegate Permissions',
+]);
+
+function hasProtectedEscalationPayload(
+  permissions?: Record<string, Record<string, boolean>>,
+  additionalPrivileges?: string[]
+): boolean {
+  if (permissions) {
+    for (const mod of PROTECTED_ADMIN_MODULES) {
+      const modPerms = permissions[mod];
+      if (modPerms && Object.values(modPerms).some(Boolean)) {
+        return true;
+      }
+    }
+  }
+  if (Array.isArray(additionalPrivileges)) {
+    if (additionalPrivileges.some((p) => PROTECTED_ADMIN_PRIVILEGES.has(p))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 async function hasDelegatedRolePrivilege(
   tenantId: string,
@@ -855,6 +888,13 @@ router.post('/', async (req: Request, res: Response) => {
     if (!(await canManageRoles(req, tenantId, vertical))) {
       return res.status(403).json({ error: 'Only OS Super Admins or delegated role administrators can create roles.' });
     }
+    const isTopAdminCreate = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+    if (!isTopAdminCreate && hasProtectedEscalationPayload(parse.data.permissions, parse.data.additionalPrivileges)) {
+      return res.status(403).json({
+        error: 'Delegated role managers cannot grant System Configuration, Audit, or Role Delegation privileges.',
+        code: 'PRIVILEGE_ESCALATION_BLOCKED'
+      });
+    }
 
     const roleId = parse.data.roleId || `role_${Date.now()}`;
     const existing = await WorkspaceRole.findOne({ tenantId, vertical, roleId, isActive: true });
@@ -942,6 +982,26 @@ router.put('/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Role not found.' });
     }
 
+    const isTopAdmin = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+    if (!isTopAdmin) {
+      const isProtectedRole =
+        role.roleId === 'role_super_admin' ||
+        String(role.roleId || '').includes('super_admin') ||
+        Boolean((role as any).isSystemRole);
+      if (isProtectedRole) {
+        return res.status(403).json({
+          error: 'Protected system or Super Admin roles can only be modified by a Tenant Admin or Super Admin.',
+          code: 'PROTECTED_ROLE_FORBIDDEN'
+        });
+      }
+      if (hasProtectedEscalationPayload(parse.data.permissions, parse.data.additionalPrivileges)) {
+        return res.status(403).json({
+          error: 'Delegated role managers cannot grant System Configuration, Audit, or Role Delegation privileges.',
+          code: 'PRIVILEGE_ESCALATION_BLOCKED'
+        });
+      }
+    }
+
     if (parse.data.name !== undefined) role.name = parse.data.name.trim();
     if (parse.data.description !== undefined) role.description = parse.data.description;
     if (parse.data.roleScope !== undefined) role.roleScope = parse.data.roleScope;
@@ -1010,6 +1070,20 @@ router.delete('/:id', async (req: Request, res: Response) => {
 
     if (!role) {
       return res.status(404).json({ error: 'Role not found.' });
+    }
+
+    const isTopAdmin = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+    if (!isTopAdmin) {
+      const isProtectedRole =
+        role.roleId === 'role_super_admin' ||
+        String(role.roleId || '').includes('super_admin') ||
+        Boolean((role as any).isSystemRole);
+      if (isProtectedRole) {
+        return res.status(403).json({
+          error: 'Protected system or Super Admin roles can only be deleted by a Tenant Admin or Super Admin.',
+          code: 'PROTECTED_ROLE_FORBIDDEN'
+        });
+      }
     }
     if (role.isSystemDefault) {
       return res.status(400).json({ error: 'System default roles cannot be deleted. You can edit their permissions instead.' });

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import FormData from 'form-data';
+import { logAiUsage } from '../ai/geminiService';
 
 const SONIOX_BASE_URL = 'https://api.soniox.com/v1';
 
@@ -188,7 +189,10 @@ export async function transcribeAudioWithSonioxAsync(
 /**
  * Issues a short-lived temporary WebSocket key for direct live browser mic streaming.
  */
-export async function issueSonioxTemporaryKey(maxDurationSeconds: number = 60): Promise<{
+export async function issueSonioxTemporaryKey(
+  maxDurationSeconds: number = 60,
+  tenantId?: string
+): Promise<{
   available: boolean;
   apiKey?: string;
   websocketUrl: string;
@@ -207,13 +211,14 @@ export async function issueSonioxTemporaryKey(maxDurationSeconds: number = 60): 
     };
   }
 
+  const startedAt = Date.now();
   try {
     const res = await axios.post(
       `${SONIOX_BASE_URL}/auth/temporary-api-key`,
       {
         usage_type: 'transcribe_websocket',
         expires_in_seconds: 120,
-        client_reference_id: `tharo_${Date.now()}`
+        client_reference_id: tenantId ? `tharo_${tenantId}_${Date.now()}` : `tharo_${Date.now()}`
       },
       {
         headers: {
@@ -225,6 +230,19 @@ export async function issueSonioxTemporaryKey(maxDurationSeconds: number = 60): 
     );
 
     if (res.data?.api_key) {
+      if (tenantId) {
+        void logAiUsage({
+          tenantId,
+          mode: 'voice_analysis',
+          operationType: 'stt',
+          keySource: 'default_pipo',
+          provider: 'soniox',
+          model: 'stt-rt-v3',
+          audioDurationSeconds: maxDurationSeconds,
+          latencyMs: Date.now() - startedAt,
+          succeeded: true,
+        });
+      }
       return {
         available: true,
         apiKey: String(res.data.api_key),
@@ -235,6 +253,20 @@ export async function issueSonioxTemporaryKey(maxDurationSeconds: number = 60): 
       };
     }
   } catch (err: any) {
+    if (tenantId) {
+      void logAiUsage({
+        tenantId,
+        mode: 'voice_analysis',
+        operationType: 'stt',
+        keySource: 'default_pipo',
+        provider: 'soniox',
+        model: 'stt-rt-v3',
+        audioDurationSeconds: 0,
+        latencyMs: Date.now() - startedAt,
+        succeeded: false,
+        errorMessage: err?.message,
+      });
+    }
     console.warn('[Soniox] Temporary WS key request failed, falling back to multipart upload:', err.message);
   }
 

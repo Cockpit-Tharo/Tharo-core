@@ -6,6 +6,12 @@ const WEDDING_HOSTS = new Set([
   'weds.127.0.0.1',
 ]);
 
+const HQ_HOSTS = new Set([
+  'hq.tharo.tech',
+  'hq.localhost',
+  'hq.127.0.0.1',
+]);
+
 const BOT_SCANNER_PATTERN =
   /\.(php|env|xml|sql|bak|ini|cgi|asp|aspx|jsp)$|\/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|\.git|\.env)/i;
 
@@ -33,6 +39,35 @@ export function proxy(request: NextRequest) {
   const hostname = normalizeHost(request.headers.get('x-forwarded-host') || request.headers.get('host'));
   const isWeddingHost = WEDDING_HOSTS.has(hostname);
   const isDirectWedsPath = pathname === '/weds' || pathname.startsWith('/weds/');
+  const isHqHost = HQ_HOSTS.has(hostname);
+  const isDirectHqPath = pathname === '/hq' || pathname.startsWith('/hq/');
+
+  // Isolated Owner Control Plane (hq.tharo.tech) host routing + noindex + scanner protection
+  if (isHqHost || isDirectHqPath) {
+    if (BOT_SCANNER_PATTERN.test(pathname)) {
+      return attachNoIndexHeaders(new NextResponse('Not Found', { status: 404 }));
+    }
+    if (BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
+      return NextResponse.next();
+    }
+    const hqHeaders = new Headers(request.headers);
+    hqHeaders.set('x-hq-host', hostname || 'localhost');
+    if (isHqHost && !isDirectHqPath) {
+      const rewrittenUrl = request.nextUrl.clone();
+      rewrittenUrl.pathname = pathname === '/' ? '/hq' : `/hq${pathname}`;
+      rewrittenUrl.search = search;
+      return attachNoIndexHeaders(
+        NextResponse.rewrite(rewrittenUrl, {
+          request: { headers: hqHeaders },
+        })
+      );
+    }
+    return attachNoIndexHeaders(
+      NextResponse.next({
+        request: { headers: hqHeaders },
+      })
+    );
+  }
 
   if (!isWeddingHost && !isDirectWedsPath) {
     return NextResponse.next();

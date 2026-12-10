@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { getAuthToken } from '@/lib/api';
+import { getAuthToken, getDirectApiBaseUrl } from '@/lib/api';
 
 export interface TenantRealtimeEventDetail {
   eventName: string;
@@ -46,10 +46,12 @@ export function useTenantRealtimeEvents(tenantId?: string | null) {
 
       controller = new AbortController();
       try {
+        const directBase = getDirectApiBaseUrl();
         const res = await fetch(
-          `/api/events/stream?tenantId=${encodeURIComponent(tenantId)}`,
+          `${directBase}/api/events/stream?tenantId=${encodeURIComponent(tenantId)}`,
           {
             method: 'GET',
+            credentials: 'include',
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: 'text/event-stream'

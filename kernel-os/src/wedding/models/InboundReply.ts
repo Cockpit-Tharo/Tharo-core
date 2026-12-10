@@ -82,6 +82,7 @@ const InboundReplySchema = new Schema<IInboundReply>(
 );
 
 InboundReplySchema.index({ agencyId: 1, weddingId: 1, replyType: 1, reviewStatus: 1 });
+InboundReplySchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
 
 export default function getInboundReplyModel() {
   return getWeddingModel<IInboundReply>('WeddingInboundReply', InboundReplySchema, 'inboundReplies');

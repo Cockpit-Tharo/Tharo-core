@@ -46,6 +46,8 @@ export function getBranchDoctors(staffList: DentalStaff[], branchId: string): De
   );
 }
 
+const IS_NON_PROD = process.env.NODE_ENV !== 'production';
+
 export interface DemoPersona {
   id: string;
   name: string;
@@ -605,10 +607,12 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         setLocalPresenceStatus(storedStatus);
       }
 
-      const storedDemo = localStorage.getItem('tharo_demo_plan') as DemoPlanTier | null;
-      if (storedDemo && ['BASIC', 'PRO', 'ULTRA'].includes(storedDemo)) {
-        setDemoPlanState(storedDemo);
-        applyPlanEntitlements(storedDemo);
+      if (IS_NON_PROD) {
+        const storedDemo = localStorage.getItem('tharo_demo_plan') as DemoPlanTier | null;
+        if (storedDemo && ['BASIC', 'PRO', 'ULTRA'].includes(storedDemo)) {
+          setDemoPlanState(storedDemo);
+          applyPlanEntitlements(storedDemo);
+        }
       }
 
       const storedLanguage = localStorage.getItem('tharo_language') as AppLanguage | null;
@@ -616,11 +620,13 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         setLanguageState(storedLanguage);
       }
 
-      const storedPersonaRaw = localStorage.getItem('tharo_demo_persona');
-      if (storedPersonaRaw) {
-        const parsedPersona = JSON.parse(storedPersonaRaw) as DemoPersona;
-        if (parsedPersona && parsedPersona.id) {
-          setSelectedPersonaState(parsedPersona);
+      if (IS_NON_PROD) {
+        const storedPersonaRaw = localStorage.getItem('tharo_demo_persona');
+        if (storedPersonaRaw) {
+          const parsedPersona = JSON.parse(storedPersonaRaw) as DemoPersona;
+          if (parsedPersona && parsedPersona.id) {
+            setSelectedPersonaState(parsedPersona);
+          }
         }
       }
 
@@ -780,6 +786,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   };
 
   const setDemoPlan = useCallback((plan: DemoPlanTier) => {
+    if (!IS_NON_PROD) return;
     setDemoPlanState(plan);
     applyPlanEntitlements(plan);
     try {
@@ -987,15 +994,18 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     }
   }, [authUserRole, authUserProfile, staff, branches, syncActiveBranchSelection]);
 
-  const isAuthRoleStaff = Boolean(
-    authUserRole && !/super[\s_-]*admin|tenant[\s_-]*admin/i.test(authUserRole)
+  const isAuthRoleAdmin = Boolean(
+    authUserRole && /super[\s_-]*admin|tenant[\s_-]*admin/i.test(authUserRole)
   );
+  const isAuthRoleStaff = Boolean(authUserRole && !isAuthRoleAdmin);
   const isPersonaSuperAdmin =
     selectedPersona.id === 'super_admin' || /super\s*admin/i.test(selectedPersona.role || '');
-  const isSuperAdmin = isPersonaSuperAdmin && !isAuthRoleStaff;
-  const isPlatformDeveloper = Boolean(
-    (!authUserRole || authUserRole === 'SUPER_ADMIN') && selectedPersona.id === 'super_admin'
-  );
+  const isSuperAdmin = IS_NON_PROD
+    ? isPersonaSuperAdmin && !isAuthRoleStaff
+    : isAuthRoleAdmin;
+  const isPlatformDeveloper = IS_NON_PROD
+    ? Boolean((!authUserRole || authUserRole === 'SUPER_ADMIN') && selectedPersona.id === 'super_admin')
+    : authUserRole === 'SUPER_ADMIN';
 
   const [serverAuditAccess, setServerAuditAccess] = useState<{
     canView: boolean;
@@ -1528,8 +1538,11 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     return { success: true };
   }, [refreshRoles, activeVertical, persistRoles]);
 
-  // Simulate upgrade to Pro or Enterprise
+  // Simulate upgrade to Pro or Enterprise (strictly non-prod demo helper)
   const simulateUpgrade = useCallback(async (newPlan: 'PRO' | 'ENTERPRISE') => {
+    if (!IS_NON_PROD) {
+      throw new Error('Plan upgrades require verified billing checkout in production.');
+    }
     const demo = newPlan === 'ENTERPRISE' ? 'ULTRA' : 'PRO';
     setDemoPlan(demo);
     setIsUpgradeModalOpen(false);

@@ -1,0 +1,70 @@
+name: Tharo OS CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel-os:
+    name: Kernel OS (Type-Check, Build & Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kernel-os
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: kernel-os/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Build
+        run: npm run build
+
+      - name: Run P0-A & Security Tests
+        run: npm test
+
+  web:
+    name: Web Frontend (Type-Check & Next.js Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build Next.js
+        env:
+          KERNEL_API_URL: http://localhost:5000
+          NEXT_PUBLIC_API_URL: http://localhost:5000
+        run: npm run build

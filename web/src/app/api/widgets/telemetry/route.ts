@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+export const maxDuration = 30;
+
 const ADMIN_ONLY_WIDGET_KEYS = new Set([
   'clinic_clinical_production',
   'clinic_collections_received',
@@ -1215,7 +1217,11 @@ export async function POST(req: NextRequest) {
     const tenantHeader = req.headers.get('x-tenant-id');
     if (authHeader) {
       try {
-        const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+        const apiBase = (
+          process.env.KERNEL_API_URL ||
+          process.env.NEXT_PUBLIC_API_URL ||
+          'http://localhost:5000'
+        ).replace(/\/+$/, '');
         let backendPath = '';
         if (vertical === 'dental') {
           backendPath = `/api/dental/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}&branchId=${encodeURIComponent(branchId || 'all')}`;
@@ -1255,7 +1261,7 @@ export async function POST(req: NextRequest) {
               Authorization: authHeader,
               ...(tenantHeader ? { 'x-tenant-id': tenantHeader } : {})
             },
-            signal: AbortSignal.timeout(2500)
+            signal: AbortSignal.timeout(8000)
           });
           if (liveRes.ok) {
             const liveJson = await liveRes.json();

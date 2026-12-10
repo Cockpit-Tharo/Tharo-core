@@ -158,8 +158,9 @@ export function HostCelebrationView({ slug, host, isPlannerPreview = false }: Ho
   // Live SSE updates across Host, Guest & Planner changes
   useEffect(() => {
     if (!weddingId || typeof EventSource === 'undefined') return;
+    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const es = new EventSource(
-      `/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`,
+      `${sseBase}/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`,
       { withCredentials: true }
     );
     const refresh = () => loadHostDashboard();

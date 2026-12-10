@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const KERNEL_API_URL = (
   process.env.KERNEL_API_URL ||
-  process.env.RENDER_KERNEL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
   'http://localhost:5000'
 ).replace(/\/+$/, '');
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 /**
  * Live RFC 5545 `.ics` subscription route (`/weds/<slug>/calendar.ics` and `weds.tharo.tech/<slug>/calendar.ics`).
@@ -30,6 +31,7 @@ export async function GET(
     method: 'GET',
     headers: cookieHeader ? { Cookie: cookieHeader } : {},
     cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
 
   const body = await upstream.text();

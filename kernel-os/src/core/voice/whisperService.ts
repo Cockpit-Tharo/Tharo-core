@@ -6,6 +6,7 @@ import {
   estimateAudioDurationSeconds,
   SonioxUtterance
 } from './sonioxService';
+import { logAiUsage } from '../ai/geminiService';
 
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 
@@ -75,9 +76,10 @@ export async function transcribeWithGroqWhisperBackup(
 export async function transcribeAudioResilient(
   audioBuffer: Buffer,
   filename: string = 'voice_note.ogg',
-  options: { diarize?: boolean; languageHints?: string[]; maxDurationSeconds?: number } = {}
+  options: { diarize?: boolean; languageHints?: string[]; maxDurationSeconds?: number; tenantId?: string } = {}
 ): Promise<ResilientTranscriptionResult> {
   const estimatedDuration = estimateAudioDurationSeconds(audioBuffer, filename);
+  const sttStartedAt = Date.now();
 
   if (isSonioxConfigured()) {
     try {
@@ -85,6 +87,19 @@ export async function transcribeAudioResilient(
         diarize: options.diarize ?? true,
         languageHints: options.languageHints || ['en', 'hi']
       });
+      if (options.tenantId) {
+        void logAiUsage({
+          tenantId: options.tenantId,
+          mode: 'voice_analysis',
+          operationType: 'stt',
+          keySource: 'default_pipo',
+          provider: 'soniox',
+          model: process.env.SONIOX_ASYNC_MODEL || 'stt-async-v3',
+          audioDurationSeconds: res.durationSeconds || estimatedDuration,
+          latencyMs: Date.now() - sttStartedAt,
+          succeeded: Boolean(res.fullText),
+        });
+      }
       if (res.fullText) {
         if (options.maxDurationSeconds && res.durationSeconds > options.maxDurationSeconds) {
           throw new Error(`AUDIO_DURATION_EXCEEDED:${res.durationSeconds}`);
@@ -100,12 +115,40 @@ export async function transcribeAudioResilient(
       if (String(err?.message || '').startsWith('AUDIO_DURATION_EXCEEDED:')) {
         throw err;
       }
+      if (options.tenantId) {
+        void logAiUsage({
+          tenantId: options.tenantId,
+          mode: 'voice_analysis',
+          operationType: 'stt',
+          keySource: 'default_pipo',
+          provider: 'soniox',
+          model: process.env.SONIOX_ASYNC_MODEL || 'stt-async-v3',
+          audioDurationSeconds: estimatedDuration,
+          latencyMs: Date.now() - sttStartedAt,
+          succeeded: false,
+          errorMessage: err?.message,
+        });
+      }
       console.warn('[STT Failover] Soniox failed/unavailable, failing over to Groq Whisper backup:', err.message);
     }
   }
 
+  const groqStartedAt = Date.now();
   try {
     const groqRes = await transcribeWithGroqWhisperBackup(audioBuffer, filename);
+    if (options.tenantId) {
+      void logAiUsage({
+        tenantId: options.tenantId,
+        mode: 'voice_analysis',
+        operationType: 'stt',
+        keySource: 'default_pipo',
+        provider: 'groq',
+        model: 'whisper-large-v3',
+        audioDurationSeconds: groqRes.durationSeconds || estimatedDuration,
+        latencyMs: Date.now() - groqStartedAt,
+        succeeded: Boolean(groqRes.text),
+      });
+    }
     if (options.maxDurationSeconds && groqRes.durationSeconds > options.maxDurationSeconds) {
       throw new Error(`AUDIO_DURATION_EXCEEDED:${groqRes.durationSeconds}`);
     }
@@ -121,6 +164,20 @@ export async function transcribeAudioResilient(
     if (String(err?.message || '').startsWith('AUDIO_DURATION_EXCEEDED:')) {
       throw err;
     }
+    if (options.tenantId) {
+      void logAiUsage({
+        tenantId: options.tenantId,
+        mode: 'voice_analysis',
+        operationType: 'stt',
+        keySource: 'default_pipo',
+        provider: 'groq',
+        model: 'whisper-large-v3',
+        audioDurationSeconds: estimatedDuration,
+        latencyMs: Date.now() - groqStartedAt,
+        succeeded: false,
+        errorMessage: err?.message,
+      });
+    }
     console.error('[Whisper Backup Error] Backup STT failed:', err.message);
   }
 
@@ -135,7 +192,11 @@ export async function transcribeAudioResilient(
 /**
  * Legacy helper signature preserved for WhatsApp Inbound Voice Notes (webhookRouter.ts).
  */
-export async function transcribeAudioStream(audioBuffer: Buffer, filename: string = 'voice_note.ogg'): Promise<string> {
-  const result = await transcribeAudioResilient(audioBuffer, filename, { diarize: false });
+export async function transcribeAudioStream(
+  audioBuffer: Buffer,
+  filename: string = 'voice_note.ogg',
+  tenantId?: string
+): Promise<string> {
+  const result = await transcribeAudioResilient(audioBuffer, filename, { diarize: false, tenantId });
   return result.text;
 }

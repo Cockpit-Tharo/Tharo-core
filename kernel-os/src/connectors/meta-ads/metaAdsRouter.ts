@@ -10,7 +10,9 @@ import { sendMetaCAPIEvent } from './capiConnector';
 const router = Router();
 
 function getMetaVerifyToken(): string {
-  return process.env.META_WEBHOOK_VERIFY_TOKEN || 'tharo_meta_verify_token_secure';
+  const configured = (process.env.META_WEBHOOK_VERIFY_TOKEN || '').trim();
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'production' ? '' : 'tharo_meta_verify_token_secure';
 }
 
 /**
@@ -21,8 +23,9 @@ router.get('/webhook', (req: Request, res: Response) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
+  const expectedToken = getMetaVerifyToken();
 
-  if (mode === 'subscribe' && token === getMetaVerifyToken()) {
+  if (expectedToken && mode === 'subscribe' && token === expectedToken) {
     console.log('[Meta Ads Webhook] Challenge verified successfully.');
     return res.status(200).send(challenge);
   }
@@ -39,12 +42,19 @@ router.post('/webhook', async (req: Request, res: Response) => {
   try {
     const appSecret = (process.env.META_APP_SECRET || '').trim();
     const sigHeader = String(req.headers['x-hub-signature-256'] || '');
+    if (process.env.NODE_ENV === 'production' && !appSecret) {
+      console.error('[Meta Ads Webhook] META_APP_SECRET not configured in production.');
+      return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
+    }
     if (appSecret) {
       if (!sigHeader || !sigHeader.startsWith('sha256=')) {
         console.warn('[Meta Ads Webhook] Missing or malformed X-Hub-Signature-256 header.');
         return res.status(401).json({ error: 'Missing or invalid Meta webhook signature.' });
       }
-      const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
+      const rawBody = (req as any).rawBody;
+      if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+        return res.status(400).json({ error: 'Raw webhook payload missing.' });
+      }
       const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
       const expectedBuf = Buffer.from(expected, 'utf8');
       const providedBuf = Buffer.from(sigHeader, 'utf8');
@@ -85,9 +95,8 @@ router.post('/webhook', async (req: Request, res: Response) => {
               tenant = await Tenant.findOne({ $or: lookupOr });
             }
             if (!tenant) {
-              tenant =
-                (await Tenant.findOne({ 'integrations.metaAds.enabled': true })) ||
-                (await Tenant.findOne({ 'channels.0': { $exists: true } }));
+              console.warn(`[Meta Ads Webhook] Dead-lettered unmatched leadgen ${leadgenId} (pageId=${pageId || 'none'}, adAccountId=${adAccountId || 'none'}).`);
+              continue;
             }
 
             const accessToken =

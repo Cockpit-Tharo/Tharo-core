@@ -39,6 +39,7 @@ const ActivityLogSchema = new Schema<IActivityLog>(
 
 ActivityLogSchema.index({ agencyId: 1, weddingId: 1, createdAt: -1 });
 ActivityLogSchema.index({ weddingId: 1, hostVisible: 1, createdAt: -1 });
+ActivityLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
 
 export default function getActivityLogModel() {
   return getWeddingModel<IActivityLog>('WeddingActivityLog', ActivityLogSchema, 'activityLogs');

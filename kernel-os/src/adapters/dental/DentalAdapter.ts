@@ -92,7 +92,7 @@ export class DentalAdapter implements IVerticalAdapter {
    * 3. Domain Hook: Triggered when an appointment or clinical treatment is marked as completed
    */
   async onServiceCompleted(tenantId: string, customerId: string, serviceData: any): Promise<void> {
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (!customer) return;
 
     // 1. Queue Google Review Follow-Up for 24 hours later
@@ -459,7 +459,7 @@ export class DentalAdapter implements IVerticalAdapter {
     toStage: string;
   }): Promise<void> {
     const { tenantId, customerId, toStage } = params;
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (!customer) return;
 
     if (toStage === 'treatment_completed') {
@@ -491,7 +491,7 @@ export class DentalAdapter implements IVerticalAdapter {
     caption?: string;
   }): Promise<void> {
     const { tenantId, customerId, mediaType, mediaUrl, mimeType, caption } = params;
-    const customer = await Customer.findById(customerId);
+    const customer = await Customer.findOne({ _id: customerId, tenantId });
     if (!customer) return;
 
     // Add radiology tags
