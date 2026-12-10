@@ -1513,7 +1513,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="New Bill"
                   mobileLabel="New"
-                  compact={filterController.isToolbarCompact}
+                  compact={filterController.isToolbarCompact || isInvoiceInspectorOpen}
                   onClick={handleOpenNewBill}
                   isActive={isNewBillOpen}
                 />

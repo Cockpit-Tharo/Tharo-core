@@ -43,7 +43,7 @@ interface SalonStaffDossierPanelProps {
     attachment: SalonStaffDocumentAttachment
   ) => Promise<void>;
   onPreviewDocument?: (target: StaffDocumentPreviewTarget) => void;
-  onNavigateToPayroll?: () => void;
+  onNavigateToPayroll?: (staff: SalonStaff) => void;
 }
 
 const DOSSIER_CARD_CLS =
@@ -546,7 +546,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 onNavigateToPayroll ? (
                   <button
                     type="button"
-                    onClick={onNavigateToPayroll}
+                    onClick={() => onNavigateToPayroll(staff)}
                     className="tahoe-touch-target w-full min-h-[38px] sm:min-h-0 sm:h-8 rounded-xl bg-white/90 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center justify-center gap-1.5 transition cursor-pointer"
                   >
                     <Award className="w-3.5 h-3.5" />

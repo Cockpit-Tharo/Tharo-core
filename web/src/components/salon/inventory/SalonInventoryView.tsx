@@ -37,7 +37,7 @@ import {
   SalonStockMovementRecord,
   SalonSupplier,
 } from '@/types/salon';
-import { apiClient } from '@/lib/api';
+import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -156,6 +156,7 @@ type ActiveDrawer =
   | { kind: 'product_edit'; product: SalonProduct }
   | { kind: 'stock_adjust'; product: SalonProduct }
   | { kind: 'po_create'; supplierId?: string; products?: SalonProduct[] }
+  | { kind: 'po_edit'; order: SalonPurchaseOrder }
   | { kind: 'po_inspect'; orderId: string; receiveMode?: boolean }
   | { kind: 'supplier_inspect'; supplierId: string }
   | { kind: 'supplier_form'; supplier?: SalonSupplier | null }
@@ -829,6 +830,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       ? drawer.productId
       : drawer?.kind === 'po_inspect'
       ? drawer.orderId
+      : drawer?.kind === 'po_edit'
+      ? drawer.order._id
       : drawer?.kind === 'supplier_inspect'
       ? drawer.supplierId
       : drawer?.kind === 'movement_inspect'
@@ -1097,6 +1100,32 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     });
   };
 
+  const requestDeleteOrder = (
+    order: SalonPurchaseOrder,
+    anchorRect?: DOMRect | null
+  ) => {
+    setConfirmState({
+      title: `Delete ${order.poNumber}?`,
+      description: 'Permanently removes this draft or cancelled purchase order record.',
+      confirmLabel: 'Delete PO',
+      tone: 'danger',
+      anchorRect,
+      action: async () => {
+        const res = await apiClient<{ success: boolean; error?: string }>(
+          `/api/salon/inventory/purchase-orders/${order._id}`,
+          { method: 'DELETE' }
+        );
+        if (!res?.success) throw new Error(res?.error || 'Failed to delete purchase order');
+        if (drawer?.kind === 'po_inspect' && drawer.orderId === order._id) {
+          setDrawer(null);
+        }
+        notify(`${order.poNumber} deleted`);
+        await refreshAll(true);
+        broadcastInventoryMutation();
+      },
+    });
+  };
+
   const handleBulkUpdate = async (payload: BulkUpdatePayload) => {
     if (selectedProductIds.length === 0) return;
     setIsSubmitting(true);
@@ -1228,12 +1257,21 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const handleCreatePo = async (payload: CreatePoPayload) => {
     setIsSubmitting(true);
     try {
-      const res = await apiClient<{ success: boolean; purchaseOrder: SalonPurchaseOrder; error?: string }>(
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
         '/api/salon/inventory/purchase-orders',
         { method: 'POST', body: JSON.stringify(payload) }
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to create purchase order');
-      notify(`Created ${res.purchaseOrder.poNumber}`);
+      notify(
+        res.whatsappDispatched
+          ? `Created ${res.purchaseOrder.poNumber} & sent PDF via WhatsApp`
+          : `Created ${res.purchaseOrder.poNumber}`
+      );
       setActiveSubPage('orders');
       setOrdersSection('purchase_orders');
       setDrawer({ kind: 'po_inspect', orderId: res.purchaseOrder._id });
@@ -1246,15 +1284,25 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
-  const handleUpdatePoStatus = async (orderId: string, status: 'ordered' | 'cancelled') => {
+  const handleUpdatePo = async (orderId: string, payload: CreatePoPayload) => {
     setIsSubmitting(true);
     try {
-      const res = await apiClient<{ success: boolean; purchaseOrder: SalonPurchaseOrder; error?: string }>(
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
         `/api/salon/inventory/purchase-orders/${orderId}`,
-        { method: 'PUT', body: JSON.stringify({ status }) }
+        { method: 'PUT', body: JSON.stringify(payload) }
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to update purchase order');
-      notify(`${res.purchaseOrder.poNumber} marked as ${status}`);
+      notify(
+        res.whatsappDispatched
+          ? `Updated ${res.purchaseOrder.poNumber} & sent PDF via WhatsApp`
+          : `Updated ${res.purchaseOrder.poNumber}`
+      );
+      setDrawer({ kind: 'po_inspect', orderId: res.purchaseOrder._id });
       await refreshAll(true);
       broadcastInventoryMutation();
     } catch (err: unknown) {
@@ -1264,15 +1312,110 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
+  const handleUpdatePoStatus = async (orderId: string, status: 'ordered' | 'cancelled') => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
+        `/api/salon/inventory/purchase-orders/${orderId}`,
+        { method: 'PUT', body: JSON.stringify({ status }) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to update purchase order');
+      notify(
+        status === 'ordered' && res.whatsappDispatched
+          ? `${res.purchaseOrder.poNumber} sent to supplier on WhatsApp`
+          : `${res.purchaseOrder.poNumber} marked as ${status === 'ordered' ? 'Sent' : 'Cancelled'}`
+      );
+      await refreshAll(true);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to update purchase order', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSendPoWhatsapp = async (order: SalonPurchaseOrder) => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        supplierPhone?: string;
+        error?: string;
+      }>(
+        `/api/salon/inventory/purchase-orders/${order._id}/send-whatsapp`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to dispatch PO PDF');
+      notify(
+        res.whatsappDispatched
+          ? `Sent ${res.purchaseOrder.poNumber} PDF on WhatsApp`
+          : res.supplierPhone
+            ? `PO PDF generated (${res.purchaseOrder.poNumber}); WhatsApp queued for ${res.supplierPhone}`
+            : `PO PDF generated — add supplier phone to send via WhatsApp`
+      );
+      await refreshAll(true);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to send PO on WhatsApp', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDownloadPoPdf = async (order: SalonPurchaseOrder) => {
+    try {
+      const token = await getAuthToken();
+      const tenantId = getStoredTenantId();
+      const branchId = typeof window !== 'undefined' ? localStorage.getItem('tharo_active_branch_id') : '';
+      const res = await fetch(`/api/salon/inventory/purchase-orders/${order._id}/pdf`, {
+        credentials: 'include',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+          ...(branchId ? { 'x-branch-id': branchId } : {}),
+          'x-active-vertical': 'salon',
+        },
+      });
+      if (!res.ok) throw new Error('Unable to generate PO PDF');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${order.poNumber.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to download PO PDF', 'error');
+    }
+  };
+
   const handleReceiveGrn = async (orderId: string, payload: GrnReceivePayload) => {
     setIsSubmitting(true);
     try {
-      const res = await apiClient<{ success: boolean; purchaseOrder: SalonPurchaseOrder; error?: string }>(
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
         `/api/salon/inventory/purchase-orders/${orderId}/receive`,
         { method: 'POST', body: JSON.stringify(payload) }
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to post GRN');
-      notify(`GRN posted for ${res.purchaseOrder.poNumber} — stock and WAC updated`);
+      notify(
+        res.whatsappDispatched
+          ? `Completed ${res.purchaseOrder.poNumber} — stock updated & receipt sent on WhatsApp`
+          : `GRN posted for ${res.purchaseOrder.poNumber} — stock and WAC updated`
+      );
       setDrawer({ kind: 'po_inspect', orderId: res.purchaseOrder._id, receiveMode: false });
       await refreshAll(true);
       broadcastInventoryMutation();
@@ -2148,9 +2291,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       [
                         ['all', 'All Orders'],
                         ['draft', 'Draft'],
-                        ['ordered', 'Ordered'],
+                        ['ordered', 'Sent'],
                         ['partially_received', 'Partial GRN'],
-                        ['received', 'Received'],
+                        ['received', 'Completed'],
                         ['cancelled', 'Cancelled'],
                       ] as Array<['all' | SalonPurchaseOrderStatus, string]>
                     ).map(([val, lbl]) => renderFilterOption(lbl, poStatusFilter === val, () => setPoStatusFilter(val)))}
@@ -2440,7 +2583,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label={primaryAction.label}
                     mobileLabel={primaryAction.mobileLabel}
-                    compact={filterCtrl.isToolbarCompact}
+                    compact={filterCtrl.isToolbarCompact || isRightInspectorOpen}
                     onClick={primaryAction.onClick}
                   />
                 )}
@@ -2480,6 +2623,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     ? prev.filter((id) => !pageIds.includes(id))
                     : Array.from(new Set([...prev, ...pageIds]))
                 );
+              }}
+              onToggleSelectAllFiltered={() => {
+                const allIds = filteredProducts.map((p) => p._id);
+                const allSelected = allIds.length > 0 && allIds.every((id) => selectedProductIds.includes(id));
+                setSelectedProductIds(allSelected ? [] : allIds);
               }}
               onInspectProduct={(p) => setDrawer({ kind: 'product_inspect', productId: p._id })}
               onEditProduct={(p) => setDrawer({ kind: 'product_edit', product: p })}
@@ -2550,6 +2698,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     : { kind: 'po_inspect', orderId: po._id, receiveMode: false }
                 )
               }
+              onEditOrder={(po) => setDrawer({ kind: 'po_edit', order: po })}
               onReceiveOrder={(po) => setDrawer({ kind: 'po_inspect', orderId: po._id, receiveMode: true })}
               onCreateOrder={(sup) => setDrawer({ kind: 'po_create', supplierId: sup?._id })}
               onInspectSupplier={(sup) =>
@@ -2802,15 +2951,33 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             />
           )}
 
+          {drawer?.kind === 'po_edit' && (
+            <PurchaseOrderFormDrawer
+              products={products}
+              suppliers={suppliers}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
+              onOrderMap={stats.onOrderUnitsMap || {}}
+              initialOrder={drawer.order}
+              isSubmitting={isSubmitting}
+              onClose={() => setDrawer({ kind: 'po_inspect', orderId: drawer.order._id })}
+              onSubmit={(payload) => handleUpdatePo(drawer.order._id, payload)}
+            />
+          )}
+
           {drawer?.kind === 'po_inspect' && inspectedOrder && (
             <PurchaseOrderInspectorDrawer
               order={inspectedOrder}
+              products={products}
               settings={settings || DEFAULT_INVENTORY_SETTINGS}
               initialReceiveMode={drawer.receiveMode}
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
+              onEditOrder={(po) => setDrawer({ kind: 'po_edit', order: po })}
               onUpdateStatus={handleUpdatePoStatus}
+              onSendWhatsapp={handleSendPoWhatsapp}
+              onDownloadPdf={handleDownloadPoPdf}
               onRequestCancelOrder={requestCancelOrder}
+              onRequestDeleteOrder={requestDeleteOrder}
               onReceiveGrn={handleReceiveGrn}
             />
           )}

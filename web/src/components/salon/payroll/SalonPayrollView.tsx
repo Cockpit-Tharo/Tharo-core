@@ -9,6 +9,7 @@ import {
   SalonPayrollRecord,
   SalonPayrollStatus,
   SalonPayrollSummary,
+  SalonStaff,
 } from '@/types/salon';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
@@ -81,6 +82,8 @@ interface SalonPayrollViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   showKpiWidgets?: boolean;
+  initialStaffFilter?: { staffId?: string; staffName: string } | null;
+  onConsumeInitialStaffFilter?: () => void;
   onNavigateToStaff?: () => void;
   onNavigateToExpenses?: () => void;
 }
@@ -92,7 +95,19 @@ const MONTH_SHORT_LABELS = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ] as const;
 
+function matchesPayrollStaffFilter(
+  rec: SalonPayrollRecord,
+  staffFilter: { staffId?: string; staffName: string } | null
+): boolean {
+  if (!staffFilter) return true;
+  if (staffFilter.staffId && String(rec.staffId) === String(staffFilter.staffId)) {
+    return true;
+  }
+  return rec.staffName.trim().toLowerCase() === staffFilter.staffName.trim().toLowerCase();
+}
+
 function formatPayrollMonthLabel(yyyyMm: string): string {
+  if (yyyyMm === 'all') return 'All Months';
   const m = yyyyMm.match(/^(\d{4})-(\d{2})$/);
   if (!m) return yyyyMm;
   const idx = Math.max(0, Math.min(11, Number(m[2]) - 1));
@@ -118,6 +133,8 @@ function getPayrollStatusBadge(status: SalonPayrollStatus): { label: string; cls
 export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   tenant,
   showKpiWidgets = true,
+  initialStaffFilter = null,
+  onConsumeInitialStaffFilter,
   onNavigateToStaff,
   onNavigateToExpenses,
 }) => {
@@ -130,19 +147,25 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   );
   const [pickerYear, setPickerYear] = useState<number>(() => maxYear);
   const [records, setRecords] = useState<SalonPayrollRecord[]>([]);
+  const [staffDirectory, setStaffDirectory] = useState<SalonStaff[]>([]);
   const [summary, setSummary] = useState<SalonPayrollSummary | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedStaffFilter, setSelectedStaffFilter] = useState<{
+    staffId?: string;
+    staffName: string;
+  } | null>(() => initialStaffFilter || null);
   const [statusFilter, setStatusFilter] = useState<'all' | SalonPayrollStatus>('all');
   const [employmentFilter, setEmploymentFilter] = useState<'all' | 'Full-Time' | 'Part-Time' | 'Consultant'>('all');
   const [selectedRole, setSelectedRole] = useState<string>('All');
-  const [payrollSort, setPayrollSort] = useState<SalonSortState<'name' | 'fixed' | 'commission' | 'net' | 'status'>>({
+  const [payrollSort, setPayrollSort] = useState<SalonSortState<'name' | 'month' | 'fixed' | 'commission' | 'net' | 'status'>>({
     field: 'name',
     direction: 'asc',
   });
   const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: '', page: 1 });
-  const filterKey = `${selectedMonth}|${statusFilter}|${employmentFilter}|${selectedRole}|${searchQuery}|${payrollSort.field}:${payrollSort.direction}`;
+  const staffFilterKey = selectedStaffFilter ? `${selectedStaffFilter.staffId || ''}:${selectedStaffFilter.staffName}` : 'all';
+  const filterKey = `${selectedMonth}|${staffFilterKey}|${statusFilter}|${employmentFilter}|${selectedRole}|${searchQuery}|${payrollSort.field}:${payrollSort.direction}`;
   const currentPage = pageState.key === filterKey ? pageState.page : 1;
   const setCurrentPage = useCallback(
     (next: number) => setPageState({ key: filterKey, page: next }),
@@ -150,11 +173,17 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   );
   const [openSections, setOpenSections] = useState({
     period: true,
+    staff: Boolean(initialStaffFilter),
     status: false,
     empType: false,
     role: false,
     sort: true,
   });
+
+  useEffect(() => {
+    if (!initialStaffFilter) return;
+    onConsumeInitialStaffFilter?.();
+  }, [initialStaffFilter, onConsumeInitialStaffFilter]);
 
   // Right Inspector State
   const [selectedRecord, setSelectedRecord] = useState<SalonPayrollRecord | null>(null);
@@ -216,6 +245,19 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     },
     [syncAdjustFromRecord]
   );
+
+  useEffect(() => {
+    let active = true;
+    apiClient<{ success: boolean; staff?: SalonStaff[] }>('/api/salon/staff')
+      .then((res) => {
+        if (!active || !res?.staff) return;
+        setStaffDirectory(res.staff);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -357,7 +399,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
         '/api/salon/payroll/approve-all',
         {
           method: 'POST',
-          body: JSON.stringify({ month: selectedMonth }),
+          body: JSON.stringify({
+            month: selectedMonth,
+            ...(selectedStaffFilter?.staffId ? { staffId: selectedStaffFilter.staffId } : {}),
+          }),
         }
       );
       if (res?.success) {
@@ -370,65 +415,6 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     } finally {
       setIsBusy(false);
     }
-  };
-
-  const handleExportCsv = () => {
-    if (records.length === 0) {
-      showNotice(`No payroll rows for ${formatPayrollMonthLabel(selectedMonth)}`);
-      return;
-    }
-    const headers = [
-      'Month', 'Emp Code', 'Staff Name', 'Role', 'PAN', 'Bank', 'Account', 'IFSC',
-      'Present Days', 'Paid Leave', 'LOP Days', 'OT Hours',
-      'Basic Wage (50%)', 'HRA', 'Other Allow', 'Overtime Pay', 'Bonus',
-      'Service Sales', 'Service Comm', 'Retail Sales', 'Retail Comm',
-      'PT', 'EPF (Emp)', 'ESIC (Emp)', 'TDS', 'LOP Ded', 'Advance Ded',
-      'Net Payable', 'Status', 'Payment Mode', 'UTR / Ref',
-    ];
-    const rows = records.map((r) => [
-      r.month,
-      r.employeeCode || '',
-      `"${r.staffName.replace(/"/g, '""')}"`,
-      `"${r.role.replace(/"/g, '""')}"`,
-      r.panNumber || '',
-      `"${r.bankDetails?.bankName || ''}"`,
-      r.bankDetails?.accountNumber || '',
-      r.bankDetails?.ifscCode || '',
-      r.presentDays + r.lateDays,
-      r.paidLeaveDays,
-      r.lopDays,
-      r.overtimeHours,
-      r.basicWage,
-      r.hraAllowance,
-      r.otherAllowance,
-      r.overtimePay,
-      r.bonus,
-      r.serviceRevenue,
-      r.serviceCommissionEarned,
-      r.productRevenue,
-      r.productCommissionEarned,
-      r.professionalTax,
-      r.epfEmployee,
-      r.esicEmployee,
-      r.tdsAmount,
-      r.lopDeduction,
-      r.advanceDeduction,
-      r.netPayable,
-      r.status,
-      r.paymentMode,
-      r.transactionRef || '',
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `salon_indian_payroll_${selectedMonth}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showNotice(`Exported Indian payroll register (${records.length} slips)`);
   };
 
   const handlePrintPayslip = (rec: SalonPayrollRecord) => {
@@ -494,17 +480,60 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     win.print();
   };
 
+  const staffOptions = useMemo(() => {
+    const byKey = new Map<
+      string,
+      { staffId?: string; staffName: string; role?: string; count: number }
+    >();
+    staffDirectory.forEach((st) => {
+      const key = st.name.trim().toLowerCase();
+      if (!key) return;
+      byKey.set(key, {
+        staffId: st._id,
+        staffName: st.name.trim(),
+        role: st.role,
+        count: 0,
+      });
+    });
+    records.forEach((rec) => {
+      const key = rec.staffName.trim().toLowerCase();
+      if (!key) return;
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.count += 1;
+        if (!existing.staffId && rec.staffId) existing.staffId = rec.staffId;
+        if (!existing.role && rec.role) existing.role = rec.role;
+      } else {
+        byKey.set(key, {
+          staffId: rec.staffId,
+          staffName: rec.staffName.trim(),
+          role: rec.role,
+          count: 1,
+        });
+      }
+    });
+    return Array.from(byKey.values()).sort((a, b) =>
+      a.staffName.localeCompare(b.staffName)
+    );
+  }, [staffDirectory, records]);
+
+  const staffScopedRecords = useMemo(
+    () => (selectedStaffFilter ? records.filter((rec) => matchesPayrollStaffFilter(rec, selectedStaffFilter)) : records),
+    [records, selectedStaffFilter]
+  );
+
   const roleCounts = useMemo(() => {
-    const map: Record<string, number> = { All: records.length };
-    records.forEach((r) => {
+    const map: Record<string, number> = { All: staffScopedRecords.length };
+    staffScopedRecords.forEach((r) => {
       map[r.role] = (map[r.role] || 0) + 1;
     });
     return map;
-  }, [records]);
+  }, [staffScopedRecords]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = records.filter((r) => {
+      if (selectedStaffFilter && !matchesPayrollStaffFilter(r, selectedStaffFilter)) return false;
       if (statusFilter !== 'all' && r.status !== statusFilter) return false;
       if (employmentFilter !== 'all' && (r.employmentType || 'Full-Time') !== employmentFilter) return false;
       if (selectedRole !== 'All' && r.role !== selectedRole) return false;
@@ -515,11 +544,17 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
         (r.employeeCode || '').toLowerCase().includes(q) ||
         (r.panNumber || '').toLowerCase().includes(q) ||
         (r.bankDetails?.bankName || '').toLowerCase().includes(q) ||
-        (r.bankDetails?.upiId || '').toLowerCase().includes(q)
+        (r.bankDetails?.upiId || '').toLowerCase().includes(q) ||
+        (r.month || '').toLowerCase().includes(q)
       );
     });
     const dir = payrollSort.direction === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
+      if (payrollSort.field === 'month') {
+        const cmp = (a.month || '').localeCompare(b.month || '') * dir;
+        if (cmp !== 0) return cmp;
+        return (a.staffName || '').localeCompare(b.staffName || '');
+      }
       if (payrollSort.field === 'fixed') {
         const aFixed = Number(a.salaryBase || 0);
         const bFixed = Number(b.salaryBase || 0);
@@ -536,15 +571,106 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       if (payrollSort.field === 'status') {
         return (a.status || '').localeCompare(b.status || '') * dir;
       }
-      return (a.staffName || '').localeCompare(b.staffName || '') * dir;
+      const nameCmp = (a.staffName || '').localeCompare(b.staffName || '') * dir;
+      if (nameCmp !== 0) return nameCmp;
+      return (b.month || '').localeCompare(a.month || '');
     });
-  }, [records, statusFilter, employmentFilter, selectedRole, searchQuery, payrollSort]);
+  }, [records, selectedStaffFilter, statusFilter, employmentFilter, selectedRole, searchQuery, payrollSort]);
 
   const activeFilterCount =
+    (selectedMonth === 'all' ? 1 : 0) +
+    (selectedStaffFilter ? 1 : 0) +
     (statusFilter !== 'all' ? 1 : 0) +
     (employmentFilter !== 'all' ? 1 : 0) +
     (selectedRole !== 'All' ? 1 : 0) +
     (payrollSort.field !== 'name' || payrollSort.direction !== 'asc' ? 1 : 0);
+
+  const handleExportCsv = () => {
+    if (filteredRecords.length === 0) {
+      showNotice(`No payroll rows for ${formatPayrollMonthLabel(selectedMonth)}`);
+      return;
+    }
+    const headers = [
+      'Month', 'Emp Code', 'Staff Name', 'Role', 'PAN', 'Bank', 'Account', 'IFSC',
+      'Present Days', 'Paid Leave', 'LOP Days', 'OT Hours',
+      'Basic Wage (50%)', 'HRA', 'Other Allow', 'Overtime Pay', 'Bonus',
+      'Service Sales', 'Service Comm', 'Retail Sales', 'Retail Comm',
+      'PT', 'EPF (Emp)', 'ESIC (Emp)', 'TDS', 'LOP Ded', 'Advance Ded',
+      'Net Payable', 'Status', 'Payment Mode', 'UTR / Ref',
+    ];
+    const rows = filteredRecords.map((r) => [
+      r.month,
+      r.employeeCode || '',
+      `"${r.staffName.replace(/"/g, '""')}"`,
+      `"${r.role.replace(/"/g, '""')}"`,
+      r.panNumber || '',
+      `"${r.bankDetails?.bankName || ''}"`,
+      r.bankDetails?.accountNumber || '',
+      r.bankDetails?.ifscCode || '',
+      r.presentDays + r.lateDays,
+      r.paidLeaveDays,
+      r.lopDays,
+      r.overtimeHours,
+      r.basicWage,
+      r.hraAllowance,
+      r.otherAllowance,
+      r.overtimePay,
+      r.bonus,
+      r.serviceRevenue,
+      r.serviceCommissionEarned,
+      r.productRevenue,
+      r.productCommissionEarned,
+      r.professionalTax,
+      r.epfEmployee,
+      r.esicEmployee,
+      r.tdsAmount,
+      r.lopDeduction,
+      r.advanceDeduction,
+      r.netPayable,
+      r.status,
+      r.paymentMode,
+      r.transactionRef || '',
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `salon_indian_payroll_${selectedMonth}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showNotice(`Exported Indian payroll register (${filteredRecords.length} slips)`);
+  };
+
+  const effectiveSummary = useMemo<SalonPayrollSummary | null>(() => {
+    if (!selectedStaffFilter && summary && selectedMonth !== 'all') {
+      return summary;
+    }
+    const baseList = staffScopedRecords;
+    return {
+      month: selectedMonth,
+      totalStaff: baseList.length,
+      paidCount: baseList.filter((r) => r.status === 'paid').length,
+      approvedCount: baseList.filter((r) => r.status === 'approved').length,
+      draftCount: baseList.filter((r) => r.status === 'draft').length,
+      totalFixedBase: baseList.reduce((s, r) => s + Number(r.salaryBase || 0), 0),
+      totalBasicWage: baseList.reduce((s, r) => s + Number(r.basicWage || 0), 0),
+      totalServiceCommission: baseList.reduce((s, r) => s + Number(r.serviceCommissionEarned || 0), 0),
+      totalProductCommission: baseList.reduce((s, r) => s + Number(r.productCommissionEarned || 0), 0),
+      totalCommissionsPayable: baseList.reduce(
+        (s, r) => s + Number(r.serviceCommissionEarned || 0) + Number(r.productCommissionEarned || 0),
+        0
+      ),
+      totalDeductions: baseList.reduce((s, r) => s + Number(r.totalDeductions || 0), 0),
+      totalNetPayoutPool: baseList.reduce((s, r) => s + Number(r.netPayable || 0), 0),
+      totalGrossSales: baseList.reduce(
+        (s, r) => s + Number(r.serviceRevenue || 0) + Number(r.productRevenue || 0),
+        0
+      ),
+    };
+  }, [selectedStaffFilter, summary, selectedMonth, staffScopedRecords]);
 
   const isRightInspectorOpen = selectedRecord !== null;
   const [highlightedPayrollId, triggerPayrollPulse] = useSalonAtlasReturnPulse();
@@ -807,20 +933,20 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     let totalBonus = 0;
     let totalLopAndAdvance = 0;
     let employerBurden = 0;
-    records.forEach((r) => {
+    staffScopedRecords.forEach((r) => {
       if (r.status !== 'paid') unpaidAmount += Number(r.netPayable || 0);
       totalOvertimePay += Number(r.overtimePay || 0);
       totalBonus += Number(r.bonus || 0);
       totalLopAndAdvance += Number(r.lopDeduction || 0) + Number(r.advanceDeduction || 0);
       employerBurden += Number(r.epfEmployer || 0) + Number(r.esicEmployer || 0);
     });
-    const totalStaff = Math.max(summary?.totalStaff ?? records.length, 1);
-    const paidPct = Math.round(((summary?.paidCount ?? 0) / totalStaff) * 100);
-    const approvedPct = Math.round(((summary?.approvedCount ?? 0) / totalStaff) * 100);
+    const totalStaff = Math.max(effectiveSummary?.totalStaff ?? staffScopedRecords.length, 1);
+    const paidPct = Math.round(((effectiveSummary?.paidCount ?? 0) / totalStaff) * 100);
+    const approvedPct = Math.round(((effectiveSummary?.approvedCount ?? 0) / totalStaff) * 100);
     const draftPct = Math.max(0, 100 - paidPct - approvedPct);
     const commRatioPct =
-      (summary?.totalGrossSales ?? 0) > 0
-        ? Math.min(100, Math.round(((summary?.totalCommissionsPayable ?? 0) / (summary?.totalGrossSales || 1)) * 100))
+      (effectiveSummary?.totalGrossSales ?? 0) > 0
+        ? Math.min(100, Math.round(((effectiveSummary?.totalCommissionsPayable ?? 0) / (effectiveSummary?.totalGrossSales || 1)) * 100))
         : 0;
     return {
       unpaidAmount,
@@ -833,7 +959,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       draftPct,
       commRatioPct,
     };
-  }, [records, summary]);
+  }, [staffScopedRecords, effectiveSummary]);
 
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
@@ -842,16 +968,20 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       {/* 4 Indian Payroll & Statutory Bento KPI Cards */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label={`Net Pool (${formatPayrollMonthLabel(selectedMonth)})`}
-          value={`₹${(summary?.totalNetPayoutPool ?? 0).toLocaleString('en-IN')}`}
+          label={`Net Pool (${
+            selectedStaffFilter
+              ? `${selectedStaffFilter.staffName} · ${formatPayrollMonthLabel(selectedMonth)}`
+              : formatPayrollMonthLabel(selectedMonth)
+          })`}
+          value={`₹${(effectiveSummary?.totalNetPayoutPool ?? 0).toLocaleString('en-IN')}`}
           tone={payrollPulse.unpaidAmount > 0 ? 'amber' : 'teal'}
           badge={
             payrollPulse.unpaidAmount > 0
               ? `₹${payrollPulse.unpaidAmount.toLocaleString('en-IN')} due`
               : '100% settled'
           }
-          subtext={`${summary?.paidCount ?? 0} paid · ${summary?.approvedCount ?? 0} approved · ${summary?.draftCount ?? 0} draft`}
-          tooltip={`Net payout pool: ₹${(summary?.totalNetPayoutPool ?? 0).toLocaleString('en-IN')} · Unpaid balance: ₹${payrollPulse.unpaidAmount.toLocaleString('en-IN')} · Settled: ${summary?.paidCount ?? 0}/${summary?.totalStaff ?? 0}`}
+          subtext={`${effectiveSummary?.paidCount ?? 0} paid · ${effectiveSummary?.approvedCount ?? 0} approved · ${effectiveSummary?.draftCount ?? 0} draft`}
+          tooltip={`Net payout pool: ₹${(effectiveSummary?.totalNetPayoutPool ?? 0).toLocaleString('en-IN')} · Unpaid balance: ₹${payrollPulse.unpaidAmount.toLocaleString('en-IN')} · Settled: ${effectiveSummary?.paidCount ?? 0}/${effectiveSummary?.totalStaff ?? 0}`}
           bottomVisual={
             <MicroProportionalTrack
               segments={[
@@ -866,11 +996,11 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
         />
         <SalonKpiCard
           label="Commission Efficiency"
-          value={`₹${(summary?.totalCommissionsPayable ?? 0).toLocaleString('en-IN')}`}
+          value={`₹${(effectiveSummary?.totalCommissionsPayable ?? 0).toLocaleString('en-IN')}`}
           tone="teal"
           badge={`${payrollPulse.commRatioPct}% of sales`}
-          subtext={`Svc ₹${(summary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail ₹${(summary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
-          tooltip={`Attributed sales: ₹${(summary?.totalGrossSales ?? 0).toLocaleString('en-IN')} · Service commissions: ₹${(summary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail commissions: ₹${(summary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
+          subtext={`Svc ₹${(effectiveSummary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail ₹${(effectiveSummary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
+          tooltip={`Attributed sales: ₹${(effectiveSummary?.totalGrossSales ?? 0).toLocaleString('en-IN')} · Service commissions: ₹${(effectiveSummary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail commissions: ₹${(effectiveSummary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
           microVisual={<MicroGradientRing pct={payrollPulse.commRatioPct} tone="teal" />}
         />
         <SalonKpiCard
@@ -894,11 +1024,11 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
         />
         <SalonKpiCard
           label="Statutory Burden (50% Basic)"
-          value={`₹${(summary?.totalDeductions ?? 0).toLocaleString('en-IN')}`}
+          value={`₹${(effectiveSummary?.totalDeductions ?? 0).toLocaleString('en-IN')}`}
           tone="blue"
           badge={`+₹${payrollPulse.employerBurden.toLocaleString('en-IN')} emp`}
-          subtext={`Base ₹${(summary?.totalFixedBase ?? 0).toLocaleString('en-IN')} · EPF · ESIC · PT · TDS`}
-          tooltip={`Employee deductions (EPF/ESIC/PT/TDS/LOP): ₹${(summary?.totalDeductions ?? 0).toLocaleString('en-IN')} · Employer EPF+ESIC contribution: ₹${payrollPulse.employerBurden.toLocaleString('en-IN')} · Statutory 50% Basic: ₹${(summary?.totalBasicWage ?? 0).toLocaleString('en-IN')}`}
+          subtext={`Base ₹${(effectiveSummary?.totalFixedBase ?? 0).toLocaleString('en-IN')} · EPF · ESIC · PT · TDS`}
+          tooltip={`Employee deductions (EPF/ESIC/PT/TDS/LOP): ₹${(effectiveSummary?.totalDeductions ?? 0).toLocaleString('en-IN')} · Employer EPF+ESIC contribution: ₹${payrollPulse.employerBurden.toLocaleString('en-IN')} · Statutory 50% Basic: ₹${(effectiveSummary?.totalBasicWage ?? 0).toLocaleString('en-IN')}`}
           microVisual={<MicroStepDots filled={5} tone="blue" />}
         />
       </SalonKpiStrip>
@@ -923,6 +1053,8 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setSelectedMonth(`${maxYear}-${String(maxMonthIndex + 1).padStart(2, '0')}`);
+                        setSelectedStaffFilter(null);
                         setStatusFilter('all');
                         setEmploymentFilter('all');
                         setSelectedRole('All');
@@ -966,6 +1098,17 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   onToggle={() => setOpenSections((p) => ({ ...p, period: !p.period }))}
                 >
                   <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMonth('all')}
+                      className={`w-full h-7 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        selectedMonth === 'all'
+                          ? 'bg-teal-700 text-white dark:bg-teal-600 shadow-2xs'
+                          : 'bg-white/60 dark:bg-white/[0.05] text-slate-700 dark:text-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      All Months
+                    </button>
                     <div className="flex items-center justify-between gap-1 h-7 px-1 rounded-lg bg-white/70 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10">
                       <button
                         type="button"
@@ -1022,6 +1165,61 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 </SalonFilterDisclosureSection>
 
                 <SalonFilterDisclosureSection
+                  title="Staff Member"
+                  summary={selectedStaffFilter?.staffName}
+                  isOpen={openSections.staff}
+                  onToggle={() => setOpenSections((p) => ({ ...p, staff: !p.staff }))}
+                >
+                  <div className="space-y-0.5 max-h-48 overflow-y-auto overscroll-contain scrollbar-none">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStaffFilter(null)}
+                      className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12px] transition cursor-pointer ${
+                        selectedStaffFilter === null
+                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55'
+                      }`}
+                    >
+                      <span>All Staff</span>
+                      <span className="text-[11px] tabular-nums opacity-70">{records.length}</span>
+                    </button>
+                    {staffOptions.map((st) => {
+                      const isSel =
+                        selectedStaffFilter !== null &&
+                        ((st.staffId &&
+                          selectedStaffFilter.staffId &&
+                          String(st.staffId) === String(selectedStaffFilter.staffId)) ||
+                          st.staffName.toLowerCase() ===
+                            selectedStaffFilter.staffName.trim().toLowerCase());
+                      return (
+                        <button
+                          key={st.staffId || st.staffName}
+                          type="button"
+                          onClick={() =>
+                            setSelectedStaffFilter({
+                              staffId: st.staffId,
+                              staffName: st.staffName,
+                            })
+                          }
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12px] transition cursor-pointer ${
+                            isSel
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55'
+                          }`}
+                        >
+                          <span className="whitespace-normal break-words leading-snug">
+                            {st.staffName}
+                          </span>
+                          <span className="text-[11px] tabular-nums opacity-70 shrink-0">
+                            {st.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SalonFilterDisclosureSection>
+
+                <SalonFilterDisclosureSection
                   title="Settlement Status"
                   summary={statusFilter !== 'all' ? statusFilter : undefined}
                   isOpen={openSections.status}
@@ -1030,10 +1228,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   <div className="space-y-0.5">
                     {(
                       [
-                        { id: 'all', label: 'All Payslips', count: records.length },
-                        { id: 'draft', label: 'Draft Calculation', count: summary?.draftCount ?? 0 },
-                        { id: 'approved', label: 'Approved Ready', count: summary?.approvedCount ?? 0 },
-                        { id: 'paid', label: 'Paid / Disbursed', count: summary?.paidCount ?? 0 },
+                        { id: 'all', label: 'All Payslips', count: staffScopedRecords.length },
+                        { id: 'draft', label: 'Draft Calculation', count: effectiveSummary?.draftCount ?? 0 },
+                        { id: 'approved', label: 'Approved Ready', count: effectiveSummary?.approvedCount ?? 0 },
+                        { id: 'paid', label: 'Paid / Disbursed', count: effectiveSummary?.paidCount ?? 0 },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -1115,12 +1313,13 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       toggleSalonSortState(
                         prev,
                         field,
-                        field === 'net' || field === 'fixed' || field === 'commission' ? 'desc' : 'asc'
+                        field === 'net' || field === 'fixed' || field === 'commission' || field === 'month' ? 'desc' : 'asc'
                       )
                     )
                   }
                   options={[
                     { value: 'name', label: 'Stylist Name' },
+                    { value: 'month', label: 'Payroll Month' },
                     { value: 'net', label: 'Net Payable' },
                     { value: 'fixed', label: 'Fixed Salary' },
                     { value: 'commission', label: 'Total Commission' },
@@ -1212,12 +1411,12 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     ]),
                   }}
                 />
-                {(summary?.draftCount ?? 0) > 0 && (
+                {(effectiveSummary?.draftCount ?? 0) > 0 && (
                   <SalonToolbarPrimaryButton
                     icon={<Check className="w-3.5 h-3.5" />}
-                    label={`Approve Drafts (${summary?.draftCount})`}
+                    label={`Approve Drafts (${effectiveSummary?.draftCount})`}
                     mobileLabel="Approve"
-                    compact={filterController.isToolbarCompact}
+                    compact={filterController.isToolbarCompact || isRightInspectorOpen}
                     onClick={handleApproveAllDrafts}
                     disabled={isBusy}
                   />
@@ -1250,7 +1449,13 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       id: rec._id,
                       index,
                       title: rec.staffName,
-                      subtitle: [rec.role, rec.bankDetails?.bankName || 'UPI'].filter(Boolean).join(' · '),
+                      subtitle: [
+                        selectedMonth === 'all' ? formatPayrollMonthLabel(rec.month) : null,
+                        rec.role,
+                        rec.bankDetails?.bankName || 'UPI',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
                       metric: `₹${Math.round(rec.netPayable || 0).toLocaleString('en-IN')}`,
                       statusLabel: statusMeta.label,
                       secondaryBadge: `${rec.serviceCount || 0} srv`,
@@ -1305,6 +1510,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                 {rec.staffName}
                               </div>
                               <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
+                                {selectedMonth === 'all' ? `${formatPayrollMonthLabel(rec.month)} · ` : ''}
                                 {rec.role} · {rec.bankDetails?.bankName || 'UPI'}
                               </div>
                             </div>
@@ -1432,6 +1638,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                 {rec.role}
                               </div>
                               <div className="text-[10.5px] text-slate-400 tabular-nums mt-0.5">
+                                {selectedMonth === 'all' ? `${formatPayrollMonthLabel(rec.month)} · ` : ''}
                                 {rec.bankDetails?.bankName || 'UPI'} · {rec.panNumber || rec.employeeCode}
                               </div>
                               <div className="text-[10.5px] text-slate-500 tabular-nums leading-snug mt-0.5 @[760px]:hidden">
@@ -1558,6 +1765,12 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           </div>
 
                           <div className="px-3 py-1.5 border-b border-slate-200/75 dark:border-white/[0.08] space-y-0.5 text-[11px] leading-snug">
+                            {selectedMonth === 'all' && (
+                              <div className="text-slate-800 dark:text-zinc-200 font-medium whitespace-normal break-words tabular-nums">
+                                <span className="text-slate-500 dark:text-zinc-400">Month:</span>{' '}
+                                {formatPayrollMonthLabel(rec.month)}
+                              </div>
+                            )}
                             <div className="text-slate-800 dark:text-zinc-200 font-medium whitespace-normal break-words">
                               <span className="text-slate-500 dark:text-zinc-400">Role:</span> {rec.role}
                             </div>

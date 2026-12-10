@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.1.0-dev (10 December 2026)
+
+### Salon Inventory PO Lifecycle, Staff Payroll Filtering, Grid/Atlas Select-All & Compact Toolbar Parity
+* **Author / Contributor**: Himank Lalani
+* **Date**: 10 December 2026
+* **Feature / Modification**:
+  1. **Salon Inventory Purchase Orders & GRN:** Simplified PO creation and editing (`Draft` & `Sent`) to quantity-only (`Batches × Pcs/Batch`, supplier, ETA, notes), added `DELETE /api/salon/inventory/purchase-orders/:id` and `GET /api/salon/inventory/purchase-orders/:id/pdf`, added automatic quantity-only PO PDF and completion receipt PDF generation with supplier WhatsApp document dispatch (`POST .../send-whatsapp`, `pdfConnector.ts`, `smartInterceptor.ts`, `salonHelpers.ts`), kept invoice pricing/GST/discount/freight/expense logging inside GRN receiving, and added collapsible per-SKU `GST / Lot / Barcode` details with optional `SalonProduct.barcode` capture.
+  2. **Staff → Filtered Payroll & All Months View:** Linked Staff Dossier "Open Monthly Payroll & Payslips" directly to Payroll filtered for that stylist, added a Staff Member filter and "All Months" view in `SalonPayrollView.tsx` and `salonStaffPayrollEngine.ts` / `salonRouter.ts`.
+  3. **Grid & Atlas Select-All:** Added **Select page / Select all** toggle controls in Desktop Grid, Atlas, and Mobile Cards across `InventoryCatalogView.tsx` and `ContactsView.tsx`.
+  4. **Compact Toolbar Primary CTA Parity:** Standardized `SalonToolbarPrimaryButton` `compact` state on inspector open across `SalonScheduleView.tsx`, `SalonInvoicesView.tsx`, `SalonLoyaltyView.tsx`, `SalonStaffView.tsx`, `SalonPayrollView.tsx`, and `SalonInventoryView.tsx`.
+* **Why Added / Business Necessity**: Aligns PO creation with real-world supplier billing (invoices arrive at delivery/GRN), removes manual WhatsApp PDF sending friction, streamlines multi-SKU GRN receiving, and unifies bulk selection and compact toolbar ergonomics across views.
+* **Decision Rationale & Architecture**: Reused `SalonPagedForm`, `pdfConnector.ts`, `sendWhatsAppSmartMessage`, and `SalonToolbarPrimaryButton` patterns with backward-compatible `SalonPurchaseOrder` schemas and verified `kernel-os` + `web` builds.
+
+---
+
 ## Release: v3.0.0-rc1 (Current Development Branch)
 **Release Window**: October 2026 – November 2026  
 **Primary Focus**: Enterprise Webhook Stability, WhatsApp Web UI Parity, Pipo AI Silent Copilot, Vertical Clinical Adapters, Telephony Bridge, Meta Ads & CAPI Automation, and Dentobees Dental Practice ERP.

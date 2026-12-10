@@ -234,6 +234,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     updateHeaderDate(nextIso);
   };
   const [copiedReviewLink, setCopiedReviewLink] = useState(false);
+  const [payrollInitialStaffFilter, setPayrollInitialStaffFilter] = useState<{
+    staffId?: string;
+    staffName: string;
+  } | null>(null);
 
   // Time Horizon State (Salon Dashboard)
   const [timeScope, setTimeScope] = useState<SalonTimeScope>('day');
@@ -1831,7 +1835,12 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
-              onNavigateToPayroll={() => onSubTabChange?.('payroll')}
+              onNavigateToPayroll={(staff) => {
+                setPayrollInitialStaffFilter(
+                  staff ? { staffId: staff._id, staffName: staff.name } : null
+                );
+                onSubTabChange?.('payroll');
+              }}
             />
           )}
 
@@ -1842,6 +1851,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              initialStaffFilter={payrollInitialStaffFilter}
+              onConsumeInitialStaffFilter={() => setPayrollInitialStaffFilter(null)}
               onNavigateToStaff={() => onSubTabChange?.('staff')}
               onNavigateToExpenses={() => onSubTabChange?.('expenses')}
             />

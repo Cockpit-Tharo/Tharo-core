@@ -11,10 +11,15 @@ import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonInventoryBatch from '../../models/salon/SalonInventoryBatch';
 import {
   buildSalonFilter,
+  dispatchSalonWhatsApp,
   extractBranchId,
   generateSalonCode,
   getTenantQueryValue,
+  resolveMongoTenantId,
 } from './salonHelpers';
+import Tenant from '../tenant/Tenant';
+import { createSimplePdfBuffer, generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
+import { getPresignedR2ReadUrl } from '../media/r2StorageService';
 import {
   calculateBatchHierarchy,
   calculateLandedCostPerPiece,
@@ -1021,24 +1026,172 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
+  async function buildPoPdfDocument(params: {
+    tenantId: string;
+    tenantScope: any;
+    po: any;
+    mode: 'order' | 'completion';
+    supplierPhone?: string;
+    grnCode?: string;
+    grnOutlayTotal?: number;
+  }) {
+    const { tenantId, tenantScope, po, mode, grnCode, grnOutlayTotal } = params;
+    let supplierPhone = params.supplierPhone || '';
+    if (!supplierPhone && po.supplierId && mongoose.Types.ObjectId.isValid(String(po.supplierId))) {
+      const sup: any = await SalonSupplier.findOne({ _id: po.supplierId, tenantId: tenantScope })
+        .select('phone name')
+        .lean();
+      supplierPhone = sup?.phone || '';
+    }
+    if (!supplierPhone && po.supplierName) {
+      const supByName: any = await SalonSupplier.findOne({ tenantId: tenantScope, name: po.supplierName })
+        .select('phone')
+        .lean();
+      supplierPhone = supByName?.phone || '';
+    }
+
+    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+    const tenantDoc: any = mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)
+      ? await Tenant.findById(mongoTenantId).select('businessName name').lean()
+      : null;
+    const businessName = tenantDoc?.businessName || tenantDoc?.name || 'Tharo Salon Studio';
+
+    const etaStr = po.expectedDeliveryDate
+      ? new Date(po.expectedDeliveryDate).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+      : 'ASAP';
+    const isOrderOnly = mode === 'order';
+    const totalOutlay = Number(grnOutlayTotal ?? po.totalAmount ?? 0);
+    const hidePricing = isOrderOnly || totalOutlay <= 0;
+
+    return {
+      supplierPhone,
+      docRequest: {
+        tenantId,
+        businessName,
+        customerName: po.supplierName || 'Supplier',
+        customerPhone: supplierPhone || 'No phone on file',
+        partyLabel: 'Supplier',
+        metaLine: isOrderOnly
+          ? `Expected Delivery: ${etaStr}  |  Status: ${po.status === 'ordered' ? 'Sent' : po.status}`
+          : `${grnCode ? `GRN: ${grnCode}  |  ` : ''}Status: Completed${po.vendorInvoiceNumber ? `  |  Inv: ${po.vendorInvoiceNumber}` : ''}`,
+        hidePricing,
+        documentTitle: isOrderOnly ? 'Purchase Order (Qty Request)' : 'Purchase Order & Stock Receipt',
+        referenceNumber: po.poNumber,
+        date: new Date(po.orderedAt || po.createdAt || Date.now()),
+        items: (Array.isArray(po.items) ? po.items : []).map((it: any) => ({
+          name: `${it.productName} (${it.sku})`,
+          quantity: isOrderOnly ? Number(it.orderedQty || 0) : Number(it.receivedQty || it.orderedQty || 0),
+          unitLabel:
+            it.batchCount && it.piecesPerBatch
+              ? `${it.batchCount} x ${it.piecesPerBatch} pcs`
+              : `${it.orderedQty || 0} pcs`,
+          total: Number(it.lineTotal || 0),
+        })),
+        subtotal: Number(po.subtotal || 0),
+        tax: Number(po.taxAmount || 0),
+        grandTotal: totalOutlay,
+        notes:
+          po.notes ||
+          (isOrderOnly
+            ? 'Please confirm stock availability and dispatch timeline.'
+            : 'All received quantities have been verified and added to inventory.'),
+      },
+    };
+  }
+
+  async function dispatchPoPdfToSupplier(params: {
+    tenantId: string;
+    tenantScope: any;
+    po: any;
+    mode: 'order' | 'completion';
+    grnCode?: string;
+    grnOutlayTotal?: number;
+    grnGoodUnits?: number;
+  }) {
+    const { tenantId, tenantScope, po, mode, grnCode, grnOutlayTotal, grnGoodUnits } = params;
+    const { supplierPhone, docRequest } = await buildPoPdfDocument({
+      tenantId,
+      tenantScope,
+      po,
+      mode,
+      grnCode,
+      grnOutlayTotal,
+    });
+
+    let pdfBuffer: Buffer = createSimplePdfBuffer(docRequest);
+    let pdfUrl = `/api/salon/inventory/purchase-orders/${po._id}/pdf`;
+    const fileName = `${String(po.poNumber || 'purchase_order').toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.pdf`;
+
+    try {
+      const stored = await generateAndStorePdfDocument(docRequest);
+      pdfBuffer = stored.pdfBuffer;
+      if (/^https:\/\//i.test(stored.publicUrl)) {
+        pdfUrl = stored.publicUrl;
+      } else if (stored.r2Key) {
+        try {
+          const signed = await getPresignedR2ReadUrl(stored.r2Key, 3600);
+          if (/^https:\/\//i.test(signed)) pdfUrl = signed;
+        } catch {
+          // Keep route download fallback when R2 signing is disabled in dev
+        }
+      }
+    } catch (storageErr: any) {
+      console.warn('[Salon PO PDF] Falling back to inline PDF buffer:', storageErr?.message);
+    }
+
+    if (!supplierPhone) {
+      return { pdfUrl, fileName, whatsappDispatched: false, supplierPhone: '' };
+    }
+
+    const totalUnits = (Array.isArray(po.items) ? po.items : []).reduce(
+      (sum: number, it: any) => sum + Number(it.orderedQty || 0),
+      0
+    );
+    const etaStr = po.expectedDeliveryDate
+      ? new Date(po.expectedDeliveryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : 'earliest availability';
+
+    const messageText =
+      mode === 'order'
+        ? `Purchase Order ${po.poNumber}\nHi ${po.supplierName}, please find attached our Purchase Order (${po.items?.length || 0} SKU(s), ${totalUnits} total pcs) requested by ${etaStr}.${po.notes ? `\nNote: ${po.notes}` : ''}`
+        : `PO Completed · ${po.poNumber}\nHi ${po.supplierName}, we have verified and received stock against ${po.poNumber}${grnCode ? ` (${grnCode}, +${grnGoodUnits ?? totalUnits} pcs)` : ''}. Attached is the completion summary for your records.`;
+
+    const dispatchRes = await dispatchSalonWhatsApp({
+      tenantId,
+      clientName: po.supplierName,
+      clientPhone: supplierPhone,
+      text: messageText,
+      mediaBuffer: pdfBuffer,
+      ...( /^https:\/\//i.test(pdfUrl) ? { mediaUrl: pdfUrl } : {} ),
+      mediaType: 'document',
+      fileName,
+      mimeType: 'application/pdf',
+      sourceTag: 'Inventory PO',
+    });
+
+    return {
+      pdfUrl,
+      fileName,
+      whatsappDispatched: Boolean(dispatchRes?.dispatched),
+      supplierPhone: dispatchRes?.cleanPhone || supplierPhone,
+    };
+  }
+
   router.post('/inventory/purchase-orders', async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
       const tenantScope = await getTenantQueryValue(tenantId);
-      const settings = await getResolvedInventorySettings(tenantId, branchId);
       const {
         supplierId,
         supplierName,
-        vendorInvoiceNumber,
         expectedDeliveryDate,
         items,
-        discountType,
-        discountValue,
-        freightCharges,
         status,
-        paymentMethod,
-        paymentStatus,
         notes,
       } = req.body;
 
@@ -1067,8 +1220,6 @@ export function registerSalonInventorySubRoutes(
       prodDocs.forEach((p: any) => prodById.set(String(p._id), p));
 
       const normalizedItems: any[] = [];
-      let rawSubtotalExTax = 0;
-
       for (const raw of items) {
         const prod = prodById.get(String(raw.productId || ''));
         if (!prod) continue;
@@ -1087,22 +1238,6 @@ export function registerSalonInventorySubRoutes(
         const derivedBatchCount =
           batchCount ?? Math.max(1, round4(orderedQty / piecesPerBatch));
 
-        const rawUnitCost =
-          raw.unitCost !== undefined && raw.unitCost !== ''
-            ? Math.max(0, Number(raw.unitCost) || 0)
-            : Math.max(0, Number(prod.costPrice || 0));
-        const unitCostTaxInclusive = Boolean(raw.unitCostTaxInclusive);
-        const gstRate =
-          raw.gstRate !== undefined && raw.gstRate !== '' && Number.isFinite(Number(raw.gstRate))
-            ? Math.max(0, Math.min(100, Number(raw.gstRate)))
-            : Number(prod.gstRate ?? settings.defaultGstRate ?? 18);
-
-        const exTaxUnit = unitCostTaxInclusive
-          ? round4(rawUnitCost / (1 + gstRate / 100))
-          : rawUnitCost;
-        const lineSubtotalExTax = round2(orderedQty * exTaxUnit);
-        rawSubtotalExTax = round2(rawSubtotalExTax + lineSubtotalExTax);
-
         normalizedItems.push({
           productId: String(prod._id),
           sku: prod.sku,
@@ -1113,13 +1248,12 @@ export function registerSalonInventorySubRoutes(
           orderedQty,
           receivedQty: 0,
           damagedQty: 0,
-          unitCost: round2(rawUnitCost),
-          unitCostTaxInclusive,
-          gstRate,
+          unitCost: 0,
+          unitCostTaxInclusive: false,
+          gstRate: 0,
           lineTotal: 0,
           batchNumber: String(raw.batchNumber || '').trim(),
           expiryDate: raw.expiryDate ? new Date(raw.expiryDate) : null,
-          _lineSubtotalExTax: lineSubtotalExTax,
         });
       }
 
@@ -1127,32 +1261,10 @@ export function registerSalonInventorySubRoutes(
         return res.status(400).json({ success: false, error: 'No valid active products found in order items.' });
       }
 
-      const safeDiscType = discountType === 'percent' ? 'percent' : 'fixed';
-      const safeDiscVal = Math.max(0, Number(discountValue || 0));
-      const discountAmount =
-        safeDiscType === 'percent'
-          ? round2(Math.min(rawSubtotalExTax, (rawSubtotalExTax * safeDiscVal) / 100))
-          : round2(Math.min(rawSubtotalExTax, safeDiscVal));
-      const safeFreight = Math.max(0, round2(Number(freightCharges || 0)));
-
-      let totalTaxAmount = 0;
-      const finalItems = normalizedItems.map((it) => {
-        const share = rawSubtotalExTax > 0 ? it._lineSubtotalExTax / rawSubtotalExTax : 0;
-        const lineDisc = round2(discountAmount * share);
-        const taxable = Math.max(0, round2(it._lineSubtotalExTax - lineDisc));
-        const lineTax = round2((taxable * it.gstRate) / 100);
-        totalTaxAmount = round2(totalTaxAmount + lineTax);
-        const { _lineSubtotalExTax, ...rest } = it;
-        return {
-          ...rest,
-          lineTotal: round2(taxable + lineTax),
-        };
-      });
-
-      const poStatus = status === 'ordered' ? 'ordered' : 'draft';
+      const normalizedReqStatus = String(status || '').toLowerCase();
+      const poStatus = normalizedReqStatus === 'ordered' || normalizedReqStatus === 'sent' ? 'ordered' : 'draft';
       const parsedEta = expectedDeliveryDate ? new Date(expectedDeliveryDate) : null;
       const validEta = parsedEta && !Number.isNaN(parsedEta.getTime()) ? parsedEta : null;
-      const grandTotal = round2(Math.max(0, rawSubtotalExTax - discountAmount) + totalTaxAmount + safeFreight);
 
       const po = await SalonPurchaseOrder.create({
         tenantId,
@@ -1160,37 +1272,48 @@ export function registerSalonInventorySubRoutes(
         poNumber: generateSalonCode('PO-SLN'),
         supplierId: supplierId && mongoose.Types.ObjectId.isValid(String(supplierId)) ? String(supplierId) : undefined,
         supplierName: resolvedSupplierName,
-        vendorInvoiceNumber: String(vendorInvoiceNumber || '').trim(),
+        vendorInvoiceNumber: '',
         status: poStatus,
         expectedDeliveryDate: validEta,
-        items: finalItems,
-        subtotal: rawSubtotalExTax,
-        discountType: safeDiscType,
-        discountValue: safeDiscVal,
-        discountAmount,
-        freightCharges: safeFreight,
-        taxAmount: totalTaxAmount,
-        totalAmount: grandTotal,
-        paymentMethod: ['upi', 'bank_transfer', 'cash', 'card', 'petty_cash'].includes(paymentMethod)
-          ? paymentMethod
-          : 'bank_transfer',
-        paymentStatus: paymentStatus === 'pending' ? 'pending' : 'paid',
+        items: normalizedItems,
+        subtotal: 0,
+        discountType: 'fixed',
+        discountValue: 0,
+        discountAmount: 0,
+        freightCharges: 0,
+        taxAmount: 0,
+        totalAmount: 0,
+        paymentMethod: 'bank_transfer',
+        paymentStatus: 'pending',
         notes: String(notes || '').trim(),
         orderedAt: poStatus === 'ordered' ? new Date() : null,
         createdBy: getActorName(req),
       });
 
-      return res.status(201).json({ success: true, purchaseOrder: po });
+      let dispatchMeta: { pdfUrl?: string; whatsappDispatched?: boolean; supplierPhone?: string } = {};
+      if (poStatus === 'ordered') {
+        dispatchMeta = await dispatchPoPdfToSupplier({
+          tenantId,
+          tenantScope,
+          po,
+          mode: 'order',
+        });
+      }
+
+      return res.status(201).json({
+        success: true,
+        purchaseOrder: po,
+        ...dispatchMeta,
+      });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // Update PO (allows editing items, discount, freight while draft; status/ETA/notes while open)
+  // Update PO (allows editing supplier, ETA, notes, and items while draft or sent/ordered)
   router.put('/inventory/purchase-orders/:id', async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
-      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
@@ -1208,19 +1331,14 @@ export function registerSalonInventorySubRoutes(
         status,
         expectedDeliveryDate,
         notes,
-        paymentMethod,
-        paymentStatus,
-        vendorInvoiceNumber,
         items,
-        discountType,
-        discountValue,
-        freightCharges,
         supplierId,
         supplierName,
       } = req.body;
 
-      if (po.status === 'draft' && Array.isArray(items) && items.length > 0) {
-        const settings = await getResolvedInventorySettings(tenantId, po.branchId || branchId);
+      const prevStatus = po.status;
+
+      if ((po.status === 'draft' || po.status === 'ordered') && Array.isArray(items) && items.length > 0) {
         const productIds = items
           .map((it: any) => String(it.productId || ''))
           .filter((pid: string) => mongoose.Types.ObjectId.isValid(pid));
@@ -1232,81 +1350,74 @@ export function registerSalonInventorySubRoutes(
         const prodById = new Map<string, any>();
         prodDocs.forEach((p: any) => prodById.set(String(p._id), p));
 
-        let rawSubtotal = 0;
+        const existingByProd = new Map<string, any>();
+        (Array.isArray(po.items) ? po.items : []).forEach((it: any) => {
+          existingByProd.set(String(it.productId), it);
+        });
+
         const rebuilt: any[] = [];
         for (const raw of items) {
           const prod = prodById.get(String(raw.productId || ''));
           if (!prod) continue;
-          const piecesPerBatch = Math.max(1, Math.round(Number(raw.piecesPerBatch ?? prod.defaultPiecesPerBatch ?? 1)));
-          const orderedQty = Math.max(1, Math.round(Number(raw.orderedQty) || piecesPerBatch));
-          const batchCount = raw.batchCount !== undefined ? Math.max(1, Number(raw.batchCount)) : round4(orderedQty / piecesPerBatch);
-          const rawCost = Math.max(0, Number(raw.unitCost ?? prod.costPrice ?? 0));
-          const unitCostTaxInclusive = Boolean(raw.unitCostTaxInclusive);
-          const gstRate =
-            raw.gstRate !== undefined && Number.isFinite(Number(raw.gstRate))
-              ? Math.max(0, Math.min(100, Number(raw.gstRate)))
-              : Number(prod.gstRate ?? settings.defaultGstRate ?? 18);
-          const exUnit = unitCostTaxInclusive ? round4(rawCost / (1 + gstRate / 100)) : rawCost;
-          const lineSub = round2(orderedQty * exUnit);
-          rawSubtotal = round2(rawSubtotal + lineSub);
+          const prevItem = existingByProd.get(String(prod._id));
+          const alreadyReceived = Number(prevItem?.receivedQty || 0);
+          const alreadyDamaged = Number(prevItem?.damagedQty || 0);
+          const minQty = Math.max(1, alreadyReceived + alreadyDamaged);
+          const piecesPerBatch = Math.max(
+            1,
+            Math.round(Number(raw.piecesPerBatch ?? prod.defaultPiecesPerBatch ?? 1))
+          );
+          const batchCount =
+            raw.batchCount !== undefined && Number(raw.batchCount) >= 1
+              ? Math.max(1, Number(raw.batchCount))
+              : undefined;
+          const requestedQty =
+            raw.orderedQty !== undefined && Number(raw.orderedQty) >= 1
+              ? Math.round(Number(raw.orderedQty))
+              : Math.round((batchCount || 1) * piecesPerBatch);
+          const orderedQty = Math.max(minQty, requestedQty);
+          const derivedBatchCount = batchCount ?? Math.max(1, round4(orderedQty / piecesPerBatch));
+
           rebuilt.push({
             productId: String(prod._id),
             sku: prod.sku,
             productName: prod.name,
             category: prod.category === 'Professional_Supply' ? 'Professional_Supply' : 'Retail',
-            batchCount,
+            batchCount: derivedBatchCount,
             piecesPerBatch,
             orderedQty,
-            receivedQty: 0,
-            damagedQty: 0,
-            unitCost: round2(rawCost),
-            unitCostTaxInclusive,
-            gstRate,
-            lineTotal: 0,
-            batchNumber: String(raw.batchNumber || '').trim(),
-            expiryDate: raw.expiryDate ? new Date(raw.expiryDate) : null,
-            _lineSub: lineSub,
+            receivedQty: alreadyReceived,
+            damagedQty: alreadyDamaged,
+            unitCost: Number(prevItem?.unitCost || 0),
+            unitCostTaxInclusive: Boolean(prevItem?.unitCostTaxInclusive),
+            gstRate: Number(prevItem?.gstRate || 0),
+            lineTotal: Number(prevItem?.lineTotal || 0),
+            batchNumber: String(raw.batchNumber ?? prevItem?.batchNumber ?? '').trim(),
+            expiryDate: raw.expiryDate ? new Date(raw.expiryDate) : prevItem?.expiryDate || null,
           });
         }
         if (rebuilt.length > 0) {
-          const dType = discountType === 'percent' ? 'percent' : po.discountType === 'percent' ? 'percent' : 'fixed';
-          const dVal = discountValue !== undefined ? Math.max(0, Number(discountValue) || 0) : Number(po.discountValue || 0);
-          const discAmt =
-            dType === 'percent'
-              ? round2(Math.min(rawSubtotal, (rawSubtotal * dVal) / 100))
-              : round2(Math.min(rawSubtotal, dVal));
-          const freight =
-            freightCharges !== undefined
-              ? Math.max(0, round2(Number(freightCharges) || 0))
-              : Math.max(0, round2(Number(po.freightCharges || 0)));
-
-          let taxAmt = 0;
-          po.items = rebuilt.map((it) => {
-            const share = rawSubtotal > 0 ? it._lineSub / rawSubtotal : 0;
-            const taxable = Math.max(0, round2(it._lineSub - discAmt * share));
-            const tax = round2((taxable * it.gstRate) / 100);
-            taxAmt = round2(taxAmt + tax);
-            const { _lineSub, ...clean } = it;
-            return { ...clean, lineTotal: round2(taxable + tax) };
-          });
-          po.subtotal = rawSubtotal;
-          po.discountType = dType;
-          po.discountValue = dVal;
-          po.discountAmount = discAmt;
-          po.freightCharges = freight;
-          po.taxAmount = taxAmt;
-          po.totalAmount = round2(Math.max(0, rawSubtotal - discAmt) + taxAmt + freight);
+          po.items = rebuilt;
         }
       }
 
-      if (supplierId !== undefined) po.supplierId = supplierId ? String(supplierId).trim() : undefined;
-      if (supplierName !== undefined && String(supplierName).trim()) po.supplierName = String(supplierName).trim();
-      if (vendorInvoiceNumber !== undefined) po.vendorInvoiceNumber = String(vendorInvoiceNumber).trim();
+      if (supplierId !== undefined) {
+        const cleanSupId = supplierId && mongoose.Types.ObjectId.isValid(String(supplierId)) ? String(supplierId) : undefined;
+        po.supplierId = cleanSupId;
+        if (cleanSupId) {
+          const sup: any = await SalonSupplier.findOne({ _id: cleanSupId, tenantId: tenantScope }).select('name').lean();
+          if (sup?.name) po.supplierName = sup.name;
+        }
+      }
+      if (supplierName !== undefined && String(supplierName).trim()) {
+        po.supplierName = String(supplierName).trim();
+      }
 
-      if (status === 'ordered' && po.status === 'draft') {
+      const normalizedNextStatus = String(status || '').toLowerCase();
+      if ((normalizedNextStatus === 'ordered' || normalizedNextStatus === 'sent') && po.status === 'draft') {
         po.status = 'ordered';
         po.orderedAt = new Date();
-      } else if (status === 'cancelled' && (po.status === 'draft' || po.status === 'ordered')) {
+      } else if (normalizedNextStatus === 'cancelled' && (po.status === 'draft' || po.status === 'ordered')) {
         po.status = 'cancelled';
       }
       if (expectedDeliveryDate !== undefined) {
@@ -1314,14 +1425,120 @@ export function registerSalonInventorySubRoutes(
         po.expectedDeliveryDate = d && !Number.isNaN(d.getTime()) ? d : null;
       }
       if (notes !== undefined) po.notes = String(notes).trim();
-      if (['upi', 'bank_transfer', 'cash', 'card', 'petty_cash'].includes(paymentMethod)) {
-        po.paymentMethod = paymentMethod;
-      }
-      if (paymentStatus === 'paid' || paymentStatus === 'pending') {
-        po.paymentStatus = paymentStatus;
-      }
+
       await po.save();
-      return res.status(200).json({ success: true, purchaseOrder: po });
+
+      let dispatchMeta: { pdfUrl?: string; whatsappDispatched?: boolean; supplierPhone?: string } = {};
+      if (prevStatus === 'draft' && po.status === 'ordered') {
+        dispatchMeta = await dispatchPoPdfToSupplier({
+          tenantId,
+          tenantScope,
+          po,
+          mode: 'order',
+        });
+      }
+
+      return res.status(200).json({ success: true, purchaseOrder: po, ...dispatchMeta });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Stream quantity-only PO PDF or completion GRN PDF directly to browser
+  router.get('/inventory/purchase-orders/:id/pdf', async (req: Request, res: Response) => {
+    try {
+      const tenantId = getTenantId(req);
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      const tenantScope = await getTenantQueryValue(tenantId);
+      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope }).lean();
+      if (!po) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      const modeParam = req.query.mode === 'completion'
+        ? 'completion'
+        : req.query.mode === 'order'
+          ? 'order'
+          : po.status === 'received' || po.status === 'partially_received'
+            ? 'completion'
+            : 'order';
+      const { docRequest } = await buildPoPdfDocument({
+        tenantId,
+        tenantScope,
+        po,
+        mode: modeParam,
+      });
+      const pdfBuffer = createSimplePdfBuffer(docRequest);
+      const safeFile = `${String(po.poNumber || 'purchase_order').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${safeFile}"`);
+      return res.status(200).send(pdfBuffer);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Explicit Send / Resend PO PDF to Supplier on WhatsApp (also advances draft -> ordered)
+  router.post('/inventory/purchase-orders/:id/send-whatsapp', async (req: Request, res: Response) => {
+    try {
+      const tenantId = getTenantId(req);
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      const tenantScope = await getTenantQueryValue(tenantId);
+      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope });
+      if (!po) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      if (po.status === 'cancelled') {
+        return res.status(400).json({ success: false, error: 'Cannot send a cancelled purchase order.' });
+      }
+      if (po.status === 'draft') {
+        po.status = 'ordered';
+        po.orderedAt = new Date();
+        await po.save();
+      }
+      const mode: 'order' | 'completion' = po.status === 'received' ? 'completion' : 'order';
+      const dispatchMeta = await dispatchPoPdfToSupplier({
+        tenantId,
+        tenantScope,
+        po,
+        mode,
+      });
+      return res.status(200).json({
+        success: true,
+        purchaseOrder: po,
+        ...dispatchMeta,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Delete draft or cancelled Purchase Order
+  router.delete('/inventory/purchase-orders/:id', async (req: Request, res: Response) => {
+    try {
+      const tenantId = getTenantId(req);
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      const tenantScope = await getTenantQueryValue(tenantId);
+      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope });
+      if (!po) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      if (po.status !== 'draft' && po.status !== 'cancelled') {
+        return res.status(400).json({
+          success: false,
+          error: `Only Draft or Cancelled POs can be deleted (current status: ${po.status}). Cancel the PO first.`,
+        });
+      }
+      await SalonPurchaseOrder.deleteOne({ _id: id, tenantId: tenantScope });
+      return res.status(200).json({ success: true, deletedId: id });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -1373,10 +1590,12 @@ export function registerSalonInventorySubRoutes(
         damagedNow: number;
         effectiveUnitCost: number;
         unitCostTaxInclusive: boolean;
+        gstRate: number;
         batchCount: number;
         piecesPerBatch: number;
         batchNum: string;
         validExp: Date | null;
+        optionalBarcode: string;
       }> = [];
 
       let grnSubtotalExTax = 0;
@@ -1416,6 +1635,10 @@ export function registerSalonInventorySubRoutes(
           input?.unitCostTaxInclusive !== undefined
             ? Boolean(input.unitCostTaxInclusive)
             : Boolean(poItem.unitCostTaxInclusive);
+        const gstRate =
+          input?.gstRate !== undefined && input.gstRate !== '' && Number.isFinite(Number(input.gstRate))
+            ? Math.max(0, Math.min(100, Number(input.gstRate)))
+            : Number(poItem.gstRate || 0);
         const piecesPerBatch = Math.max(
           1,
           Math.round(Number(input?.piecesPerBatch ?? poItem.piecesPerBatch ?? 1))
@@ -1431,10 +1654,12 @@ export function registerSalonInventorySubRoutes(
         const expDateRaw = input?.expiryDate !== undefined ? input.expiryDate : poItem.expiryDate;
         const parsedExp = expDateRaw ? new Date(expDateRaw) : null;
         const validExp = parsedExp && !Number.isNaN(parsedExp.getTime()) ? parsedExp : null;
+        const optionalBarcode =
+          typeof input?.barcode === 'string' ? input.barcode.trim() : '';
 
         if (receiveNow > 0) {
           const exUnit = unitCostTaxInclusive
-            ? round4(effectiveUnitCost / (1 + Number(poItem.gstRate || 0) / 100))
+            ? round4(effectiveUnitCost / (1 + gstRate / 100))
             : effectiveUnitCost;
           grnSubtotalExTax = round2(grnSubtotalExTax + receiveNow * exUnit);
           grnGoodUnits += receiveNow;
@@ -1447,10 +1672,12 @@ export function registerSalonInventorySubRoutes(
           damagedNow,
           effectiveUnitCost,
           unitCostTaxInclusive,
+          gstRate,
           batchCount,
           piecesPerBatch,
           batchNum,
           validExp,
+          optionalBarcode,
         });
       }
 
@@ -1477,17 +1704,28 @@ export function registerSalonInventorySubRoutes(
       let grnTaxTotal = 0;
 
       for (const op of resolvedLineOps) {
-        const { poItem, receiveNow, damagedNow, effectiveUnitCost, unitCostTaxInclusive, batchCount, piecesPerBatch, batchNum, validExp } = op;
+        const {
+          poItem,
+          receiveNow,
+          damagedNow,
+          effectiveUnitCost,
+          unitCostTaxInclusive,
+          gstRate,
+          batchCount,
+          piecesPerBatch,
+          batchNum,
+          validExp,
+          optionalBarcode,
+        } = op;
 
         if (receiveNow > 0) {
           const exUnit = unitCostTaxInclusive
-            ? round4(effectiveUnitCost / (1 + Number(poItem.gstRate || 0) / 100))
+            ? round4(effectiveUnitCost / (1 + gstRate / 100))
             : effectiveUnitCost;
           const lineBaseEx = receiveNow * exUnit;
           const share = grnSubtotalExTax > 0 ? lineBaseEx / grnSubtotalExTax : 0;
           const lineDiscountPerPiece = round4((grnDiscountAmount * share) / receiveNow);
           const lineFreightPerPiece = round4((grnFreightCharges * share) / receiveNow);
-          const gstRate = Number(poItem.gstRate ?? settings.defaultGstRate ?? 18);
 
           const landed = calculateLandedCostPerPiece({
             purchaseUnitCost: effectiveUnitCost,
@@ -1558,6 +1796,7 @@ export function registerSalonInventorySubRoutes(
             if (po.supplierName) prod.supplierName = po.supplierName;
             if (po.supplierId) prod.supplierId = po.supplierId;
             if (piecesPerBatch > 0) prod.defaultPiecesPerBatch = piecesPerBatch;
+            if (optionalBarcode) prod.barcode = optionalBarcode;
             await prod.save();
 
             const refreshed = await syncProductRollupFromBatches(String(prod._id), tenantId, prod.branchId || poBranch);
@@ -1608,6 +1847,7 @@ export function registerSalonInventorySubRoutes(
           poItem.receivedQty = Number(poItem.receivedQty || 0) + receiveNow;
           poItem.unitCost = effectiveUnitCost;
           poItem.unitCostTaxInclusive = unitCostTaxInclusive;
+          poItem.gstRate = gstRate;
           poItem.piecesPerBatch = piecesPerBatch;
           poItem.batchNumber = batchNum;
           if (validExp) poItem.expiryDate = validExp;
@@ -1721,6 +1961,19 @@ export function registerSalonInventorySubRoutes(
           .map((op) => refreshServicesProductLoadForProduct(tenantId, poBranch, String(op.poItem.productId)).catch(() => {}))
       );
 
+      let completionDispatch: { pdfUrl?: string; whatsappDispatched?: boolean; supplierPhone?: string } = {};
+      if (po.status === 'received') {
+        completionDispatch = await dispatchPoPdfToSupplier({
+          tenantId,
+          tenantScope,
+          po,
+          mode: 'completion',
+          grnCode,
+          grnOutlayTotal,
+          grnGoodUnits,
+        });
+      }
+
       return res.status(200).json({
         success: true,
         purchaseOrder: po,
@@ -1728,6 +1981,7 @@ export function registerSalonInventorySubRoutes(
         receivedUnits: grnGoodUnits,
         damagedUnits: grnDamagedUnits,
         grnCode,
+        ...completionDispatch,
         message:
           grnGoodUnits > 0
             ? `GRN ${grnCode} recorded: +${grnGoodUnits} pcs added to batches${grnDamagedUnits > 0 ? ` (${grnDamagedUnits} damaged)` : ''}${createdExpense ? ` & ₹${grnOutlayTotal.toLocaleString('en-IN')} logged` : ''}.`

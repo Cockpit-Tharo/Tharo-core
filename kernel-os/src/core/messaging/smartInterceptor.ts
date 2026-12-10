@@ -931,9 +931,49 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       payload.type = mediaType;
       payload[mediaType] = {
         link: mediaUrl,
-        caption: textWithMenu || undefined
+        ...(textWithMenu ? { caption: textWithMenu } : {}),
+        ...(mediaType === 'document' && fileName ? { filename: fileName } : {}),
       };
       finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
+    } else if (!resolvedMediaId && mediaBuffer && mediaType && !isSimulatedChannel) {
+      const baseMime = (mimeType || (mediaType === 'document' ? 'application/pdf' : 'application/octet-stream'))
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const formData = new FormData();
+      formData.append('messaging_product', 'whatsapp');
+      formData.append('type', baseMime);
+      formData.append('file', mediaBuffer, {
+        filename: fileName || 'document.pdf',
+        contentType: baseMime,
+      });
+      const uploadRes = await executeWithMetaBackoff(() =>
+        axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/media`, formData, {
+          headers: {
+            Authorization: `Bearer ${decryptedChToken}`,
+            ...formData.getHeaders(),
+          },
+          timeout: 15000,
+        })
+      );
+      resolvedMediaId = uploadRes.data?.id;
+      if (resolvedMediaId) {
+        payload.type = mediaType;
+        payload[mediaType] = {
+          id: resolvedMediaId,
+          ...(textWithMenu ? { caption: textWithMenu } : {}),
+          ...(mediaType === 'document' && fileName ? { filename: fileName } : {}),
+        };
+        finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
+      } else {
+        const bodyWithFallbackLink =
+          mediaUrl && textWithMenu && !textWithMenu.includes(mediaUrl)
+            ? `${textWithMenu}\n\nDocument link: ${mediaUrl}`
+            : textWithMenu || (mediaUrl ? `Document link: ${mediaUrl}` : 'Hello from our team!');
+        payload.type = 'text';
+        payload.text = { body: bodyWithFallbackLink };
+        finalContent = payload.text.body;
+      }
     } else if (resolvedMediaId) {
       payload.type = mediaType;
       payload[mediaType] = {

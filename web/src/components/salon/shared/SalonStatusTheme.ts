@@ -122,9 +122,9 @@ export function getInventoryStockBadgeClass(tier: 'out' | 'low' | 'healthy'): st
 }
 
 const PO_STATUS_MAP: Record<string, SalonBentoStatusMeta> = {
-  received: makeStatusMeta('Received', SALON_BENTO_STATUS_SURFACES.sage),
+  received: makeStatusMeta('Completed', SALON_BENTO_STATUS_SURFACES.sage),
   partially_received: makeStatusMeta('Partial GRN', SALON_BENTO_STATUS_SURFACES.cerulean),
-  ordered: makeStatusMeta('Ordered', SALON_BENTO_STATUS_SURFACES.pastelYellow),
+  ordered: makeStatusMeta('Sent', SALON_BENTO_STATUS_SURFACES.pastelYellow),
   cancelled: makeStatusMeta('Cancelled', SALON_BENTO_STATUS_SURFACES.cancelled),
   draft: makeStatusMeta('Draft', SALON_BENTO_STATUS_SURFACES.slate),
 };

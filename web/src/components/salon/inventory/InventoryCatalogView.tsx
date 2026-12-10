@@ -44,6 +44,7 @@ interface InventoryCatalogViewProps {
   canvasRef?: React.RefObject<HTMLDivElement | null>;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: () => void;
+  onToggleSelectAllFiltered?: () => void;
   onInspectProduct: (product: SalonProduct) => void;
   onEditProduct: (product: SalonProduct) => void;
   onAdjustStock: (product: SalonProduct) => void;
@@ -229,6 +230,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   onSortField,
   onToggleSelect,
   onToggleSelectAll,
+  onToggleSelectAllFiltered,
   onInspectProduct,
   onEditProduct,
   onAdjustStock,
@@ -239,8 +241,12 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   onAtlasFocusGroup,
   onExitAtlas,
 }) => {
+  const allPageSelected =
+    paginatedProducts.length > 0 &&
+    paginatedProducts.every((p) => selectedProductIds.includes(p._id));
   const allFilteredSelected =
-    filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length;
+    filteredProducts.length > 0 &&
+    filteredProducts.every((p) => selectedProductIds.includes(p._id));
 
   if (loading) {
     return (
@@ -290,9 +296,26 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   }
 
   if (viewMode === 'atlas') {
+    const toggleAtlasAll = onToggleSelectAllFiltered || onToggleSelectAll;
     return (
-      <div className="@container lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
-        <SalonSemanticAtlas
+      <div className="@container lg:flex-1 lg:min-h-0 flex flex-col gap-2">
+        <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+          <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 select-none">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              onChange={toggleAtlasAll}
+              className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
+            />
+            <span>
+              {selectedProductIds.length > 0
+                ? `${selectedProductIds.length} of ${filteredProducts.length} selected`
+                : `Select all (${filteredProducts.length})`}
+            </span>
+          </label>
+        </div>
+        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+          <SalonSemanticAtlas
           layoutId="salon-inventory-atlas"
           domainLabel="Category"
           gridPageSize={dynamicPageSize}
@@ -323,6 +346,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           onFocusGroup={onAtlasFocusGroup}
           onExitAtlas={onExitAtlas}
         />
+        </div>
       </div>
     );
   }
@@ -335,14 +359,14 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 select-none">
             <input
               type="checkbox"
-              checked={allFilteredSelected}
+              checked={allPageSelected}
               onChange={onToggleSelectAll}
               className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
             />
             <span>
               {selectedProductIds.length > 0
                 ? `${selectedProductIds.length} selected`
-                : `Select all (${filteredProducts.length})`}
+                : `Select all (${paginatedProducts.length})`}
             </span>
           </label>
         </div>
@@ -373,7 +397,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                   <th className="w-10 py-2.5 px-2 text-center align-middle">
                     <input
                       type="checkbox"
-                      checked={allFilteredSelected}
+                      checked={allPageSelected}
                       onChange={onToggleSelectAll}
                       aria-label="Select all visible products"
                       className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer align-middle"
@@ -618,24 +642,54 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
         </div>
       ) : (
         /* ── DESKTOP GRID VIEW (md+) ── */
-        <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
-          <SalonZoomCanvas modeKey="inventory-catalog-grid">
-            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-1`}>
-              {paginatedProducts.map((p) => (
-                <InventoryCatalogCard
-                  key={p._id}
-                  product={p}
-                  variant="desktop"
-                  isChecked={selectedProductIds.includes(p._id)}
-                  isActive={activeProductId === p._id}
-                  isHighlighted={highlightedProductId === p._id}
-                  onOrderUnits={onOrderUnitsMap[p._id] || 0}
-                  onToggleSelect={onToggleSelect}
-                  onInspectProduct={onInspectProduct}
+        <div className="hidden md:flex md:flex-col lg:flex-1 lg:min-h-0 gap-2">
+          <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+            <div className="flex items-center gap-3">
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 select-none">
+                <input
+                  type="checkbox"
+                  checked={allPageSelected}
+                  onChange={onToggleSelectAll}
+                  className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
                 />
-              ))}
+                <span>
+                  {selectedProductIds.length > 0
+                    ? `${selectedProductIds.length} selected`
+                    : `Select page (${paginatedProducts.length})`}
+                </span>
+              </label>
+              {onToggleSelectAllFiltered && filteredProducts.length > paginatedProducts.length && (
+                <button
+                  type="button"
+                  onClick={onToggleSelectAllFiltered}
+                  className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                >
+                  {allFilteredSelected
+                    ? `Clear all (${filteredProducts.length})`
+                    : `Select all ${filteredProducts.length}`}
+                </button>
+              )}
             </div>
-          </SalonZoomCanvas>
+          </div>
+          <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <SalonZoomCanvas modeKey="inventory-catalog-grid">
+              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-1`}>
+                {paginatedProducts.map((p) => (
+                  <InventoryCatalogCard
+                    key={p._id}
+                    product={p}
+                    variant="desktop"
+                    isChecked={selectedProductIds.includes(p._id)}
+                    isActive={activeProductId === p._id}
+                    isHighlighted={highlightedProductId === p._id}
+                    onOrderUnits={onOrderUnitsMap[p._id] || 0}
+                    onToggleSelect={onToggleSelect}
+                    onInspectProduct={onInspectProduct}
+                  />
+                ))}
+              </div>
+            </SalonZoomCanvas>
+          </div>
         </div>
       )}
     </div>

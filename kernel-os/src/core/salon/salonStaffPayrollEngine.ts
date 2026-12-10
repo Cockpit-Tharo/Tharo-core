@@ -572,8 +572,9 @@ export async function reconcileSalonPayrollForMonth(params: {
   branchId: string;
   month: string;
   search?: string;
+  staffId?: string;
 }) {
-  const { tenantId, branchId, month, search = '' } = params;
+  const { tenantId, branchId, month, search = '', staffId = '' } = params;
   const effectiveBranch = normalizeSalonBranchId(branchId || 'main');
   const [yearStr, monStr] = /^\d{4}-\d{2}$/.test(month)
     ? month.split('-')
@@ -980,9 +981,73 @@ export async function reconcileSalonPayrollForMonth(params: {
     if (saved) persistedRecords.push(saved);
   }
 
+  const staffIdTrimmed = staffId.trim();
+  const q = search.trim().toLowerCase();
+  const filteredRecords = persistedRecords.filter((r) => {
+    if (staffIdTrimmed && String(r.staffId) !== staffIdTrimmed) return false;
+    if (!q) return true;
+    return (
+      r.staffName.toLowerCase().includes(q) ||
+      (r.role || '').toLowerCase().includes(q) ||
+      (r.employeeCode || '').toLowerCase().includes(q) ||
+      (r.panNumber || '').toLowerCase().includes(q) ||
+      (r.chairNumber || '').toLowerCase().includes(q)
+    );
+  });
+
+  const summary = buildSalonPayrollSummary(normalizedMonth, filteredRecords);
+
+  return { month: normalizedMonth, summary, records: filteredRecords };
+}
+
+function buildSalonPayrollSummary(month: string, rows: ISalonPayroll[]) {
+  return {
+    month,
+    totalStaff: rows.length,
+    paidCount: rows.filter((r) => r.status === 'paid').length,
+    approvedCount: rows.filter((r) => r.status === 'approved').length,
+    draftCount: rows.filter((r) => r.status === 'draft').length,
+    totalFixedBase: rows.reduce((s, r) => s + Number(r.salaryBase || 0), 0),
+    totalBasicWage: rows.reduce((s, r) => s + Number(r.basicWage || 0), 0),
+    totalServiceCommission: rows.reduce((s, r) => s + Number(r.serviceCommissionEarned || 0), 0),
+    totalProductCommission: rows.reduce((s, r) => s + Number(r.productCommissionEarned || 0), 0),
+    totalCommissionsPayable: rows.reduce(
+      (s, r) => s + Number(r.serviceCommissionEarned || 0) + Number(r.productCommissionEarned || 0),
+      0
+    ),
+    totalDeductions: rows.reduce((s, r) => s + Number(r.totalDeductions || 0), 0),
+    totalNetPayoutPool: rows.reduce((s, r) => s + Number(r.netPayable || 0), 0),
+    totalGrossSales: rows.reduce(
+      (s, r) => s + Number(r.serviceRevenue || 0) + Number(r.productRevenue || 0),
+      0
+    ),
+  };
+}
+
+/**
+ * Loads all historical + current-month persisted payslips for a branch across all months.
+ */
+export async function getAllMonthsSalonPayroll(params: {
+  tenantId: string;
+  branchId: string;
+  search?: string;
+  staffId?: string;
+}) {
+  const { tenantId, branchId, search = '', staffId = '' } = params;
+  const effectiveBranch = normalizeSalonBranchId(branchId || 'main');
+  const currentMonth = new Date().toISOString().slice(0, 7);
+
+  // Ensure current month drafts are freshly reconciled before loading full history
+  await reconcileSalonPayrollForMonth({ tenantId, branchId: effectiveBranch, month: currentMonth });
+
+  const staffIdTrimmed = staffId.trim();
+  const extra: Record<string, any> = staffIdTrimmed ? { staffId: staffIdTrimmed } : {};
+  const filter = await buildSalonFilter(tenantId, { branchId: effectiveBranch, extra });
+  const allDocs = (await SalonPayroll.find(filter).sort({ month: -1, staffName: 1 }).lean()) as unknown as ISalonPayroll[];
+
   const q = search.trim().toLowerCase();
   const filteredRecords = q
-    ? persistedRecords.filter(
+    ? allDocs.filter(
         (r) =>
           r.staffName.toLowerCase().includes(q) ||
           (r.role || '').toLowerCase().includes(q) ||
@@ -990,31 +1055,13 @@ export async function reconcileSalonPayrollForMonth(params: {
           (r.panNumber || '').toLowerCase().includes(q) ||
           (r.chairNumber || '').toLowerCase().includes(q)
       )
-    : persistedRecords;
+    : allDocs;
 
-  const summary = {
-    month: normalizedMonth,
-    totalStaff: filteredRecords.length,
-    paidCount: filteredRecords.filter((r) => r.status === 'paid').length,
-    approvedCount: filteredRecords.filter((r) => r.status === 'approved').length,
-    draftCount: filteredRecords.filter((r) => r.status === 'draft').length,
-    totalFixedBase: filteredRecords.reduce((s, r) => s + Number(r.salaryBase || 0), 0),
-    totalBasicWage: filteredRecords.reduce((s, r) => s + Number(r.basicWage || 0), 0),
-    totalServiceCommission: filteredRecords.reduce((s, r) => s + Number(r.serviceCommissionEarned || 0), 0),
-    totalProductCommission: filteredRecords.reduce((s, r) => s + Number(r.productCommissionEarned || 0), 0),
-    totalCommissionsPayable: filteredRecords.reduce(
-      (s, r) => s + Number(r.serviceCommissionEarned || 0) + Number(r.productCommissionEarned || 0),
-      0
-    ),
-    totalDeductions: filteredRecords.reduce((s, r) => s + Number(r.totalDeductions || 0), 0),
-    totalNetPayoutPool: filteredRecords.reduce((s, r) => s + Number(r.netPayable || 0), 0),
-    totalGrossSales: filteredRecords.reduce(
-      (s, r) => s + Number(r.serviceRevenue || 0) + Number(r.productRevenue || 0),
-      0
-    ),
+  return {
+    month: 'all',
+    summary: buildSalonPayrollSummary('all', filteredRecords),
+    records: filteredRecords,
   };
-
-  return { month: normalizedMonth, summary, records: filteredRecords };
 }
 
 function mapPayrollModeToExpenseMethod(mode: SalonPayrollPaymentMode): 'bank_transfer' | 'upi' | 'cash' {

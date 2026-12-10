@@ -326,6 +326,11 @@ export async function dispatchSalonWhatsApp(params: {
   clientName: string;
   clientPhone: string;
   text: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'document' | 'audio' | 'sticker';
+  fileName?: string;
+  mediaBuffer?: Buffer;
+  mimeType?: string;
   templateName?: string;
   templateLanguage?: string;
   templateParams?: string[];
@@ -378,6 +383,11 @@ export async function dispatchSalonWhatsApp(params: {
       tenantId: mongoTenantId,
       customerId: customer._id.toString(),
       customText: params.text,
+      ...(params.mediaUrl ? { mediaUrl: params.mediaUrl } : {}),
+      ...(params.mediaType ? { mediaType: params.mediaType } : {}),
+      ...(params.fileName ? { fileName: params.fileName } : {}),
+      ...(params.mediaBuffer ? { mediaBuffer: params.mediaBuffer } : {}),
+      ...(params.mimeType ? { mimeType: params.mimeType } : {}),
       ...(params.templateName
         ? {
             templateName: params.templateName,

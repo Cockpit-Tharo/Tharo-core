@@ -2289,7 +2289,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Coupon"
                       mobileLabel="New"
-                      compact={filterController.isToolbarCompact}
+                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
                       onClick={handleToggleCreateCoupon}
                       isActive={isCouponModalOpen}
                     />
@@ -2300,7 +2300,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Package"
                       mobileLabel="New"
-                      compact={filterController.isToolbarCompact}
+                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
                       onClick={handleToggleCreateTemplate}
                       isActive={isCreateTemplateModalOpen}
                     />

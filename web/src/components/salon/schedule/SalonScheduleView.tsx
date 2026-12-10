@@ -4597,7 +4597,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label="Book Appointment"
                     mobileLabel="Book"
-                    compact={isPrimaryButtonCompact}
+                    compact={isPrimaryButtonCompact || isAnyPanelOpen}
                     onClick={() => handleOpenBooking()}
                     isActive={false}
                     title="Book Appointment"

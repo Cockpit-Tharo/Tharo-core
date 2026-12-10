@@ -2315,43 +2315,63 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
                   </div>
                 ) : viewMode === 'atlas' ? (
-                  <SalonSemanticAtlas
-                    layoutId="contacts-atlas"
-                    domainLabel="Segment"
-                    gridPageSize={dynamicPageSize}
-                    items={atlasContactItems}
-                    onSelectItem={(item, targetPage) => {
-                      const target = contacts[item.index];
-                      setPage(targetPage);
-                      setViewMode('grid');
-                      triggerContactPulse(item.id);
-                      if (target) {
-                        setSelectedTemplateCustomer(null);
-                        setInspectedContact(target);
-                        setInspectorMode('detail');
-                      }
-                    }}
-                    onFocusGroup={(groupKey) => {
-                      setPage(1);
-                      if (groupKey === 'Opted Out') {
-                        setOptOutMode('opted_out');
-                        setSessionWindow('all');
-                        setSlaBreachedOnly(false);
-                      } else if (groupKey === 'SLA Breached') {
-                        setSlaBreachedOnly(true);
-                        setOptOutMode('all');
-                        setSessionWindow('all');
-                      } else if (groupKey === '24h Active') {
-                        setSessionWindow('active');
-                        setSlaBreachedOnly(false);
-                      } else if (groupKey === 'Template Only') {
-                        setSessionWindow('expired');
-                        setSlaBreachedOnly(false);
-                      }
-                      setViewMode('grid');
-                    }}
-                    onExitAtlas={() => setViewMode('grid')}
-                  />
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition"
+                      >
+                        {allVisibleSelected ? (
+                          <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : `Select all (${contacts.length})`}
+                        </span>
+                      </button>
+                    </div>
+                    <SalonSemanticAtlas
+                      layoutId="contacts-atlas"
+                      domainLabel="Segment"
+                      gridPageSize={dynamicPageSize}
+                      items={atlasContactItems}
+                      onSelectItem={(item, targetPage) => {
+                        const target = contacts[item.index];
+                        setPage(targetPage);
+                        setViewMode('grid');
+                        triggerContactPulse(item.id);
+                        if (target) {
+                          setSelectedTemplateCustomer(null);
+                          setInspectedContact(target);
+                          setInspectorMode('detail');
+                        }
+                      }}
+                      onFocusGroup={(groupKey) => {
+                        setPage(1);
+                        if (groupKey === 'Opted Out') {
+                          setOptOutMode('opted_out');
+                          setSessionWindow('all');
+                          setSlaBreachedOnly(false);
+                        } else if (groupKey === 'SLA Breached') {
+                          setSlaBreachedOnly(true);
+                          setOptOutMode('all');
+                          setSessionWindow('all');
+                        } else if (groupKey === '24h Active') {
+                          setSessionWindow('active');
+                          setSlaBreachedOnly(false);
+                        } else if (groupKey === 'Template Only') {
+                          setSessionWindow('expired');
+                          setSlaBreachedOnly(false);
+                        }
+                        setViewMode('grid');
+                      }}
+                      onExitAtlas={() => setViewMode('grid')}
+                    />
+                  </div>
                 ) : viewMode === 'table' ? (
                   /* ── LIST / TABLE VIEW (Sortable Desktop Table + Zero-Overflow Mobile Cards) ── */
                   <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
@@ -2657,6 +2677,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
 
                     {/* Mobile Responsive Cards (< md) */}
+                    <div className="md:hidden px-2 pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition"
+                      >
+                        {allVisibleSelected ? (
+                          <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : `Select all (${contacts.length})`}
+                        </span>
+                      </button>
+                    </div>
                     <div
                       className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none ${
                         isLoading ? 'opacity-60 transition-opacity' : ''
@@ -2808,12 +2846,31 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   </div>
                 ) : (
                   /* ── GRID VIEW ── */
-                  <SalonZoomCanvas modeKey="contacts-grid">
-                    <div
-                      className={`${SALON_STANDARD_GRID_COLS_CLASS} ${
-                        isLoading ? 'opacity-60 transition-opacity' : ''
-                      }`}
-                    >
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition"
+                      >
+                        {allVisibleSelected ? (
+                          <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : `Select page (${contacts.length})`}
+                        </span>
+                      </button>
+                    </div>
+                    <SalonZoomCanvas modeKey="contacts-grid">
+                      <div
+                        className={`${SALON_STANDARD_GRID_COLS_CLASS} ${
+                          isLoading ? 'opacity-60 transition-opacity' : ''
+                        }`}
+                      >
                       {contacts.map((cust) => {
                         const checked = selectedIds.has(cust._id);
                         const isSelected =
@@ -2976,8 +3033,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           </div>
                         );
                       })}
-                    </div>
-                  </SalonZoomCanvas>
+                      </div>
+                    </SalonZoomCanvas>
+                  </div>
                 )}
               </div>
             </div>

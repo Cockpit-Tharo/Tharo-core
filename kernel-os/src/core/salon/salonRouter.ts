@@ -35,6 +35,7 @@ import {
   evaluateClockInPunctuality,
   recalculateSinglePayrollTotals,
   reconcileSalonPayrollForMonth,
+  getAllMonthsSalonPayroll,
   reconcileStaffLeaveLedger,
   resolveProductRetailCommissionRate,
   resolveStaffServiceCommissionRate,
@@ -6471,15 +6472,26 @@ router.get('/payroll', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
-    const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const rawMonth = req.query.month ? String(req.query.month).trim() : '';
+    const month = rawMonth || new Date().toISOString().slice(0, 7);
     const search = req.query.search ? String(req.query.search) : '';
+    const staffId = req.query.staffId ? String(req.query.staffId).trim() : '';
 
-    const data = await reconcileSalonPayrollForMonth({
-      tenantId,
-      branchId,
-      month,
-      search,
-    });
+    const data =
+      month.toLowerCase() === 'all'
+        ? await getAllMonthsSalonPayroll({
+            tenantId,
+            branchId,
+            search,
+            staffId,
+          })
+        : await reconcileSalonPayrollForMonth({
+            tenantId,
+            branchId,
+            month,
+            search,
+            staffId,
+          });
 
     return res.status(200).json({
       success: true,
@@ -6495,16 +6507,22 @@ router.get('/payroll', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/payroll/approve-all
- * Batch approves all draft payroll slips for a selected month & branch.
+ * Batch approves all draft payroll slips for a selected month (or all months) & branch.
  */
 router.post('/payroll/approve-all', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const month = (req.body?.month as string) || (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const rawMonth = (req.body?.month as string) || (req.query.month as string) || '';
+    const month = rawMonth.trim() || new Date().toISOString().slice(0, 7);
+    const staffId = req.body?.staffId ? String(req.body.staffId).trim() : '';
+    const extra: Record<string, any> = { status: 'draft' };
+    if (month.toLowerCase() !== 'all') extra.month = month;
+    if (staffId) extra.staffId = staffId;
+
     const filter = await buildSalonFilter(tenantId, {
       branchId,
-      extra: { month, status: 'draft' },
+      extra,
     });
     const result = await SalonPayroll.updateMany(filter, { $set: { status: 'approved' } });
     return res.status(200).json({

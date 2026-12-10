@@ -106,7 +106,7 @@ interface SalonStaffViewProps {
   isDarkMode: boolean;
   onBack?: () => void;
   showKpiWidgets?: boolean;
-  onNavigateToPayroll?: () => void;
+  onNavigateToPayroll?: (staff?: SalonStaff) => void;
 }
 
 type StaffViewTab = 'roster' | 'attendance';
@@ -1544,7 +1544,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label="Add Stylist"
                     mobileLabel="Add"
-                    compact={filterController.isToolbarCompact}
+                    compact={filterController.isToolbarCompact || isRightInspectorOpen}
                     onClick={() => handleOpenAdd()}
                     isActive={panelMode === 'form' && !editingStaff}
                   />
@@ -2372,7 +2372,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 onRequestDelete={(st, anchorRect) => setStaffToDelete({ staff: st, anchorRect })}
                 onUploadDocument={handleUploadStaffDocument}
                 onPreviewDocument={(target) => setDocPreviewState({ source: 'dossier', target })}
-                onNavigateToPayroll={onNavigateToPayroll}
+                onNavigateToPayroll={
+                  onNavigateToPayroll ? (st) => onNavigateToPayroll(st) : undefined
+                }
               />
             )}
 
