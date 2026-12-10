@@ -12,6 +12,10 @@ import React, {
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ChevronRight, Grid3x3 } from 'lucide-react';
 import { SalonSegmentedControl } from './SalonSegmentedControl';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from './SalonStatusTheme';
 
 export type AtlasGroupDimension = 'domain' | 'alpha' | 'date' | 'page';
 
@@ -24,7 +28,9 @@ export interface SalonAtlasItem {
   subtitle?: string;
   metric?: string;
   statusLabel?: string;
+  statusBadgeClass?: string;
   secondaryBadge?: string;
+  secondaryBadgeClass?: string;
   statusTone?: 'neutral' | 'teal' | 'amber' | 'rose';
   domainGroup: string;
   dateValue?: string | Date | number | null;
@@ -529,16 +535,18 @@ export function useSalonGridZoomGesture({
   }, [isGrid, isAtlas, onZoomOut, onZoomIn]);
 }
 
-function getToneDotColor(tone: SalonAtlasItem['statusTone']): string {
+const ATLAS_NEUTRAL_BADGE_CLASS = `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`;
+
+function resolveFallbackAtlasBadgeClass(tone: SalonAtlasItem['statusTone']): string {
   switch (tone) {
     case 'teal':
-      return '#0d9488';
+      return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.sage}`;
     case 'amber':
-      return '#d97706';
+      return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`;
     case 'rose':
-      return '#e11d48';
+      return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`;
     default:
-      return '#94a3b8';
+      return ATLAS_NEUTRAL_BADGE_CLASS;
   }
 }
 
@@ -745,7 +753,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                     <span className="text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-slate-700 dark:group-hover:text-white transition-colors truncate">
                       {cluster.label}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
+                    <span className={`${ATLAS_NEUTRAL_BADGE_CLASS} tabular-nums`}>
                       {cluster.items.length.toLocaleString('en-IN')}
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 group-hover:text-slate-700 dark:group-hover:text-zinc-200 transition-all shrink-0" />
@@ -774,7 +782,11 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                     const pillLabel = isDomainRedundant
                       ? item.secondaryBadge
                       : item.statusLabel || item.secondaryBadge;
-                    const dotColor = getToneDotColor(isDomainRedundant ? 'neutral' : item.statusTone);
+                    const resolvedBadgeClass = isDomainRedundant
+                      ? item.secondaryBadgeClass || ATLAS_NEUTRAL_BADGE_CLASS
+                      : item.statusLabel
+                      ? item.statusBadgeClass || resolveFallbackAtlasBadgeClass(item.statusTone)
+                      : item.secondaryBadgeClass || ATLAS_NEUTRAL_BADGE_CLASS;
 
                     return (
                       <button
@@ -809,20 +821,20 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.06] min-w-0">
-                          <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate">
-                            {item.metric || `P.${targetPage}`}
-                          </span>
-                          {pillLabel && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/[0.045] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 text-[9.5px] font-semibold truncate max-w-[92px] shrink-0">
-                              <span
-                                className="w-[5px] h-[5px] rounded-full shrink-0"
-                                style={{ backgroundColor: dotColor }}
-                              />
-                              <span className="truncate">{pillLabel}</span>
-                            </span>
-                          )}
-                        </div>
+                        {(item.metric || pillLabel) && (
+                          <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.06] min-w-0">
+                            {item.metric && (
+                              <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate min-w-0">
+                                {item.metric}
+                              </span>
+                            )}
+                            {pillLabel && (
+                              <span className={`${resolvedBadgeClass} ml-auto max-w-[120px]`}>
+                                <span className="truncate">{pillLabel}</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </button>
                     );
                   })}

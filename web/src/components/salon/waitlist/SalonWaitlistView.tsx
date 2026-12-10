@@ -14,9 +14,11 @@ import {
 } from '../shared/SalonClientTierBadge';
 import { SalonPhoneInline } from '../shared/salonPhone';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
+  getSalonTableIconBtnClass,
   useInspectorSubpageSize,
 } from '../shared/SalonInspectorPrimitives';
 import { calculateAgeFromDob } from '../staff/salonStaffHelpers';
@@ -836,12 +838,13 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           title: entry.clientName,
           titleClassName: getClientTierNameClass(tier) ?? undefined,
           titleTooltip: getClientTierTooltip(tier),
-          subtitle: [entry.serviceName, entry.preferredTime].filter(Boolean).join(' · '),
+          subtitle: entry.serviceName,
           metric:
             entry.stylistName === 'Any Available Senior Stylist'
               ? 'Any Stylist'
               : entry.stylistName,
           statusLabel: entry.status,
+          statusBadgeClass: getWaitlistStatusBadgeClass(entry.status),
           secondaryBadge: entry.preferredTime || 'Flexible',
           statusTone: (
             entry.status === 'Booked'
@@ -881,7 +884,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
     return (
       <div
-        className="pt-2 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-4 gap-1 @[265px]:gap-1.5 @container"
+        className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-4 gap-1.5 @container"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -1426,7 +1429,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-slate-600 dark:text-zinc-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                       <SalonSortableHeader
                         label="Client"
                         direction={sortField === 'clientName' ? sortDirection : null}
@@ -1453,7 +1456,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         onClick={() => handleSortColumn('status')}
                       />
                     </th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                       Actions
                     </th>
                   </tr>
@@ -1481,7 +1484,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         }`}
                       >
                         {/* Client */}
-                        <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                        <td className="py-2.5 px-3 text-left align-middle">
                           <div className="whitespace-normal break-words leading-snug">
                             <SalonClientTierName name={entry.clientName} tier={tier} variant="table" />
                           </div>
@@ -1562,12 +1565,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
                         {/* Actions */}
                         <td
-                          className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                          className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
+                          <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                             <SalonViewActionButton
-                              variant="boxed"
                               isSelected={isViewPanelActive && liveViewingEntry?._id === entry._id}
                               onClick={() => handleOpenViewDrawer(entry)}
                               label={`View waitlist details for ${entry.clientName}`}
@@ -1577,7 +1579,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                               disabled={entry.status === 'Booked'}
                               onClick={() => handleOpenNotifyModal(entry)}
                               title={entry.status === 'Booked' ? 'Already booked' : 'Dispatch slot availability WhatsApp'}
-                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-white/90 hover:bg-teal-50/85 hover:border-teal-300/85 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 hover:text-teal-700 dark:text-zinc-200 dark:hover:text-teal-300 font-semibold text-[11px] inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
                             >
                               <Send className="w-3 h-3 shrink-0" />
                               <span className="hidden @[680px]:inline">Notify</span>
@@ -1588,7 +1590,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                               disabled={entry.status === 'Booked' || bookingEntryId === entry._id}
                               onClick={() => handleBookFromWaitlist(entry)}
                               title={entry.status === 'Booked' ? 'Already booked' : 'Create confirmed appointment and mark Booked'}
-                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-white/90 hover:bg-emerald-50/85 hover:border-emerald-300/85 dark:bg-white/[0.05] dark:hover:bg-emerald-500/15 dark:hover:border-emerald-500/40 border border-slate-200/85 dark:border-white/[0.12] text-slate-800 hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-300 font-semibold text-[11px] inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
                             >
                               <CheckCircle2 className="w-3 h-3 shrink-0" />
                               <span className="hidden @[680px]:inline">
@@ -1601,7 +1603,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                               onClick={() => handleOpenEditEntry(entry)}
                               title="Edit waitlist entry"
                               aria-label={`Edit ${entry.clientName}`}
-                              className="tahoe-touch-target relative w-7 h-7 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-500 hover:text-slate-800 dark:text-zinc-300 dark:hover:text-white inline-flex items-center justify-center transition cursor-pointer"
+                              className={getSalonTableIconBtnClass('sky')}
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
@@ -1611,7 +1613,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                               onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                               title="Remove from queue"
                               aria-label={`Remove ${entry.clientName}`}
-                              className="tahoe-touch-target relative w-7 h-7 rounded-lg bg-slate-50 hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-950/50 border border-slate-200/80 dark:border-white/[0.12] hover:border-rose-200 dark:hover:border-rose-500/40 text-slate-500 hover:text-rose-600 dark:text-zinc-300 dark:hover:text-rose-400 inline-flex items-center justify-center transition cursor-pointer"
+                              className={getSalonTableIconBtnClass('rose')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1732,7 +1734,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           setFormError('');
           setNotifyError('');
         }}
-        surface="glass"
+        surface={isViewPanelActive ? 'slate' : 'glass'}
         size={isViewPanelActive ? 'standard' : 'compact'}
         ariaLabel="Waitlist Inspector"
       >
@@ -1911,7 +1913,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       value={
                         <a
                           href={`tel:${String(liveViewingEntry.clientPhone || '').replace(/\s+/g, '')}`}
-                          className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                          className="font-medium text-slate-800 dark:text-zinc-200 hover:underline tabular-nums transition"
                         >
                           {liveViewingEntry.clientPhone}
                         </a>
@@ -1934,18 +1936,20 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       tabular
                     />
                     <SalonInspectorKvRow label="Queue Status" value={liveViewingEntry.status} />
-                    {liveViewingEntry.notifiedAt && (
-                      <SalonInspectorKvRow
-                        label="Notified At"
-                        value={new Date(liveViewingEntry.notifiedAt).toLocaleString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                        tabular
-                      />
-                    )}
+                    <SalonInspectorKvRow
+                      label="Notified At"
+                      value={
+                        liveViewingEntry.notifiedAt
+                          ? new Date(liveViewingEntry.notifiedAt).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : null
+                      }
+                      tabular
+                    />
                     <SalonInspectorKvRow
                       label="Queue Notes"
                       value={liveViewingEntry.notes?.trim() || null}
@@ -1959,15 +1963,17 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           label="Email"
                           value={viewingMatchedClient.email || null}
                         />
-                        {viewingMatchedClient.dateOfBirth && (
-                          <SalonInspectorKvRow
-                            label="DOB & Age"
-                            value={`${formatWaitlistDateSlash(viewingMatchedClient.dateOfBirth)}${
-                              clientAge !== null ? ` (${clientAge} yrs)` : ''
-                            }`}
-                            tabular
-                          />
-                        )}
+                        <SalonInspectorKvRow
+                          label="DOB & Age"
+                          value={
+                            viewingMatchedClient.dateOfBirth
+                              ? `${formatWaitlistDateSlash(viewingMatchedClient.dateOfBirth)}${
+                                  clientAge !== null ? ` (${clientAge} yrs)` : ''
+                                }`
+                              : null
+                          }
+                          tabular
+                        />
                         <SalonInspectorKvRow
                           label="Segment & Tier"
                           value={`${viewingMatchedClient.segment || 'Regular'} | ${getClientTierLabel(viewTier)}`}
@@ -1988,17 +1994,19 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           ).toLocaleString('en-IN')}`}
                           tabular
                         />
-                        {viewingMatchedClient.lastVisit && (
-                          <SalonInspectorKvRow
-                            label="Last Visit"
-                            value={new Date(viewingMatchedClient.lastVisit).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                            tabular
-                          />
-                        )}
+                        <SalonInspectorKvRow
+                          label="Last Visit"
+                          value={
+                            viewingMatchedClient.lastVisit
+                              ? new Date(viewingMatchedClient.lastVisit).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })
+                              : null
+                          }
+                          tabular
+                        />
                         <SalonInspectorKvRow
                           label="Loyalty & Wallet"
                           value={`${Number(viewingMatchedClient.loyaltyPoints || 0)} pts | ₹${Number(
@@ -2006,35 +2014,30 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           ).toLocaleString('en-IN')} Wallet`}
                           tabular
                         />
-                        {viewingMatchedClient.preferredStylist &&
-                          viewingMatchedClient.preferredStylist !== viewStylist && (
-                            <SalonInspectorKvRow
-                              label="Default Stylist"
-                              value={viewingMatchedClient.preferredStylist}
-                            />
-                          )}
-                        {viewingMatchedClient.patchTestAlert?.trim() && (
-                          <SalonInspectorKvRow
-                            label="Allergy Alert"
-                            value={
-                              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                        <SalonInspectorKvRow
+                          label="Default Stylist"
+                          value={viewingMatchedClient.preferredStylist || 'No preference'}
+                        />
+                        <SalonInspectorKvRow
+                          label="Allergy Alert"
+                          value={
+                            viewingMatchedClient.patchTestAlert?.trim() ? (
+                              <span className="font-semibold text-rose-700 dark:text-rose-300">
                                 {viewingMatchedClient.patchTestAlert}
                               </span>
-                            }
-                          />
-                        )}
-                        {viewingMatchedClient.colorFormulaNotes?.trim() && (
-                          <SalonInspectorKvRow
-                            label="Color Formula"
-                            value={viewingMatchedClient.colorFormulaNotes}
-                          />
-                        )}
-                        {viewingMatchedClient.generalNotes?.trim() && (
-                          <SalonInspectorKvRow
-                            label="Client Notes"
-                            value={viewingMatchedClient.generalNotes}
-                          />
-                        )}
+                            ) : (
+                              'None'
+                            )
+                          }
+                        />
+                        <SalonInspectorKvRow
+                          label="Color Formula"
+                          value={viewingMatchedClient.colorFormulaNotes?.trim() || null}
+                        />
+                        <SalonInspectorKvRow
+                          label="Client Notes"
+                          value={viewingMatchedClient.generalNotes?.trim() || null}
+                        />
                       </>
                     ) : (
                       <SalonInspectorKvRow

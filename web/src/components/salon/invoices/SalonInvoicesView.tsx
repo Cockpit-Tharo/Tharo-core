@@ -1540,7 +1540,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </p>
           </div>
         ) : viewMode === 'atlas' ? (
-          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
             <SalonSemanticAtlas
               layoutId="salon-invoices-atlas"
               domainLabel="Status"
@@ -1551,23 +1551,35 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   clientPhone: inv.clientPhone,
                   fallbackTier: inv.membershipTier,
                 });
+                const statusMeta = getInvoiceStatusMeta(inv.status);
+                const paymentLabel = formatPaymentMethodLabel(inv.paymentMethod);
+                const dateLabel =
+                  inv.paidAt || inv.createdAt
+                    ? new Date(inv.paidAt || inv.createdAt || '').toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                      })
+                    : undefined;
                 return {
                   id: inv._id || inv.invoiceId,
                   index,
                   title: inv.clientName || inv.invoiceId,
                   titleClassName: getClientTierNameClass(tier) || undefined,
                   titleTooltip: getClientTierTooltip(tier),
-                  subtitle: [inv.invoiceId, inv.paymentMethod].filter(Boolean).join(' · '),
+                  subtitle: inv.clientName
+                    ? inv.invoiceId
+                    : inv.lineItems?.[0]?.name || dateLabel,
                   metric: `₹${Math.round(inv.totalAmount || 0).toLocaleString('en-IN')}`,
-                  statusLabel: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
-                  secondaryBadge: String(inv.paymentMethod || 'UPI').toUpperCase(),
+                  statusLabel: statusMeta.label,
+                  statusBadgeClass: statusMeta.badgeClass,
+                  secondaryBadge: paymentLabel,
                   statusTone:
                     inv.status === 'paid'
                       ? 'teal'
                       : inv.status === 'refunded'
                       ? 'rose'
                       : 'amber',
-                  domainGroup: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
+                  domainGroup: statusMeta.label,
                   dateValue: inv.paidAt || inv.createdAt,
                   isSelected: isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id,
                 };
@@ -1580,7 +1592,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 if (target) handleToggleInvoiceDetail(target);
               }}
               onFocusGroup={(groupKey) => {
-                setSelectedStatus(groupKey.toLowerCase());
+                const normalized =
+                  groupKey === 'Pending Online' ? 'pending' : groupKey.toLowerCase();
+                setSelectedStatus(normalized);
                 setCurrentPage(1);
                 setViewMode('grid');
               }}
@@ -1590,7 +1604,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         ) : viewMode === 'grid' ? (
           <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="invoices-grid">
-            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+            <div className={SALON_STANDARD_GRID_COLS_CLASS}>
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
               const firstItem = inv.lineItems?.[0];
@@ -1621,12 +1635,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   } ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-1 min-w-0">
-                    <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-1.5 min-w-0">
-                      <div className="min-w-0">
-                        <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-[11.5px] tracking-tight whitespace-nowrap truncate leading-snug">
+                    <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex-1 min-w-0">
+                        <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-[11.5px] tracking-tight break-words leading-snug">
                           {inv.invoiceId}
                         </div>
-                        <div className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 whitespace-nowrap">
+                        <div className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 leading-snug break-words">
                           {invDateDisplay} · {invTimeDisplay}
                         </div>
                       </div>
@@ -1634,8 +1648,21 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         className="flex items-center gap-1 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <span className={statusMeta.badgeClass}>
-                          {statusMeta.label}
+                        <span
+                          className={`${statusMeta.badgeClass} ${
+                            String(inv.status || '').toLowerCase() === 'pending'
+                              ? 'flex-col !whitespace-normal text-center leading-[1.1] py-[3px]'
+                              : ''
+                          }`}
+                        >
+                          {String(inv.status || '').toLowerCase() === 'pending' ? (
+                            <>
+                              <span>Pending</span>
+                              <span>Online</span>
+                            </>
+                          ) : (
+                            statusMeta.label
+                          )}
                         </span>
                         <button
                           type="button"
@@ -1688,9 +1715,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   </div>
 
                   <div
-                    className={`pt-1.5 border-t border-slate-100 dark:border-white/[0.06] grid ${
+                    className={`mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid ${
                       onNavigateToChats ? 'grid-cols-2' : 'grid-cols-1'
-                    } gap-1.5`}
+                    } gap-2`}
                     onClick={e => e.stopPropagation()}
                   >
                     <button
@@ -1726,7 +1753,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Invoice"
                       direction={invoiceSort === 'date_asc' ? 'asc' : invoiceSort === 'date_desc' ? 'desc' : null}
@@ -1756,7 +1783,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       onClick={() => toggleInvoiceSort('status')}
                     />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -1781,7 +1808,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       }`}
                     >
                       {/* Invoice ID & Date */}
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-center align-middle">
+                      <td className="py-2.5 px-3 text-center align-middle">
                         <div className="font-semibold text-slate-900 dark:text-zinc-200 tabular-nums break-words">
                           {inv.invoiceId}
                         </div>
@@ -1887,7 +1914,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                       {/* Actions */}
                       <td
-                        className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                        className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                         onClick={e => e.stopPropagation()}
                       >
                         <div className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap">
@@ -1928,12 +1955,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 >
                   <div className="space-y-1.5">
                     {/* Top Row: Invoice ID, Date & Status */}
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex-1 min-w-0">
                         <div className="tabular-nums font-bold text-slate-900 dark:text-zinc-200 text-xs whitespace-normal break-words">
                           {inv.invoiceId}
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                        <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums leading-snug break-words">
                           {invDate.toLocaleDateString('en-IN', {
                             day: '2-digit',
                             month: 'short'
@@ -1942,8 +1969,21 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </div>
                       </div>
 
-                      <span className={getInvoiceStatusMeta(inv.status).badgeClass}>
-                        {getInvoiceStatusMeta(inv.status).label}
+                      <span
+                        className={`${getInvoiceStatusMeta(inv.status).badgeClass} ${
+                          String(inv.status || '').toLowerCase() === 'pending'
+                            ? 'flex-col !whitespace-normal text-center leading-[1.1] py-[3px]'
+                            : ''
+                        }`}
+                      >
+                        {String(inv.status || '').toLowerCase() === 'pending' ? (
+                          <>
+                            <span>Pending</span>
+                            <span>Online</span>
+                          </>
+                        ) : (
+                          getInvoiceStatusMeta(inv.status).label
+                        )}
                       </span>
                     </div>
 
@@ -1989,7 +2029,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                   {/* Bottom Row: Actions */}
                   <div
-                    className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]"
+                    className="flex items-center flex-wrap justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07]"
                     onClick={e => e.stopPropagation()}
                   >
                     <div>
@@ -2040,7 +2080,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           setIsNewBillOpen(false);
         }}
         ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
-        surface="glass"
+        surface={isDetailModalOpen && !isNewBillOpen ? 'slate' : 'glass'}
         size="wide"
       >
         {isNewBillOpen ? (
@@ -2606,7 +2646,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         activeInvoice.clientPhone ? (
                           <a
                             href={`tel:${activeInvoice.clientPhone.replace(/\s+/g, '')}`}
-                            className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                            className="font-medium text-slate-800 dark:text-zinc-200 hover:underline tabular-nums transition"
                           >
                             {activeInvoice.clientPhone}
                           </a>
@@ -2619,7 +2659,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         activeInvoice.clientEmail?.trim() ? (
                           <a
                             href={`mailto:${activeInvoice.clientEmail.trim()}`}
-                            className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 break-all transition"
+                            className="font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all transition"
                           >
                             {activeInvoice.clientEmail.trim()}
                           </a>

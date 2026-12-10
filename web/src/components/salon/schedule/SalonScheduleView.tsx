@@ -2513,7 +2513,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         </div>
 
         <div
-          className="pt-1 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center justify-between gap-2 text-[11px]"
+          className="mt-auto pt-2 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center justify-between gap-2 text-[11px]"
           onClick={(e) => e.stopPropagation()}
         >
           <span className="text-slate-600 dark:text-zinc-300 font-semibold tabular-nums truncate">
@@ -3544,6 +3544,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               >
                 <SalonInspectorOverviewCard title="Appointment Overview">
                   <SalonInspectorKvRow
+                    label="Client Name"
+                    value={selectedAppointment.clientName}
+                    emphasis
+                  />
+                  <SalonInspectorKvRow
                     label="Service"
                     value={selectedAppointment.serviceName}
                     emphasis
@@ -3574,11 +3579,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     value={
                       <a
                         href={`tel:${String(selectedAppointment.clientPhone || '').replace(/\s+/g, '')}`}
-                        className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                        className="font-medium text-slate-800 dark:text-zinc-200 hover:underline tabular-nums transition"
                       >
                         {selectedAppointment.clientPhone}
                       </a>
                     }
+                  />
+                  <SalonInspectorKvRow
+                    label="Email"
+                    value={selectedMatchedClient?.email || null}
                   />
                   <SalonInspectorKvRow
                     label="Membership Tier"
@@ -5829,7 +5838,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#16171e]/80 border-b border-slate-100 dark:border-white/[0.08] text-[11px] text-slate-500 dark:text-zinc-400 font-semibold">
-                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                           <SalonSortableHeader
                             label="Client"
                             direction={scheduleSortField === 'clientName' ? scheduleSortDirection : null}
@@ -5859,7 +5868,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             onClick={() => handleScheduleSortColumn('status')}
                           />
                         </th>
-                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -5889,7 +5898,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                               }`}
                               onClick={() => openDetailsPanel(appt)}
                             >
-                              <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                              <td className="py-2.5 px-3 text-left align-middle">
                                 <div className="break-words leading-snug">
                                   <SalonClientTierName name={appt.clientName} tier={apptTier} variant="table" />
                                 </div>
@@ -5933,7 +5942,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 </span>
                               </td>
                               <td
-                                className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                                className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                                 onClick={e => e.stopPropagation()}
                               >
                                 <div className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap">
@@ -5978,7 +5987,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             }
             onClose={closeAllPanels}
             ariaLabel="Schedule Inspector Panel"
-            surface="glass"
+            surface={activeSidePanel === 'details' && detailsTab === 'details' ? 'slate' : 'glass'}
             size={
               activeSidePanel === 'booking' || activeSidePanel === 'complete'
                 ? 'wide'

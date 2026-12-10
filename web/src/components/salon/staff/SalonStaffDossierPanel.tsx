@@ -11,10 +11,8 @@ import {
   Award,
   CheckCircle2,
   Download,
-  Edit2,
   FileSearch,
   FileText,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -35,8 +33,6 @@ interface SalonStaffDossierPanelProps {
   staff: SalonStaff;
   isBusy?: boolean;
   onClose: () => void;
-  onEdit: (staff: SalonStaff) => void;
-  onRequestDelete: (staff: SalonStaff, anchorRect: DOMRect | null) => void;
   onUploadDocument: (
     staff: SalonStaff,
     docKey: keyof NonNullable<SalonStaff['documents']>,
@@ -53,8 +49,6 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
   staff,
   isBusy = false,
   onClose,
-  onEdit,
-  onRequestDelete,
   onUploadDocument,
   onPreviewDocument,
   onNavigateToPayroll,
@@ -143,7 +137,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
               {kycVerified ? 'KYC Verified' : 'KYC Pending'}
             </span>
           </div>
-          <p className="text-[11.5px] font-medium text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug mt-0.5 tabular-nums">
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5 tabular-nums">
             {staff.role}
             {staff.employeeCode ? ` | ${staff.employeeCode}` : ''}
           </p>
@@ -181,10 +175,15 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
       </div>
 
       {/* Scrollable Dossier Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-2 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-3 space-y-2.5">
         {tab === 'overview' && (
           <>
             <SalonInspectorOverviewCard title="Shift & Roster Schedule">
+              <SalonInspectorKvRow
+                label="Emp Code"
+                value={staff.employeeCode || null}
+                tabular
+              />
               <SalonInspectorKvRow
                 label="Shift Window"
                 value={`${staff.shiftHours?.start || '09:30'} – ${staff.shiftHours?.end || '19:30'}`}
@@ -206,10 +205,10 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 label="9h / 48h Check"
                 value={
                   <span
-                    className={`font-semibold tabular-nums ${
+                    className={`font-medium tabular-nums ${
                       netShiftHrs <= 9 && weeklyHoursProjected <= 48
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-amber-700 dark:text-amber-400'
+                        ? 'text-slate-900 dark:text-zinc-100'
+                        : 'text-amber-700 dark:text-amber-400 font-semibold'
                     }`}
                   >
                     {weeklyHoursProjected}h/wk{' '}
@@ -228,7 +227,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   staff.phone ? (
                     <a
                       href={`tel:${staff.phone.replace(/\s+/g, '')}`}
-                      className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 tabular-nums transition"
+                      className="font-medium text-slate-800 dark:text-zinc-200 hover:underline tabular-nums transition"
                     >
                       {staff.phone}
                     </a>
@@ -241,7 +240,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   staff.email ? (
                     <a
                       href={`mailto:${staff.email}`}
-                      className="font-medium text-slate-800 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 break-all transition"
+                      className="font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all transition"
                     >
                       {staff.email}
                     </a>
@@ -286,16 +285,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 tabular
               />
               <SalonInspectorKvRow label="Gender" value={staff.gender || 'Female'} />
-              <SalonInspectorKvRow
-                label="Blood Group"
-                value={
-                  staff.bloodGroup ? (
-                    <span className="font-semibold text-rose-700 dark:text-rose-400">
-                      {staff.bloodGroup}
-                    </span>
-                  ) : null
-                }
-              />
+              <SalonInspectorKvRow label="Blood Group" value={staff.bloodGroup || null} />
               <SalonInspectorKvRow
                 label="PAN Card"
                 value={staff.panNumber || 'Pending'}
@@ -333,7 +323,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   staff.emergencyContact?.phone ? (
                     <a
                       href={`tel:${staff.emergencyContact.phone.replace(/\s+/g, '')}`}
-                      className="font-semibold text-rose-700 dark:text-rose-400 hover:underline tabular-nums"
+                      className="font-medium text-slate-800 dark:text-zinc-200 hover:underline tabular-nums transition"
                     >
                       {staff.emergencyContact.phone}
                     </a>
@@ -479,9 +469,13 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
               <SalonInspectorKvRow
                 label="Loss of Pay (LOP)"
                 value={
-                  <span className="font-semibold text-rose-700 dark:text-rose-400">
-                    {staff.leaveLedger?.lopDays ?? 0} days
-                  </span>
+                  (staff.leaveLedger?.lopDays ?? 0) > 0 ? (
+                    <span className="font-semibold text-rose-700 dark:text-rose-400">
+                      {staff.leaveLedger?.lopDays} days
+                    </span>
+                  ) : (
+                    '0 days'
+                  )
                 }
                 tabular
               />
@@ -500,42 +494,53 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 tabular
               />
               <SalonInspectorKvRow
-                label="HRA + Allowances"
-                value={`₹${(hraAllowance + otherAllowance).toLocaleString('en-IN')}`}
+                label="HRA"
+                value={`₹${hraAllowance.toLocaleString('en-IN')}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Allowances"
+                value={`₹${otherAllowance.toLocaleString('en-IN')}`}
                 tabular
               />
               <SalonInspectorKvRow
                 label="Service Commission"
                 value={
-                  <span className="font-semibold text-teal-700 dark:text-teal-400">
-                    {formatStaffCommissionSummary(staff)}
-                  </span>
+                  (Number(staff.commissionRate || 0) > 0 || (staff.commissionRules && staff.commissionRules.length > 0)) ? (
+                    <span className="font-semibold text-teal-700 dark:text-teal-400">
+                      {formatStaffCommissionSummary(staff)}
+                    </span>
+                  ) : (
+                    formatStaffCommissionSummary(staff)
+                  )
                 }
                 tabular
               />
-              {Array.isArray(staff.commissionRules) && staff.commissionRules.length > 0 && (
-                <SalonInspectorKvRow
-                  label="Custom Overrides"
-                  value={
+              <SalonInspectorKvRow
+                label="Custom Overrides"
+                value={
+                  Array.isArray(staff.commissionRules) && staff.commissionRules.length > 0 ? (
                     <div className="flex flex-wrap justify-end gap-1">
                       {staff.commissionRules.map((rule, idx) => (
                         <span
                           key={`${rule.targetType}-${rule.targetName}-${idx}`}
-                          className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-teal-50/90 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70 tabular-nums"
+                          className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.08] text-slate-800 dark:text-zinc-200 border border-slate-200/75 dark:border-white/10 tabular-nums"
                         >
                           {rule.targetType === 'category' ? 'Cat: ' : ''}
                           {rule.targetName} | {rule.rate}%
                         </span>
                       ))}
                     </div>
-                  }
-                />
-              )}
+                  ) : (
+                    'None'
+                  )
+                }
+              />
               <SalonInspectorKvRow
                 label="Statutory Deductions"
-                value={`PT ₹${staff.salaryStructure?.professionalTax ?? 0} | TDS ${staff.salaryStructure?.tdsRate ?? 0}%${
-                  staff.salaryStructure?.epfEnabled ? ' | EPF' : ''
-                }${staff.salaryStructure?.esicEnabled ? ' | ESIC' : ''}`}
+                value={`PT ₹${staff.salaryStructure?.professionalTax ?? 0} | TDS ${staff.salaryStructure?.tdsRate ?? 0}% | EPF ${
+                  staff.salaryStructure?.epfEnabled ? 'On' : 'Off'
+                } | ESIC ${staff.salaryStructure?.esicEnabled ? 'On' : 'Off'}`}
                 tabular
               />
             </SalonInspectorOverviewCard>
@@ -547,9 +552,9 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigateToPayroll(staff)}
-                    className="tahoe-touch-target w-full min-h-[38px] sm:min-h-0 sm:h-8 rounded-xl bg-white/90 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    className="tahoe-touch-target w-full min-h-[38px] sm:min-h-0 sm:h-8 rounded-xl bg-white/90 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center justify-center gap-1.5 transition cursor-pointer"
                   >
-                    <Award className="w-3.5 h-3.5" />
+                    <Award className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                     <span>Open Monthly Payroll &amp; Payslips</span>
                   </button>
                 ) : undefined
@@ -562,26 +567,6 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
             </SalonInspectorOverviewCard>
           </>
         )}
-      </div>
-
-      {/* Seamless Borderless Footer with Visible Archive & Edit Profile */}
-      <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
-        <button
-          type="button"
-          onClick={(e) => onRequestDelete(staff, e.currentTarget.getBoundingClientRect())}
-          className="tahoe-touch-target min-h-[40px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3 rounded-xl bg-white/80 hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-950/50 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-        >
-          <Trash2 className="w-3.5 h-3.5 shrink-0" />
-          <span>Archive</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onEdit(staff)}
-          className="tahoe-touch-target min-h-[40px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-        >
-          <Edit2 className="w-3.5 h-3.5 shrink-0" />
-          <span>Edit Full Profile</span>
-        </button>
       </div>
     </div>
   );

@@ -20,9 +20,11 @@ import {
 } from '@/components/widgets/SalonBentoCharts';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
+  getSalonTableIconBtnClass,
 } from '../shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
@@ -69,11 +71,9 @@ import {
   List,
   PanelLeftClose,
   Printer,
-  Receipt,
   RefreshCw,
   RotateCcw,
   Send,
-  UserCheck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -135,8 +135,6 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   showKpiWidgets = true,
   initialStaffFilter = null,
   onConsumeInitialStaffFilter,
-  onNavigateToStaff,
-  onNavigateToExpenses,
 }) => {
   const [{ year: maxYear, monthIndex: maxMonthIndex }] = useState(() => {
     const now = new Date();
@@ -1373,22 +1371,6 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       onClick: handleExportCsv,
                     },
                     {
-                      id: 'open-staff-shifts',
-                      label: 'Open Staff & Shifts',
-                      title: 'Open Staff & Shifts',
-                      icon: <UserCheck className="w-4 h-4 shrink-0" />,
-                      onClick: () => onNavigateToStaff?.(),
-                      hidden: !onNavigateToStaff,
-                    },
-                    {
-                      id: 'open-expenses-ledger',
-                      label: 'View Logged Expenses',
-                      title: 'View Logged Expenses',
-                      icon: <Receipt className="w-4 h-4 shrink-0" />,
-                      onClick: () => onNavigateToExpenses?.(),
-                      hidden: !onNavigateToExpenses,
-                    },
-                    {
                       id: 'refresh-payroll',
                       label: 'Recalculate Live Commissions',
                       title: 'Recalculate Live Commissions',
@@ -1458,7 +1440,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         .join(' · '),
                       metric: `₹${Math.round(rec.netPayable || 0).toLocaleString('en-IN')}`,
                       statusLabel: statusMeta.label,
-                      secondaryBadge: `${rec.serviceCount || 0} srv`,
+                      statusBadgeClass: statusMeta.cls,
+                      secondaryBadge: `${rec.serviceCount || 0} ${
+                        (rec.serviceCount || 0) === 1 ? 'service' : 'services'
+                      }`,
                       statusTone:
                         rec.status === 'paid'
                           ? 'teal'
@@ -1575,7 +1560,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
-                        <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">
+                        <th className="px-3 py-2.5 text-center align-middle whitespace-nowrap">
                           <SalonSortableHeader
                             label="Stylist & Payout Account"
                             direction={payrollSort.field === 'name' ? payrollSort.direction : null}
@@ -1612,7 +1597,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             onClick={() => setPayrollSort((prev) => toggleSalonSortState(prev, 'status', 'asc'))}
                           />
                         </th>
-                        <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
+                        <th className="px-3 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-slate-300">
@@ -1630,7 +1615,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                 : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                             }`}
                           >
-                            <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
+                            <td className="px-3 py-2.5 text-left align-middle">
                               <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                                 {rec.staffName}
                               </div>
@@ -1695,10 +1680,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               </span>
                             </td>
                             <td
-                              className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap"
+                              className="px-3 py-2.5 text-center align-middle whitespace-nowrap"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                              <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                                 <SalonViewActionButton
                                   isSelected={isSel}
                                   onClick={() => handleOpenInspector(rec)}
@@ -1709,7 +1694,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                   onClick={() => handlePrintPayslip(rec)}
                                   data-tahoe-tooltip="Print Indian Payslip"
                                   aria-label={`Print payslip for ${rec.staffName}`}
-                                  className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
+                                  className={getSalonTableIconBtnClass('sky')}
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
@@ -1825,14 +1810,14 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
             isOpen={isRightInspectorOpen}
             panelKey={selectedRecord ? `payroll-slip-${selectedRecord._id}` : null}
             onClose={() => setSelectedRecord(null)}
-            surface="glass"
+            surface={inspectorTab === 'payslip' ? 'slate' : 'glass'}
             size="wide"
             ariaLabel="Payslip and Disbursement Inspector"
           >
             {selectedRecord && (
               <div className="flex flex-col flex-1 min-h-0 max-h-full overflow-hidden">
                 {/* Header */}
-                <div className="px-4 pt-4 pb-2.5 flex items-start justify-between gap-2 shrink-0">
+                <div className="px-4 pt-3.5 pb-2 flex items-start justify-between gap-2 shrink-0">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
@@ -1842,7 +1827,8 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         {getPayrollStatusBadge(selectedRecord.status).label}
                       </span>
                     </div>
-                    <p className="text-[11.5px] text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug mt-0.5 tabular-nums">
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5 tabular-nums">
+                      {selectedRecord.employeeCode ? `${selectedRecord.employeeCode} | ` : ''}
                       {selectedRecord.role} | {formatPayrollMonthLabel(selectedRecord.month)}
                     </p>
                   </div>
@@ -1887,9 +1873,13 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           <SalonInspectorKvRow
                             label="Net Take-Home Payable"
                             value={
-                              <span className="text-teal-700 dark:text-teal-300 font-bold">
-                                ₹{selectedRecord.netPayable.toLocaleString('en-IN')}
-                              </span>
+                              selectedRecord.netPayable > 0 ? (
+                                <span className="text-teal-700 dark:text-teal-300 font-semibold">
+                                  ₹{selectedRecord.netPayable.toLocaleString('en-IN')}
+                                </span>
+                              ) : (
+                                `₹${selectedRecord.netPayable.toLocaleString('en-IN')}`
+                              )
                             }
                             emphasis
                             tabular
@@ -1914,52 +1904,68 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         <SalonInspectorKvRow
                           label={`Service Comm (${selectedRecord.serviceCommissionRate}% | ${selectedRecord.serviceCount})`}
                           value={
-                            <span className="font-semibold text-teal-700 dark:text-teal-400">
-                              +₹{selectedRecord.serviceCommissionEarned.toLocaleString('en-IN')}
-                            </span>
+                            selectedRecord.serviceCommissionEarned > 0 ? (
+                              <span className="font-semibold text-teal-700 dark:text-teal-400">
+                                +₹{selectedRecord.serviceCommissionEarned.toLocaleString('en-IN')}
+                              </span>
+                            ) : (
+                              '₹0'
+                            )
                           }
                           tabular
                         />
                         <SalonInspectorKvRow
                           label={`Retail Comm (${selectedRecord.productCommissionRate > 0 ? `${selectedRecord.productCommissionRate}% | ` : ''}${selectedRecord.productCount})`}
                           value={
-                            <span className="font-semibold text-teal-700 dark:text-teal-400">
-                              +₹{selectedRecord.productCommissionEarned.toLocaleString('en-IN')}
-                            </span>
+                            selectedRecord.productCommissionEarned > 0 ? (
+                              <span className="font-semibold text-teal-700 dark:text-teal-400">
+                                +₹{selectedRecord.productCommissionEarned.toLocaleString('en-IN')}
+                              </span>
+                            ) : (
+                              '₹0'
+                            )
                           }
                           tabular
                         />
-                        {(selectedRecord.overtimePay > 0 || selectedRecord.bonus > 0) && (
-                          <SalonInspectorKvRow
-                            label={`2x OT (${selectedRecord.overtimeHours}h) & Bonus`}
-                            value={
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        <SalonInspectorKvRow
+                          label={`2x OT (${selectedRecord.overtimeHours}h) & Bonus`}
+                          value={
+                            selectedRecord.overtimePay + selectedRecord.bonus > 0 ? (
+                              <span className="font-semibold text-teal-700 dark:text-teal-400">
                                 +₹{(selectedRecord.overtimePay + selectedRecord.bonus).toLocaleString('en-IN')}
                               </span>
-                            }
-                            tabular
-                          />
-                        )}
+                            ) : (
+                              '₹0'
+                            )
+                          }
+                          tabular
+                        />
                         <SalonInspectorKvRow
                           label="PT / EPF / ESIC"
                           value={
-                            <span className="text-rose-700 dark:text-rose-400 font-medium">
-                              -₹{(selectedRecord.professionalTax + selectedRecord.epfEmployee + selectedRecord.esicEmployee).toLocaleString('en-IN')}
-                            </span>
+                            selectedRecord.professionalTax + selectedRecord.epfEmployee + selectedRecord.esicEmployee > 0 ? (
+                              <span className="text-rose-700 dark:text-rose-400 font-medium">
+                                -₹{(selectedRecord.professionalTax + selectedRecord.epfEmployee + selectedRecord.esicEmployee).toLocaleString('en-IN')}
+                              </span>
+                            ) : (
+                              '₹0'
+                            )
                           }
                           tabular
                         />
-                        {(selectedRecord.tdsAmount > 0 || selectedRecord.lopDeduction > 0 || selectedRecord.advanceDeduction > 0) && (
-                          <SalonInspectorKvRow
-                            label={`TDS (${selectedRecord.tdsRate}%) | LOP (${selectedRecord.lopDays}d) | Adv`}
-                            value={
+                        <SalonInspectorKvRow
+                          label={`TDS (${selectedRecord.tdsRate}%) | LOP (${selectedRecord.lopDays}d) | Adv`}
+                          value={
+                            selectedRecord.tdsAmount + selectedRecord.lopDeduction + selectedRecord.advanceDeduction > 0 ? (
                               <span className="text-rose-700 dark:text-rose-400 font-medium">
                                 -₹{(selectedRecord.tdsAmount + selectedRecord.lopDeduction + selectedRecord.advanceDeduction).toLocaleString('en-IN')}
                               </span>
-                            }
-                            tabular
-                          />
-                        )}
+                            ) : (
+                              '₹0'
+                            )
+                          }
+                          tabular
+                        />
                       </SalonInspectorOverviewCard>
 
                       <SalonInspectorOverviewCard title="Payout Destination & Audit">
@@ -1977,34 +1983,28 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           label="Payment Mode"
                           value={selectedRecord.paymentMode || 'NEFT/IMPS'}
                         />
-                        {selectedRecord.paidAt && (
-                          <SalonInspectorKvRow
-                            label="Paid On"
-                            value={new Date(selectedRecord.paidAt).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                            tabular
-                          />
-                        )}
-                        {selectedRecord.transactionRef && (
-                          <SalonInspectorKvRow
-                            label="Settled UTR / Ref"
-                            value={
-                              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                {selectedRecord.transactionRef}
-                              </span>
-                            }
-                            tabular
-                          />
-                        )}
-                        {selectedRecord.linkedExpenseId && (
-                          <SalonInspectorKvRow
-                            label="Expense Ledger"
-                            value="Synced to Operating Expenses"
-                          />
-                        )}
+                        <SalonInspectorKvRow
+                          label="Paid On"
+                          value={
+                            selectedRecord.paidAt
+                              ? new Date(selectedRecord.paidAt).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })
+                              : null
+                          }
+                          tabular
+                        />
+                        <SalonInspectorKvRow
+                          label="Settled UTR / Ref"
+                          value={selectedRecord.transactionRef?.trim() || null}
+                          tabular
+                        />
+                        <SalonInspectorKvRow
+                          label="Expense Ledger"
+                          value={selectedRecord.linkedExpenseId ? 'Synced to Operating Expenses' : 'Pending Settlement'}
+                        />
                         <SalonInspectorKvRow
                           label="Disbursement Note"
                           value={selectedRecord.notes?.trim() || null}
@@ -2050,52 +2050,47 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Seamless Borderless Footer with Visible Actions */}
-                    <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-wrap items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
-                      <button
-                        type="button"
-                        onClick={() => handlePrintPayslip(selectedRecord)}
-                        className="tahoe-touch-target min-h-[40px] md:min-h-0 h-auto md:h-8 px-3 rounded-xl bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Print Payslip</span>
-                      </button>
-
-                      <div className="flex items-center gap-1.5 ml-auto">
-                        {selectedRecord.status === 'draft' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleSaveAdjustments('approved')}
-                            className="tahoe-touch-target min-h-[40px] md:min-h-0 h-auto md:h-8 px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 transition cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5 text-teal-600" />
-                            <span>Approve</span>
-                          </button>
-                        )}
-                        {selectedRecord.status === 'paid' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleSaveAdjustments('approved')}
-                            className="tahoe-touch-target min-h-[40px] md:min-h-0 h-auto md:h-8 px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Reopen</span>
-                          </button>
-                        )}
+                    {/* Seamless Borderless Footer with Evenly Aligned Single-Row Actions */}
+                    <div
+                      className={`px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] grid ${
+                        selectedRecord.status === 'draft' || selectedRecord.status === 'paid'
+                          ? 'grid-cols-2'
+                          : 'grid-cols-1'
+                      } gap-2 shrink-0 !bg-transparent !border-t-0`}
+                    >
+                      {selectedRecord.status === 'draft' && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setDisburseError(null);
-                            setInspectorTab('disburse');
-                          }}
-                          className="tahoe-touch-target min-h-[40px] md:min-h-0 h-auto md:h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveAdjustments('approved')}
+                          className="tahoe-touch-target w-full min-h-[40px] md:min-h-[36px] px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 whitespace-nowrap"
                         >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>{selectedRecord.status === 'paid' ? 'View Settlement' : 'Settle & Pay'}</span>
+                          <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span>Approve</span>
                         </button>
-                      </div>
+                      )}
+                      {selectedRecord.status === 'paid' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveAdjustments('approved')}
+                          className="tahoe-touch-target w-full min-h-[40px] md:min-h-[36px] px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Reopen</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDisburseError(null);
+                          setInspectorTab('disburse');
+                        }}
+                        className="tahoe-touch-target w-full min-h-[40px] md:min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap"
+                      >
+                        <Send className="w-3.5 h-3.5 shrink-0" />
+                        <span>{selectedRecord.status === 'paid' ? 'View Settlement' : 'Settle & Pay'}</span>
+                      </button>
                     </div>
                   </>
                 ) : (

@@ -80,9 +80,11 @@ import {
   type SalonDateFilterState,
 } from '@/components/salon/shared/SalonDateFilterSection';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
+  getSalonTableIconBtnClass,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import {
   SALON_BENTO_STATUS_SURFACES,
@@ -1722,14 +1724,24 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         const statusMeta = getStatusBentoMeta(tpl.status);
         const catMeta = getCategoryVisualMeta(tpl.category);
         const varSummary = extractTemplateVariables(tpl);
+        const displayTitle = tpl.displayName || tpl.name;
+        const subtitleParts = [
+          tpl.displayName && tpl.displayName !== tpl.name ? tpl.name : '',
+          formatLanguageLabel(tpl.language || 'en'),
+          varSummary.unifiedCount > 0
+            ? `${varSummary.unifiedCount} ${varSummary.unifiedCount === 1 ? 'var' : 'vars'}`
+            : '',
+        ].filter(Boolean);
         return {
           id: tpl._id,
           index: idx,
-          title: tpl.displayName || tpl.name,
-          subtitle: `${tpl.name} · ${tpl.language}`,
-          metric: `${getTemplateEstimatedFee(tpl.category)} · ${varSummary.unifiedCount}v`,
+          title: displayTitle,
+          subtitle: subtitleParts.join(' · '),
+          metric: getTemplateEstimatedFee(tpl.category),
           statusLabel: statusMeta.label,
+          statusBadgeClass: statusMeta.badgeClass,
           secondaryBadge: catMeta.label,
+          secondaryBadgeClass: catMeta.badgeClass,
           statusTone: statusMeta.atlasTone,
           domainGroup: catMeta.label,
           dateValue: tpl.syncedAt || tpl.createdAt || null,
@@ -1980,7 +1992,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
     return (
       <div
-        className="flex items-center gap-1 shrink-0"
+        className={`${SALON_TABLE_ACTION_GROUP_CLASS} shrink-0`}
         onClick={(e) => e.stopPropagation()}
       >
         {mode === 'table' && (
@@ -1998,7 +2010,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           onClick={(e) => handleCloneTemplate(tpl, e)}
           aria-label={`Duplicate ${tpl.displayName || tpl.name}`}
           data-tahoe-tooltip="Duplicate template"
-          className="h-7 w-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center transition cursor-pointer shrink-0"
+          className={getSalonTableIconBtnClass('teal')}
         >
           <Copy className="w-3.5 h-3.5" />
         </button>
@@ -2009,7 +2021,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             onClick={(e) => handleEditTemplate(tpl, e)}
             aria-label={`Edit ${tpl.displayName || tpl.name}`}
             data-tahoe-tooltip="Edit template"
-            className="h-7 w-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center transition cursor-pointer shrink-0"
+            className={getSalonTableIconBtnClass('sky')}
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
@@ -2030,7 +2042,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 ? 'Offline sample template (read-only)'
                 : 'Delete template'
             }
-            className="h-7 w-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-300/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+            className={getSalonTableIconBtnClass('rose')}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -2758,7 +2770,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         >
                           <thead className="sticky top-0 z-10 backdrop-blur-sm">
                             <tr className="text-slate-500 dark:text-zinc-400 font-semibold text-[11px]">
-                              <th className="py-2.5 px-3 @[920px]:px-4 text-center align-middle whitespace-nowrap">
+                              <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                                 <SalonSortableHeader
                                   label="Template"
                                   direction={
@@ -2813,7 +2825,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   onClick={() => handleToggleSort('fee')}
                                 />
                               </th>
-                              <th className="py-2.5 px-2.5 @[920px]:px-4 text-center align-middle whitespace-nowrap">
+                              <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                                 Actions
                               </th>
                             </tr>
@@ -2838,7 +2850,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                       : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.035]'
                                   }`}
                                 >
-                                  <td className="py-2.5 px-3 @[920px]:px-4 text-left align-middle">
+                                  <td className="py-2.5 px-3 text-left align-middle">
                                     <div className="min-w-0">
                                       <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                         {tpl.displayName || tpl.name}
@@ -2895,10 +2907,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   </td>
 
                                   <td
-                                    className="py-2.5 px-2.5 @[920px]:px-4 text-center align-middle whitespace-nowrap"
+                                    className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                                    <div className="inline-flex flex-nowrap items-center justify-center">
                                       {renderCardActions(tpl, isSelected, 'table')}
                                     </div>
                                   </td>
@@ -3002,7 +3014,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   selectTemplate(tpl, true);
                                 }
                               }}
-                              className={`h-full rounded-2xl p-3.5 flex flex-col justify-between min-w-0 transition-all duration-150 cursor-pointer text-left salon-tahoe-grid-card focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                              className={`h-full rounded-2xl p-3 flex flex-col justify-between gap-2.5 min-w-0 transition-all duration-150 cursor-pointer text-left salon-tahoe-grid-card focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                                 styles.cardWrapper
                               } ${isSelected ? 'salon-card-selected' : ''} ${
                                 highlightedAtlasId === tpl._id ? 'salon-atlas-target-ring' : ''
@@ -3067,7 +3079,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                               </div>
 
                               {/* Card Footer */}
-                              <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] text-xs">
+                              <div className="flex items-center justify-between gap-2 mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] text-xs">
                                 <div className="flex items-center gap-2 text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums min-w-0 flex-wrap">
                                   <span>{varCount} vars</span>
                                   <span>
@@ -3106,12 +3118,12 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 workspaceId="templates-workspace"
               >
                 <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden">
-                  {/* Inspector Header + Curved-Cornered Rectangular 3-Tab Control */}
-                  <div className="px-4 pt-3 pb-2.5 border-b border-slate-200/80 dark:border-white/10 space-y-2.5 shrink-0">
+                  {/* Inspector Header + Curved-Cornered Rectangular Tab Control */}
+                  <div className="px-4 pt-3.5 pb-2 space-y-2 shrink-0">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h2 className="text-sm font-semibold text-slate-900 dark:text-white break-words leading-snug">
+                          <h2 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white break-words leading-snug">
                             {activeTemplate?.displayName ||
                               activeTemplate?.name ||
                               'Template Preview'}
@@ -3249,7 +3261,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
                             {carouselComp?.cards && carouselComp.cards.length > 0 && (
                               <div className="pt-1 space-y-1">
-                                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                                <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                                   <Layers className="w-3 h-3 shrink-0" />
                                   <span>Carousel ({carouselComp.cards.length} cards)</span>
                                 </div>
@@ -3269,13 +3281,13 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                         key={cIdx}
                                         className="w-[136px] shrink-0 rounded-lg bg-white/85 dark:bg-black/25 border border-black/10 dark:border-white/10 p-1.5 space-y-1"
                                       >
-                                        <div className="text-[9.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                                        <div className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
                                           Card {cIdx + 1}
                                         </div>
-                                        <div className="text-[10.5px] text-slate-800 dark:text-zinc-100 line-clamp-2 leading-tight">
+                                        <div className="text-[11px] text-slate-800 dark:text-zinc-100 line-clamp-2 leading-tight">
                                           {cBody?.text || 'Carousel card'}
                                         </div>
-                                        <div className="text-[10px] font-semibold text-[#008069] dark:text-emerald-300 truncate pt-0.5 border-t border-black/5 dark:border-white/10">
+                                        <div className="text-[11px] font-semibold text-[#008069] dark:text-emerald-300 truncate pt-0.5 border-t border-black/5 dark:border-white/10">
                                           {cBtns?.buttons?.[0]?.text || 'View'}
                                         </div>
                                       </div>
@@ -3501,7 +3513,17 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                             />
                             <SalonInspectorKvRow
                               label="Workflow Key"
-                              value={activeTemplate.workflowKey}
+                              value={activeTemplate.workflowKey || null}
+                            />
+                            <SalonInspectorKvRow
+                              label="Rejection Reason"
+                              value={
+                                activeTemplate.rejectionReason ? (
+                                  <span className="font-semibold text-rose-700 dark:text-rose-400">
+                                    {activeTemplate.rejectionReason}
+                                  </span>
+                                ) : null
+                              }
                             />
                           </SalonInspectorOverviewCard>
 
@@ -3592,7 +3614,25 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                             />
                             <SalonInspectorKvRow
                               label="Media Header URL / Handle"
-                              value={activeHeaderMediaRef}
+                              value={activeHeaderMediaRef || null}
+                            />
+                            <SalonInspectorKvRow
+                              label="Body Variables"
+                              value={`${activeVarSummary.unifiedCount} variable${
+                                activeVarSummary.unifiedCount === 1 ? '' : 's'
+                              }`}
+                              tabular
+                            />
+                            <SalonInspectorKvRow
+                              label="Footer Text"
+                              value={footerComp?.text || null}
+                            />
+                            <SalonInspectorKvRow
+                              label="Buttons"
+                              value={`${buttonsComp?.buttons?.length ?? 0} button${
+                                (buttonsComp?.buttons?.length ?? 0) === 1 ? '' : 's'
+                              }`}
+                              tabular
                             />
                             <SalonInspectorKvRow
                               label="Limited-Time Offer"
@@ -3671,7 +3711,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                     {(cBtns?.buttons || []).map((b, bIdx) => (
                                       <div
                                         key={bIdx}
-                                        className="text-teal-700 dark:text-teal-300 break-all"
+                                        className="text-slate-700 dark:text-zinc-200 font-medium break-all"
                                       >
                                         CTA ({b.type}): {b.text}
                                         {b.url ? ` → ${b.url}` : ''}

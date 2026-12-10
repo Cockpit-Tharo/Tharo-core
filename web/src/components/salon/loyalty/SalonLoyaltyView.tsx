@@ -9,6 +9,7 @@ import {
   getLoyaltyPassStatusMeta,
 } from '../shared/SalonStatusTheme';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
@@ -1166,14 +1167,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const renderTemplateActionBar = (tmpl: SalonPackageTemplate, layout: 'card' | 'table') => {
     const isCard = layout === 'card';
     const baseBtnCls = isCard
-      ? 'tahoe-touch-target relative w-full h-8 @[220px]:h-7 px-1.5 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 min-w-0 whitespace-nowrap transition cursor-pointer'
+      ? 'tahoe-touch-target relative w-full h-[30px] px-1.5 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 min-w-0 whitespace-nowrap transition cursor-pointer'
       : 'tahoe-touch-target relative h-7 px-2.5 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer';
     return (
         <div
           className={
             isCard
-              ? 'grid grid-cols-[1.35fr_0.8fr_0.85fr] gap-1.5 pt-2 border-t border-slate-100 dark:border-white/[0.06]'
-              : 'inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap'
+              ? 'mt-auto grid grid-cols-[1.35fr_0.8fr_0.85fr] gap-2 pt-2.5 border-t border-slate-100 dark:border-white/[0.06]'
+              : SALON_TABLE_ACTION_GROUP_CLASS
           }
           onClick={(e) => e.stopPropagation()}
         >
@@ -1196,7 +1197,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         <button
           type="button"
           onClick={() => handleOpenEditTemplate(tmpl)}
-          className={`${baseBtnCls} bg-white/85 hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200`}
+          className={`${baseBtnCls} bg-white/90 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:bg-white/[0.05] dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200`}
           title="Edit package template"
           aria-label={`Edit ${tmpl.name}`}
         >
@@ -1206,7 +1207,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         <button
           type="button"
           onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
-          className={`${baseBtnCls} bg-white/85 hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 border border-slate-200/90 hover:border-rose-200 dark:border-white/[0.12] text-rose-600 dark:text-rose-400`}
+          className={`${baseBtnCls} bg-white/90 hover:bg-rose-50/90 hover:border-rose-300/85 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 dark:hover:border-rose-500/40 border border-slate-200/85 dark:border-white/[0.12] text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300`}
           title="Delete package template"
           aria-label={`Delete ${tmpl.name}`}
         >
@@ -2315,32 +2316,44 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           {/* Members Table / Grid */}
           <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${membersViewMode === 'table' || sortedMembers.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
             {membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
-              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                 <SalonSemanticAtlas
                   layoutId="salon-loyalty-members-atlas"
                   domainLabel="Tier"
                   gridPageSize={dynamicPageSize}
-                  items={sortedMembers.map((client, index) => ({
-                    id: client._id,
-                    index,
-                    title: client.name,
-                    titleClassName: getClientTierNameClass(client.membershipTier) || undefined,
-                    titleTooltip: getClientTierTooltip(client.membershipTier),
-                    subtitle: formatSalonPhone(client.phone),
-                    metric: `${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`,
-                    statusLabel: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
-                    secondaryBadge:
-                      client.walletBalance > 0
-                        ? `₹${Math.round(client.walletBalance).toLocaleString('en-IN')}`
-                        : `${client.totalVisits || 0} visits`,
-                    statusTone:
-                      client.membershipTier === 'Platinum' || client.membershipTier === 'Gold'
-                        ? 'teal'
-                        : 'neutral',
-                    domainGroup: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
-                    dateValue: client.lastVisit || client.createdAt,
-                    isSelected: activeMemberId === client._id,
-                  }))}
+                  items={sortedMembers.map((client, index) => {
+                    const tierLabel =
+                      client.membershipTier === 'None' ? 'Standard' : client.membershipTier;
+                    const tierSurface =
+                      client.membershipTier === 'Platinum'
+                        ? SALON_BENTO_STATUS_SURFACES.obsidian
+                        : client.membershipTier === 'Gold'
+                        ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+                        : SALON_BENTO_STATUS_SURFACES.slate;
+                    return {
+                      id: client._id,
+                      index,
+                      title: client.name,
+                      titleClassName: getClientTierNameClass(client.membershipTier) || undefined,
+                      titleTooltip: getClientTierTooltip(client.membershipTier),
+                      subtitle: formatSalonPhone(client.phone, ''),
+                      metric: `${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`,
+                      statusLabel: tierLabel,
+                      statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${tierSurface}`,
+                      secondaryBadge:
+                        client.walletBalance > 0
+                          ? `Wallet ₹${Math.round(client.walletBalance).toLocaleString('en-IN')}`
+                          : `${client.totalVisits || 0} ${(client.totalVisits || 0) === 1 ? 'visit' : 'visits'}`,
+                      secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
+                      statusTone:
+                        client.membershipTier === 'Platinum' || client.membershipTier === 'Gold'
+                          ? 'teal'
+                          : 'neutral',
+                      domainGroup: tierLabel,
+                      dateValue: client.lastVisit || client.createdAt,
+                      isSelected: activeMemberId === client._id,
+                    };
+                  })}
                   onSelectItem={(item, targetPage) => {
                     const target = sortedMembers[item.index];
                     setCurrentPage(targetPage);
@@ -2358,14 +2371,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             ) : membersViewMode === 'grid' && sortedMembers.length > 0 ? (
               <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
                 <SalonZoomCanvas modeKey="loyalty-members-grid">
-                <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+                <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                 {paginatedMembers.map(client => {
                   const isMemberSelected = activeMemberId === client._id;
                   return (
                   <div
                     key={`grid_${client._id}`}
                     data-salon-selected={isMemberSelected ? 'true' : undefined}
-                    className={`@container p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                    className={`@container h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
                       isMemberSelected ? 'salon-card-selected' : ''
                     } ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
                   >
@@ -2413,18 +2426,18 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] grid grid-cols-2 gap-1.5">
+                    <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => handleToggleAdjustPoints(client)}
-                        className="tahoe-touch-target relative w-full h-8 @[220px]:h-7 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                        className="tahoe-touch-target relative w-full h-[30px] px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                       >
                         Adjust Points
                       </button>
                       <button
                         type="button"
                         onClick={() => handleToggleTier(client)}
-                        className="tahoe-touch-target relative w-full h-8 @[220px]:h-7 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                        className="tahoe-touch-target relative w-full h-[30px] px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                       >
                         Tier
                       </button>
@@ -2441,7 +2454,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                       <SalonSortableHeader
                         label="Client Member"
                         direction={memberSort.field === 'name' ? memberSort.direction : null}
@@ -2491,7 +2504,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         }}
                       />
                     </th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -2509,7 +2522,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         'inline-block px-2 py-0.5 rounded-md bg-[linear-gradient(125deg,#f8fafc_0%,#edf2f7_52%,#e2e8f0_100%)] text-slate-700 border border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-[linear-gradient(125deg,rgba(255,255,255,0.14)_0%,rgba(255,255,255,0.06)_55%,rgba(148,163,184,0.12)_100%)] dark:text-zinc-200 dark:border-white/15';
                       return (
                       <tr key={client._id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
-                        <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                        <td className="py-2.5 px-3 text-left align-middle">
                           <div className="text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-white whitespace-normal break-words">
                             {client.name}
                           </div>
@@ -2547,12 +2560,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           <div className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">₹{(client.totalSpent || 0).toLocaleString()} spent</div>
                         </td>
 
-                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                          <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                             <button
                               type="button"
                               onClick={() => handleToggleAdjustPoints(client)}
-                              className="tahoe-touch-target relative px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-teal-50/85 hover:border-teal-300/85 hover:text-teal-700 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 dark:hover:text-teal-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer shrink-0"
                             >
                               Adjust
                             </button>
@@ -2560,7 +2573,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleTier(client)}
-                              className="tahoe-touch-target relative px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:bg-white/[0.05] dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer shrink-0"
                             >
                               Tier
                             </button>
@@ -2629,7 +2642,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07]">
                     <button
                       type="button"
                       onClick={() => handleToggleAdjustPoints(client)}
@@ -2664,18 +2677,37 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               layoutId="salon-loyalty-templates-atlas"
               domainLabel="Category"
               gridPageSize={dynamicPageSize}
-              items={filteredTemplates.map((tmpl, index) => ({
-                id: tmpl._id,
-                index,
-                title: tmpl.name,
-                subtitle: `${tmpl.sessionsCount} sessions · ${tmpl.validityDays} days`,
-                metric: `₹${Math.round(tmpl.price || 0).toLocaleString('en-IN')}`,
-                statusLabel: tmpl.badgeText || tmpl.category,
-                secondaryBadge: `${tmpl.sessionsCount} sessions`,
-                statusTone: 'teal',
-                domainGroup: tmpl.category || 'Packages',
-                isSelected: activeTemplateId === tmpl._id,
-              }))}
+              items={filteredTemplates.map((tmpl, index) => {
+                const isInactive = tmpl.isActive === false;
+                const badgeLabel = tmpl.badgeText?.trim();
+                const statusSurface = isInactive
+                  ? SALON_BENTO_STATUS_SURFACES.cancelled
+                  : badgeLabel
+                  ? SALON_BENTO_STATUS_SURFACES.sage
+                  : SALON_BENTO_STATUS_SURFACES.slate;
+                return {
+                  id: tmpl._id,
+                  index,
+                  title: tmpl.name,
+                  subtitle: `${tmpl.validityDays}d validity${
+                    tmpl.servicesIncluded?.length
+                      ? ` · ${tmpl.servicesIncluded.length} ${
+                          tmpl.servicesIncluded.length === 1 ? 'service' : 'services'
+                        }`
+                      : ''
+                  }`,
+                  metric: `₹${Math.round(tmpl.price || 0).toLocaleString('en-IN')}`,
+                  statusLabel: badgeLabel || (isInactive ? 'Inactive' : tmpl.category || 'Packages'),
+                  statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+                  secondaryBadge: `${tmpl.sessionsCount} ${
+                    tmpl.sessionsCount === 1 ? 'session' : 'sessions'
+                  }`,
+                  secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
+                  statusTone: isInactive ? 'rose' : 'teal',
+                  domainGroup: tmpl.category || 'Packages',
+                  isSelected: activeTemplateId === tmpl._id,
+                };
+              })}
               onSelectItem={(item, targetPage) => {
                 const target = filteredTemplates[item.index];
                 setTemplatesPage(targetPage);
@@ -2697,7 +2729,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                       <SalonSortableHeader
                         label="Package"
                         direction={templateSort.field === 'name' ? templateSort.direction : null}
@@ -2740,7 +2772,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         }}
                       />
                     </th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -2758,7 +2790,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.05]'
                       }`}
                     >
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{tmpl.name}</div>
                         <div
                           className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
@@ -2795,7 +2827,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         {renderTemplateActionBar(tmpl, 'table')}
                       </td>
                     </tr>
@@ -2883,7 +2915,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         ) : (
         <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
         <SalonZoomCanvas modeKey="loyalty-templates-grid">
-        <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+        <div className={SALON_STANDARD_GRID_COLS_CLASS}>
           {paginatedTemplates.map(tmpl => {
             const isTplSelected =
               (liveViewingTemplate?._id === tmpl._id && !isCreateTemplateModalOpen) ||
@@ -2962,7 +2994,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
         <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${passesViewMode === 'table' || filteredActivePackages.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
           {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
-            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
               <SalonSemanticAtlas
                 layoutId="salon-loyalty-passes-atlas"
                 domainLabel="Status"
@@ -2971,6 +3003,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   const expired = isPassExpired(pkg);
                   const exhausted = pkg.remainingSessions <= 0;
                   const active = !expired && !exhausted;
+                  const passMeta = getLoyaltyPassStatusMeta(active, expired, exhausted);
                   const tier = resolveClientMembershipTier(clientDirectory, {
                     clientId: pkg.clientId,
                     clientPhone: pkg.clientPhone,
@@ -2983,15 +3016,17 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     titleTooltip: getClientTierTooltip(tier),
                     subtitle: [pkg.packageName, formatSalonPhone(pkg.clientPhone, '')].filter(Boolean).join(' · '),
                     metric: `${pkg.remainingSessions}/${pkg.totalSessions} left`,
-                    statusLabel: exhausted ? 'Exhausted' : expired ? 'Expired' : 'Active Pass',
+                    statusLabel: passMeta.label,
+                    statusBadgeClass: passMeta.badgeClass,
                     secondaryBadge: pkg.expiryDate
                       ? `${expired ? 'Expired ' : 'Exp '}${new Date(pkg.expiryDate).toLocaleDateString('en-IN', {
                           day: '2-digit',
                           month: 'short',
                         })}`
                       : undefined,
+                    secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
                     statusTone: active ? 'teal' : expired ? 'amber' : 'neutral',
-                    domainGroup: exhausted ? 'Exhausted' : expired ? 'Expired' : 'Active Pass',
+                    domainGroup: passMeta.label,
                     dateValue: pkg.expiryDate,
                     isSelected: Boolean(activePassId && pkg.packageId === activePassId),
                   };
@@ -3014,7 +3049,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           ) : passesViewMode === 'grid' && filteredActivePackages.length > 0 ? (
             <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
               <SalonZoomCanvas modeKey="loyalty-passes-grid">
-              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
               {paginatedActivePackages.map((pkg, idx) => {
                 const expired = isPassExpired(pkg);
                 const exhausted = pkg.remainingSessions <= 0;
@@ -3077,17 +3112,17 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06]">
+                  <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06]">
                     {active ? (
                       <button
                         type="button"
                         onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
-                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-[32px] w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] transition cursor-pointer"
+                        className="tahoe-touch-target relative h-[30px] w-full px-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center transition cursor-pointer"
                       >
                         Redeem Session
                       </button>
                     ) : (
-                      <div className="h-[32px] flex items-center justify-center text-[11px] font-medium text-slate-400 dark:text-zinc-500">
+                      <div className="h-[30px] flex items-center justify-center text-[11px] font-medium text-slate-400 dark:text-zinc-500">
                         {expired && !exhausted ? 'Validity Expired' : 'All Sessions Used'}
                       </div>
                     )}
@@ -3104,7 +3139,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Client"
                       direction={passSort.field === 'client' ? passSort.direction : null}
@@ -3154,7 +3189,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       }}
                     />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Action</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -3177,7 +3212,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     });
                     return (
                     <tr key={pkg.packageId || idx} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <SalonClientTierName name={pkg.clientName} tier={tier} variant="table" />
                         <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">{pkg.clientPhone}</div>
                       </td>
@@ -3221,7 +3256,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         })()}
                       </td>
 
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         {active ? (
                           <button
                             type="button"
@@ -3365,7 +3400,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         isOpen={isLoyaltyInspectorOpen}
         panelKey={loyaltyPanelKey}
         onClose={closeAllLoyaltyInspectors}
-        surface="glass"
+        surface={loyaltyPanelKey?.startsWith('loyalty-template-detail-') ? 'slate' : 'glass'}
         size={
           isCreateTemplateModalOpen ||
           isCouponModalOpen ||
@@ -3465,9 +3500,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 <SalonInspectorKvRow
                   label="Client Savings"
                   value={
-                    savingsNum > 0
-                      ? `₹${savingsNum.toLocaleString('en-IN')}${savingsPct > 0 ? ` (${savingsPct}% Off)` : ''}`
-                      : 'No bundled discount'
+                    savingsNum > 0 ? (
+                      <span className="font-semibold text-teal-700 dark:text-teal-400">
+                        ₹{savingsNum.toLocaleString('en-IN')}{savingsPct > 0 ? ` (${savingsPct}% Off)` : ''}
+                      </span>
+                    ) : (
+                      '₹0'
+                    )
                   }
                   emphasis={savingsNum > 0}
                   tabular

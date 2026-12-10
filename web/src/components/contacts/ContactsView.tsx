@@ -106,9 +106,20 @@ import {
   createDefaultSalonDateFilterState,
   resolveActiveSalonDateWindow,
 } from '@/components/salon/shared/SalonDateFilterSection';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { SalonViewActionButton } from '@/components/salon/shared/SalonInspectorPrimitives';
-import { SalonPhoneInline, SalonEmailInline } from '@/components/salon/shared/salonPhone';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
+import {
+  SalonPhoneInline,
+  SalonEmailInline,
+  formatSalonPhone,
+} from '@/components/salon/shared/salonPhone';
 import {
   MicroCapsuleBars,
   MicroGradientRing,
@@ -1155,6 +1166,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           : open24h
           ? '24h Active'
           : 'Template Only';
+        const statusBadgeClass = cust.optOut
+          ? getOptOutBentoClass()
+          : cust.slaBreached
+          ? getSlaBreachedBentoClass()
+          : open24h
+          ? getWindowBentoClass(true)
+          : getWindowBentoClass(false);
         const isSelected =
           (inspectedContact?._id === cust._id &&
             (inspectorMode === 'detail' || inspectorMode === 'edit')) ||
@@ -1164,10 +1182,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           id: cust._id,
           index,
           title: cust.name || 'Unnamed Contact',
-          subtitle: cust.phone,
+          subtitle: formatSalonPhone(cust.phone, '') || cust.phone,
           metric: formatChatStatusLabel(cust.chatStatus),
-          statusLabel: open24h ? '24h Active' : 'Template Only',
+          statusLabel: domainGroup,
+          statusBadgeClass,
           secondaryBadge: tags[0] || formatLeadStageLabel(cust.leadStage),
+          secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
           statusTone: cust.optOut
             ? 'rose'
             : cust.slaBreached
@@ -2362,9 +2382,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           setSessionWindow('all');
                         } else if (groupKey === '24h Active') {
                           setSessionWindow('active');
+                          setOptOutMode('all');
                           setSlaBreachedOnly(false);
                         } else if (groupKey === 'Template Only') {
                           setSessionWindow('expired');
+                          setOptOutMode('all');
                           setSlaBreachedOnly(false);
                         }
                         setViewMode('grid');
@@ -2382,7 +2404,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       >
                         <thead className="sticky top-0 z-10 backdrop-blur-sm">
                           <tr className="text-xs font-semibold text-slate-600 dark:text-zinc-400">
-                            <th className="w-11 py-2.5 px-2 text-center align-middle whitespace-nowrap">
+                            <th className="w-12 py-2.5 px-3 text-center align-middle whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={toggleSelectAllVisible}
@@ -2403,7 +2425,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 )}
                               </button>
                             </th>
-                            <th className="py-2.5 px-3 @[920px]:px-4 text-center align-middle whitespace-nowrap">
+                            <th className="py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
                               <SalonSortableHeader
                                 label="Contact"
                                 active={sortBy === 'name_asc' || sortBy === 'name_desc'}
@@ -2457,7 +2479,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 title="Sort by last activity"
                               />
                             </th>
-                            <th className="py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                               Actions
                             </th>
                           </tr>
@@ -2500,7 +2522,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               >
                                 {/* Selection Checkbox */}
                                 <td
-                                  className="py-2.5 px-2 text-center align-middle"
+                                  className="w-12 py-2.5 px-3 text-center align-middle"
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <button
@@ -2518,7 +2540,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 </td>
 
                                 {/* Primary Contact Cell */}
-                                <td className="py-2.5 px-3 @[920px]:px-4 text-left align-middle">
+                                <td className="py-2.5 px-2.5 @[920px]:px-3 text-left align-middle">
                                   <div className="flex items-start gap-2.5 min-w-0">
                                     <div className="w-7 h-7 rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
                                       {initials}
@@ -2634,10 +2656,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                                 {/* Single-Row Actions */}
                                 <td
-                                  className="py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap"
+                                  className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
+                                  <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                                     <SalonViewActionButton
                                       isSelected={isInspected}
                                       onClick={() => handleInspectContact(cust)}
@@ -2652,7 +2674,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                       data-tahoe-tooltip={`Open chat with ${
                                         cust.name || cust.phone
                                       }`}
-                                      className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white text-[11.5px] font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                                      className="tahoe-touch-target h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] hover:bg-sky-50/85 hover:border-sky-300/85 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 text-slate-700 dark:text-zinc-200 hover:text-sky-700 dark:hover:text-sky-300 text-[11.5px] font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                                     >
                                       <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                                       <span className="hidden @[480px]:inline">Chat</span>
@@ -2813,7 +2835,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
                                 {formatContactDate(cust.lastInteraction)}
                               </span>
-                              <div className="flex items-center gap-1 shrink-0">
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <SalonViewActionButton
                                   isSelected={isSelected}
                                   onClick={() => handleInspectContact(cust)}
@@ -2824,7 +2846,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onOpenChat(cust)}
-                                  className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                                  className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] hover:bg-sky-50/85 hover:border-sky-300/85 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 text-slate-700 dark:text-zinc-200 hover:text-sky-700 dark:hover:text-sky-300 text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                                 >
                                   <MessageSquare className="w-3 h-3 shrink-0" />
                                   <span>Chat</span>
@@ -2899,7 +2921,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 handleInspectContact(cust);
                               }
                             }}
-                            className={`rounded-2xl p-3.5 salon-tahoe-grid-card flex flex-col gap-2.5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                            className={`rounded-2xl p-3 salon-tahoe-grid-card flex flex-col gap-2.5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                               isSelected
                                 ? 'salon-card-selected'
                                 : checked
@@ -2996,9 +3018,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             </div>
 
                             {/* Pinned Bottom Footer */}
-                            <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-end gap-1.5">
+                            <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-end gap-2">
                               <div
-                                className="flex items-center justify-end gap-1.5 w-full"
+                                className="flex items-center justify-end gap-2 w-full"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <SalonViewActionButton
@@ -3013,7 +3035,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   onClick={() => onOpenChat(cust)}
                                   aria-label={`Chat with ${cust.name || cust.phone}`}
                                   data-tahoe-tooltip="Open Chat"
-                                  className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                                  className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                                 >
                                   <MessageSquare className="w-3 h-3 shrink-0" />
                                   <span>Chat</span>

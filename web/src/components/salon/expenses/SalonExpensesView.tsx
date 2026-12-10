@@ -14,9 +14,11 @@ import {
 import { getExpenseStatusMeta } from '../shared/SalonStatusTheme';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
+  getSalonTableIconBtnClass,
 } from '../shared/SalonInspectorPrimitives';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import {
@@ -70,6 +72,11 @@ import {
   List,
   LayoutGrid,
   ExternalLink,
+  QrCode,
+  CreditCard,
+  Wallet,
+  IndianRupee,
+  Landmark,
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonExpense, SalonExpenseCategory, SalonExpenseStats } from '@/types/salon';
@@ -82,70 +89,32 @@ interface SalonExpensesViewProps {
   showKpiWidgets?: boolean;
 }
 
-const CATEGORY_COLORS: Record<SalonExpenseCategory, { bg: string; text: string; border: string; dot: string }> = {
-  'Rent & Lease': {
-    bg: 'bg-indigo-50 dark:bg-white/[0.05]',
-    text: 'text-indigo-700 dark:text-zinc-300',
-    border: 'border-indigo-200/80 dark:border-white/[0.1]',
-    dot: 'bg-indigo-500 dark:bg-indigo-400/80'
-  },
-  'Utilities & Electricity': {
-    bg: 'bg-amber-50 dark:bg-white/[0.05]',
-    text: 'text-amber-700 dark:text-zinc-300',
-    border: 'border-amber-200/80 dark:border-white/[0.1]',
-    dot: 'bg-amber-500 dark:bg-amber-400/80'
-  },
-  'Salon Supplies & Products': {
-    bg: 'bg-teal-50 dark:bg-white/[0.05]',
-    text: 'text-teal-700 dark:text-zinc-300',
-    border: 'border-teal-200/80 dark:border-white/[0.1]',
-    dot: 'bg-teal-500 dark:bg-teal-400/80'
-  },
-  'Staff Advance & Petty Cash': {
-    bg: 'bg-emerald-50 dark:bg-white/[0.05]',
-    text: 'text-emerald-700 dark:text-zinc-300',
-    border: 'border-emerald-200/80 dark:border-white/[0.1]',
-    dot: 'bg-emerald-500 dark:bg-emerald-400/80'
-  },
-  'Staff Payroll & Commissions': {
-    bg: 'bg-teal-50 dark:bg-white/[0.05]',
-    text: 'text-teal-700 dark:text-zinc-300',
-    border: 'border-teal-200/80 dark:border-white/[0.1]',
-    dot: 'bg-teal-600 dark:bg-teal-400/80'
-  },
-  'Marketing & Ads': {
-    bg: 'bg-rose-50 dark:bg-white/[0.05]',
-    text: 'text-rose-700 dark:text-zinc-300',
-    border: 'border-rose-200/80 dark:border-white/[0.1]',
-    dot: 'bg-rose-500 dark:bg-rose-400/80'
-  },
-  'Maintenance & Repairs': {
-    bg: 'bg-orange-50 dark:bg-white/[0.05]',
-    text: 'text-orange-700 dark:text-zinc-300',
-    border: 'border-orange-200/80 dark:border-white/[0.1]',
-    dot: 'bg-orange-500 dark:bg-orange-400/80'
-  },
-  'Laundry & Towel Service': {
-    bg: 'bg-cyan-50 dark:bg-white/[0.05]',
-    text: 'text-cyan-700 dark:text-zinc-300',
-    border: 'border-cyan-200/80 dark:border-white/[0.1]',
-    dot: 'bg-cyan-500 dark:bg-cyan-400/80'
-  },
-  'Miscellaneous': {
-    bg: 'bg-slate-50 dark:bg-white/[0.05]',
-    text: 'text-slate-700 dark:text-zinc-300',
-    border: 'border-slate-200/80 dark:border-white/[0.1]',
-    dot: 'bg-slate-500 dark:bg-zinc-400'
-  }
+const PAYMENT_METHOD_LABELS: Record<string, { label: string }> = {
+  bank_transfer: { label: 'Bank Transfer' },
+  upi: { label: 'UPI / QR' },
+  card: { label: 'Card Swipe' },
+  petty_cash: { label: 'Petty Cash' },
+  cash: { label: 'Cash' }
 };
 
-const PAYMENT_METHOD_LABELS: Record<string, { label: string; badge: string }> = {
-  bank_transfer: { label: 'Bank Transfer', badge: 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  upi: { label: 'UPI / QR', badge: 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  card: { label: 'Card Swipe', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  petty_cash: { label: 'Petty Cash', badge: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  cash: { label: 'Cash', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' }
-};
+function renderExpensePaymentIcon(
+  method: string | undefined,
+  className = 'w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0'
+): React.ReactNode {
+  switch (method) {
+    case 'upi':
+      return <QrCode className={className} />;
+    case 'card':
+      return <CreditCard className={className} />;
+    case 'petty_cash':
+      return <Wallet className={className} />;
+    case 'bank_transfer':
+      return <Landmark className={className} />;
+    case 'cash':
+    default:
+      return <IndianRupee className={className} />;
+  }
+}
 
 const EXPENSE_CATEGORIES: SalonExpenseCategory[] = [
   'Rent & Lease',
@@ -1183,27 +1152,50 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </p>
           </div>
         ) : viewMode === 'atlas' ? (
-          <div className="p-1">
+          <div className="pb-2">
             <SalonSemanticAtlas
               layoutId="salon-expenses-atlas"
               domainLabel="Category"
               gridPageSize={dynamicPageSize}
-              items={filteredExpenses.map((expense, index) => ({
-                id: expense._id,
-                index,
-                title: expense.title,
-                subtitle: [expense.paidTo, expense.invoiceRefNumber ? `Ref #${expense.invoiceRefNumber}` : ''].filter(Boolean).join(' · ') || expense.paymentMethod,
-                metric: `₹${Math.round(expense.amount || 0).toLocaleString('en-IN')}`,
-                statusLabel: expense.status || 'Paid',
-                secondaryBadge:
-                  PAYMENT_METHOD_LABELS[expense.paymentMethod]?.label || expense.paymentMethod,
-                statusTone: expense.status === 'pending' ? 'amber' : 'teal',
-                domainGroup: expense.category || 'Miscellaneous',
-                dateValue: expense.expenseDate || expense.createdAt,
-                isSelected:
-                  (isModalOpen && editingExpense?._id === expense._id) ||
-                  (!isModalOpen && liveViewingExpense?._id === expense._id),
-              }))}
+              items={filteredExpenses.map((expense, index) => {
+                const statusMeta = getExpenseStatusMeta(expense.status);
+                const paymentLabel =
+                  PAYMENT_METHOD_LABELS[expense.paymentMethod]?.label || expense.paymentMethod;
+                const expenseDateLabel =
+                  expense.expenseDate || expense.createdAt
+                    ? new Date(expense.expenseDate || expense.createdAt || '').toLocaleDateString(
+                        'en-IN',
+                        { day: '2-digit', month: 'short' }
+                      )
+                    : undefined;
+                return {
+                  id: expense._id,
+                  index,
+                  title: expense.title,
+                  subtitle:
+                    [
+                      expense.paidTo,
+                      expense.invoiceRefNumber ? `Ref #${expense.invoiceRefNumber}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || expenseDateLabel,
+                  metric: `₹${Math.round(expense.amount || 0).toLocaleString('en-IN')}`,
+                  statusLabel: statusMeta.label,
+                  statusBadgeClass: statusMeta.badgeClass,
+                  secondaryBadge: paymentLabel,
+                  statusTone:
+                    expense.status === 'cancelled'
+                      ? 'rose'
+                      : expense.status === 'pending'
+                      ? 'amber'
+                      : 'teal',
+                  domainGroup: expense.category || 'Miscellaneous',
+                  dateValue: expense.expenseDate || expense.createdAt,
+                  isSelected:
+                    (isModalOpen && editingExpense?._id === expense._id) ||
+                    (!isModalOpen && liveViewingExpense?._id === expense._id),
+                };
+              })}
               onSelectItem={(item, targetPage) => {
                 const target = filteredExpenses[item.index];
                 setCurrentPage(targetPage);
@@ -1222,22 +1214,30 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         ) : viewMode === 'grid' ? (
           <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="expenses-grid">
-            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+            <div className={SALON_STANDARD_GRID_COLS_CLASS}>
             {paginatedExpenses.map(expense => {
               const isSelected =
                 (isModalOpen && editingExpense?._id === expense._id) ||
                 (!isModalOpen && liveViewingExpense?._id === expense._id);
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
-                badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
               };
               const statusMeta = getExpenseStatusMeta(expense.status);
 
               return (
                 <div
                   key={`grid_exp_${expense._id}`}
+                  role="button"
+                  tabIndex={0}
                   data-salon-selected={isSelected ? 'true' : undefined}
-                  className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                  onClick={() => handleOpenViewExpense(expense)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenViewExpense(expense);
+                    }
+                  }}
+                  className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                     isSelected ? 'salon-card-selected' : ''
                   } ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
                 >
@@ -1252,7 +1252,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleToggleStatus(expense)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleStatus(expense);
+                        }}
                         title="Click to toggle Paid/Pending"
                         className={`${statusMeta.badgeClass} shrink-0 transition hover:brightness-95 cursor-pointer`}
                       >
@@ -1278,9 +1281,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           ₹{expense.amount.toLocaleString('en-IN')}
                         </span>
                       </div>
-                      <div className="text-slate-800 dark:text-zinc-200 truncate">
-                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Payment Mode: </span>
-                        <span className="font-medium">{methodStyle.label}</span>
+                      <div className="text-slate-800 dark:text-zinc-200 truncate flex items-center gap-1 min-w-0">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal shrink-0">Payments Mode: </span>
+                        <span className="inline-flex items-center gap-1 font-medium truncate">
+                          {renderExpensePaymentIcon(expense.paymentMethod, 'w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0')}
+                          <span className="truncate">{methodStyle.label}</span>
+                        </span>
                       </div>
                       <div className="text-slate-800 dark:text-zinc-200">
                         <span className="text-slate-500 dark:text-zinc-400 font-normal">Date: </span>
@@ -1302,7 +1308,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 gap-1.5">
+                  <div
+                    className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 gap-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
                       type="button"
                       onClick={() => handleOpenEditModal(expense)}
@@ -1335,7 +1344,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-white/[0.09]">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Expense & Ref"
                       direction={expenseSort === 'title_asc' ? 'asc' : expenseSort === 'title_desc' ? 'desc' : null}
@@ -1350,7 +1359,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     />
                   </th>
                   <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Vendor</th>
-                  <th className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payment</th>
+                  <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payments Mode</th>
                   <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Date"
@@ -1372,15 +1381,13 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       onClick={() => toggleExpenseSort('status')}
                     />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {paginatedExpenses.map(expense => {
-                  const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
                   const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                     label: expense.paymentMethod,
-                    badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
                   };
 
                   const isSelected =
@@ -1397,7 +1404,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       }`}
                     >
                       {/* Expense & Ref */}
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-semibold text-slate-900 dark:text-white text-xs break-words leading-snug">
                           {expense.title}
                         </div>
@@ -1429,11 +1436,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       {/* Category */}
                       <td className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${catStyle.dot}`} />
-                          <span>{expense.category}</span>
+                        <span className="text-xs font-medium text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-snug">
+                          {expense.category}
                         </span>
                       </td>
 
@@ -1444,12 +1448,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         </span>
                       </td>
 
-                      {/* Payment Mode */}
-                      <td className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${methodStyle.badge}`}
-                        >
-                          {methodStyle.label}
+                      {/* Payments Mode */}
+                      <td className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                        <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 dark:text-zinc-300 whitespace-nowrap">
+                          {renderExpensePaymentIcon(expense.paymentMethod)}
+                          <span>{methodStyle.label}</span>
                         </span>
                       </td>
 
@@ -1467,8 +1470,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <span className="tabular-nums font-bold text-slate-900 dark:text-white text-sm">
                           ₹{expense.amount.toLocaleString('en-IN')}
                         </span>
-                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[920px]:hidden">
-                          <span className="font-semibold text-slate-600 dark:text-slate-300">Payment:</span> {methodStyle.label}
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[820px]:hidden flex flex-wrap items-center justify-center gap-1">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">Payments Mode:</span>
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                            {renderExpensePaymentIcon(expense.paymentMethod, 'w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0')}
+                            <span>{methodStyle.label}</span>
+                          </span>
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[840px]:hidden">
                           <span className="font-semibold text-slate-600 dark:text-slate-300">Date:</span>{' '}
@@ -1490,7 +1497,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       <td className="hidden @[580px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <button
                           type="button"
-                          onClick={() => handleToggleStatus(expense)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleStatus(expense);
+                          }}
                           title="Click to toggle Paid/Pending"
                           className={`tahoe-touch-target ${getExpenseStatusMeta(expense.status).badgeClass} transition hover:brightness-95 cursor-pointer`}
                         >
@@ -1500,10 +1510,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       {/* Actions */}
                       <td
-                        className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                        className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                        <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                           <SalonViewActionButton
                             isSelected={liveViewingExpense?._id === expense._id && !isModalOpen}
                             onClick={() => handleOpenViewExpense(expense)}
@@ -1512,7 +1522,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenEditModal(expense)}
-                            className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('sky')}
                             title="Edit expense details"
                             aria-label={`Edit expense ${expense.title}`}
                           >
@@ -1521,7 +1531,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           <button
                             type="button"
                             onClick={(e) => handleDeleteExpense(expense, e)}
-                            className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto inline-flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('rose')}
                             title="Delete expense"
                             aria-label={`Delete expense ${expense.title}`}
                           >
@@ -1539,10 +1549,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           {/* Mobile Touch-Friendly Card View */}
           <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
             {paginatedExpenses.map(expense => {
-              const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
-                badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
               };
 
               const isSelected =
@@ -1551,7 +1559,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               return (
                 <div
                   key={`mob_exp_${expense._id}`}
-                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition ${
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenViewExpense(expense)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenViewExpense(expense);
+                    }
+                  }}
+                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                     isSelected ? 'salon-card-selected' : ''
                   }`}
                 >
@@ -1562,14 +1579,13 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <div className="font-bold text-slate-900 dark:text-white text-xs whitespace-normal break-words leading-snug">
                           {expense.title}
                         </div>
-                        <div className="flex items-center flex-wrap gap-1.5 mt-0.5">
+                        <div className="flex items-center flex-wrap gap-1.5 mt-0.5 text-[10.5px]">
                           <span className="tabular-nums text-[10px] font-semibold text-teal-600 dark:text-teal-400">
                             {expense.expenseId}
                           </span>
-                          <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
-                          >
-                            <span>{expense.category}</span>
+                          <span className="text-slate-300 dark:text-white/20">·</span>
+                          <span className="font-medium text-slate-600 dark:text-zinc-300">
+                            {expense.category}
                           </span>
 
                           {expense.invoiceRefNumber && (
@@ -1582,7 +1598,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleToggleStatus(expense)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleStatus(expense);
+                        }}
                         className={`tahoe-touch-target ${getExpenseStatusMeta(expense.status).badgeClass} transition hover:brightness-95 cursor-pointer`}
                       >
                         {getExpenseStatusMeta(expense.status).label}
@@ -1592,8 +1611,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     {/* Middle Info Row */}
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300">
                       <span className="font-medium truncate">{expense.paidTo || 'Internal Store'}</span>
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 shrink-0">
-                        {methodStyle.label}
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 shrink-0">
+                        {renderExpensePaymentIcon(expense.paymentMethod, 'w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0')}
+                        <span>{methodStyle.label}</span>
                       </span>
                     </div>
                     {expense.notes && (
@@ -1604,7 +1624,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   </div>
 
                   {/* Footer Row: Date, Amount & Actions */}
-                  <div className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07] text-xs">
+                  <div
+                    className="flex items-center flex-wrap justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07] text-xs"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div>
                       <div className="text-[10px] text-slate-400 tabular-nums">
                         {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
@@ -1662,16 +1685,15 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           setIsModalOpen(false);
           setViewingExpense(null);
         }}
-        surface="glass"
+        surface={liveViewingExpense && !isModalOpen ? 'slate' : 'glass'}
         size="standard"
         ariaLabel="Expense Inspector"
       >
         {!isModalOpen && liveViewingExpense ? (() => {
           const exp = liveViewingExpense;
           const statusMeta = getExpenseStatusMeta(exp.status);
-          const methodMeta = PAYMENT_METHOD_LABELS[exp.paymentMethod] || {
+              const methodMeta = PAYMENT_METHOD_LABELS[exp.paymentMethod] || {
             label: exp.paymentMethod,
-            badge: '',
           };
           const expDate = exp.expenseDate || exp.createdAt ? new Date(exp.expenseDate || exp.createdAt!) : null;
           const formattedDate =
@@ -1727,7 +1749,15 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     emphasis
                     tabular
                   />
-                  <SalonInspectorKvRow label="Payment Mode" value={methodMeta.label} />
+                  <SalonInspectorKvRow
+                    label="Payments Mode"
+                    value={
+                      <span className="inline-flex items-center gap-1.5">
+                        {renderExpensePaymentIcon(exp.paymentMethod, 'w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0')}
+                        <span>{methodMeta.label}</span>
+                      </span>
+                    }
+                  />
                   <SalonInspectorKvRow label="Expense Date" value={formattedDate} tabular />
                   <SalonInspectorKvRow label="Status" value={statusMeta.label} />
                 </SalonInspectorOverviewCard>
@@ -1750,7 +1780,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           href={exp.receiptUrl.trim()}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-400 hover:underline break-all"
+                          className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all"
                         >
                           <span>Open Document</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />
@@ -1758,45 +1788,26 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       ) : null
                     }
                   />
-                  {loggedAtStr && (
-                    <SalonInspectorKvRow label="Logged On" value={loggedAtStr} tabular />
-                  )}
+                  <SalonInspectorKvRow label="Logged On" value={loggedAtStr} tabular />
                   <SalonInspectorKvRow label="Audit Notes" value={exp.notes?.trim() || null} />
                 </SalonInspectorOverviewCard>
               </div>
 
-              {/* Borderless Directly Visible Actions Footer */}
-              <div className="shrink-0 px-4 pt-2 pb-3 space-y-2 bg-transparent">
-                {!isCancelled && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(exp)}
-                    className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>{exp.status === 'paid' ? 'Mark Pending' : 'Mark Paid'}</span>
-                  </button>
-                )}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditModal(exp)}
-                    className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 hover:bg-white dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Edit2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Edit Expense</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleDeleteExpense(exp, e)}
-                    aria-label="Delete expense"
-                    data-tahoe-tooltip="Delete Expense"
-                    className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center transition shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+              {/* Single-Row Directly Visible Actions Footer */}
+              {!isCancelled && (
+                <div className="shrink-0 px-4 pt-2 pb-3 bg-transparent">
+                  <div className="grid grid-flow-col auto-cols-fr gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(exp)}
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{exp.status === 'paid' ? 'Mark Pending' : 'Mark Paid'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           );
         })() : (

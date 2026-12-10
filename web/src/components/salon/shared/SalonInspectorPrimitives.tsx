@@ -47,6 +47,36 @@ interface SalonViewActionButtonProps {
   className?: string;
 }
 
+export const SALON_TABLE_ACTION_GROUP_CLASS =
+  'inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap';
+
+export type SalonTableIconTone = 'default' | 'teal' | 'sky' | 'emerald' | 'amber' | 'rose';
+
+const SALON_TABLE_ICON_TONE_CLASSES: Record<SalonTableIconTone, string> = {
+  default:
+    'border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300',
+  teal:
+    'border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300',
+  sky:
+    'border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:border-sky-300/85 hover:bg-sky-50/85 hover:text-sky-700 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/15 dark:hover:text-sky-300',
+  emerald:
+    'border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-emerald-600 dark:text-emerald-400 hover:border-emerald-300/85 hover:bg-emerald-50/85 hover:text-emerald-700 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300',
+  amber:
+    'border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-amber-600 dark:text-amber-400 hover:border-amber-300/85 hover:bg-amber-50/85 hover:text-amber-700 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/15 dark:hover:text-amber-300',
+  rose:
+    'border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-rose-500 dark:text-rose-400 hover:border-rose-300/85 hover:bg-rose-50/90 hover:text-rose-600 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300',
+};
+
+/**
+ * Shared class string for curved-cornered rectangular table Actions icon buttons with hover tint.
+ */
+export function getSalonTableIconBtnClass(
+  tone: SalonTableIconTone = 'default',
+  extraClass = ''
+): string {
+  return `tahoe-touch-target relative w-7 h-7 rounded-lg border inline-flex items-center justify-center shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${SALON_TABLE_ICON_TONE_CLASSES[tone]}${extraClass ? ` ${extraClass}` : ''}`.trim();
+}
+
 /**
  * Uniform List-View Actions column trigger opening or toggling a record's Viewing Drawer.
  */
@@ -55,17 +85,17 @@ export const SalonViewActionButton: React.FC<SalonViewActionButtonProps> = ({
   label = 'View details',
   tooltip = 'View details',
   isSelected = false,
-  variant = 'subtle',
+  variant = 'boxed',
   className = '',
 }) => {
   const toneCls =
     variant === 'boxed'
       ? isSelected
         ? 'border border-teal-300 dark:border-teal-500/45 bg-teal-50/90 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300'
-        : 'border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] text-slate-600 dark:text-zinc-300 hover:text-teal-700 dark:hover:text-teal-300'
+        : 'border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300'
       : isSelected
       ? 'bg-teal-50/90 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 ring-1 ring-teal-500/35'
-      : 'text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.08]';
+      : 'text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-teal-50/75 dark:hover:bg-teal-500/12';
 
   return (
     <button
@@ -248,7 +278,7 @@ export const SalonInspectorOverviewCard: React.FC<SalonInspectorOverviewCardProp
     </div>
     <dl className="divide-y divide-slate-200/50 dark:divide-white/[0.06] text-xs">{children}</dl>
     {footerRows && (
-      <div className="mt-1 pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-0.5">
+      <div className="mt-1 pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-0.5 text-xs">
         {footerRows}
       </div>
     )}

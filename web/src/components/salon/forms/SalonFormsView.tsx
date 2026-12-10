@@ -43,6 +43,10 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Share2,
+  Copy,
+  Check,
+  Printer,
   QrCode,
   ShieldCheck,
   ArrowRight,
@@ -72,8 +76,13 @@ import { ViewSubmissionModal } from './ViewSubmissionModal';
 import { DispatchWhatsAppModal } from './DispatchWhatsAppModal';
 import { FormQrModal } from './FormQrModal';
 import { isPhoneOrTabletDevice } from './SalonLandscapeSignaturePad';
+import { printSalonFormSubmission } from './printSubmissionRecord';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
-import { SalonViewActionButton } from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+  getSalonTableIconBtnClass,
+} from '../shared/SalonInspectorPrimitives';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -292,6 +301,24 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     ],
   });
   const [toastMsg, setToastMsg] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
+  const [sendingSubId, setSendingSubId] = useState<string | null>(null);
+  const [copiedSubId, setCopiedSubId] = useState<string | null>(null);
+  const [printingSubId, setPrintingSubId] = useState<string | null>(null);
+  const [deleteTargetSub, setDeleteTargetSub] = useState<{
+    id: string;
+    clientName: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [isDeletingSub, setIsDeletingSub] = useState(false);
+  const copySubTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copySubTimerRef.current !== null) {
+        window.clearTimeout(copySubTimerRef.current);
+      }
+    };
+  }, []);
 
   const closeAllFormInspectors = () => {
     setActiveFillTemplate(null);
@@ -671,6 +698,67 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     window.dispatchEvent(new CustomEvent('salon-data-updated'));
   };
 
+  const confirmDeleteSubmission = async () => {
+    if (!deleteTargetSub) return;
+    setIsDeletingSub(true);
+    try {
+      await deleteSubmissionById(deleteTargetSub.id);
+      setDeleteTargetSub(null);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete submission', 'error');
+    } finally {
+      setIsDeletingSub(false);
+    }
+  };
+
+  const handleRemindOrSendSub = async (sub: SalonFormSubmission) => {
+    setSendingSubId(sub._id);
+    try {
+      await apiClient(`/api/salon/forms/submissions/${sub._id}/send-copy`, {
+        method: 'POST',
+      });
+      showToast(
+        sub.status === 'pending'
+          ? `Reminder dispatched to ${sub.clientPhone} via WhatsApp`
+          : `Signed consultation copy sent to ${sub.clientPhone} via WhatsApp`,
+        'success'
+      );
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to dispatch via WhatsApp', 'error');
+    } finally {
+      setSendingSubId(null);
+    }
+  };
+
+  const handleCopySubLink = (sub: SalonFormSubmission) => {
+    if (typeof window === 'undefined') return;
+    const url = `${window.location.origin}/forms/fill?id=${sub._id}${sub.publicToken ? `&token=${encodeURIComponent(sub.publicToken)}` : ''}`;
+    navigator.clipboard.writeText(url).catch(() => {});
+    setCopiedSubId(sub._id);
+    if (copySubTimerRef.current !== null) {
+      window.clearTimeout(copySubTimerRef.current);
+    }
+    copySubTimerRef.current = window.setTimeout(() => setCopiedSubId(null), 2500);
+    showToast('Signing link copied to clipboard', 'success');
+  };
+
+  const handlePrintSub = async (sub: SalonFormSubmission) => {
+    setPrintingSubId(sub._id);
+    try {
+      const tpl = templates.find((t) => t._id === sub.templateId) || null;
+      await printSalonFormSubmission(sub, tpl, (updated) => {
+        setSubmissions((prev) => prev.map((s) => (s._id === updated._id ? updated : s)));
+        if (activeViewSubmission?._id === updated._id) {
+          setActiveViewSubmission(updated);
+        }
+      });
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to open print dialog', 'error');
+    } finally {
+      setPrintingSubId(null);
+    }
+  };
+
   const confirmDeleteTemplate = async () => {
     if (!deleteTargetTpl) return;
     setIsDeletingTpl(true);
@@ -729,8 +817,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     hasKpiRow: showKpiWidgets,
     extraTopOffset: activeTab === 'allergies' ? 56 : 0,
     tableRowHeight: activeTab === 'templates' ? 68 : activeTab === 'allergies' ? 62 : 56,
-    gridCardHeight: activeTab === 'templates' ? 166 : 196,
-    mobileCardHeight: 112,
+    gridCardHeight: activeTab === 'templates' ? 166 : activeTab === 'submissions' ? 242 : 196,
+    mobileCardHeight: activeTab === 'submissions' ? 156 : 112,
     rowFillTolerance: 0.75,
     tableFillTolerance: 0.85,
     maxGridCols: 4,
@@ -827,6 +915,63 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     ).length;
     return { totalSubs, pending, signedCount, compliancePct, flagPct, stalePending, requiredTemplates };
   }, [stats, submissions, templates, formsNowMs]);
+
+  const renderSubmissionCardActionBar = (sub: SalonFormSubmission, isMobile = false) => {
+    const isSending = sendingSubId === sub._id;
+    const isCopied = copiedSubId === sub._id;
+    const isPending = sub.status === 'pending';
+    const cellHeight = isMobile ? 'min-h-[38px]' : 'h-[30px]';
+    const baseCell = `tahoe-touch-target relative ${cellHeight} px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] flex items-center justify-center gap-1 text-[10.5px] font-semibold transition cursor-pointer min-w-0 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed`;
+    const iconCls = 'w-3 h-3 shrink-0';
+
+    return (
+      <div
+        className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-3 gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          disabled={isSending}
+          onClick={() => void handleRemindOrSendSub(sub)}
+          title={isPending ? 'Send Reminder via WhatsApp' : 'Send Signed Copy via WhatsApp'}
+          aria-label={`${isPending ? 'Remind' : 'Send'} ${sub.clientName}`}
+          className={`${baseCell} text-slate-700 dark:text-zinc-200 hover:bg-emerald-50/85 hover:border-emerald-300/85 hover:text-emerald-800 dark:hover:bg-emerald-500/15 dark:hover:border-emerald-500/40 dark:hover:text-emerald-300`}
+        >
+          {isSending ? <RefreshCw className={`${iconCls} animate-spin`} /> : <Share2 className={iconCls} />}
+          <span>{isSending ? '...' : isPending ? 'Remind' : 'Send'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleCopySubLink(sub)}
+          title="Copy Phone Signing Link"
+          aria-label={`Copy link for ${sub.clientName}`}
+          className={`${baseCell} text-slate-700 dark:text-zinc-200 hover:bg-teal-50/85 hover:border-teal-300/85 hover:text-teal-700 dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 dark:hover:text-teal-300`}
+        >
+          {isCopied ? <Check className={`${iconCls} text-emerald-600 dark:text-emerald-400`} /> : <Copy className={iconCls} />}
+          <span>{isCopied ? 'Copied' : 'Copy Link'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setDeleteTargetSub({
+              id: sub._id,
+              clientName: sub.clientName,
+              anchorEl: e.currentTarget,
+            });
+          }}
+          title="Delete Record"
+          aria-label={`Delete submission for ${sub.clientName}`}
+          className={`${baseCell} text-slate-700 dark:text-zinc-200 hover:bg-rose-50/90 hover:border-rose-300/85 hover:text-rose-600 dark:hover:bg-rose-500/15 dark:hover:border-rose-500/40 dark:hover:text-rose-400`}
+        >
+          <Trash2 className={iconCls} />
+          <span>Delete</span>
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
@@ -1281,6 +1426,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               gridPageSize={dynamicPageSize}
               items={sortedSubmissions.map((sub, index) => {
                 const tier = getSubmissionTier(sub);
+                const statusMeta = getFormSubmissionStatusMeta(sub.status, sub.hasAllergies);
                 return {
                   id: sub._id,
                   index,
@@ -1288,18 +1434,16 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   titleClassName: getClientTierNameClass(tier) ?? undefined,
                   titleTooltip: getClientTierTooltip(tier),
                   subtitle: [sub.formTitle, sub.stylistName].filter(Boolean).join(' · '),
-                  metric: sub.category || 'Form',
-                  statusLabel:
-                    sub.status === 'signed'
-                      ? 'Signed'
-                      : sub.status === 'flagged' || sub.hasAllergies
-                      ? 'Flagged'
-                      : 'Pending',
+                  metric: sub.category || 'Consultation',
+                  statusLabel: statusMeta.label,
+                  statusBadgeClass: statusMeta.badgeClass,
                   secondaryBadge: sub.submittedAt
                     ? new Date(sub.submittedAt).toLocaleDateString('en-IN', {
                         day: '2-digit',
                         month: 'short',
                       })
+                    : sub.status === 'pending'
+                    ? 'Awaiting Sign'
                     : undefined,
                   statusTone:
                     sub.hasAllergies || sub.status === 'flagged'
@@ -1307,12 +1451,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       : sub.status === 'signed'
                       ? 'teal'
                       : 'amber',
-                  domainGroup:
-                    sub.status === 'signed'
-                      ? 'Signed'
-                      : sub.status === 'flagged' || sub.hasAllergies
-                      ? 'Allergy Flagged'
-                      : 'Pending',
+                  domainGroup: statusMeta.label,
                   dateValue: sub.submittedAt,
                   isSelected: activeViewSubmission?._id === sub._id,
                 };
@@ -1325,7 +1464,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 if (target) handleToggleViewSubmission(target);
               }}
               onFocusGroup={(groupKey) => {
-                if (groupKey === 'Signed') handleStatusFilterChange('signed');
+                if (groupKey === 'E-Signed' || groupKey === 'Signed') handleStatusFilterChange('signed');
                 else if (groupKey === 'Pending') handleStatusFilterChange('pending');
                 else if (groupKey === 'Allergy Flagged') handleStatusFilterChange('flagged');
                 setViewMode('grid');
@@ -1338,7 +1477,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         <SalonSortableHeader
                           label="Client"
                           direction={submissionSort.field === 'client' ? submissionSort.direction : null}
@@ -1378,7 +1517,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[150px]">
+                      <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[125px]">
                         <SalonSortableHeader
                           label="Allergies"
                           direction={submissionSort.field === 'allergy' ? submissionSort.direction : null}
@@ -1388,7 +1527,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[132px]">
+                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap @[960px]:w-[116px]">
                         <SalonSortableHeader
                           label="Status"
                           direction={submissionSort.field === 'status' ? submissionSort.direction : null}
@@ -1398,7 +1537,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap w-[60px]">
+                      <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         Actions
                       </th>
                     </tr>
@@ -1421,7 +1560,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                               : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                           }`}
                         >
-                          <td className="py-2 px-3 @[960px]:px-4 text-left align-middle">
+                          <td className="py-2 px-3 text-left align-middle">
                             <div className="whitespace-normal break-words leading-snug">
                               <SalonClientTierName name={sub.clientName} tier={tier} variant="table" />
                             </div>
@@ -1478,14 +1617,81 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             })()}
                           </td>
                           <td
-                            className="py-2 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                            className="py-2 px-3 text-center align-middle whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <SalonViewActionButton
-                              isSelected={isSelected}
-                              onClick={() => handleToggleViewSubmission(sub)}
-                              label={`View form submission for ${sub.clientName}`}
-                            />
+                            <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
+                              <SalonViewActionButton
+                                isSelected={isSelected}
+                                onClick={() => handleToggleViewSubmission(sub)}
+                                label={`View form submission for ${sub.clientName}`}
+                              />
+                              <button
+                                type="button"
+                                disabled={sendingSubId === sub._id}
+                                onClick={() => void handleRemindOrSendSub(sub)}
+                                title={sub.status === 'pending' ? 'Send Reminder via WhatsApp' : 'Send Signed Copy via WhatsApp'}
+                                aria-label={`${sub.status === 'pending' ? 'Remind' : 'Send'} ${sub.clientName}`}
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-emerald-300/85 hover:bg-emerald-50/85 hover:text-emerald-800 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 shrink-0"
+                              >
+                                {sendingSubId === sub._id ? (
+                                  <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                                ) : (
+                                  <Share2 className="w-3 h-3 shrink-0" />
+                                )}
+                                <span className="hidden @[860px]:inline">
+                                  {sendingSubId === sub._id ? '...' : sub.status === 'pending' ? 'Remind' : 'Send'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopySubLink(sub)}
+                                title="Copy Phone Signing Link"
+                                aria-label={`Copy link for ${sub.clientName}`}
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                              >
+                                {copiedSubId === sub._id ? (
+                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Copy className="w-3 h-3 shrink-0" />
+                                )}
+                                <span className="hidden @[860px]:inline">
+                                  {copiedSubId === sub._id ? 'Copied' : 'Copy Link'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={printingSubId === sub._id}
+                                onClick={() => void handlePrintSub(sub)}
+                                title="Print Record"
+                                aria-label={`Print record for ${sub.clientName}`}
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-sky-300/85 hover:bg-sky-50/85 hover:text-sky-700 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/15 dark:hover:text-sky-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 shrink-0"
+                              >
+                                {printingSubId === sub._id ? (
+                                  <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                                ) : (
+                                  <Printer className="w-3 h-3 shrink-0" />
+                                )}
+                                <span className="hidden @[860px]:inline">Print</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteTargetSub({
+                                    id: sub._id,
+                                    clientName: sub.clientName,
+                                    anchorEl: e.currentTarget,
+                                  });
+                                }}
+                                title="Delete Record"
+                                aria-label={`Delete submission for ${sub.clientName}`}
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-rose-300/85 hover:bg-rose-50/90 hover:text-rose-600 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 text-rose-500 dark:text-rose-400 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3 shrink-0" />
+                                <span className="hidden @[860px]:inline">Delete</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1522,9 +1728,28 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           <div className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
                             <SalonClientTierName name={sub.clientName} tier={tier} variant="card" />
                           </div>
-                          <span className={`${statusMeta.badgeClass} shrink-0`}>
-                            {statusMeta.label}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <span className={`${statusMeta.badgeClass} shrink-0`}>
+                              {statusMeta.label}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={printingSubId === sub._id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePrintSub(sub);
+                              }}
+                              data-tahoe-tooltip="Print Record"
+                              aria-label={`Print record for ${sub.clientName}`}
+                              className="tahoe-touch-target relative w-6 h-6 rounded-md inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+                            >
+                              {printingSubId === sub._id ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Printer className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
                         </div>
 
                         <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
@@ -1564,6 +1789,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           )}
                         </div>
                       </div>
+
+                      {renderSubmissionCardActionBar(sub, true)}
                     </div>
                   );
                 })}
@@ -1598,9 +1825,28 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           <h3 className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
                             <SalonClientTierName name={sub.clientName} tier={tier} variant="card" />
                           </h3>
-                          <span className={`${statusMeta.badgeClass} shrink-0`}>
-                            {statusMeta.label}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <span className={`${statusMeta.badgeClass} shrink-0`}>
+                              {statusMeta.label}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={printingSubId === sub._id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePrintSub(sub);
+                              }}
+                              data-tahoe-tooltip="Print Record"
+                              aria-label={`Print record for ${sub.clientName}`}
+                              className="tahoe-touch-target relative w-6 h-6 rounded-md inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+                            >
+                              {printingSubId === sub._id ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Printer className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
                         </div>
 
                         <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
@@ -1658,6 +1904,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           )}
                         </div>
                       </div>
+
+                      {renderSubmissionCardActionBar(sub, false)}
                     </div>
                   );
                 })}
@@ -1682,7 +1930,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                       <SalonSortableHeader
                         label="Template Title"
                         direction={templateSort.field === 'title' ? templateSort.direction : null}
@@ -1732,7 +1980,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         }}
                       />
                     </th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -1754,7 +2002,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                       }`}
                     >
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{tpl.title}</div>
                         <div
                           className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
@@ -1790,12 +2038,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
                         {tpl.activeSubmissionsCount || 0} Signed
                       </td>
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                           <button
                             type="button"
                             onClick={() => handleToggleDispatchTemplate(tpl)}
-                            className="tahoe-touch-target relative px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer"
+                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-teal-50/85 hover:border-teal-300/85 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 border border-slate-200/85 dark:border-white/[0.12] text-[11px] font-semibold text-slate-700 hover:text-teal-700 dark:text-zinc-200 dark:hover:text-teal-300 inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                             title="Send signing link to client phone"
                           >
                             <Send className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
@@ -1804,7 +2052,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleToggleQrTemplate(tpl)}
-                            className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('sky')}
                             title="Show In-Salon Scan QR Code"
                             aria-label={`Show QR code for ${tpl.title}`}
                           >
@@ -1814,7 +2062,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleFillTemplate(tpl)}
-                              className="tahoe-touch-target relative px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.11] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:bg-sky-50/85 hover:border-sky-300/85 dark:hover:bg-sky-500/15 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                             >
                               <span>Chairside</span>
                               <ArrowRight className="w-3 h-3" />
@@ -1823,7 +2071,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenEditTemplate(tpl)}
-                            className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('sky')}
                             title="Edit template"
                             aria-label={`Edit ${tpl.title}`}
                           >
@@ -1835,7 +2083,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                               e.stopPropagation();
                               setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
                             }}
-                            className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('rose')}
                             title="Delete template"
                             aria-label={`Delete ${tpl.title}`}
                           >
@@ -1969,7 +2217,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         <SalonSortableHeader
                           label="Client"
                           direction={allergySort.field === 'client' ? allergySort.direction : null}
@@ -1999,7 +2247,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="hidden @[760px]:table-cell py-2.5 pl-2.5 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="hidden @[760px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         <SalonSortableHeader
                           label="Recorded Date"
                           direction={allergySort.field === 'date' ? allergySort.direction : null}
@@ -2019,7 +2267,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           key={`tbl_allergy_${s._id}`}
                           className="transition hover:bg-slate-50/70 dark:hover:bg-white/[0.04]"
                         >
-                          <td className="py-2 px-3 @[960px]:px-4 text-left align-middle">
+                          <td className="py-2 px-3 text-left align-middle">
                             <div className="whitespace-normal break-words leading-snug">
                               <SalonClientTierName name={s.clientName} tier={tier} variant="table" />
                             </div>
@@ -2074,7 +2322,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             )}
                           </td>
 
-                          <td className="hidden @[760px]:table-cell py-2 pl-2.5 pr-3 @[960px]:px-4 text-center align-middle text-slate-500 dark:text-zinc-400 tabular-nums">
+                          <td className="hidden @[760px]:table-cell py-2 px-3 text-center align-middle text-slate-500 dark:text-zinc-400 tabular-nums">
                             {s.submittedAt ? (
                               <>
                                 <div>
@@ -2152,7 +2400,16 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         isOpen={isFormsInspectorOpen}
         panelKey={formsPanelKey}
         onClose={closeAllFormInspectors}
-        surface="glass"
+        surface={
+          activeViewSubmission &&
+          !isCreateTemplateOpen &&
+          !activeFillTemplate &&
+          !isNewFormOpen &&
+          !activeDispatchTemplate &&
+          !activeQrTemplate
+            ? 'slate'
+            : 'glass'
+        }
         size="standard"
         ariaLabel="Consultation Form Inspector"
       >
@@ -2479,24 +2736,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             membershipTier={getSubmissionTier(activeViewSubmission)}
             template={templates.find(t => t._id === activeViewSubmission.templateId) || null}
             onClose={closeAllFormInspectors}
-            onDeleteSubmission={deleteSubmissionById}
             onStatusChange={(updated) => {
               setActiveViewSubmission(updated);
               setSubmissions(prev => prev.map(s => (s._id === updated._id ? updated : s)));
               fetchFormsData();
               showToast('Consultation record status updated', 'success');
               window.dispatchEvent(new CustomEvent('salon-data-updated'));
-            }}
-            onSendWhatsApp={async () => {
-              try {
-                await apiClient(
-                  `/api/salon/forms/submissions/${activeViewSubmission._id}/send-copy`,
-                  { method: 'POST' }
-                );
-                showToast(`Signed consultation copy sent to ${activeViewSubmission.clientPhone} via WhatsApp`, 'success');
-              } catch (err: unknown) {
-                showToast(err instanceof Error ? err.message : 'Failed to dispatch signed copy via WhatsApp', 'error');
-              }
             }}
           />
         )}
@@ -2524,6 +2769,25 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
       </SalonSplitInspector>
       </div>
       </MotionConfig>
+
+      <SalonConfirmDialog
+        open={Boolean(deleteTargetSub)}
+        title="Delete Form Submission"
+        description={
+          deleteTargetSub
+            ? `Permanently remove this consultation record for ${deleteTargetSub.clientName}?`
+            : ''
+        }
+        confirmLabel="Delete Record"
+        cancelLabel="Cancel"
+        tone="danger"
+        isBusy={isDeletingSub}
+        anchorEl={deleteTargetSub?.anchorEl ?? null}
+        onConfirm={confirmDeleteSubmission}
+        onCancel={() => {
+          setDeleteTargetSub(null);
+        }}
+      />
 
       <SalonConfirmDialog
         open={Boolean(deleteTargetTpl)}

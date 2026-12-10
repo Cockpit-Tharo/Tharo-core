@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
-  ClipboardCheck,
   Download,
   Edit2,
   FlaskConical,
@@ -636,7 +635,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
 
       {view === 'overview' ? (
         <>
-          <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+          <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
             <SalonInspectorOverviewCard
               title="Accounting & Stock Overview"
               className="shrink-0"
@@ -650,10 +649,19 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
               }
             >
               <SalonInspectorKvRow
+                label="Brand & SKU"
+                value={`${product.brand || 'Unbranded'} · ${product.sku}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Category & Channel"
+                value={`${product.subCategory || (isRetail ? 'Retail' : 'Backbar')} · ${isRetail ? 'Retail' : 'Backbar Supply'}`}
+              />
+              <SalonInspectorKvRow
                 label="On-Hand Stock"
                 value={
                   <span className="tabular-nums">
-                    <span className={`font-bold ${stockMeta.textCls}`}>
+                    <span className={`font-semibold ${stockMeta.textCls}`}>
                       {product.stockLevel} {product.unitOfMeasure || 'pcs'}
                     </span>{' '}
                     <span className="text-slate-400 dark:text-zinc-500">
@@ -685,7 +693,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                         <span className="tabular-nums">
                           <span className="line-through text-slate-400 mr-1.5">{formatInr(econ.mrp)}</span>
                           <span>{formatInr(econ.sellingPrice)}</span>
-                          <span className="text-emerald-600 dark:text-emerald-400 ml-1">(-{econ.discountPct}%)</span>
+                          <span className="text-slate-600 dark:text-zinc-300 ml-1">(-{econ.discountPct}%)</span>
                         </span>
                       ) : (
                         formatInr(econ.sellingPrice)
@@ -697,7 +705,15 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                     label="Margin / Comm (Ex-GST)"
                     value={
                       <span className="tabular-nums">
-                        <span className={econ.isNegativeMargin ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}>
+                        <span
+                          className={
+                            econ.isNegativeMargin
+                              ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                              : econ.grossMargin > 0
+                              ? 'text-teal-700 dark:text-teal-400 font-semibold'
+                              : ''
+                          }
+                        >
                           {formatInr(econ.grossMargin, 'exact')} ({econ.grossMarginPct}%)
                         </span>
                         <span className="text-slate-400 mx-1">|</span>
@@ -709,8 +725,9 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                 </>
               ) : (
                 <SalonInspectorKvRow
-                  label="Open PO / Channel"
-                  value={onOrderQty > 0 ? `+${onOrderQty} on order | Backbar` : 'Backbar Supply'}
+                  label="Open PO Status"
+                  value={onOrderQty > 0 ? `+${onOrderQty} on order` : 'None pending'}
+                  tabular
                 />
               )}
               <SalonInspectorKvRow
@@ -722,53 +739,50 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                 label="Supplier / Expiry"
                 value={`${product.supplierName || 'No supplier'}${product.batchNumber ? ` · Lot ${product.batchNumber}` : ''} · ${expiryMeta ? expiryMeta.label : 'No expiry'}`}
               />
-              {product.barcode && (
-                <SalonInspectorKvRow
-                  label="Barcode / EAN"
-                  value={<span className="font-mono">{product.barcode}</span>}
-                  tabular
-                />
-              )}
-              {(product.lastRestockedAt || product.lastAuditedAt) && (
-                <SalonInspectorKvRow
-                  label="Audit & Restock"
-                  value={`${product.lastRestockedAt ? `Restocked ${formatShortDate(product.lastRestockedAt)}` : 'Not restocked'} · ${product.lastAuditedAt ? `Audited ${formatShortDate(product.lastAuditedAt)}` : 'Not audited'}`}
-                  tabular
-                />
-              )}
-              {product.description && (
-                <SalonInspectorKvRow label="Internal Notes" value={product.description} />
-              )}
+              <SalonInspectorKvRow
+                label="Barcode / EAN"
+                value={product.barcode ? <span className="font-mono">{product.barcode}</span> : null}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Audit & Restock"
+                value={`${product.lastRestockedAt ? `Restocked ${formatShortDate(product.lastRestockedAt)}` : 'Not restocked'} · ${product.lastAuditedAt ? `Audited ${formatShortDate(product.lastAuditedAt)}` : 'Not audited'}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Internal Notes"
+                value={product.description?.trim() || null}
+              />
             </SalonInspectorOverviewCard>
           </div>
 
-          {/* Directly Visible 2-Row Tahoe Action Footer */}
+          {/* Directly Visible Balanced 2-Row Tahoe Action Footer */}
           <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2 !bg-transparent !border-t-0">
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onAdjustStock(product)}
-                className="min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                className="min-h-[38px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition cursor-pointer"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                 <span>Adjust Stock</span>
               </button>
               <button
                 type="button"
                 onClick={() => onCreatePo(product)}
-                className="min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] md:min-h-0 md:h-9 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
               >
-                <Truck className="w-3.5 h-3.5" />
+                <Truck className="w-3.5 h-3.5 shrink-0" />
                 <span>Order Stock</span>
               </button>
             </div>
-            <div className="flex items-center gap-2">
+            <div className={`grid gap-2 ${isRetail && onSellInPos ? 'grid-cols-3' : 'grid-cols-2'}`}>
               <button
                 type="button"
                 onClick={() => onEdit(product)}
-                className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] md:min-h-0 md:h-9 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
               >
-                <Edit2 className="w-3.5 h-3.5" />
+                <Edit2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Edit</span>
               </button>
               {isRetail && onSellInPos && (
@@ -776,9 +790,9 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                   type="button"
                   disabled={product.stockLevel <= 0}
                   onClick={() => onSellInPos(product)}
-                  className="flex-1 min-h-[38px] md:min-h-0 md:h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="min-h-[38px] md:min-h-0 md:h-9 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                   <span>Sell in POS</span>
                 </button>
               )}
@@ -786,10 +800,10 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                 type="button"
                 onClick={(e) => onDelete(product, e.currentTarget, null)}
                 aria-label="Remove product"
-                data-tahoe-tooltip="Remove SKU"
-                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center transition shrink-0 cursor-pointer"
+                className="min-h-[38px] md:min-h-0 md:h-9 px-2.5 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Delete</span>
               </button>
             </div>
           </div>
@@ -912,10 +926,10 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                       <span
                         className={
                           stats.velocityStatus === 'dead_stock'
-                            ? 'text-rose-600 dark:text-rose-400'
+                            ? 'text-rose-600 dark:text-rose-400 font-semibold'
                             : stats.velocityStatus === 'slow_moving'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
+                            ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                            : 'text-slate-800 dark:text-zinc-200'
                         }
                       >
                         {stats.velocityStatus.replace('_', ' ')}
@@ -3271,7 +3285,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
 
       {view === 'overview' ? (
         <>
-          <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+          <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
             <SalonInspectorOverviewCard
               title="Order Overview"
               className="shrink-0"
@@ -3294,13 +3308,11 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
               }
             >
               <SalonInspectorKvRow label="Supplier" value={order.supplierName} />
-              {order.vendorInvoiceNumber && (
-                <SalonInspectorKvRow
-                  label="Vendor Invoice #"
-                  value={<span className="font-mono">{order.vendorInvoiceNumber}</span>}
-                  tabular
-                />
-              )}
+              <SalonInspectorKvRow
+                label="Vendor Invoice #"
+                value={order.vendorInvoiceNumber ? <span className="font-mono">{order.vendorInvoiceNumber}</span> : null}
+                tabular
+              />
               <SalonInspectorKvRow
                 label="Units Received"
                 value={
@@ -3310,24 +3322,20 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                 }
                 tabular
               />
-              {(Number(order.totalAmount || 0) > 0 || (order.grnReceipts?.length || 0) > 0) && (
-                <>
-                  <SalonInspectorKvRow
-                    label="Subtotal"
-                    value={formatInr(order.subtotal)}
-                    tabular
-                  />
-                  <SalonInspectorKvRow
-                    label="GST / Disc / Freight"
-                    value={`${formatInr(order.taxAmount)} tax${Number(order.discountAmount || 0) > 0 ? ` · -${formatInr(order.discountAmount)} disc` : ''}${Number(order.freightCharges || 0) > 0 ? ` · +${formatInr(order.freightCharges)} frt` : ''}`}
-                    tabular
-                  />
-                  <SalonInspectorKvRow
-                    label="Payment & GRN"
-                    value={`${order.paymentStatus} · ${order.paymentMethod.replace('_', ' ')}${order.grnReceipts?.length ? ` (${order.grnReceipts.length} GRN)` : ''}`}
-                  />
-                </>
-              )}
+              <SalonInspectorKvRow
+                label="Subtotal"
+                value={formatInr(order.subtotal)}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="GST / Disc / Freight"
+                value={`${formatInr(order.taxAmount)} tax · -${formatInr(Number(order.discountAmount || 0))} disc · +${formatInr(Number(order.freightCharges || 0))} frt`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Payment & GRN"
+                value={`${order.paymentStatus || 'unpaid'}${order.paymentMethod ? ` · ${order.paymentMethod.replace('_', ' ')}` : ''}${order.grnReceipts?.length ? ` (${order.grnReceipts.length} GRN)` : ''}`}
+              />
               <SalonInspectorKvRow
                 label="Expected Delivery"
                 value={formatShortDate(order.expectedDeliveryDate)}
@@ -3338,109 +3346,110 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                 value={`${formatShortDate(order.createdAt)}${order.createdBy ? ` · ${order.createdBy}` : ''}`}
                 tabular
               />
-              {order.receivedAt && (
-                <SalonInspectorKvRow
-                  label="Received On"
-                  value={formatShortDate(order.receivedAt)}
-                  tabular
-                />
-              )}
-              {order.linkedExpenseId && (
-                <SalonInspectorKvRow label="Expense Ledger" value="Linked" />
-              )}
-              {order.notes && <SalonInspectorKvRow label="Notes" value={order.notes} />}
+              <SalonInspectorKvRow
+                label="Received On"
+                value={order.receivedAt ? formatShortDate(order.receivedAt) : null}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Expense Ledger"
+                value={order.linkedExpenseId ? 'Linked' : 'Not linked'}
+              />
+              <SalonInspectorKvRow label="Notes" value={order.notes?.trim() || null} />
             </SalonInspectorOverviewCard>
           </div>
 
-          <div className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-between gap-1.5 !bg-transparent !border-t-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onDownloadPdf && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => void onDownloadPdf(order)}
-                  data-tahoe-tooltip="Download PO PDF"
-                  aria-label="Download PO PDF"
-                  className="tahoe-touch-target relative min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>PDF</span>
-                </button>
-              )}
-              {(order.status === 'draft' || order.status === 'ordered') && onEditOrder && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => onEditOrder(order)}
-                  className="tahoe-touch-target min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit</span>
-                </button>
-              )}
-              {order.status !== 'cancelled' && onSendWhatsapp && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => void onSendWhatsapp(order)}
-                  className="tahoe-touch-target min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-200/85 dark:border-white/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{order.status === 'draft' ? 'Send on WA' : 'WhatsApp PDF'}</span>
-                </button>
-              )}
-              {order.status === 'draft' && !onSendWhatsapp && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => void onUpdateStatus(order._id, 'ordered')}
-                  className="tahoe-touch-target min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <Truck className="w-3.5 h-3.5" />
-                  <span>Mark Sent</span>
-                </button>
-              )}
-              {(order.status === 'draft' || order.status === 'ordered') && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    if (onRequestCancelOrder) onRequestCancelOrder(order, rect);
-                    else void onUpdateStatus(order._id, 'cancelled');
-                  }}
-                  className="tahoe-touch-target min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Cancel</span>
-                </button>
-              )}
-              {(order.status === 'draft' || order.status === 'cancelled') && onRequestDeleteOrder && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={(e) => onRequestDeleteOrder(order, e.currentTarget.getBoundingClientRect())}
-                  className="tahoe-touch-target min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
-              )}
-            </div>
+          <div className="shrink-0 px-4 pt-2 pb-3.5 flex flex-nowrap items-center gap-1.5 !bg-transparent !border-t-0">
+            {onDownloadPdf && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void onDownloadPdf(order)}
+                data-tahoe-tooltip="Download PO PDF"
+                aria-label="Download PO PDF"
+                className="tahoe-touch-target relative min-h-[38px] sm:min-h-[36px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>PDF</span>
+              </button>
+            )}
+            {(order.status === 'draft' || order.status === 'ordered') && onEditOrder && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => onEditOrder(order)}
+                data-tahoe-tooltip="Edit Purchase Order"
+                aria-label="Edit Purchase Order"
+                className="tahoe-touch-target relative min-h-[38px] sm:min-h-[36px] w-9 px-0 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Edit2 className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
+            {order.status !== 'cancelled' && onSendWhatsapp && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void onSendWhatsapp(order)}
+                data-tahoe-tooltip={order.status === 'draft' ? 'Send PO on WhatsApp' : 'Send WhatsApp PDF'}
+                className="tahoe-touch-target relative flex-1 min-w-0 min-h-[38px] sm:min-h-[36px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-200/85 dark:border-white/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer disabled:opacity-60"
+              >
+                <Send className="w-3.5 h-3.5 shrink-0" />
+                <span>{order.status === 'draft' ? 'Send WA' : 'WhatsApp'}</span>
+              </button>
+            )}
+            {order.status === 'draft' && !onSendWhatsapp && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void onUpdateStatus(order._id, 'ordered')}
+                className="tahoe-touch-target relative flex-1 min-w-0 min-h-[38px] sm:min-h-[36px] px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer disabled:opacity-60"
+              >
+                <Truck className="w-3.5 h-3.5 shrink-0" />
+                <span>Mark Sent</span>
+              </button>
+            )}
+            {(order.status === 'draft' || order.status === 'ordered') && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (onRequestCancelOrder) onRequestCancelOrder(order, rect);
+                  else void onUpdateStatus(order._id, 'cancelled');
+                }}
+                data-tahoe-tooltip="Cancel Purchase Order"
+                aria-label="Cancel Purchase Order"
+                className="tahoe-touch-target relative min-h-[38px] sm:min-h-[36px] w-9 px-0 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
+            {(order.status === 'draft' || order.status === 'cancelled') && onRequestDeleteOrder && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={(e) => onRequestDeleteOrder(order, e.currentTarget.getBoundingClientRect())}
+                data-tahoe-tooltip="Delete Purchase Order"
+                aria-label="Delete Purchase Order"
+                className="tahoe-touch-target relative min-h-[38px] sm:min-h-[36px] w-9 px-0 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200/85 dark:border-white/10 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
             {canReceive ? (
               <button
                 type="button"
                 onClick={() => setReceiveMode(true)}
-                className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer ml-auto"
+                className="flex-1 min-w-0 min-h-[38px] sm:min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition cursor-pointer"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Complete / Receive GRN</span>
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Receive GRN</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer ml-auto"
+                className="flex-1 min-w-0 min-h-[38px] sm:min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition cursor-pointer"
               >
                 <span>Done</span>
               </button>
@@ -5083,9 +5092,9 @@ interface SupplierInspectorDrawerProps {
   ordersCount: number;
   totalOrderSpend: number;
   onClose: () => void;
-  onCreatePo: (supplier: SalonSupplier) => void;
-  onEdit: (supplier: SalonSupplier) => void;
-  onDelete: (supplier: SalonSupplier, anchorEl: HTMLElement) => void;
+  onCreatePo?: (supplier: SalonSupplier) => void;
+  onEdit?: (supplier: SalonSupplier) => void;
+  onDelete?: (supplier: SalonSupplier, anchorEl: HTMLElement) => void;
 }
 
 export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = ({
@@ -5093,9 +5102,6 @@ export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = (
   ordersCount,
   totalOrderSpend,
   onClose,
-  onCreatePo,
-  onEdit,
-  onDelete,
 }) => {
   const paymentTermsLabel = supplier.paymentTerms
     .replace('_', ' ')
@@ -5114,7 +5120,7 @@ export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = (
         onClose={onClose}
       />
 
-      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+      <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
         <SalonInspectorOverviewCard
           title="Supplier Overview"
           className="shrink-0"
@@ -5190,37 +5196,6 @@ export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = (
           />
         </SalonInspectorOverviewCard>
       </div>
-
-      <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2 !bg-transparent !border-t-0">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onCreatePo(supplier)}
-            className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Create PO</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onEdit(supplier)}
-            className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            <Edit2 className="w-3.5 h-3.5" />
-            <span>Edit Supplier</span>
-          </button>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={(e) => onDelete(supplier, e.currentTarget)}
-            className="flex-1 min-h-[38px] sm:min-h-[34px] px-3 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Archive Supplier</span>
-          </button>
-        </div>
-      </div>
     </div>
   );
 };
@@ -5265,7 +5240,7 @@ export const MovementInspectorDrawer: React.FC<MovementInspectorDrawerProps> = (
         onClose={onClose}
       />
 
-      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+      <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
         <SalonInspectorOverviewCard
           title="Movement Overview"
           className="shrink-0"
@@ -5291,7 +5266,7 @@ export const MovementInspectorDrawer: React.FC<MovementInspectorDrawerProps> = (
             value={
               <span
                 className={`font-semibold ${
-                  isPos ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                  isPos ? 'text-teal-700 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {isPos ? `+${m.delta}` : m.delta} units
@@ -5373,14 +5348,13 @@ interface ServiceRecipeInspectorDrawerProps {
   recipe: SalonServiceRecipeSummary;
   products: SalonProduct[];
   onClose: () => void;
-  onEditRecipe: (recipe: SalonServiceRecipeSummary) => void;
+  onEditRecipe?: (recipe: SalonServiceRecipeSummary) => void;
 }
 
 export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawerProps> = ({
   recipe,
   products,
   onClose,
-  onEditRecipe,
 }) => {
   const consumables = useMemo(() => recipe.consumables || [], [recipe.consumables]);
   const consumablesBodyRef = useRef<HTMLDivElement>(null);
@@ -5435,7 +5409,7 @@ export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawer
         onClose={onClose}
       />
 
-      <div className="px-4 pb-2 flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+      <div className="px-4 pb-3 flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
         <SalonInspectorOverviewCard
           title="Service Economics"
           className="shrink-0"
@@ -5535,24 +5509,6 @@ export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawer
           )}
         </SalonInspectorOverviewCard>
       </div>
-
-      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
-        <button
-          type="button"
-          onClick={() => onEditRecipe(recipe)}
-          className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
-        >
-          <FlaskConical className="w-3.5 h-3.5" />
-          <span>{consumables.length > 0 ? 'Edit Recipe' : 'Map Stock'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
-        >
-          <span>Close</span>
-        </button>
-      </div>
     </div>
   );
 };
@@ -5563,13 +5519,12 @@ export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawer
 interface AuditSessionInspectorDrawerProps {
   audit: SalonStockAudit;
   onClose: () => void;
-  onOpenCountSheet: (audit: SalonStockAudit) => void;
+  onOpenCountSheet?: (audit: SalonStockAudit) => void;
 }
 
 export const AuditSessionInspectorDrawer: React.FC<AuditSessionInspectorDrawerProps> = ({
   audit,
   onClose,
-  onOpenCountSheet,
 }) => {
   const statusMeta = getInventoryAuditStatusMeta(audit.status);
   const scopeLabel =
@@ -5595,7 +5550,7 @@ export const AuditSessionInspectorDrawer: React.FC<AuditSessionInspectorDrawerPr
         onClose={onClose}
       />
 
-      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+      <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
         <SalonInspectorOverviewCard
           title="Audit Session Overview"
           className="shrink-0"
@@ -5648,24 +5603,6 @@ export const AuditSessionInspectorDrawer: React.FC<AuditSessionInspectorDrawerPr
           />
         </SalonInspectorOverviewCard>
       </div>
-
-      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
-        <button
-          type="button"
-          onClick={() => onOpenCountSheet(audit)}
-          className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
-        >
-          <ClipboardCheck className="w-3.5 h-3.5" />
-          <span>{audit.status === 'in_progress' ? 'Continue Counting' : 'Open Count Sheet'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
-        >
-          <span>Close</span>
-        </button>
-      </div>
     </div>
   );
 };
@@ -5710,7 +5647,7 @@ export const AuditEntryInspectorDrawer: React.FC<AuditEntryInspectorDrawerProps>
         onClose={onClose}
       />
 
-      <div className="px-4 pb-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
+      <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-2.5">
         <SalonInspectorOverviewCard
           title="Count & Variance Overview"
           className="shrink-0"
@@ -5755,13 +5692,11 @@ export const AuditEntryInspectorDrawer: React.FC<AuditEntryInspectorDrawerProps>
             label="Reason Code"
             value={v === 0 ? 'Matched' : entry.reason || 'Counting Correction'}
           />
-          {product && (
-            <SalonInspectorKvRow
-              label="Current Live Stock"
-              value={`${product.stockLevel} ${product.unitOfMeasure || 'pcs'}`}
-              tabular
-            />
-          )}
+          <SalonInspectorKvRow
+            label="Current Live Stock"
+            value={product ? `${product.stockLevel} ${product.unitOfMeasure || 'pcs'}` : null}
+            tabular
+          />
           <SalonInspectorKvRow
             label="Audit Session"
             value={`${audit.auditCode} (${auditStatusMeta.label})`}

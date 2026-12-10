@@ -106,9 +106,11 @@ import {
   SALON_STATUS_BADGE_BASE,
 } from '@/components/salon/shared/SalonStatusTheme';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
+  getSalonTableIconBtnClass,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import {
   SalonPagedForm,
@@ -2860,6 +2862,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               ? 'rose'
               : 'neutral';
       const channelLabel = camp.channelMode === 'ai_voice_broadcast' ? 'AI Voice' : 'WhatsApp';
+      const recipientCount = Number(camp.totalRecipients || 0);
+      const rawDate = camp.scheduledAt || camp.startedAt || camp.createdAt;
+      const secondaryBadge =
+        typeof camp.estimatedCost === 'number' &&
+        Number.isFinite(camp.estimatedCost) &&
+        camp.estimatedCost > 0
+          ? `₹${camp.estimatedCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+          : rawDate
+            ? formatDateTimeShort(rawDate)
+            : undefined;
       return {
         id: camp._id,
         index,
@@ -2870,15 +2882,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         ]
           .filter(Boolean)
           .join(' · '),
-        metric: `${Number(camp.totalRecipients || 0).toLocaleString('en-IN')} rcpt`,
+        metric: `${recipientCount.toLocaleString('en-IN')} ${
+          recipientCount === 1 ? 'recipient' : 'recipients'
+        }`,
         statusLabel: meta.label,
-        secondaryBadge:
-          typeof camp.estimatedCost === 'number' && Number.isFinite(camp.estimatedCost)
-            ? `₹${camp.estimatedCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
-            : undefined,
+        statusBadgeClass: meta.badgeClass,
+        secondaryBadge,
+        secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
         statusTone,
         domainGroup: meta.label,
-        dateValue: camp.scheduledAt || camp.startedAt || camp.createdAt,
+        dateValue: rawDate,
         isSelected: Boolean(!isGroupsModalOpen && selectedCampaignForAnalytics?._id === camp._id),
       };
     });
@@ -3748,10 +3761,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         heightClassName="h-full max-h-full"
       >
         <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden select-none">
-          <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/80 dark:border-white/10 space-y-2.5 shrink-0">
+          <div className="px-4 pt-3.5 pb-2 space-y-2 shrink-0">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
+                <h2 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white leading-snug flex items-center gap-1.5">
                   <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                   <span className="truncate">Groups &amp; Dynamic Segments</span>
                 </h2>
@@ -4930,7 +4943,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       onScroll={handleListScroll}
                       data-scroll-top={hasScrollTop}
                       data-scroll-bottom={hasScrollBottom}
-                      className={`flex-1 min-h-0 p-3.5 sm:p-4 overflow-y-auto overscroll-contain @container ${styles.tahoeScrollbar}`}
+                      className={`flex-1 min-h-0 pb-2 overflow-y-auto overscroll-contain @container ${styles.tahoeScrollbar}`}
                     >
                       <SalonSemanticAtlas
                         layoutId="broadcast-atlas"
@@ -4972,7 +4985,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       className={`flex-1 min-h-0 overflow-y-auto overscroll-contain @container ${styles.tahoeScrollbar}`}
                     >
                       <SalonZoomCanvas modeKey="broadcast-grid">
-                        <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+                        <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                           {paginatedCampaigns.map((camp) => {
                             const normStatus = normalizeCampaignStatus(camp.status);
                             const statusMeta = CAMPAIGN_STATUS_META[normStatus];
@@ -5014,7 +5027,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 key={camp._id}
                                 data-salon-selected={isSelected ? 'true' : undefined}
                                 onClick={() => handleToggleInspectCampaign(camp)}
-                                className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
+                                className={`p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer ${
                                   isSelected ? 'salon-card-selected' : ''
                                 } ${
                                   highlightedCampaignId === camp._id ? 'salon-atlas-target-ring' : ''
@@ -5083,10 +5096,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 </div>
 
                                 <div
-                                  className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
+                                  className="mt-auto flex items-center justify-end gap-2 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08]"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex items-center gap-1.5 flex-nowrap justify-end w-full">
+                                  <div className="inline-flex items-center gap-2 flex-nowrap justify-end w-full">
                                     <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                                       {isPendingApproval && (
                                         <>
@@ -5205,7 +5218,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         >
                           <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                             <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                              <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                              <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                                 <SalonSortableHeader
                                   label="Campaign"
                                   direction={sortState.field === 'name' ? sortState.direction : null}
@@ -5315,7 +5328,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                   }`}
                                 >
                                   {/* Campaign (+ @container labeled fallbacks when columns merge) */}
-                                  <td className="py-2.5 px-3 @[960px]:px-4 align-middle text-left">
+                                  <td className="py-2.5 px-3 align-middle text-left">
                                     <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs leading-snug break-words">
                                       {camp.name}
                                     </div>
@@ -5441,7 +5454,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                     className="py-2.5 px-3 align-middle text-center whitespace-nowrap"
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                                    <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                                       <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                                         {isPendingApproval && (
                                           <>
@@ -5450,7 +5463,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                               disabled={busyActionId === camp._id}
                                               onClick={() => void handleApproveCampaign(camp)}
                                               data-tahoe-tooltip="Approve & Send Campaign"
-                                              className="h-7 px-2 rounded-lg border border-teal-700/20 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                              className="h-7 px-2 rounded-lg border border-teal-700/20 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40 shrink-0"
                                             >
                                               <Check className="w-3 h-3 shrink-0" />
                                               <span>Approve &amp; Send</span>
@@ -5466,7 +5479,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                                 });
                                               }}
                                               data-tahoe-tooltip="Reject Campaign"
-                                              className="h-7 px-2 rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                                              className="h-7 px-2 rounded-lg border border-rose-300/80 dark:border-rose-500/35 bg-white/90 dark:bg-white/[0.05] text-rose-600 dark:text-rose-400 hover:bg-rose-50/90 dark:hover:bg-rose-500/15 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40 shrink-0"
                                             >
                                               <X className="w-3 h-3 shrink-0" />
                                               <span>Reject</span>
@@ -5480,7 +5493,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                             onClick={() => void handleTogglePause(camp)}
                                             data-tahoe-tooltip="Pause Campaign"
                                             aria-label="Pause Campaign"
-                                            className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 transition cursor-pointer disabled:opacity-40"
+                                            className={getSalonTableIconBtnClass('amber')}
                                           >
                                             <Pause className="w-3.5 h-3.5" />
                                           </button>
@@ -5492,7 +5505,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                             onClick={() => void handleTogglePause(camp)}
                                             data-tahoe-tooltip="Resume Campaign"
                                             aria-label="Resume Campaign"
-                                            className="w-7 h-7 rounded-lg border border-teal-500/25 bg-teal-50/80 hover:bg-teal-100/80 dark:bg-teal-500/12 dark:hover:bg-teal-500/20 inline-flex items-center justify-center text-teal-700 dark:text-teal-300 transition cursor-pointer disabled:opacity-40"
+                                            className={getSalonTableIconBtnClass('emerald')}
                                           >
                                             <Play className="w-3.5 h-3.5" />
                                           </button>
@@ -5508,7 +5521,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                             }
                                             data-tahoe-tooltip="Cancel Campaign"
                                             aria-label="Cancel Campaign"
-                                            className="w-7 h-7 rounded-lg border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 transition cursor-pointer"
+                                            className={getSalonTableIconBtnClass('rose')}
                                           >
                                             <X className="w-3.5 h-3.5" />
                                           </button>
@@ -5521,7 +5534,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                           onClick={() => void handleCloneCampaign(camp)}
                                           data-tahoe-tooltip="Clone Campaign"
                                           aria-label="Clone Campaign"
-                                          className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer disabled:opacity-40"
+                                          className={getSalonTableIconBtnClass('sky')}
                                         >
                                           <Copy className="w-3.5 h-3.5" />
                                         </button>
@@ -5602,7 +5615,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 </span>
                               </div>
                               <div
-                                className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                                className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <span className="text-[10.5px] text-slate-400 dark:text-zinc-500 tabular-nums">
@@ -5654,10 +5667,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 {inspectedCampaign && inspectedStatusMeta && (
                   <div className="flex flex-col h-full min-h-0 overflow-hidden select-none">
                     {/* Inspector Header */}
-                    <div className="px-4 pt-3 pb-2.5 border-b border-slate-200/80 dark:border-white/10 space-y-2.5 shrink-0">
+                    <div className="px-4 pt-3.5 pb-2 space-y-2 shrink-0">
                       <div className="flex items-start justify-between gap-2.5">
                         <div className="min-w-0 flex-1">
-                          <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug break-words">
+                          <h2 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white leading-snug break-words">
                             {inspectedCampaign.name}
                           </h2>
                           <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-zinc-400">
@@ -5818,7 +5831,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                                 Targeted
                               </div>
                               <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
@@ -5826,32 +5839,50 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               </div>
                             </div>
                             <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                                 Delivered
                               </div>
-                              <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                              <div
+                                className={`text-base font-bold mt-0.5 tabular-nums ${
+                                  Number(inspectedCampaign.deliveredCount || 0) > 0
+                                    ? 'text-teal-700 dark:text-teal-400'
+                                    : 'text-slate-900 dark:text-white'
+                                }`}
+                              >
                                 {Number(inspectedCampaign.deliveredCount || 0).toLocaleString('en-IN')}
                               </div>
                             </div>
                             <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                                 Read
                               </div>
-                              <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-0.5 tabular-nums">
+                              <div
+                                className={`text-base font-bold mt-0.5 tabular-nums ${
+                                  Number(inspectedCampaign.readCount || 0) > 0
+                                    ? 'text-sky-700 dark:text-sky-400'
+                                    : 'text-slate-900 dark:text-white'
+                                }`}
+                              >
                                 {Number(inspectedCampaign.readCount || 0).toLocaleString('en-IN')}
                               </div>
                             </div>
                             <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
-                              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                                 Failed
                               </div>
-                              <div className="text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
+                              <div
+                                className={`text-base font-bold mt-0.5 tabular-nums ${
+                                  Number(inspectedCampaign.failedCount || 0) > 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-slate-900 dark:text-white'
+                                }`}
+                              >
                                 {Number(inspectedCampaign.failedCount || 0).toLocaleString('en-IN')}
                               </div>
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] tabular-nums">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] tabular-nums">
                             <div className="px-2 py-1.5 rounded-lg bg-white/75 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08]">
                               <div className="text-slate-500 dark:text-zinc-400">Queued</div>
                               <div className="font-semibold text-slate-900 dark:text-white">
@@ -5971,6 +6002,16 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               }`}
                             />
                           )}
+                          <SalonInspectorKvRow
+                            label="Rejection Reason"
+                            value={
+                              inspectedCampaign.rejectedReason ? (
+                                <span className="font-semibold text-rose-700 dark:text-rose-400">
+                                  {inspectedCampaign.rejectedReason}
+                                </span>
+                              ) : null
+                            }
+                          />
                         </SalonInspectorOverviewCard>
 
                         {/* 2. In-Flight Controls */}
@@ -6195,7 +6236,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 className="w-full text-left text-[11px] border-collapse"
                               >
                                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#181920]/95">
-                                  <tr className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
+                                  <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                                     <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
                                       Recipient &amp; Trace
                                     </th>
@@ -6220,17 +6261,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                             {r.phone ? <SalonPhoneInline phone={r.phone} /> : 'Unknown'}
                                           </div>
                                           {r.clickedButtonText && (
-                                            <div className="text-[10px] text-teal-700 dark:text-teal-300 mt-0.5 break-words">
+                                            <div className="text-[11px] text-slate-700 dark:text-zinc-300 mt-0.5 break-words">
                                               Button: {r.clickedButtonText}
                                             </div>
                                           )}
                                           {r.wamid && (
-                                            <div className="text-[9.5px] font-mono text-slate-400 dark:text-zinc-500 mt-0.5 break-all">
+                                            <div className="text-[10.5px] font-mono text-slate-400 dark:text-zinc-500 mt-0.5 break-all">
                                               {r.wamid}
                                             </div>
                                           )}
                                           {r.error && (
-                                            <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 break-words leading-snug">
+                                            <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5 break-words leading-snug">
                                               {r.error}
                                             </div>
                                           )}
@@ -6238,7 +6279,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                         <td className="py-2 px-2.5 align-top text-center whitespace-nowrap">
                                           <span className={badge.badgeClass}>{badge.label}</span>
                                         </td>
-                                        <td className="py-2 px-2.5 align-top text-right text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap text-[10px] space-y-0.5">
+                                        <td className="py-2 px-2.5 align-top text-right text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap text-[11px] space-y-0.5">
                                           <div>{r.timestamp ? formatDateTimeShort(r.timestamp) : '—'}</div>
                                           {r.deliveredAt && (
                                             <div>Del: {formatDateTimeShort(r.deliveredAt)}</div>
@@ -6572,7 +6613,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
                     {/* Inspector Footer */}
                     {!isEditingCampaign && (
-                      <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 text-xs shrink-0">
+                      <div className="px-4 py-3 flex items-center justify-between gap-2 text-xs shrink-0 !bg-transparent !border-t-0">
                         <span className="text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
                           Est. ₹
                           {Number(inspectedCampaign.estimatedCost || 0).toLocaleString('en-IN', {

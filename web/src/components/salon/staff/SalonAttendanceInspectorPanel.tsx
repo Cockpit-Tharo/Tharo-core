@@ -18,9 +18,6 @@ import {
 import {
   ArrowLeft,
   CheckCircle2,
-  Edit2,
-  LogIn,
-  LogOut,
   ShieldAlert,
   X,
 } from 'lucide-react';
@@ -31,10 +28,10 @@ interface SalonAttendanceInspectorPanelProps {
   staffMember?: SalonStaff | null;
   weeklyLoggedHours?: number;
   defaultDate: string;
+  mode?: 'view' | 'edit';
+  onModeChange?: (mode: 'view' | 'edit') => void;
   isBusy?: boolean;
   onClose: () => void;
-  onClockIn?: (staffId: string, staffName: string, targetDate?: string) => void;
-  onClockOut?: (staffId: string, staffName: string, targetDate?: string) => void;
   onSaveTimecard: (payload: {
     id: string;
     staffId: string;
@@ -62,13 +59,18 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
   staffMember,
   weeklyLoggedHours = 0,
   defaultDate,
+  mode,
+  onModeChange,
   isBusy = false,
   onClose,
-  onClockIn,
-  onClockOut,
   onSaveTimecard,
 }) => {
-  const [panelView, setPanelView] = useState<'view' | 'edit'>('view');
+  const [internalView, setInternalView] = useState<'view' | 'edit'>(mode ?? 'view');
+  const panelView = mode ?? internalView;
+  const setPanelView = (next: 'view' | 'edit') => {
+    setInternalView(next);
+    onModeChange?.(next);
+  };
   const [date, setDate] = useState<string>(record?.date || defaultDate);
   const [status, setStatus] = useState<SalonAttendanceStatus>(record?.status || 'Present');
   const [leaveType, setLeaveType] = useState<SalonLeaveType>(record?.leaveType || 'CL');
@@ -131,9 +133,6 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
   };
 
   if (!record) return null;
-
-  const isClockActive =
-    !isOffDay && Boolean(record.checkInTime) && !Boolean(record.checkOutTime);
 
   const checkInDisplay = isOffDay
     ? 'Off Day'
@@ -380,26 +379,30 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
           </button>
         </div>
 
-        {/* Body: Sectioned Overview Cards (Image 1 Pattern) */}
+        {/* Body: Sectioned Overview Cards */}
         <div
           data-testid="attendance-overview-body"
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1 space-y-2.5"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-3 space-y-2.5"
         >
           <SalonInspectorOverviewCard title="Attendance & Shift Overview">
             <SalonInspectorKvRow label="Role" value={record.staffRole || 'Stylist'} />
             <SalonInspectorKvRow label="Shift Date" value={formatIsoToDisplay(date)} tabular />
-            {staffMember?.shiftHours && (
-              <SalonInspectorKvRow
-                label="Roster Window"
-                value={`${staffMember.shiftHours.start} – ${staffMember.shiftHours.end}`}
-                tabular
-              />
-            )}
+            <SalonInspectorKvRow
+              label="Roster Window"
+              value={
+                staffMember?.shiftHours
+                  ? `${staffMember.shiftHours.start} – ${staffMember.shiftHours.end}`
+                  : `${record.shiftStart || '09:30'} – ${record.shiftEnd || '19:30'}`
+              }
+              tabular
+            />
             <SalonInspectorKvRow
               label="Status"
               value={
                 status === 'On_Leave' && leaveType
                   ? `On Leave (${leaveType})`
+                  : status === 'Absent'
+                  ? 'Absent (LOP)'
                   : statusMeta.label
               }
             />
@@ -423,23 +426,27 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
             <SalonInspectorKvRow
               label="Daily OT (>9h)"
               value={
-                <span
-                  className={`font-semibold ${
-                    previewHours.overtimeHours > 0
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-emerald-700 dark:text-emerald-400'
-                  }`}
-                >
-                  {previewHours.overtimeHours > 0
-                    ? `+${previewHours.overtimeHours} hrs (2x OT)`
-                    : 'Compliant'}
-                </span>
+                previewHours.overtimeHours > 0 ? (
+                  <span className="font-semibold text-amber-700 dark:text-amber-400">
+                    +{previewHours.overtimeHours} hrs (2x OT)
+                  </span>
+                ) : (
+                  'Compliant'
+                )
               }
               tabular
             />
             <SalonInspectorKvRow
               label="48h Weekly Cap"
-              value={`${weeklyLoggedHours}h / 48h`}
+              value={
+                weeklyLoggedHours > 48 ? (
+                  <span className="font-semibold text-amber-700 dark:text-amber-400">
+                    {weeklyLoggedHours}h / 48h
+                  </span>
+                ) : (
+                  `${weeklyLoggedHours}h / 48h`
+                )
+              }
               tabular
             />
             <SalonInspectorKvRow
@@ -448,43 +455,6 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
               tabular
             />
           </SalonInspectorOverviewCard>
-        </div>
-
-        {/* Borderless Directly Visible Actions Footer */}
-        <div className="shrink-0 px-4 pt-2 pb-3 space-y-2 bg-transparent">
-          {((isClockActive && onClockOut) || (!isClockActive && onClockIn)) && (
-            <button
-              type="button"
-              onClick={() => {
-                if (isClockActive) {
-                  onClockOut?.(record.staffId, record.staffName, record.date);
-                } else {
-                  onClockIn?.(record.staffId, record.staffName, record.date);
-                }
-              }}
-              className="w-full min-h-[40px] md:min-h-0 h-auto md:h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
-            >
-              {isClockActive ? (
-                <>
-                  <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  <span>Clock Out Now</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>{record.checkOutTime ? 'Re-Clock In' : 'Clock In Now'}</span>
-                </>
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setPanelView('edit')}
-            className="w-full min-h-[38px] md:min-h-0 md:h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 hover:bg-white dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            <Edit2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Edit Timecard</span>
-          </button>
         </div>
       </div>
     );

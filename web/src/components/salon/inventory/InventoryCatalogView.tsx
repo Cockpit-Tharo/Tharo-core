@@ -3,15 +3,15 @@
 import React from 'react';
 import {
   AlertTriangle,
-  Edit2,
   Package,
   Plus,
-  RotateCcw,
-  ShoppingBag,
 } from 'lucide-react';
 import { SalonProduct } from '@/types/salon';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
-import { SalonViewActionButton } from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+} from '../shared/SalonInspectorPrimitives';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_COLS_CLASS,
@@ -232,11 +232,8 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   onToggleSelectAll,
   onToggleSelectAllFiltered,
   onInspectProduct,
-  onEditProduct,
-  onAdjustStock,
   onCreateProduct,
   onResetFilters,
-  onNavigateToPOS,
   onAtlasSelect,
   onAtlasFocusGroup,
   onExitAtlas,
@@ -322,16 +319,18 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           items={filteredProducts.map((p, index) => {
             const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
             const chLabel = p.category === 'Retail' ? 'Retail' : 'Backbar';
+            const retailPrice = Number(p.sellingPrice || p.price || 0);
             return {
               id: p._id,
               index,
               title: p.name,
-              subtitle: [p.sku, p.brand, chLabel].filter(Boolean).join(' · '),
+              subtitle: [p.sku, p.brand].filter(Boolean).join(' · '),
               metric:
                 p.category === 'Retail'
-                  ? formatInr(p.price)
+                  ? formatInr(retailPrice)
                   : `${p.stockLevel} ${p.unitOfMeasure || 'pcs'}`,
               statusLabel: st.label,
+              statusBadgeClass: st.badgeCls,
               secondaryBadge: `${p.stockLevel} left`,
               statusTone: st.tier === 'out' ? 'rose' : st.tier === 'low' ? 'amber' : 'teal',
               domainGroup: `${chLabel} · ${(p.subCategory || '').trim() || 'General'}`,
@@ -394,7 +393,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                  <th className="w-10 py-2.5 px-2 text-center align-middle">
+                  <th className="w-12 py-2.5 px-3 text-center align-middle">
                     <input
                       type="checkbox"
                       checked={allPageSelected}
@@ -403,7 +402,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer align-middle"
                     />
                   </th>
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Product & Brand"
                       direction={sortState.field === 'name' ? sortState.direction : null}
@@ -438,7 +437,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       onClick={() => onSortField('price')}
                     />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="w-[60px] py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     Actions
                   </th>
                 </tr>
@@ -469,7 +468,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       }`}
                     >
                       <td
-                        className="w-10 py-2.5 px-2 text-center align-middle"
+                        className="w-12 py-2.5 px-3 text-center align-middle"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -482,7 +481,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       </td>
 
                       {/* Primary Descriptive Cell (Left Aligned + Zero-Data-Loss @container Merge) */}
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-2.5 @[960px]:px-3 text-left align-middle">
                         <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {p.name}
                         </div>
@@ -591,46 +590,17 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                         )}
                       </td>
 
-                      {/* Quick Actions (Inspect on row click or Eye icon; Delete lives inside Header ⋮ menu) */}
+                      {/* Quick Actions (Inspect on row click or Eye icon; stock/edit/POS actions inside drawer) */}
                       <td
-                        className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                        className="w-[60px] py-2.5 px-3 text-center align-middle whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                        <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                           <SalonViewActionButton
                             isSelected={isActive}
                             onClick={() => onInspectProduct(p)}
                             label={`View ${p.name}`}
                           />
-                          <button
-                            type="button"
-                            onClick={() => onAdjustStock(p)}
-                            data-tahoe-tooltip="Adjust Stock"
-                            aria-label={`Adjust stock for ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEditProduct(p)}
-                            data-tahoe-tooltip="Edit SKU"
-                            aria-label={`Edit ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          {p.category === 'Retail' && onNavigateToPOS && (
-                            <button
-                              type="button"
-                              onClick={() => onNavigateToPOS(p._id)}
-                              data-tahoe-tooltip="Sell in POS"
-                              aria-label={`Sell ${p.name} in POS`}
-                              className="hidden @[700px]:inline-flex tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] items-center justify-center transition cursor-pointer"
-                            >
-                              <ShoppingBag className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>

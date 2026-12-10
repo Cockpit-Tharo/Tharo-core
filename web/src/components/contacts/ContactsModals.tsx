@@ -1711,7 +1711,7 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
       </div>
 
       {/* 3-Tab Curved Rectangular Segmented Control */}
-      <div className="px-4 pb-2.5 border-b border-slate-200/70 dark:border-white/10 shrink-0">
+      <div className="px-4 pb-2 shrink-0">
         <SalonSegmentedControl<DossierTab>
           layoutId={`contact-dossier-tabs-${fullContact._id}`}
           ariaLabel="Contact dossier tabs"
@@ -1748,7 +1748,7 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
                   cleanTelHref ? (
                     <a
                       href={cleanTelHref}
-                      className="inline-flex justify-end hover:text-teal-700 dark:hover:text-teal-300 transition"
+                      className="inline-flex justify-end hover:underline transition"
                     >
                       <SalonPhoneInline phone={fullContact.phone} />
                     </a>
@@ -1766,7 +1766,7 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
                     ) : (
                       <a
                         href={`mailto:${fullContact.email}`}
-                        className="inline-flex justify-end hover:text-teal-700 dark:hover:text-teal-300 transition min-w-0 max-w-full"
+                        className="inline-flex justify-end hover:underline transition min-w-0 max-w-full"
                       >
                         <SalonEmailInline email={fullContact.email} />
                       </a>
@@ -1818,12 +1818,20 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
                   </div>
                 }
               />
-              {fullContact.slaBreached && (
-                <SalonInspectorKvRow
-                  label="SLA Status"
-                  value={<span className={getSlaBreachedBentoClass()}>SLA Breached</span>}
-                />
-              )}
+              <SalonInspectorKvRow
+                label="SLA Status"
+                value={
+                  fullContact.slaBreached ? (
+                    <span className={getSlaBreachedBentoClass()}>SLA Breached</span>
+                  ) : (
+                    'Within SLA'
+                  )
+                }
+              />
+              <SalonInspectorKvRow
+                label="Profile Note"
+                value={notesText || null}
+              />
             </SalonInspectorOverviewCard>
 
             {/* Assignment & Pipeline */}
@@ -2107,11 +2115,14 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
               <SalonInspectorKvRow
                 label="CX Risk"
                 value={
-                  fullContact.cxRisk?.flagged
-                    ? `${(fullContact.cxRisk.severity || 'Flagged').toUpperCase()}${
-                        fullContact.cxRisk.reason ? ` · ${fullContact.cxRisk.reason}` : ''
-                      }`
-                    : 'None'
+                  fullContact.cxRisk?.flagged ? (
+                    <span className="font-semibold text-rose-700 dark:text-rose-400">
+                      {fullContact.cxRisk.severity || 'Flagged'}
+                      {fullContact.cxRisk.reason ? ` · ${fullContact.cxRisk.reason}` : ''}
+                    </span>
+                  ) : (
+                    'None'
+                  )
                 }
               />
               <SalonInspectorKvRow

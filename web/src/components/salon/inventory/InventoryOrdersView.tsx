@@ -17,7 +17,11 @@ import {
   SalonSortableHeader,
 } from '../shared/SalonToolbarPrimitives';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
-import { SalonViewActionButton } from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+  getSalonTableIconBtnClass,
+} from '../shared/SalonInspectorPrimitives';
 import { SalonPhoneInline, SalonEmailInline } from '../shared/salonPhone';
 import {
   OrderSortField,
@@ -190,7 +194,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                       </div>
                     </div>
                     <div
-                      className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
+                      className="mt-auto pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
@@ -231,7 +235,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         <SalonSortableHeader
                           label="PO & Supplier"
                           direction={orderSort.field === 'po' ? orderSort.direction : null}
@@ -262,7 +266,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                           onClick={() => onSortOrder('total')}
                         />
                       </th>
-                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         Actions
                       </th>
                     </tr>
@@ -287,7 +291,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                               : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                           }`}
                         >
-                          <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                          <td className="py-2.5 px-3 text-left align-middle">
                             <div className="font-semibold text-[13px] text-slate-900 dark:text-white tabular-nums">
                               {po.poNumber}
                             </div>
@@ -344,10 +348,10 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                           </td>
 
                           <td
-                            className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                            className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                            <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                               <SalonViewActionButton
                                 isSelected={activeOrderId === po._id}
                                 onClick={() => onInspectOrder(po)}
@@ -370,13 +374,13 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                                   onClick={() => onReceiveOrder(po)}
                                   data-tahoe-tooltip="Verify & Receive GRN"
                                   aria-label={`Receive GRN for ${po.poNumber}`}
-                                  className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                  className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                                 >
                                   <ClipboardCheck className="w-3 h-3" />
                                   <span>GRN</span>
                                 </button>
                               ) : (
-                                <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                                <span className="text-[11px] text-slate-400 dark:text-zinc-500 px-1">
                                   Closed
                                 </span>
                               )}
@@ -471,7 +475,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                     )}
                   </div>
                 </div>
-                <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5">
+                <div className="mt-auto pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
                   <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
                     {sup.paymentTerms.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
                   </span>
@@ -520,7 +524,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Supplier & Contact"
                       direction={supplierSort.field === 'name' ? supplierSort.direction : null}
@@ -537,7 +541,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                       onClick={() => onSortSupplier('leadTime')}
                     />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     Actions
                   </th>
                 </tr>
@@ -555,7 +559,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                         : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                     }`}
                   >
-                    <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                    <td className="py-2.5 px-3 text-left align-middle">
                       <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words">
                         {sup.name}
                       </div>
@@ -582,10 +586,10 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                     </td>
 
                     <td
-                      className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                      className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                      <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                         <SalonViewActionButton
                           isSelected={isSelected}
                           onClick={() => onInspectSupplier(sup)}
@@ -596,7 +600,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                           onClick={() => onCreateOrder(sup)}
                           data-tahoe-tooltip="Create Purchase Order"
                           aria-label={`Create purchase order for ${sup.name}`}
-                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.1] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] hover:bg-teal-50/85 hover:border-teal-300/85 dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 text-slate-700 hover:text-teal-700 dark:text-zinc-200 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                         >
                           <Plus className="w-3 h-3" />
                           <span>PO</span>
@@ -606,7 +610,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                           onClick={() => onEditSupplier(sup)}
                           data-tahoe-tooltip="Edit Supplier"
                           aria-label={`Edit ${sup.name}`}
-                          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                          className={getSalonTableIconBtnClass('sky')}
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -615,7 +619,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                           onClick={(e) => onDeleteSupplier(sup, e.currentTarget)}
                           data-tahoe-tooltip="Archive Supplier"
                           aria-label={`Archive ${sup.name}`}
-                          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/12 inline-flex items-center justify-center cursor-pointer"
+                          className={getSalonTableIconBtnClass('rose')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

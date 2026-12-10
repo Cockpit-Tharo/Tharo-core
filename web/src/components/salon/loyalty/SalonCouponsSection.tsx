@@ -16,7 +16,11 @@ import {
 } from '@/types/salon';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
-import { getCouponStatusMeta } from '../shared/SalonStatusTheme';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+  getCouponStatusMeta,
+} from '../shared/SalonStatusTheme';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import {
@@ -27,6 +31,7 @@ import {
   SalonViewMode,
 } from '../shared/SalonToolbarPrimitives';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
+import { SALON_TABLE_ACTION_GROUP_CLASS } from '../shared/SalonInspectorPrimitives';
 
 export interface CouponFormState {
   code: string;
@@ -166,25 +171,34 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
           <div
             ref={canvasRef}
             data-salon-scroll-canvas="true"
-            className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container"
+            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container"
           >
             <SalonSemanticAtlas
               layoutId="salon-loyalty-coupons-atlas"
               domainLabel="Applies To"
               gridPageSize={dynamicPageSize}
-              items={coupons.map((c, index) => ({
-                id: c._id,
-                index,
-                title: c.code,
-                subtitle: c.title || formatCouponScope(c.applicableTo),
-                metric: c.type === 'percentage' ? `${c.value}%` : `₹${c.value}`,
-                statusLabel: getCouponStatusBadge(c.lifecycleStatus).label,
-                secondaryBadge: `${c.usedCount || 0}${c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used`,
-                statusTone: c.lifecycleStatus === 'active' ? 'teal' : 'neutral',
-                domainGroup: formatCouponScope(c.applicableTo),
-                dateValue: c.validUntil || c.validFrom || c.createdAt,
-                isSelected: Boolean(selectedCouponId && selectedCouponId === c._id),
-              }))}
+              items={coupons.map((c, index) => {
+                const badge = getCouponStatusBadge(c.lifecycleStatus);
+                return {
+                  id: c._id,
+                  index,
+                  title: c.code,
+                  subtitle:
+                    c.title?.trim() ||
+                    (c.minSubtotal > 0
+                      ? `Min bill ₹${Math.round(c.minSubtotal).toLocaleString('en-IN')}`
+                      : 'Promo Coupon'),
+                  metric: c.type === 'percentage' ? `${c.value}% OFF` : `₹${c.value} OFF`,
+                  statusLabel: badge.label,
+                  statusBadgeClass: badge.cls,
+                  secondaryBadge: `${c.usedCount || 0}${c.totalMaxUses > 0 ? `/${c.totalMaxUses}` : ''} used`,
+                  secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
+                  statusTone: c.lifecycleStatus === 'active' ? 'teal' : 'neutral',
+                  domainGroup: formatCouponScope(c.applicableTo),
+                  dateValue: c.validUntil || c.validFrom || c.createdAt,
+                  isSelected: Boolean(selectedCouponId && selectedCouponId === c._id),
+                };
+              })}
               onSelectItem={(item, targetPage) => {
                 const target = coupons[item.index];
                 onPageChange(targetPage);
@@ -216,7 +230,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
             className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container"
           >
             <SalonZoomCanvas modeKey="loyalty-coupons-grid">
-              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                 {paginatedCoupons.map((c) => {
                   const badge = getCouponStatusBadge(c.lifecycleStatus);
                   const disc = renderDiscountSummary(c);
@@ -273,7 +287,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-slate-100 dark:border-white/[0.06]">
+                      <div className="mt-auto grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100 dark:border-white/[0.06]">
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}
@@ -312,7 +326,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                       <SalonSortableHeader
                         label="Code & Scope"
                         direction={couponSort.field === 'code' ? couponSort.direction : null}
@@ -347,7 +361,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         onClick={() => onSortCoupon('status')}
                       />
                     </th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Action</th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -373,7 +387,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                               : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.05]'
                           }`}
                         >
-                          <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                          <td className="py-2.5 px-3 text-left align-middle">
                             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-[11px] tabular-nums tracking-wide">
                               <Tag className="w-3 h-3 shrink-0" />
                               <span>{c.code}</span>
@@ -420,13 +434,17 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                             </span>
                           </td>
 
-                          <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                            <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                            <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                               <button
                                 type="button"
                                 onClick={() => onToggleActiveCoupon(c)}
                                 title={c.active ? 'Pause Coupon' : 'Activate Coupon'}
-                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/85 hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+                                className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                                  c.active
+                                    ? 'hover:bg-amber-50/85 hover:border-amber-300/85 hover:text-amber-700 dark:hover:bg-amber-500/15 dark:hover:border-amber-500/40 dark:hover:text-amber-300'
+                                    : 'hover:bg-emerald-50/85 hover:border-emerald-300/85 hover:text-emerald-700 dark:hover:bg-emerald-500/15 dark:hover:border-emerald-500/40 dark:hover:text-emerald-300'
+                                }`}
                               >
                                 {c.active ? <PauseCircle className="w-3 h-3 shrink-0" /> : <CheckCircle2 className="w-3 h-3 shrink-0" />}
                                 <span>{c.active ? 'Pause' : 'Activate'}</span>
@@ -436,7 +454,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                                 onClick={() => onEditCoupon(c)}
                                 title="Edit Coupon"
                                 aria-label={`Edit coupon ${c.code}`}
-                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/85 hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:bg-white/[0.05] dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer shrink-0"
                               >
                                 <Edit2 className="w-3 h-3 shrink-0" />
                                 <span>Edit</span>
@@ -446,7 +464,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                                 onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
                                 title="Delete Coupon"
                                 aria-label={`Delete coupon ${c.code}`}
-                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/85 hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 border border-slate-200/90 hover:border-rose-200 dark:border-white/[0.12] text-rose-600 dark:text-rose-400 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-rose-50/90 hover:border-rose-300/85 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 dark:hover:border-rose-500/40 border border-slate-200/85 dark:border-white/[0.12] text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer shrink-0"
                               >
                                 <Trash2 className="w-3 h-3 shrink-0" />
                                 <span>Delete</span>
@@ -521,7 +539,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           </div>
                         </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-slate-100 dark:border-white/[0.07]">
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07]">
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}

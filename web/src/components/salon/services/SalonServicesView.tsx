@@ -12,9 +12,11 @@ import { SalonService, SalonAppointment, SalonStaff, SalonClient } from '@/types
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
+  getSalonTableIconBtnClass,
 } from '../shared/SalonInspectorPrimitives';
 import {
   SALON_BENTO_STATUS_SURFACES,
@@ -1016,21 +1018,31 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
   const atlasServiceItems = useMemo(
     () =>
-      filteredServices.map((srv, index) => ({
-        id: srv._id,
-        index,
-        title: srv.name,
-        subtitle: `${srv.durationMinutes} min treatment`,
-        metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
-        statusLabel: srv.category,
-        secondaryBadge: `${srv.durationMinutes}m`,
-        statusTone: 'teal' as const,
-        domainGroup: srv.category || 'General',
-        isSelected:
-          (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
-          (isModalOpen && editingService?._id === srv._id) ||
-          (liveViewingService?._id === srv._id),
-      })),
+      filteredServices.map((srv, index) => {
+        const isPaused = srv.isActive === false;
+        const durationBadgeClass = `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`;
+        return {
+          id: srv._id,
+          index,
+          title: srv.name,
+          subtitle:
+            srv.description?.trim() ||
+            (srv.commissionRate ? `${srv.commissionRate}% staff comm` : undefined),
+          metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
+          statusLabel: isPaused ? 'Paused' : srv.category,
+          statusBadgeClass: isPaused
+            ? `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`
+            : durationBadgeClass,
+          secondaryBadge: `${srv.durationMinutes} min`,
+          secondaryBadgeClass: durationBadgeClass,
+          statusTone: (isPaused ? 'amber' : 'neutral') as 'amber' | 'neutral',
+          domainGroup: srv.category || 'General',
+          isSelected:
+            (isDirectBookOpen && selectedServiceForBooking?._id === srv._id) ||
+            (isModalOpen && editingService?._id === srv._id) ||
+            (liveViewingService?._id === srv._id),
+        };
+      }),
     [filteredServices, selectedServiceForBooking?._id, isDirectBookOpen, isModalOpen, editingService?._id, liveViewingService?._id]
   );
 
@@ -2144,7 +2156,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('name')}
@@ -2175,7 +2187,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                             {renderSortIcon('price')}
                           </button>
                         </th>
-                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -2194,7 +2206,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                             }`}
                           >
-                            <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                            <td className="py-2.5 px-3 text-left align-middle">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                   {srv.name}
@@ -2229,13 +2241,12 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                             <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-bold text-slate-950 dark:text-zinc-100 tabular-nums">
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
-                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                               <div
-                                className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap"
+                                className={SALON_TABLE_ACTION_GROUP_CLASS}
                                 onClick={e => e.stopPropagation()}
                               >
                                 <SalonViewActionButton
-                                  variant="boxed"
                                   isSelected={liveViewingService?._id === srv._id && !isModalOpen && !isDirectBookOpen}
                                   onClick={() => handleOpenViewService(srv)}
                                   label={`View service ${srv.name}`}
@@ -2243,7 +2254,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDirectBook(srv)}
-                                  className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+                                  className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer shrink-0"
                                   title={`Book ${srv.name}`}
                                 >
                                   <Calendar className="w-3 h-3 shrink-0" />
@@ -2252,7 +2263,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={e => handleCopyShareLink(srv, e)}
-                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg bg-white/85 hover:bg-teal-50/80 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 border border-slate-200/85 dark:border-white/[0.12] hover:border-teal-300/70 text-slate-600 hover:text-teal-700 dark:text-zinc-300 dark:hover:text-teal-300 transition cursor-pointer"
+                                  className={getSalonTableIconBtnClass('teal')}
                                   title="Share direct booking link"
                                   aria-label={`Share ${srv.name}`}
                                 >
@@ -2261,7 +2272,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(srv)}
-                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg bg-white/85 hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.11] border border-slate-200/85 dark:border-white/[0.12] text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white transition cursor-pointer"
+                                  className={getSalonTableIconBtnClass('sky')}
                                   title="Edit Service"
                                   aria-label={`Edit ${srv.name}`}
                                 >
@@ -2270,7 +2281,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={(e) => handleDeleteService(srv._id, e)}
-                                  className="tahoe-touch-target relative w-7 h-7 flex items-center justify-center rounded-lg bg-white/85 hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 border border-slate-200/85 dark:border-white/[0.12] hover:border-rose-200 dark:hover:border-rose-500/40 text-rose-500 hover:text-rose-600 dark:text-rose-400 transition cursor-pointer"
+                                  className={getSalonTableIconBtnClass('rose')}
                                   title="Delete Service"
                                   aria-label={`Delete ${srv.name}`}
                                 >
@@ -2341,7 +2352,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         </div>
 
                         <div
-                          className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100/80 dark:border-white/[0.05]"
+                          className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100/80 dark:border-white/[0.05]"
                           onClick={e => e.stopPropagation()}
                         >
                           <div className="flex items-center gap-0.5">
@@ -2454,13 +2465,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         </div>
 
                         <div
-                          className="pt-1.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-4 gap-1"
+                          className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-4 gap-1.5"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
                             type="button"
                             onClick={() => handleOpenDirectBook(srv)}
-                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            className="tahoe-touch-target relative h-[30px] px-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                             title={`Directly book ${srv.name}`}
                           >
                             Book
@@ -2468,7 +2479,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={(e) => handleCopyShareLink(srv, e)}
-                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            className="tahoe-touch-target relative h-[30px] px-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                             title="Share direct booking link / WhatsApp"
                             aria-label={`Share ${srv.name}`}
                           >
@@ -2477,7 +2488,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(srv)}
-                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            className="tahoe-touch-target relative h-[30px] px-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                             title="Edit Service"
                             aria-label={`Edit ${srv.name}`}
                           >
@@ -2486,7 +2497,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={(e) => handleDeleteService(srv._id, e)}
-                            className="tahoe-touch-target relative h-[28px] px-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-950/35 border border-slate-200/80 dark:border-white/[0.12] text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            className="tahoe-touch-target relative h-[30px] px-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-950/35 border border-slate-200/80 dark:border-white/[0.12] text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                             title="Delete Service"
                             aria-label={`Delete ${srv.name}`}
                           >
@@ -2514,7 +2525,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           setViewingService(null);
         }}
         ariaLabel="Service Inspector"
-        surface="glass"
+        surface={servicePanelKey?.startsWith('service-detail-') ? 'slate' : 'glass'}
         size={isDirectBookOpen ? 'wide' : 'standard'}
       >
       {/* ── VIEW SERVICE INSPECTOR / SHEET (IMAGE 1 PATTERN) ── */}
@@ -2604,7 +2615,19 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 />
                 <SalonInspectorKvRow
                   label="Net Margin"
-                  value={`₹${netMargin.toLocaleString('en-IN')} (${netMarginPct}%)`}
+                  value={
+                    netMargin > 0 ? (
+                      <span className="font-semibold text-teal-700 dark:text-teal-400">
+                        ₹{netMargin.toLocaleString('en-IN')} ({netMarginPct}%)
+                      </span>
+                    ) : netMargin < 0 ? (
+                      <span className="font-semibold text-rose-700 dark:text-rose-400">
+                        ₹{netMargin.toLocaleString('en-IN')} ({netMarginPct}%)
+                      </span>
+                    ) : (
+                      `₹0 (${netMarginPct}%)`
+                    )
+                  }
                   emphasis
                   tabular
                 />

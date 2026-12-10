@@ -14,7 +14,10 @@ import {
   SalonSortableHeader,
 } from '../shared/SalonToolbarPrimitives';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
-import { SalonViewActionButton } from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+} from '../shared/SalonInspectorPrimitives';
 import {
   MovementSortField,
   RecipeSortField,
@@ -199,7 +202,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         <SalonSortableHeader
                           label="Product & Reason"
                           direction={movementSort.field === 'product' ? movementSort.direction : null}
@@ -237,7 +240,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                           onClick={() => onSortMovement('date')}
                         />
                       </th>
-                      <th className="w-[60px] py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <th className="w-[60px] py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         Actions
                       </th>
                     </tr>
@@ -257,7 +260,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                               : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                           }`}
                         >
-                          <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                          <td className="py-2.5 px-3 text-left align-middle">
                             <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                               {m.productName}
                             </div>
@@ -321,10 +324,10 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                           </td>
 
                           <td
-                            className="w-[60px] py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                            className="w-[60px] py-2.5 px-3 text-center align-middle whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                            <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                               <SalonViewActionButton
                                 isSelected={isMovementSelected}
                                 onClick={() => onInspectMovement(m)}
@@ -414,7 +417,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                     )}
                   </div>
                   <div
-                    className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-end"
+                    className="mt-auto pt-2 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-end"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -436,7 +439,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     <SalonSortableHeader
                       label="Service Treatment"
                       direction={recipeSort.field === 'name' ? recipeSort.direction : null}
@@ -457,7 +460,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                       onClick={() => onSortRecipe('count')}
                     />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     Actions
                   </th>
                 </tr>
@@ -476,7 +479,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                           : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                       }`}
                     >
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words">
                           {svc.name}
                         </div>
@@ -512,10 +515,10 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                       </td>
 
                       <td
-                        className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                        className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                        <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                           <SalonViewActionButton
                             isSelected={isRecipeSelected}
                             onClick={() => onInspectRecipe(svc)}
@@ -526,7 +529,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                             onClick={() => onEditRecipe(svc)}
                             data-tahoe-tooltip="Configure Backbar Recipe"
                             aria-label={`Configure recipe for ${svc.name}`}
-                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] hover:bg-sky-50/85 hover:border-sky-300/85 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 text-slate-700 hover:text-sky-700 dark:text-zinc-200 dark:hover:text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                           >
                             <FlaskConical className="w-3.5 h-3.5" />
                             <span>{list.length > 0 ? 'Edit Recipe' : 'Map Stock'}</span>

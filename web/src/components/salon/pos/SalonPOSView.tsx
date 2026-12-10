@@ -4,6 +4,10 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '../shared/SalonStatusTheme';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import {
@@ -1542,6 +1546,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 domainLabel="Catalog"
                 gridPageSize={dynamicPosPageSize}
                 items={combinedCatalogItems.map((entry, index) => {
+                  const neutralBadge = `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`;
+                  const cartBadge = `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.teal}`;
                   if (entry.kind === 'service') {
                     const srv = entry.item;
                     const inCart = cartItemMap.get(`service:${srv._id}`);
@@ -1549,10 +1555,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       id: srv._id,
                       index,
                       title: srv.name,
-                      subtitle: `${srv.category} · ${srv.durationMinutes}m`,
+                      subtitle: srv.category,
                       metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
-                      statusLabel: inCart ? `${inCart.quantity} in cart` : 'Service',
-                      secondaryBadge: `${srv.durationMinutes}m`,
+                      statusLabel: inCart ? `${inCart.quantity} in cart` : `${srv.durationMinutes} min`,
+                      statusBadgeClass: inCart ? cartBadge : neutralBadge,
+                      secondaryBadge: `${srv.durationMinutes} min`,
+                      secondaryBadgeClass: neutralBadge,
                       statusTone: inCart ? 'teal' : 'neutral',
                       domainGroup: srv.category || 'Services',
                       isSelected: Boolean(inCart),
@@ -1561,14 +1569,21 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   if (entry.kind === 'package') {
                     const pkg = entry.item;
                     const inCart = cartItemMap.get(`package:${pkg._id}`);
+                    const sessionsLabel = `${pkg.sessionsCount} ${
+                      pkg.sessionsCount === 1 ? 'session' : 'sessions'
+                    }`;
                     return {
                       id: pkg._id,
                       index,
                       title: pkg.name,
-                      subtitle: `${pkg.sessionsCount} sessions · Valid ${pkg.validityDays}d`,
+                      subtitle: `Valid ${pkg.validityDays} days`,
                       metric: `₹${Math.round(pkg.price || 0).toLocaleString('en-IN')}`,
-                      statusLabel: inCart ? `${inCart.quantity} in cart` : 'Package',
-                      secondaryBadge: `${pkg.sessionsCount} sess`,
+                      statusLabel: inCart ? `${inCart.quantity} in cart` : sessionsLabel,
+                      statusBadgeClass: inCart
+                        ? cartBadge
+                        : `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.lavender}`,
+                      secondaryBadge: sessionsLabel,
+                      secondaryBadgeClass: neutralBadge,
                       statusTone: inCart ? 'teal' : 'amber',
                       domainGroup: `Packages · ${pkg.category || 'Passes'}`,
                       isSelected: Boolean(inCart),
@@ -1578,15 +1593,26 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   const inCart = cartItemMap.get(`product:${prod._id}`);
                   const sellPrice = Number(prod.sellingPrice || prod.price || 0);
                   const uom = prod.unitOfMeasure || 'pcs';
+                  const outOfStock = prod.stockLevel <= 0;
                   return {
                     id: prod._id,
                     index,
                     title: prod.name,
-                    subtitle: [prod.brand, `${prod.stockLevel} ${uom} left`].filter(Boolean).join(' · '),
+                    subtitle: prod.brand || 'Retail',
                     metric: `₹${Math.round(sellPrice).toLocaleString('en-IN')}`,
-                    statusLabel: prod.stockLevel <= 0 ? 'Out of stock' : inCart ? `${inCart.quantity} in cart` : 'Retail',
-                    secondaryBadge: `${prod.stockLevel} ${uom}`,
-                    statusTone: prod.stockLevel <= 0 ? 'rose' : inCart ? 'teal' : 'amber',
+                    statusLabel: outOfStock
+                      ? 'Out of Stock'
+                      : inCart
+                      ? `${inCart.quantity} in cart`
+                      : `${prod.stockLevel} ${uom} left`,
+                    statusBadgeClass: outOfStock
+                      ? `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`
+                      : inCart
+                      ? cartBadge
+                      : neutralBadge,
+                    secondaryBadge: `${prod.stockLevel} ${uom} left`,
+                    secondaryBadgeClass: neutralBadge,
+                    statusTone: outOfStock ? 'rose' : inCart ? 'teal' : 'neutral',
                     domainGroup: `Retail · ${prod.subCategory || 'Products'}`,
                     isSelected: Boolean(inCart),
                   };
@@ -1959,7 +1985,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                      <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
                         <span className="text-[13px] font-bold tabular-nums text-slate-950 dark:text-zinc-100">
                           ₹{srv.price.toLocaleString('en-IN')}
                         </span>
@@ -2022,7 +2048,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         )}
                       </div>
 
-                      <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                      <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <span className="text-[13px] font-bold tabular-nums text-slate-950 dark:text-zinc-100 block leading-tight">
                             ₹{pkg.price.toLocaleString('en-IN')}
@@ -2085,7 +2111,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                    <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="text-[13px] font-bold tabular-nums text-slate-950 dark:text-zinc-100">
                           {mrp > sellPrice ? (
@@ -2754,7 +2780,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         panelKey={posPanelKey}
         onClose={handleClosePosInspector}
         ariaLabel="POS Billing Inspector"
-        surface="glass"
+        surface={isReceiptModalOpen ? 'slate' : 'glass'}
         size={isReceiptModalOpen ? 'wide' : 'standard'}
       >
       {/* ─────────────────────────────────────────────────────────────────────────────
@@ -2776,26 +2802,21 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
           <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <SalonClientTierName
-                  name={completedInvoice.clientName}
-                  tier={receiptTier}
-                  variant="drawer"
-                />
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
-                    completedInvoice.status === 'pending'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60'
-                  }`}
-                >
-                  {completedInvoice.status === 'pending' ? 'Pending' : 'Paid'}
-                </span>
-              </div>
-              <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                #{completedInvoice.invoiceId} | {formatPaymentMethodLabel(completedInvoice.paymentMethod)}
-              </p>
+            <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
+              <SalonClientTierName
+                name={completedInvoice.clientName}
+                tier={receiptTier}
+                variant="drawer"
+              />
+              <span
+                className={`${SALON_STATUS_BADGE_BASE} ${
+                  completedInvoice.status === 'pending'
+                    ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+                    : SALON_BENTO_STATUS_SURFACES.sage
+                }`}
+              >
+                {completedInvoice.status === 'pending' ? 'Pending' : 'Paid'}
+              </span>
             </div>
             <button
               type="button"
@@ -2833,8 +2854,48 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             <>
               <div className="px-4 pb-2 space-y-2.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
                 <SalonInspectorOverviewCard title="Receipt Overview">
+                  <SalonInspectorKvRow
+                    label="Client Name"
+                    value={completedInvoice.clientName}
+                    emphasis
+                  />
                   <SalonInspectorKvRow label="Invoice #" value={completedInvoice.invoiceId} tabular />
-                  <SalonInspectorKvRow label="Phone" value={completedInvoice.clientPhone || '—'} tabular />
+                  <SalonInspectorKvRow
+                    label="Phone"
+                    tabular
+                    value={
+                      completedInvoice.clientPhone ? (
+                        <a
+                          href={`tel:${completedInvoice.clientPhone.replace(/\s+/g, '')}`}
+                          className="font-medium text-slate-800 dark:text-zinc-200 hover:underline tabular-nums transition"
+                        >
+                          {completedInvoice.clientPhone}
+                        </a>
+                      ) : null
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Email"
+                    value={
+                      completedInvoice.clientEmail?.trim() ? (
+                        <a
+                          href={`mailto:${completedInvoice.clientEmail.trim()}`}
+                          className="font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all transition"
+                        >
+                          {completedInvoice.clientEmail.trim()}
+                        </a>
+                      ) : null
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Membership Tier"
+                    value={receiptTier !== 'None' ? receiptTier : 'Standard'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Client GSTIN"
+                    value={completedInvoice.clientGstin?.trim() || null}
+                    tabular
+                  />
                   <SalonInspectorKvRow
                     label="Issued"
                     value={
@@ -2842,6 +2903,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         ? new Date(completedInvoice.createdAt).toLocaleString('en-IN', {
                             day: '2-digit',
                             month: 'short',
+                            year: 'numeric',
                             hour: '2-digit',
                             minute: '2-digit',
                           })
@@ -2850,19 +2912,54 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     tabular
                   />
                   <SalonInspectorKvRow
+                    label="Status"
+                    value={completedInvoice.status === 'pending' ? 'Pending' : 'Paid'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Payment Mode"
+                    value={formatPaymentMethodLabel(completedInvoice.paymentMethod)}
+                  />
+                  {completedInvoice.paymentMethod === 'split' && completedInvoice.splitDetails && (
+                    <SalonInspectorKvRow
+                      label="Split Tender"
+                      tabular
+                      value={
+                        [
+                          completedInvoice.splitDetails.cash
+                            ? `Cash ₹${Math.round(completedInvoice.splitDetails.cash).toLocaleString('en-IN')}`
+                            : null,
+                          completedInvoice.splitDetails.upi
+                            ? `UPI ₹${Math.round(completedInvoice.splitDetails.upi).toLocaleString('en-IN')}`
+                            : null,
+                          completedInvoice.splitDetails.card
+                            ? `Card ₹${Math.round(completedInvoice.splitDetails.card).toLocaleString('en-IN')}`
+                            : null,
+                          completedInvoice.splitDetails.wallet
+                            ? `Wallet ₹${Math.round(completedInvoice.splitDetails.wallet).toLocaleString('en-IN')}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || null
+                      }
+                    />
+                  )}
+                  <SalonInspectorKvRow
+                    label="Payment Ref"
+                    value={completedInvoice.paymentReference?.trim() || null}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
                     label="Subtotal"
                     value={`₹${Math.round(completedInvoice.subtotal || 0).toLocaleString('en-IN')}`}
                     tabular
                   />
-                  {(completedInvoice.discountAmount || 0) > 0 && (
-                    <SalonInspectorKvRow
-                      label={`Discount${completedInvoice.couponCode ? ` (${completedInvoice.couponCode})` : ''}`}
-                      value={`-₹${Math.round(completedInvoice.discountAmount || 0).toLocaleString('en-IN')}`}
-                      tabular
-                    />
-                  )}
                   <SalonInspectorKvRow
-                    label="GST"
+                    label={`Discount${completedInvoice.couponCode ? ` (${completedInvoice.couponCode})` : completedInvoice.discountType === 'percentage' && completedInvoice.discountValue ? ` (${completedInvoice.discountValue}%)` : ''}`}
+                    value={(completedInvoice.discountAmount || 0) > 0 ? `-₹${Math.round(completedInvoice.discountAmount || 0).toLocaleString('en-IN')}` : '₹0'}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label={`GST (${completedInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
                     value={gstTotal > 0 ? `₹${gstTotal.toFixed(2)}` : 'Exempt'}
                     tabular
                   />
@@ -2871,6 +2968,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     value={`₹${Math.round(completedInvoice.totalAmount || 0).toLocaleString('en-IN')}`}
                     emphasis
                     tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="WhatsApp Receipt"
+                    value={completedInvoice.whatsappReceiptSent ? 'Sent' : 'Not sent'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Notes"
+                    value={completedInvoice.notes?.trim() || null}
                   />
                 </SalonInspectorOverviewCard>
 
