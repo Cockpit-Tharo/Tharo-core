@@ -8,6 +8,7 @@ import SalonAttendance from '../../models/salon/SalonAttendance';
 import SalonPayroll from '../../models/salon/SalonPayroll';
 import { ensureStaffStatutoryFields } from '../salon/salonStaffPayrollEngine';
 import SalonProduct from '../../models/salon/SalonProduct';
+import SalonInventoryBatch from '../../models/salon/SalonInventoryBatch';
 import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
 import SalonPurchaseOrder from '../../models/salon/SalonPurchaseOrder';
 import SalonStockAudit from '../../models/salon/SalonStockAudit';
@@ -21,6 +22,13 @@ import SalonPackageTemplate from '../../models/salon/SalonPackage';
 import SalonSettings from '../../models/salon/SalonSettings';
 import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
 import SalonAppointment from '../../models/salon/SalonAppointment';
+import {
+  DEFAULT_INVENTORY_SETTINGS,
+  calculateBatchHierarchy,
+  inferNetContentFromVolume,
+  round2,
+  round4,
+} from '../salon/salonInventoryAccounting';
 
 export interface SalonSeedSummary {
   size: DemoDatasetSize;
@@ -59,6 +67,8 @@ export async function seedSalonDataset(
       SalonAttendance.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonPayroll.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonProduct.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonInventoryBatch.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonInventorySettings.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonAppointment.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonInvoice.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonExpense.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
@@ -231,13 +241,12 @@ export async function seedSalonDataset(
   }
 
   await SalonInventorySettings.findOneAndUpdate(
-    { tenantId },
+    { tenantId, branchId: 'main' },
     {
       $set: {
         tenantId,
         branchId: 'main',
-        retailLabel: 'Retail',
-        backbarLabel: 'Backbar'
+        ...DEFAULT_INVENTORY_SETTINGS,
       }
     },
     { upsert: true, new: true }
@@ -369,20 +378,88 @@ export async function seedSalonDataset(
 
   // 7. Salon Products (10 in medium, 100 in large; Professional_Supply backbar STRICTLY commissionRate: 0)
   const baseProducts = [
-    { tenantId, branchId, name: 'MoroccanOil Treatment Original (100ml)', sku: 'MOR-TRT-100', category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Moroccanoil', volume: '100ml', stockLevel: 18, lowStockThreshold: 4, price: 3600, costPrice: 2400, commissionRate: 10, stockHistory: [{ date: now, type: 'restock' as const, delta: 18, previousStock: 0, newStock: 18, reason: 'Initial studio stock' }], isActive: true },
-    { tenantId, branchId, name: "L'Oreal Majirel 20 Vol Oxydant Developer (1000ml)", sku: 'OXY-DEV-020', category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: "L'Oreal Professional", volume: '1000ml', stockLevel: 3, lowStockThreshold: 5, price: 1200, costPrice: 780, commissionRate: 0, expiryDate: slotTime(14, 0, 0), isActive: true },
-    { tenantId, branchId, name: 'Olaplex No. 4 Bond Maintenance Shampoo (250ml)', sku: 'OLA-NO4-250', category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '250ml', stockLevel: 2, lowStockThreshold: 5, price: 2950, costPrice: 1850, commissionRate: 12, autoRestockEnabled: true, autoRestockQuantity: 12, autoRestockInterval: 'biweekly' as const, expiryDate: slotTime(180, 0, 0), isActive: true },
-    { tenantId, branchId, name: 'Wella Blondor Multi-Blonde Lightening Powder (800g)', sku: 'WEL-BLN-800', category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: 'Wella Professionals', volume: '800g', stockLevel: 2, lowStockThreshold: 4, price: 4200, costPrice: 2900, commissionRate: 0, autoRestockEnabled: true, autoRestockQuantity: 6, autoRestockInterval: 'monthly' as const, expiryDate: slotTime(22, 0, 0), isActive: true },
-    { tenantId, branchId, name: 'Dyson Supersonic Wide-Tooth Comb Attachment', sku: 'DYS-ATT-001', category: 'Retail' as const, subCategory: 'Sanitization & Tools', brand: 'Dyson Pro', volume: '1 Unit', stockLevel: 0, lowStockThreshold: 3, price: 1800, costPrice: 1100, commissionRate: 8, autoRestockEnabled: true, autoRestockQuantity: 10, autoRestockInterval: 'weekly' as const, isActive: true },
-    { tenantId, branchId, name: 'O3+ Seaweed Cryo Facial Peel Kit (500ml)', sku: 'O3-SWD-500', category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml', stockLevel: 9, lowStockThreshold: 3, price: 3800, costPrice: 2300, commissionRate: 0, expiryDate: slotTime(9, 0, 0), isActive: true },
-    { tenantId, branchId, name: 'Rica White Chocolate Liposoluble Wax (800ml)', sku: 'RIC-WAX-012', category: 'Professional_Supply' as const, subCategory: 'Wax & Depilatory', brand: 'Rica Italy', volume: '800ml', stockLevel: 14, lowStockThreshold: 4, price: 1450, costPrice: 920, commissionRate: 0, isActive: true },
-    { tenantId, branchId, name: 'The Man Company Beard Sculpt Matte Wax (50g)', sku: 'BRD-WAX-050', category: 'Retail' as const, subCategory: "Men's Grooming", brand: 'The Man Company', volume: '50g', stockLevel: 16, lowStockThreshold: 4, price: 750, costPrice: 320, commissionRate: 15, stockHistory: [{ date: now, type: 'pos_sale' as const, delta: -2, previousStock: 18, newStock: 16, reason: 'POS Checkout INV-SLN-1002' }], isActive: true }
+    {
+      tenantId, branchId, name: 'MoroccanOil Treatment Original (100ml)', sku: 'MOR-TRT-100',
+      category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Moroccanoil', volume: '100ml',
+      unitOfMeasure: 'bottle' as const, netContentValue: 100, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6,
+      stockLevel: 18, lowStockThreshold: 4, parLevel: 24, mrp: 3800, sellingPrice: 3600, price: 3600, costPrice: 2350,
+      costPerContentUnit: 23.5, activeBatchCount: 2, totalBatchValue: 42300, commissionRate: 10,
+      batchNumber: 'MOR-LOT-24A', expiryDate: slotTime(160, 0, 0),
+      stockHistory: [{ date: now, type: 'restock' as const, delta: 18, previousStock: 0, newStock: 18, reason: 'Initial studio batches (3×6 pcs)' }],
+      isActive: true,
+    },
+    {
+      tenantId, branchId, name: "L'Oreal Majirel 20 Vol Oxydant Developer (1000ml)", sku: 'OXY-DEV-020',
+      category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: "L'Oreal Professional", volume: '1000ml',
+      unitOfMeasure: 'bottle' as const, netContentValue: 1000, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6,
+      stockLevel: 3, lowStockThreshold: 5, parLevel: 18, mrp: 0, sellingPrice: 0, price: 0, costPrice: 780,
+      costPerContentUnit: 0.78, activeBatchCount: 1, totalBatchValue: 2340, commissionRate: 0,
+      batchNumber: 'LOR-OXY-014', expiryDate: slotTime(14, 0, 0), isActive: true,
+    },
+    {
+      tenantId, branchId, name: 'Olaplex No. 4 Bond Maintenance Shampoo (250ml)', sku: 'OLA-NO4-250',
+      category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '250ml',
+      unitOfMeasure: 'bottle' as const, netContentValue: 250, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6,
+      stockLevel: 2, lowStockThreshold: 5, parLevel: 18, mrp: 3100, sellingPrice: 2950, price: 2950, costPrice: 1850,
+      costPerContentUnit: 7.4, activeBatchCount: 1, totalBatchValue: 3700, commissionRate: 12,
+      batchNumber: 'OLA-4B-09', autoRestockEnabled: true, autoRestockQuantity: 12, autoRestockInterval: 'biweekly' as const,
+      expiryDate: slotTime(180, 0, 0), isActive: true,
+    },
+    {
+      tenantId, branchId, name: 'Wella Blondor Multi-Blonde Lightening Powder (800g)', sku: 'WEL-BLN-800',
+      category: 'Professional_Supply' as const, subCategory: 'Color & Developer', brand: 'Wella Professionals', volume: '800g',
+      unitOfMeasure: 'pack' as const, netContentValue: 800, contentUnit: 'g' as const, defaultPiecesPerBatch: 4,
+      stockLevel: 2, lowStockThreshold: 4, parLevel: 12, mrp: 0, sellingPrice: 0, price: 0, costPrice: 2900,
+      costPerContentUnit: 3.625, activeBatchCount: 1, totalBatchValue: 5800, commissionRate: 0,
+      batchNumber: 'WEL-BLN-22', autoRestockEnabled: true, autoRestockQuantity: 6, autoRestockInterval: 'monthly' as const,
+      expiryDate: slotTime(22, 0, 0), isActive: true,
+    },
+    {
+      tenantId, branchId, name: 'Dyson Supersonic Wide-Tooth Comb Attachment', sku: 'DYS-ATT-001',
+      category: 'Retail' as const, subCategory: 'Sanitization & Tools', brand: 'Dyson Pro', volume: '1 Unit',
+      unitOfMeasure: 'pcs' as const, netContentValue: 1, contentUnit: 'pcs' as const, defaultPiecesPerBatch: 5,
+      stockLevel: 0, lowStockThreshold: 3, parLevel: 10, mrp: 1990, sellingPrice: 1800, price: 1800, costPrice: 1100,
+      costPerContentUnit: 1100, activeBatchCount: 0, totalBatchValue: 0, commissionRate: 8,
+      autoRestockEnabled: true, autoRestockQuantity: 10, autoRestockInterval: 'weekly' as const, isActive: true,
+    },
+    {
+      tenantId, branchId, name: 'O3+ Seaweed Cryo Facial Peel Kit (500ml)', sku: 'O3-SWD-500',
+      category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml',
+      unitOfMeasure: 'bottle' as const, netContentValue: 500, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6,
+      stockLevel: 9, lowStockThreshold: 3, parLevel: 18, mrp: 0, sellingPrice: 0, price: 0, costPrice: 2300,
+      costPerContentUnit: 4.6, activeBatchCount: 2, totalBatchValue: 20700, commissionRate: 0,
+      batchNumber: 'O3-CRYO-09', expiryDate: slotTime(9, 0, 0), isActive: true,
+    },
+    {
+      tenantId, branchId, name: 'Rica White Chocolate Liposoluble Wax (800ml)', sku: 'RIC-WAX-012',
+      category: 'Professional_Supply' as const, subCategory: 'Wax & Depilatory', brand: 'Rica Italy', volume: '800ml',
+      unitOfMeasure: 'pack' as const, netContentValue: 800, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6,
+      stockLevel: 14, lowStockThreshold: 4, parLevel: 24, mrp: 0, sellingPrice: 0, price: 0, costPrice: 920,
+      costPerContentUnit: 1.15, activeBatchCount: 2, totalBatchValue: 12880, commissionRate: 0,
+      batchNumber: 'RIC-WC-112', isActive: true,
+    },
+    {
+      tenantId, branchId, name: 'The Man Company Beard Sculpt Matte Wax (50g)', sku: 'BRD-WAX-050',
+      category: 'Retail' as const, subCategory: "Men's Grooming", brand: 'The Man Company', volume: '50g',
+      unitOfMeasure: 'pcs' as const, netContentValue: 50, contentUnit: 'g' as const, defaultPiecesPerBatch: 12,
+      stockLevel: 16, lowStockThreshold: 4, parLevel: 24, mrp: 799, sellingPrice: 750, price: 750, costPrice: 320,
+      costPerContentUnit: 6.4, activeBatchCount: 2, totalBatchValue: 5120, commissionRate: 15,
+      batchNumber: 'TMC-WAX-50',
+      stockHistory: [{ date: now, type: 'pos_sale' as const, delta: -2, previousStock: 18, newStock: 16, reason: 'POS Checkout INV-SLN-2026-002' }],
+      isActive: true,
+    },
   ];
   const restockIntervals = ['none', 'weekly', 'biweekly', 'monthly'] as const;
   const productsToSeed: any[] = [...baseProducts];
   while (productsToSeed.length < targetCount) {
     const i = productsToSeed.length;
     const isBackbar = i % 2 === 1;
+    const unitCost = 600 + (i % 5) * 220;
+    const stock = i % 6 === 0 ? 1 : 8 + (i % 14);
+    const pcsPerBatch = isBackbar ? 6 : 12;
+    const netVal = isBackbar ? 1000 : 150;
+    const mrpVal = isBackbar ? 0 : Math.max(unitCost + 550, 1450 + (i % 6) * 450);
+    const sellVal = isBackbar ? 0 : i % 4 === 0 ? Math.round(mrpVal * 0.9) : mrpVal;
     productsToSeed.push({
       tenantId,
       branchId,
@@ -392,10 +469,21 @@ export async function seedSalonDataset(
       subCategory: isBackbar ? 'Color & Developer' : 'Hair Care',
       brand: i % 3 === 0 ? "L'Oreal Professional" : i % 3 === 1 ? 'Kerastase' : 'Olaplex',
       volume: isBackbar ? '1000ml' : '150ml',
-      stockLevel: i % 6 === 0 ? 1 : 8 + (i % 14),
+      unitOfMeasure: 'bottle' as const,
+      netContentValue: netVal,
+      contentUnit: 'ml' as const,
+      defaultPiecesPerBatch: pcsPerBatch,
+      stockLevel: stock,
       lowStockThreshold: 4,
-      price: isBackbar ? 1400 + (i % 5) * 400 : 1200 + (i % 6) * 450,
-      costPrice: 600 + (i % 5) * 220,
+      parLevel: 20,
+      mrp: mrpVal,
+      sellingPrice: sellVal,
+      price: sellVal,
+      costPrice: unitCost,
+      costPerContentUnit: round4(unitCost / netVal),
+      activeBatchCount: stock > 0 ? 1 : 0,
+      totalBatchValue: round2(stock * unitCost),
+      batchNumber: `LOT-${101 + i}`,
       commissionRate: isBackbar ? 0 : 10,
       autoRestockEnabled: i % 4 === 0,
       autoRestockInterval: restockIntervals[i % restockIntervals.length],
@@ -403,6 +491,191 @@ export async function seedSalonDataset(
     });
   }
   const insertedProducts = await SalonProduct.insertMany(productsToSeed.slice(0, targetCount));
+
+  // Seed Multi-Lot SalonInventoryBatch records & sample Stock Movements so Batch Totals, FEFO, & Statistical Velocity work out of the box
+  const batchesToInsert: any[] = [];
+  const seedMovements: any[] = [];
+  for (let idx = 0; idx < insertedProducts.length; idx++) {
+    const p: any = insertedProducts[idx];
+    const pcs = Number(p.stockLevel || 0);
+    if (pcs <= 0) continue;
+    const netContent = Number(p.netContentValue || 1) || 1;
+    const cUnit = p.contentUnit || 'pcs';
+    const pcsPerBatch = Math.max(1, Number(p.defaultPiecesPerBatch || 1));
+
+    // Create 2 distinct FEFO batches on flagship SKUs so multi-batch WAC + carton math are visibly demonstrated
+    if (idx === 0 || idx === 5 || idx === 6 || idx === 7) {
+      const splitA = Math.ceil(pcs / 2);
+      const splitB = pcs - splitA;
+      const costA = round2(Number(p.costPrice) * 0.96);
+      const costB = splitB > 0 ? round2((pcs * Number(p.costPrice) - splitA * costA) / splitB) : costA;
+      const hA = calculateBatchHierarchy({
+        explicitTotalPieces: splitA,
+        piecesPerBatch: pcsPerBatch,
+        netContentPerPiece: netContent,
+        contentUnit: cUnit,
+        landedCostPerPiece: costA,
+      });
+      batchesToInsert.push({
+        tenantId, branchId, productId: String(p._id), sku: p.sku,
+        batchNumber: `${p.batchNumber || p.sku}-A`,
+        receivedAt: slotTime(-25, 10, 0),
+        expiryDate: p.expiryDate || slotTime(160, 0, 0),
+        batchCount: round4(splitA / pcsPerBatch),
+        piecesPerBatch: pcsPerBatch,
+        totalPieces: splitA,
+        remainingPieces: splitA,
+        unitOfMeasure: p.unitOfMeasure || 'pcs',
+        netContentPerPiece: netContent,
+        contentUnit: cUnit,
+        totalContent: hA.totalContent,
+        remainingContent: hA.totalContent,
+        purchaseUnitCost: costA,
+        gstRate: 18,
+        itcApplied: true,
+        landedCostPerPiece: costA,
+        costPerContentUnit: hA.costPerContentUnit,
+        batchTotalCost: hA.batchTotalCost,
+        remainingValue: hA.batchTotalCost,
+        status: 'active',
+        notes: 'Batch Lot A (Earlier receipt)',
+      });
+      if (splitB > 0) {
+        const hB = calculateBatchHierarchy({
+          explicitTotalPieces: splitB,
+          piecesPerBatch: pcsPerBatch,
+          netContentPerPiece: netContent,
+          contentUnit: cUnit,
+          landedCostPerPiece: costB,
+        });
+        batchesToInsert.push({
+          tenantId, branchId, productId: String(p._id), sku: p.sku,
+          batchNumber: `${p.batchNumber || p.sku}-B`,
+          receivedAt: slotTime(-7, 14, 0),
+          expiryDate: p.expiryDate ? new Date(new Date(p.expiryDate).getTime() + 90 * 86400000) : slotTime(260, 0, 0),
+          batchCount: round4(splitB / pcsPerBatch),
+          piecesPerBatch: pcsPerBatch,
+          totalPieces: splitB,
+          remainingPieces: splitB,
+          unitOfMeasure: p.unitOfMeasure || 'pcs',
+          netContentPerPiece: netContent,
+          contentUnit: cUnit,
+          totalContent: hB.totalContent,
+          remainingContent: hB.totalContent,
+          purchaseUnitCost: costB,
+          gstRate: 18,
+          itcApplied: true,
+          landedCostPerPiece: costB,
+          costPerContentUnit: hB.costPerContentUnit,
+          batchTotalCost: hB.batchTotalCost,
+          remainingValue: hB.batchTotalCost,
+          status: 'active',
+          notes: 'Batch Lot B (Latest replenishment)',
+        });
+      }
+    } else {
+      const h = calculateBatchHierarchy({
+        explicitTotalPieces: pcs,
+        piecesPerBatch: pcsPerBatch,
+        netContentPerPiece: netContent,
+        contentUnit: cUnit,
+        landedCostPerPiece: Number(p.costPrice || 0),
+      });
+      batchesToInsert.push({
+        tenantId, branchId, productId: String(p._id), sku: p.sku,
+        batchNumber: p.batchNumber || `OPEN-${p.sku}`,
+        receivedAt: slotTime(-14, 11, 0),
+        expiryDate: p.expiryDate || null,
+        batchCount: h.batchCount,
+        piecesPerBatch: pcsPerBatch,
+        totalPieces: pcs,
+        remainingPieces: pcs,
+        unitOfMeasure: p.unitOfMeasure || 'pcs',
+        netContentPerPiece: netContent,
+        contentUnit: cUnit,
+        totalContent: h.totalContent,
+        remainingContent: h.totalContent,
+        purchaseUnitCost: Number(p.costPrice || 0),
+        gstRate: 18,
+        itcApplied: true,
+        landedCostPerPiece: Number(p.costPrice || 0),
+        costPerContentUnit: h.costPerContentUnit,
+        batchTotalCost: h.batchTotalCost,
+        remainingValue: h.batchTotalCost,
+        status: p.expiryDate && new Date(p.expiryDate).getTime() < now.getTime() ? 'expired' : 'active',
+        notes: 'Opening studio batch lot',
+      });
+    }
+
+    if (idx < 8) {
+      seedMovements.push({
+        tenantId, branchId, productId: String(p._id), productName: p.name, sku: p.sku, category: p.category,
+        type: p.category === 'Retail' ? 'pos_sale' : 'service_consumption',
+        delta: -2,
+        previousStock: pcs + 2,
+        newStock: pcs,
+        unitCost: Number(p.costPrice || 0),
+        totalCostImpact: -round2(2 * Number(p.costPrice || 0)),
+        reason: p.category === 'Retail' ? 'Retail POS Burn (30d Sample)' : 'Backbar Service Consumption',
+        performedBy: 'System Seed',
+        createdAt: slotTime(-3 - idx, 16, 0),
+      });
+    }
+  }
+  if (batchesToInsert.length > 0) await SalonInventoryBatch.insertMany(batchesToInsert);
+  if (seedMovements.length > 0) await SalonStockMovement.insertMany(seedMovements);
+
+  // Wire backbar Service Recipes & auto-computed Product Load onto seeded SalonServices
+  const devProd = insertedProducts[1];
+  const blndProd = insertedProducts[3];
+  const facialProd = insertedProducts[5];
+  const waxProd = insertedProducts[6];
+  if (devProd && blndProd) {
+    const devLoad = round2((60 / 1000) * Number(devProd.costPrice) + (40 / 800) * Number(blndProd.costPrice));
+    await SalonService.updateMany(
+      { tenantId, branchId, name: /Balayage|Root Touch-Up/i },
+      {
+        $set: {
+          consumables: [
+            { productId: String(devProd._id), productName: devProd.name, sku: devProd.sku, qtyPerService: 60, unit: 'ml' },
+            { productId: String(blndProd._id), productName: blndProd.name, sku: blndProd.sku, qtyPerService: 40, unit: 'g' },
+          ],
+          productLoadCost: devLoad,
+          costPrice: devLoad,
+        },
+      }
+    );
+  }
+  if (facialProd) {
+    const facLoad = round2((30 / 500) * Number(facialProd.costPrice));
+    await SalonService.updateMany(
+      { tenantId, branchId, name: /Facial/i },
+      {
+        $set: {
+          consumables: [
+            { productId: String(facialProd._id), productName: facialProd.name, sku: facialProd.sku, qtyPerService: 30, unit: 'ml' },
+          ],
+          productLoadCost: facLoad,
+          costPrice: facLoad,
+        },
+      }
+    );
+  }
+  if (waxProd) {
+    const waxLoad = round2((80 / 800) * Number(waxProd.costPrice));
+    await SalonService.updateMany(
+      { tenantId, branchId, name: /Pedicure/i },
+      {
+        $set: {
+          consumables: [
+            { productId: String(waxProd._id), productName: waxProd.name, sku: waxProd.sku, qtyPerService: 80, unit: 'ml' },
+          ],
+          productLoadCost: waxLoad,
+          costPrice: waxLoad,
+        },
+      }
+    );
+  }
 
   // 8. Salon Appointments (10 in medium, 100 in large covering all 7 statuses)
   const svc0 = insertedServices[0];
@@ -454,7 +727,7 @@ export async function seedSalonDataset(
     { tenantId, branchId, invoiceId: 'INV-SLN-2026-003', clientId: String(insertedClients[3]?._id || ''), clientName: 'Deepika Patel', clientPhone: '+919820002004', lineItems: [{ itemId: String(insertedServices[7]?._id || svc0._id), itemType: 'service' as const, name: 'Bridal HD Airbrush Makeup & Royal Hairdo', category: 'Bridal & Makeup', quantity: 1, unitPrice: 14500, totalPrice: 14500, staffId: String(st0._id), staffName: st0.name, commissionRate: 25 }], subtotal: 14500, discountType: 'fixed' as const, discountValue: 500, discountAmount: 500, couponCode: 'THARO500', taxPercentage: 18, cgstAmount: 1260, sgstAmount: 1260, totalAmount: 16520, paymentMethod: 'card' as const, status: 'pending' as const, notes: 'Bridal advance awaiting final swipe' },
     { tenantId, branchId, invoiceId: 'INV-SLN-2026-004', clientId: String(insertedClients[2]?._id || ''), clientName: 'Rohan Deshmukh', clientPhone: '+919820002003', lineItems: [{ itemId: String(insertedServices[1]?._id || svc0._id), itemType: 'service' as const, name: 'Classic Scissor Cut & Texture Beard Trim', category: 'Haircuts & Styling', quantity: 1, unitPrice: 750, totalPrice: 750, staffId: String(insertedStaff[1]?._id || st0._id), staffName: 'Rahul Verma', commissionRate: 20 }], subtotal: 750, discountAmount: 0, taxPercentage: 18, cgstAmount: 67.5, sgstAmount: 67.5, totalAmount: 885, paymentMethod: 'cash' as const, status: 'paid' as const, paidAt: slotTime(-3, 18, 0) },
     { tenantId, branchId, invoiceId: 'INV-SLN-2026-005', clientId: String(insertedClients[5]?._id || ''), clientName: 'Meenakshi Iyer', clientPhone: '+919820002006', lineItems: [{ itemId: String(insertedServices[4]?._id || svc0._id), itemType: 'service' as const, name: 'Hydra-Gloss Keratin Spa & Smoothing', category: 'Keratin & Hair Spa', quantity: 1, unitPrice: 3800, totalPrice: 3800, staffId: String(insertedStaff[3]?._id || st0._id), staffName: 'Meera Thomas', commissionRate: 20 }], subtotal: 3800, discountAmount: 0, taxPercentage: 18, cgstAmount: 342, sgstAmount: 342, totalAmount: 4484, paymentMethod: 'wallet' as const, status: 'refunded' as const, notes: 'Refunded back to wallet credit due to slot reschedule' },
-    { tenantId, branchId, invoiceId: 'INV-SLN-2026-006', clientName: 'Vikram Malhotra', clientPhone: '+919820002005', lineItems: [{ itemId: String(prod0._id), itemType: 'product' as const, name: prod0.name, category: 'Retail', quantity: 1, unitPrice: 750, totalPrice: 750 }], subtotal: 750, discountAmount: 0, taxPercentage: 18, cgstAmount: 67.5, sgstAmount: 67.5, totalAmount: 885, paymentMethod: 'upi' as const, status: 'draft' as const }
+    { tenantId, branchId, invoiceId: 'INV-SLN-2026-006', clientName: 'Vikram Malhotra', clientPhone: '+919820002005', lineItems: [{ itemId: String(prod0._id), itemType: 'product' as const, name: prod0.name, category: 'Retail', quantity: 1, unitPrice: prod0.sellingPrice || 3600, totalPrice: prod0.sellingPrice || 3600 }], subtotal: prod0.sellingPrice || 3600, discountAmount: 0, taxPercentage: 18, cgstAmount: round2((prod0.sellingPrice || 3600) * 0.09), sgstAmount: round2((prod0.sellingPrice || 3600) * 0.09), totalAmount: round2((prod0.sellingPrice || 3600) * 1.18), paymentMethod: 'upi' as const, status: 'draft' as const }
   ];
   const invMethods = ['upi', 'card', 'cash', 'wallet', 'split'] as const;
   const invStatuses = ['paid', 'paid', 'paid', 'pending', 'draft', 'refunded'] as const;
@@ -676,7 +949,7 @@ export async function seedSalonDataset(
           damagedQty: 0,
           unitCost: Number(lowProdA.costPrice || 780),
           gstRate: 18,
-          lineTotal: Number(lowProdA.costPrice || 780) * 10
+          lineTotal: round2(Number(lowProdA.costPrice || 780) * 10 * 1.18)
         }
       ],
       subtotal: Number(lowProdA.costPrice || 780) * 10,
@@ -706,7 +979,7 @@ export async function seedSalonDataset(
           damagedQty: 0,
           unitCost: Number(lowProdB.costPrice || 1850),
           gstRate: 18,
-          lineTotal: Number(lowProdB.costPrice || 1850) * 8
+          lineTotal: round2(Number(lowProdB.costPrice || 1850) * 8 * 1.18)
         }
       ],
       subtotal: Number(lowProdB.costPrice || 1850) * 8,
@@ -727,21 +1000,21 @@ export async function seedSalonDataset(
     performedBy: insertedStaff[0]?.name || 'Floor Manager',
     entries: [
       {
-        productId: String(lowProdC._id),
-        sku: lowProdC.sku || 'DYS-ATT-001',
-        productName: lowProdC.name,
-        category: lowProdC.category,
-        unitCost: Number(lowProdC.costPrice || 1100),
-        systemQty: 2,
-        countedQty: 0,
-        varianceQty: -2,
-        varianceValue: -2 * Number(lowProdC.costPrice || 1100),
+        productId: String(lowProdA._id),
+        sku: lowProdA.sku || 'OXY-DEV-020',
+        productName: lowProdA.name,
+        category: lowProdA.category,
+        unitCost: Number(lowProdA.costPrice || 780),
+        systemQty: Number(lowProdA.stockLevel || 3),
+        countedQty: Math.max(0, Number(lowProdA.stockLevel || 3) - 1),
+        varianceQty: -1,
+        varianceValue: -Number(lowProdA.costPrice || 780),
         reason: 'Shelf recount in progress'
       }
     ],
     totalSkusCounted: 1,
-    totalVarianceUnits: -2,
-    totalVarianceValue: -2 * Number(lowProdC.costPrice || 1100),
+    totalVarianceUnits: -1,
+    totalVarianceValue: -Number(lowProdA.costPrice || 780),
     notes: 'Weekly backbar shrinkage check'
   });
 
@@ -912,9 +1185,9 @@ async function seedSecondaryCatalogBranchRecords(
   );
 
   const branchProducts = await SalonProduct.insertMany([
-    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Humidity Shield Serum (150ml)`, sku: `${codePrefix}-SER-101`, category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Kerastase', volume: '150ml', stockLevel: 14, lowStockThreshold: 4, price: 2900, costPrice: 1800, commissionRate: 10, isActive: true },
-    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Botanical Cryo Mask (500ml)`, sku: `${codePrefix}-MSK-102`, category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml', stockLevel: 3, lowStockThreshold: 5, price: 3400, costPrice: 2100, commissionRate: 0, autoRestockEnabled: true, autoRestockQuantity: 8, isActive: true },
-    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Bond Elixir Mist (100ml)`, sku: `${codePrefix}-ELX-103`, category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '100ml', stockLevel: 11, lowStockThreshold: 3, price: 2600, costPrice: 1650, commissionRate: 12, isActive: true },
+    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Humidity Shield Serum (150ml)`, sku: `${codePrefix}-SER-101`, category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Kerastase', volume: '150ml', unitOfMeasure: 'bottle' as const, netContentValue: 150, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6, stockLevel: 14, lowStockThreshold: 4, parLevel: 20, mrp: 2900, sellingPrice: 2900, price: 2900, costPrice: 1800, costPerContentUnit: 12, activeBatchCount: 1, totalBatchValue: 25200, commissionRate: 10, isActive: true },
+    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Botanical Cryo Mask (500ml)`, sku: `${codePrefix}-MSK-102`, category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml', unitOfMeasure: 'bottle' as const, netContentValue: 500, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6, stockLevel: 3, lowStockThreshold: 5, parLevel: 12, mrp: 0, sellingPrice: 0, price: 0, costPrice: 2100, costPerContentUnit: 4.2, activeBatchCount: 1, totalBatchValue: 6300, commissionRate: 0, autoRestockEnabled: true, autoRestockQuantity: 8, isActive: true },
+    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Bond Elixir Mist (100ml)`, sku: `${codePrefix}-ELX-103`, category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '100ml', unitOfMeasure: 'bottle' as const, netContentValue: 100, contentUnit: 'ml' as const, defaultPiecesPerBatch: 6, stockLevel: 11, lowStockThreshold: 3, parLevel: 18, mrp: 2750, sellingPrice: 2600, price: 2600, costPrice: 1650, costPerContentUnit: 16.5, activeBatchCount: 1, totalBatchValue: 18150, commissionRate: 12, isActive: true },
   ]);
 
   await SalonAppointment.insertMany([

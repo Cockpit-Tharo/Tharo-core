@@ -1172,7 +1172,14 @@ export async function installLibraryTemplates(params: {
  */
 export async function getTenantTemplatesList(
   tenantId: string,
-  options: { status?: string; category?: string; search?: string; vertical?: DemoOsVertical } = {}
+  options: {
+    status?: string;
+    category?: string;
+    search?: string;
+    language?: string;
+    sort?: string;
+    vertical?: DemoOsVertical;
+  } = {}
 ) {
   await seedDefaultTemplatesIfEmpty(tenantId, 'waba_mock_001', options.vertical);
 
@@ -1203,6 +1210,10 @@ export async function getTenantTemplatesList(
     query.category = options.category.toUpperCase();
   }
 
+  if (options.language && options.language.trim() && options.language.trim().toUpperCase() !== 'ALL') {
+    query.language = options.language.trim();
+  }
+
   if (options.search && options.search.trim()) {
     const term = escapeRegex(options.search.trim());
     andConditions.push({
@@ -1218,8 +1229,24 @@ export async function getTenantTemplatesList(
     query.$and = andConditions;
   }
 
+  let sortSpec: Record<string, 1 | -1> = { status: 1, name: 1 };
+  const normalizedSort = String(options.sort || '').trim().toLowerCase();
+  if (normalizedSort === 'name_asc' || normalizedSort === 'name') {
+    sortSpec = { name: 1 };
+  } else if (normalizedSort === 'name_desc') {
+    sortSpec = { name: -1 };
+  } else if (normalizedSort === 'newest' || normalizedSort === 'created_desc' || normalizedSort === 'recent') {
+    sortSpec = { createdAt: -1 };
+  } else if (normalizedSort === 'oldest' || normalizedSort === 'created_asc') {
+    sortSpec = { createdAt: 1 };
+  } else if (normalizedSort === 'updated_desc' || normalizedSort === 'synced_desc') {
+    sortSpec = { updatedAt: -1 };
+  } else if (normalizedSort === 'category') {
+    sortSpec = { category: 1, name: 1 };
+  }
+
   const [templates, allCounts] = await Promise.all([
-    MetaTemplate.find(query).sort({ status: 1, name: 1 }).lean(),
+    MetaTemplate.find(query).sort(sortSpec).lean(),
     MetaTemplate.aggregate([
       { $match: baseMatch },
       { $group: { _id: '$status', count: { $sum: 1 } } }
@@ -1230,20 +1257,36 @@ export async function getTenantTemplatesList(
   let approvedCount = 0;
   let pendingCount = 0;
   let rejectedCount = 0;
+  let pausedCount = 0;
+  let disabledCount = 0;
 
   for (const item of allCounts) {
     total += item.count;
     if (item._id === 'APPROVED') approvedCount = item.count;
     if (item._id === 'PENDING') pendingCount = item.count;
     if (item._id === 'REJECTED') rejectedCount = item.count;
+    if (item._id === 'PAUSED') pausedCount = item.count;
+    if (item._id === 'DISABLED') disabledCount = item.count;
   }
+
+  const stats = {
+    total,
+    approvedCount,
+    pendingCount,
+    rejectedCount,
+    pausedCount,
+    disabledCount,
+  };
 
   return {
     templates,
     total,
     approvedCount,
     pendingCount,
-    rejectedCount
+    rejectedCount,
+    pausedCount,
+    disabledCount,
+    stats,
   };
 }
 
@@ -1487,16 +1530,21 @@ export async function migrateTemplatesBetweenWabas(params: {
       }
     }
 
+    const targetLabel = targetChannel?.label || targetWabaId;
+    const baseDisplayName = String(tpl.displayName || tpl.name)
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .trim() || tpl.name;
+
     const cloned = await MetaTemplate.findOneAndUpdate(
-      { tenantId: tenant._id, name: `${tpl.name}_mig`, language: tpl.language },
+      { tenantId: tenant._id, name: tpl.name, language: tpl.language },
       {
         $set: {
           tenantId: tenant._id,
           vertical: tpl.vertical,
           wabaId: targetWabaId,
           metaTemplateId: nextMetaId,
-          name: tpl.wabaId !== targetWabaId ? `${tpl.name}_waba` : tpl.name,
-          displayName: `${tpl.displayName || tpl.name} (${targetChannel?.label || targetWabaId})`,
+          name: tpl.name,
+          displayName: `${baseDisplayName} (${targetLabel})`,
           language: tpl.language,
           category: tpl.category,
           status: nextStatus,

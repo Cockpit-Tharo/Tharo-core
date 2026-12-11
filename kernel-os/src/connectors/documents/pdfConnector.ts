@@ -3,8 +3,9 @@ import { uploadDirectBufferToR2WithKey } from '../../core/media/r2StorageService
 export interface IDocumentItem {
   name: string;
   quantity?: number;
+  unitLabel?: string;
   rate?: number;
-  total: number;
+  total?: number;
 }
 
 export interface IReceiptDocumentRequest {
@@ -12,13 +13,16 @@ export interface IReceiptDocumentRequest {
   businessName: string;
   customerName: string;
   customerPhone: string;
-  documentTitle: string; // e.g. "Payment Receipt" or "Booking Confirmation Voucher"
+  partyLabel?: string;
+  metaLine?: string;
+  hidePricing?: boolean;
+  documentTitle: string; // e.g. "Payment Receipt" or "Purchase Order"
   referenceNumber: string; // e.g. "INV-2026-0042"
   date: Date;
   items: IDocumentItem[];
-  subtotal: number;
+  subtotal?: number;
   tax?: number;
-  grandTotal: number;
+  grandTotal?: number;
   notes?: string;
 }
 
@@ -43,35 +47,60 @@ export function createSimplePdfBuffer(doc: IReceiptDocumentRequest): Buffer {
 
   const safeBusiness = escapePdfText(doc.businessName);
   const safeTitle = escapePdfText(doc.documentTitle);
+  const safePartyLabel = escapePdfText(doc.partyLabel || 'Customer');
   const safeCustomer = escapePdfText(doc.customerName);
-  const safePhone = escapePdfText(doc.customerPhone);
+  const safePhone = escapePdfText(doc.customerPhone || 'N/A');
   const safeRef = escapePdfText(doc.referenceNumber);
-  const safeNotes = escapePdfText(doc.notes || 'Thank you for choosing us!');
+  const safeMeta = doc.metaLine ? escapePdfText(doc.metaLine) : '';
+  const safeNotes = escapePdfText(doc.notes || (doc.hidePricing ? 'Please confirm dispatch timeline on WhatsApp.' : 'Thank you for choosing us!'));
 
   let itemLines = '';
-  let yPos = 520;
-  for (const item of doc.items) {
-    const safeItem = escapePdfText(item.name);
-    itemLines += `BT /F1 10 Tf 50 ${yPos} Td (${safeItem}) Tj ET\n`;
-    itemLines += `BT /F1 10 Tf 350 ${yPos} Td (Qty: ${item.quantity || 1}) Tj ET\n`;
-    itemLines += `BT /F1 10 Tf 480 ${yPos} Td (INR ${Number(item.total || 0).toFixed(2)}) Tj ET\n`;
-    yPos -= 20;
+  let yPos = safeMeta ? 535 : 550;
+  const maxRows = 23;
+  const visibleItems = doc.items.slice(0, maxRows);
+
+  for (const item of visibleItems) {
+    const safeItem = escapePdfText(item.name).slice(0, 48);
+    if (doc.hidePricing) {
+      const packInfo = escapePdfText(item.unitLabel || '-').slice(0, 22);
+      itemLines += `BT /F1 10 Tf 50 ${yPos} Td (${safeItem}) Tj ET\n`;
+      itemLines += `BT /F1 10 Tf 335 ${yPos} Td (${packInfo}) Tj ET\n`;
+      itemLines += `BT /F2 10 Tf 485 ${yPos} Td (${item.quantity ?? 1} pcs) Tj ET\n`;
+    } else {
+      itemLines += `BT /F1 10 Tf 50 ${yPos} Td (${safeItem}) Tj ET\n`;
+      itemLines += `BT /F1 10 Tf 350 ${yPos} Td (Qty: ${item.quantity ?? 1}) Tj ET\n`;
+      itemLines += `BT /F1 10 Tf 480 ${yPos} Td (INR ${Number(item.total || 0).toFixed(2)}) Tj ET\n`;
+    }
+    yPos -= 18;
   }
 
+  if (doc.items.length > maxRows) {
+    itemLines += `BT /F1 9 Tf 50 ${yPos} Td (+ ${doc.items.length - maxRows} additional SKU(s) omitted) Tj ET\n`;
+    yPos -= 16;
+  }
+
+  const totalUnits = doc.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const headerBottomY = safeMeta ? 580 : 595;
+  const colHeaderY = headerBottomY - 22;
+  const dividerY = colHeaderY - 12;
+
   const contentStream = [
-    `BT /F2 18 Tf 50 720 Td (${safeBusiness}) Tj ET`,
-    `BT /F1 12 Tf 50 690 Td (${safeTitle}) Tj ET`,
-    `BT /F1 10 Tf 50 660 Td (Ref No: ${safeRef}  |  Date: ${dateStr}) Tj ET`,
-    `BT /F1 10 Tf 50 640 Td (Customer: ${safeCustomer} (${safePhone})) Tj ET`,
-    `0.5 0.5 0.5 RG 1 w 50 620 m 550 620 l S`,
-    `BT /F2 10 Tf 50 600 Td (DESCRIPTION) Tj ET`,
-    `BT /F2 10 Tf 350 600 Td (QTY) Tj ET`,
-    `BT /F2 10 Tf 480 600 Td (AMOUNT) Tj ET`,
-    `0.8 0.8 0.8 RG 1 w 50 580 m 550 580 l S`,
+    `BT /F2 18 Tf 50 735 Td (${safeBusiness}) Tj ET`,
+    `BT /F1 12 Tf 50 708 Td (${safeTitle}) Tj ET`,
+    `BT /F1 10 Tf 50 680 Td (Ref No: ${safeRef}  |  Date: ${dateStr}) Tj ET`,
+    `BT /F1 10 Tf 50 662 Td (${safePartyLabel}: ${safeCustomer} (${safePhone})) Tj ET`,
+    safeMeta ? `BT /F1 9 Tf 50 644 Td (${safeMeta}) Tj ET` : '',
+    `0.5 0.5 0.5 RG 1 w 50 ${headerBottomY + 12} m 550 ${headerBottomY + 12} l S`,
+    `BT /F2 10 Tf 50 ${colHeaderY} Td (${doc.hidePricing ? 'PRODUCT / SKU' : 'DESCRIPTION'}) Tj ET`,
+    `BT /F2 10 Tf ${doc.hidePricing ? 335 : 350} ${colHeaderY} Td (${doc.hidePricing ? 'PACKING' : 'QTY'}) Tj ET`,
+    `BT /F2 10 Tf ${doc.hidePricing ? 485 : 480} ${colHeaderY} Td (${doc.hidePricing ? 'QTY' : 'AMOUNT'}) Tj ET`,
+    `0.8 0.8 0.8 RG 1 w 50 ${dividerY} m 550 ${dividerY} l S`,
     itemLines.trimEnd(),
-    `0.5 0.5 0.5 RG 1 w 50 ${yPos - 10} m 550 ${yPos - 10} l S`,
-    `BT /F2 12 Tf 350 ${yPos - 35} Td (Grand Total: INR ${Number(doc.grandTotal || 0).toFixed(2)}) Tj ET`,
-    `BT /F1 9 Tf 50 ${yPos - 60} Td (${safeNotes}) Tj ET`,
+    `0.5 0.5 0.5 RG 1 w 50 ${yPos - 6} m 550 ${yPos - 6} l S`,
+    doc.hidePricing
+      ? `BT /F2 11 Tf 50 ${yPos - 28} Td (Total Items: ${doc.items.length}  |  Total Ordered Qty: ${totalUnits} pcs) Tj ET`
+      : `BT /F2 12 Tf 350 ${yPos - 30} Td (Grand Total: INR ${Number(doc.grandTotal || 0).toFixed(2)}) Tj ET`,
+    `BT /F1 9 Tf 50 ${yPos - 52} Td (${safeNotes.slice(0, 95)}) Tj ET`,
   ]
     .filter(Boolean)
     .join('\n') + '\n';
@@ -111,7 +140,7 @@ export function createSimplePdfBuffer(doc: IReceiptDocumentRequest): Buffer {
  */
 export async function generateAndStorePdfDocument(
   doc: IReceiptDocumentRequest
-): Promise<{ publicUrl: string; r2Key: string; fileName: string; mimeType: string }> {
+): Promise<{ publicUrl: string; r2Key: string; fileName: string; mimeType: string; pdfBuffer: Buffer }> {
   const pdfBuffer = createSimplePdfBuffer(doc);
   const fileName = `${doc.referenceNumber.toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'document'}.pdf`;
 
@@ -128,5 +157,6 @@ export async function generateAndStorePdfDocument(
     r2Key,
     fileName,
     mimeType: 'application/pdf',
+    pdfBuffer,
   };
 }

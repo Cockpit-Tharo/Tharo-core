@@ -890,17 +890,18 @@ select:focus-visible,
     inset 0 -1px 0 0 rgba(15, 23, 42, 0.035),
     0 1px 3px rgba(15, 23, 42, 0.038),
     0 10px 24px -14px rgba(15, 23, 42, 0.095);
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .salon-tahoe-grid-card:hover {
-  background-color: rgba(255, 255, 255, 0.97);
-  border-color: rgba(15, 23, 42, 0.145);
+  background-color: #ffffff;
+  border-color: rgba(15, 23, 42, 0.24);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 1),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.85),
-    0 3px 8px -2px rgba(15, 23, 42, 0.055),
-    0 14px 30px -14px rgba(15, 23, 42, 0.13);
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(15, 23, 42, 0.05),
+    0 4px 10px -2px rgba(15, 23, 42, 0.14),
+    0 14px 28px -8px rgba(15, 23, 42, 0.22);
 }
 
 .dark .salon-tahoe-grid-card {
@@ -915,13 +916,14 @@ select:focus-visible,
 }
 
 .dark .salon-tahoe-grid-card:hover {
-  background-color: rgba(29, 31, 38, 0.92);
-  border-color: rgba(255, 255, 255, 0.155);
+  background-color: rgba(36, 39, 49, 0.96);
+  border-color: rgba(255, 255, 255, 0.28);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.19),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.085),
-    0 4px 10px rgba(0, 0, 0, 0.36),
-    0 18px 36px -12px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 6px 14px -2px rgba(0, 0, 0, 0.56),
+    0 18px 34px -8px rgba(0, 0, 0, 0.78);
 }
 
 /* Layer 3: 60fps Colourless Monochrome Atlas Micro-Tile */
@@ -932,15 +934,17 @@ select:focus-visible,
     inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
     0 1px 2px rgba(15, 23, 42, 0.035),
     0 4px 12px -8px rgba(15, 23, 42, 0.075);
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .salon-tahoe-atlas-tile:hover {
   background-color: #ffffff;
-  border-color: rgba(15, 23, 42, 0.15);
+  border-color: rgba(15, 23, 42, 0.22);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 1),
-    0 4px 14px -6px rgba(15, 23, 42, 0.11);
+    0 0 0 1px rgba(15, 23, 42, 0.045),
+    0 4px 10px -2px rgba(15, 23, 42, 0.12),
+    0 10px 22px -6px rgba(15, 23, 42, 0.19);
 }
 
 .dark .salon-tahoe-atlas-tile {
@@ -952,11 +956,77 @@ select:focus-visible,
 }
 
 .dark .salon-tahoe-atlas-tile:hover {
-  background-color: rgba(38, 40, 48, 0.9);
-  border-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(44, 47, 58, 0.96);
+  border-color: rgba(255, 255, 255, 0.26);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-    0 6px 16px -6px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 6px 14px -2px rgba(0, 0, 0, 0.52),
+    0 14px 28px -6px rgba(0, 0, 0, 0.74);
+}
+
+/* Layer 3 Selected State: Subtle Balanced Charcoal (Light) / Soft White (Dark) Selection Perimeter (~1px) */
+.salon-tahoe-grid-card.salon-card-selected,
+.salon-tahoe-atlas-tile.salon-card-selected {
+  background-color: rgba(255, 255, 255, 0.99);
+  border-color: rgba(9, 9, 11, 0.56);
+  box-shadow:
+    inset 0 0 0 0.25px rgba(9, 9, 11, 0.2),
+    0 8px 20px -10px rgba(9, 9, 11, 0.16);
+}
+
+.salon-tahoe-grid-card.salon-card-selected:hover,
+.salon-tahoe-atlas-tile.salon-card-selected:hover {
+  background-color: #ffffff;
+  border-color: rgba(9, 9, 11, 0.68);
+  box-shadow:
+    inset 0 0 0 0.25px rgba(9, 9, 11, 0.25),
+    0 4px 10px -2px rgba(9, 9, 11, 0.14),
+    0 14px 28px -8px rgba(9, 9, 11, 0.22);
+}
+
+.dark .salon-tahoe-grid-card.salon-card-selected,
+.dark .salon-tahoe-atlas-tile.salon-card-selected {
+  background-color: rgba(32, 34, 42, 0.96);
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow:
+    inset 0 0 0 0.25px rgba(255, 255, 255, 0.22),
+    0 10px 24px -12px rgba(0, 0, 0, 0.62);
+}
+
+.dark .salon-tahoe-grid-card.salon-card-selected:hover,
+.dark .salon-tahoe-atlas-tile.salon-card-selected:hover {
+  background-color: rgba(40, 43, 54, 0.98);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 0 0 0.25px rgba(255, 255, 255, 0.28),
+    0 6px 14px -2px rgba(0, 0, 0, 0.56),
+    0 16px 32px -8px rgba(0, 0, 0, 0.76);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .salon-tahoe-grid-card:hover {
+    transform: translateY(-2px);
+  }
+
+  .salon-tahoe-grid-card.salon-card-selected:hover {
+    transform: translateY(-1px);
+  }
+
+  .salon-tahoe-atlas-tile:hover {
+    transform: translateY(-1.5px);
+  }
+
+  .salon-tahoe-atlas-tile.salon-card-selected:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.salon-grid-shadow-canvas {
+  margin-left: -0.5rem;
+  margin-right: -0.5rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
 }
 
 /* Layer 3: Recessed Neutral Metadata Tray Inside Grid Cards */
@@ -1092,6 +1162,54 @@ select:focus-visible,
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: rgba(255, 255, 255, 0.24);
+  }
+
+  .salon-tahoe-grid-card.salon-card-selected,
+  .salon-tahoe-grid-card.salon-card-selected:hover,
+  .salon-tahoe-atlas-tile.salon-card-selected,
+  .salon-tahoe-atlas-tile.salon-card-selected:hover {
+    background-color: #ffffff;
+    border-color: #09090b;
+    box-shadow: inset 0 0 0 0.5px #09090b;
+  }
+
+  .dark .salon-tahoe-grid-card.salon-card-selected,
+  .dark .salon-tahoe-grid-card.salon-card-selected:hover,
+  .dark .salon-tahoe-atlas-tile.salon-card-selected,
+  .dark .salon-tahoe-atlas-tile.salon-card-selected:hover {
+    background-color: #1f2128;
+    border-color: #ffffff;
+    box-shadow: inset 0 0 0 0.5px #ffffff;
+  }
+
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td,
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td {
+    background-color: #f4f4f6;
+    border-bottom-color: #09090b;
+  }
+
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td,
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td {
+    background-color: #1f2128;
+    border-bottom-color: #ffffff;
+  }
+
+  .salon-tahoe-nav-item.salon-nav-selected,
+  .salon-tahoe-nav-item.salon-nav-selected:hover {
+    background-image: none;
+    background-color: #d4f9d4;
+    border-color: #09090b;
+    color: #09090b;
+    box-shadow: inset 0 0 0 0.5px #09090b;
+  }
+
+  .dark .salon-tahoe-nav-item.salon-nav-selected,
+  .dark .salon-tahoe-nav-item.salon-nav-selected:hover {
+    background-image: none;
+    background-color: #80ef80;
+    border-color: #ffffff;
+    color: #09090b;
+    box-shadow: inset 0 0 0 0.5px #ffffff;
   }
 
   .dark .salon-tahoe-header {
@@ -1380,6 +1498,224 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
   border-right: 1px solid rgba(255, 255, 255, 0.075);
 }
 
+/* ── MACOS TAHOE LIST / TABLE HOVER ELEVATION & WHOLE-ROW SELECTION PERIMETER ── */
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static) > td {
+  transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):hover > td {
+    background-color: rgba(241, 245, 249, 0.94);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 0 rgba(15, 23, 42, 0.2),
+      inset 0 -4px 7px -5px rgba(15, 23, 42, 0.2);
+  }
+
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):hover > td:first-child {
+    box-shadow:
+      inset 2px 0 0 0 rgba(15, 23, 42, 0.14),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 0 rgba(15, 23, 42, 0.2),
+      inset 0 -4px 7px -5px rgba(15, 23, 42, 0.2);
+  }
+
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):hover > td:last-child {
+    box-shadow:
+      inset -2px 0 0 0 rgba(15, 23, 42, 0.14),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 0 rgba(15, 23, 42, 0.2),
+      inset 0 -4px 7px -5px rgba(15, 23, 42, 0.2);
+  }
+
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):last-child:hover > td {
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 0 rgba(15, 23, 42, 0.22),
+      inset 0 -5px 8px -5px rgba(15, 23, 42, 0.24);
+  }
+
+  :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):hover + tr:not(:has(> td[colspan])):not(.salon-row-selected):not([data-salon-selected="true"]) > td {
+    box-shadow: inset 0 8px 10px -6px rgba(15, 23, 42, 0.22);
+  }
+
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):hover > td {
+    background-color: rgba(255, 255, 255, 0.085);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.16),
+      inset 0 -4px 8px -5px rgba(0, 0, 0, 0.72);
+  }
+
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):hover > td:first-child {
+    box-shadow:
+      inset 2px 0 0 0 rgba(255, 255, 255, 0.18),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.16),
+      inset 0 -4px 8px -5px rgba(0, 0, 0, 0.72);
+  }
+
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):hover > td:last-child {
+    box-shadow:
+      inset -2px 0 0 0 rgba(255, 255, 255, 0.18),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.16),
+      inset 0 -4px 8px -5px rgba(0, 0, 0, 0.72);
+  }
+
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):not(.salon-row-selected):not([data-salon-selected="true"]):last-child:hover > td {
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.18),
+      inset 0 -5px 9px -5px rgba(0, 0, 0, 0.78);
+  }
+
+  .dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:not(:has(> td[colspan])):not(.salon-row-static):hover + tr:not(:has(> td[colspan])):not(.salon-row-selected):not([data-salon-selected="true"]) > td {
+    box-shadow: inset 0 8px 12px -6px rgba(0, 0, 0, 0.78);
+  }
+}
+
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td,
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td {
+  background-color: rgba(241, 245, 249, 0.78);
+  border-bottom-color: rgba(9, 9, 11, 0.5);
+  box-shadow: inset 0 1px 0 0 rgba(9, 9, 11, 0.5);
+}
+
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td {
+  background-color: rgba(248, 250, 252, 0.95);
+}
+
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td:first-child,
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td:first-child {
+  box-shadow: inset 1px 1px 0 0 rgba(9, 9, 11, 0.5);
+}
+
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td:last-child,
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td:last-child {
+  box-shadow: inset -1px 1px 0 0 rgba(9, 9, 11, 0.5);
+}
+
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td:only-child,
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td:only-child {
+  box-shadow:
+    inset 1px 1px 0 0 rgba(9, 9, 11, 0.5),
+    inset -1px 0 0 0 rgba(9, 9, 11, 0.5);
+}
+
+:is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) + tr:not(:has(> td[colspan])):not(.salon-row-selected):not([data-salon-selected="true"]) > td {
+  box-shadow: inset 0 7px 9px -6px rgba(9, 9, 11, 0.16);
+}
+
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td,
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td {
+  background-color: rgba(38, 41, 52, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.54);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.54);
+}
+
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td {
+  background-color: rgba(44, 48, 60, 0.96);
+}
+
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td:first-child,
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td:first-child {
+  box-shadow: inset 1px 1px 0 0 rgba(255, 255, 255, 0.54);
+}
+
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td:last-child,
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td:last-child {
+  box-shadow: inset -1px 1px 0 0 rgba(255, 255, 255, 0.54);
+}
+
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) > td:only-child,
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]):hover > td:only-child {
+  box-shadow:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.54),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.54);
+}
+
+.dark :is(#salon-os-workspace, #broadcast-workspace, #templates-workspace, #contacts-workspace, .salon-tahoe-table-shell) table:not(.no-grid-lines):not(.salon-no-hover-table):not(.dental-print-table) tbody > tr:is(.salon-row-selected, [data-salon-selected="true"]) + tr:not(:has(> td[colspan])):not(.salon-row-selected):not([data-salon-selected="true"]) > td {
+  box-shadow: inset 0 8px 12px -6px rgba(0, 0, 0, 0.72);
+}
+
+/* ── MAIN FEATURES SIDEBAR MENU HOVER & SELECTED BOUNDARY (#80EF80) ── */
+.salon-tahoe-nav-item {
+  border-color: transparent;
+  color: #475569;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+}
+
+.dark .salon-tahoe-nav-item {
+  color: #a1a1aa;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .salon-tahoe-nav-item:not(.salon-nav-selected):hover {
+    background-color: rgba(241, 245, 249, 0.94);
+    border-color: rgba(15, 23, 42, 0.16);
+    color: #09090b;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 0 rgba(15, 23, 42, 0.06),
+      0 3px 6px -3px rgba(15, 23, 42, 0.16);
+  }
+
+  .dark .salon-tahoe-nav-item:not(.salon-nav-selected):hover {
+    background-color: rgba(255, 255, 255, 0.085);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: #f4f4f5;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.06),
+      0 4px 8px -3px rgba(0, 0, 0, 0.7);
+  }
+}
+
+.salon-tahoe-nav-item.salon-nav-selected {
+  background-color: rgba(128, 239, 128, 0.26);
+  background-image: linear-gradient(125deg, rgba(128, 239, 128, 0.34) 0%, rgba(128, 239, 128, 0.24) 60%, rgba(128, 239, 128, 0.16) 100%);
+  border-color: rgba(9, 9, 11, 0.36);
+  color: #09090b;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.78),
+    inset 0 0 0 0.25px rgba(9, 9, 11, 0.1),
+    0 2px 6px -3px rgba(9, 9, 11, 0.14);
+}
+
+.salon-tahoe-nav-item.salon-nav-selected:hover {
+  background-color: rgba(128, 239, 128, 0.32);
+  background-image: linear-gradient(125deg, rgba(128, 239, 128, 0.42) 0%, rgba(128, 239, 128, 0.3) 60%, rgba(128, 239, 128, 0.2) 100%);
+  border-color: rgba(9, 9, 11, 0.46);
+  color: #09090b;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.86),
+    inset 0 0 0 0.25px rgba(9, 9, 11, 0.14),
+    0 3px 8px -3px rgba(9, 9, 11, 0.18);
+}
+
+.dark .salon-tahoe-nav-item.salon-nav-selected {
+  background-color: rgba(128, 239, 128, 0.66);
+  background-image: linear-gradient(125deg, rgba(128, 239, 128, 0.72) 0%, rgba(128, 239, 128, 0.64) 60%, rgba(128, 239, 128, 0.56) 100%);
+  border-color: rgba(255, 255, 255, 0.46);
+  color: #09090b;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.36),
+    inset 0 0 0 0.25px rgba(255, 255, 255, 0.18),
+    0 4px 8px -3px rgba(0, 0, 0, 0.65);
+}
+
+.dark .salon-tahoe-nav-item.salon-nav-selected:hover {
+  background-color: rgba(128, 239, 128, 0.74);
+  background-image: linear-gradient(125deg, rgba(128, 239, 128, 0.8) 0%, rgba(128, 239, 128, 0.72) 60%, rgba(128, 239, 128, 0.64) 100%);
+  border-color: rgba(255, 255, 255, 0.62);
+  color: #09090b;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.48),
+    inset 0 0 0 0.25px rgba(255, 255, 255, 0.24),
+    0 5px 10px -3px rgba(0, 0, 0, 0.75);
+}
+
 /* ── 2-COLUMN FORM INPUT BASELINE ALIGNMENT (CLINIC OS + SALON OS + REAL ESTATE OS) ── */
 :is(#dental-os-workspace, .dental-os-root, #salon-os-workspace, #broker-os-workspace, #developer-os-workspace, [data-paged-form-root="true"], [role="dialog"]) :is(.grid-cols-2, .sm\:grid-cols-2, .md\:grid-cols-2)>div:has(> label):has(:is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, [data-salon-select], [data-dental-select], [data-date-picker-trigger])):not(.flex-row):not(.items-center) {
   display: flex;
@@ -1394,22 +1730,51 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
 /* ── SALON ATLAS TARGET CARD ZOOM-IN PULSE ── */
 @keyframes salonAtlasTargetPulse {
   0% {
-    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.36);
+    outline: 3px solid rgba(9, 9, 11, 0.48);
+    outline-offset: 2px;
   }
 
   100% {
-    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
+    outline: 0px solid rgba(9, 9, 11, 0);
+    outline-offset: 0px;
+  }
+}
+
+@keyframes salonAtlasTargetPulseDark {
+  0% {
+    outline: 3px solid rgba(255, 255, 255, 0.65);
+    outline-offset: 2px;
+  }
+
+  100% {
+    outline: 0px solid rgba(255, 255, 255, 0);
+    outline-offset: 0px;
   }
 }
 
 .salon-atlas-target-ring {
-  animation: salonAtlasTargetPulse 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: salonAtlasTargetPulse 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .salon-atlas-target-ring {
+  animation: salonAtlasTargetPulseDark 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .salon-tahoe-nav-item {
+    transition-duration: 0.01ms !important;
+  }
+
   .salon-atlas-target-ring {
     animation: none;
-    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
+    outline: 1.5px solid rgba(9, 9, 11, 0.72);
+    outline-offset: 0px;
+  }
+
+  .dark .salon-atlas-target-ring {
+    animation: none;
+    outline: 1.5px solid rgba(255, 255, 255, 0.78);
+    outline-offset: 0px;
   }
 }
 

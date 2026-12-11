@@ -17,6 +17,7 @@ export interface ISalonService extends Document {
   durationMinutes: number;
   price: number;
   costPrice?: number;
+  productLoadCost?: number;
   commissionRate: number; // e.g. 15 for 15%
   consumables?: ISalonServiceConsumable[];
   isActive: boolean;
@@ -35,6 +36,7 @@ const SalonServiceSchema = new Schema<ISalonService>(
     durationMinutes: { type: Number, required: true, default: 45 },
     price: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, default: 0 },
+    productLoadCost: { type: Number, default: 0, min: 0 },
     commissionRate: { type: Number, default: 0, min: 0, max: 100 },
     consumables: {
       type: [

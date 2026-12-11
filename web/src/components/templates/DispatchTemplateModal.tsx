@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
-import { MetaTemplate, Tenant, Customer } from '@/types';
+import { MetaTemplate, Tenant, Customer, Channel } from '@/types';
 import { apiClient } from '@/lib/api';
 import { type WorkspaceId } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import {
   X,
@@ -17,10 +18,13 @@ import {
   CheckCheck,
   Phone,
   Sparkles,
-  Wallet,
   Pencil,
   Image as ImageIcon,
   RotateCw,
+  IndianRupee,
+  Link2,
+  KeyRound,
+  Radio,
 } from 'lucide-react';
 
 export interface DispatchTemplateModalProps {
@@ -34,15 +38,111 @@ export interface DispatchTemplateModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   onDispatched?: () => void;
+  onSelectedTemplateChange?: (tpl: MetaTemplate | null) => void;
   presentation?: 'sheet' | 'inspector';
   workspaceId?: WorkspaceId;
 }
 
-const FIELD_CLASS =
-  'w-full px-3 py-1.5 min-h-[34px] border border-slate-200/90 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-900 dark:text-white rounded-xl outline-none focus:border-slate-400 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-400/20 dark:focus:ring-white/10 text-xs transition placeholder:text-slate-400 dark:placeholder:text-zinc-500';
+export interface TemplateDynamicButtonParam {
+  index: number;
+  subType: 'url' | 'copy_code';
+  label: string;
+  url?: string;
+  defaultExample: string;
+}
 
-const SELECT_TRIGGER_CLASS =
-  'w-full px-3 py-1.5 min-h-[34px] border border-slate-200/90 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-900 dark:text-white rounded-xl text-xs cursor-pointer transition hover:border-slate-300 dark:hover:border-white/20';
+export interface TemplateVariableSummary {
+  bodyIndices: number[];
+  maxBodyIndex: number;
+  headerVarIndices: number[];
+  dynamicButtons: TemplateDynamicButtonParam[];
+  unifiedCount: number;
+}
+
+export function getTemplateEstimatedFee(category?: MetaTemplate['category']): string {
+  if (category === 'MARKETING') return '₹0.85';
+  if (category === 'UTILITY') return '₹0.40';
+  return '₹0.15';
+}
+
+export function getTemplateEstimatedFeeNumber(category?: MetaTemplate['category']): number {
+  if (category === 'MARKETING') return 0.85;
+  if (category === 'UTILITY') return 0.4;
+  return 0.15;
+}
+
+function parsePlaceholderIndices(text?: string | null): number[] {
+  if (!text) return [];
+  const nums = Array.from(text.matchAll(/\{\{(\d+)\}\}/g))
+    .map((m) => parseInt(m[1], 10))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return Array.from(new Set(nums)).sort((a, b) => a - b);
+}
+
+/**
+ * Unified variable extractor across body `{{N}}`, text header `{{N}}`,
+ * and dynamic button URL / COPY_CODE parameters.
+ */
+export function extractTemplateVariables(tpl?: MetaTemplate | null): TemplateVariableSummary {
+  if (!tpl) {
+    return {
+      bodyIndices: [],
+      maxBodyIndex: 0,
+      headerVarIndices: [],
+      dynamicButtons: [],
+      unifiedCount: 0,
+    };
+  }
+
+  const components = tpl.components || [];
+  const bodyComp = components.find((c) => c.type === 'BODY');
+  const parsedBody = parsePlaceholderIndices(bodyComp?.text);
+  const maxBodyFromText = parsedBody.length > 0 ? Math.max(...parsedBody) : 0;
+  const maxBodyIndex = Math.max(tpl.bodyVariableCount || 0, maxBodyFromText);
+
+  const bodySet = new Set<number>(parsedBody);
+  for (let i = 1; i <= maxBodyIndex; i += 1) {
+    bodySet.add(i);
+  }
+  const bodyIndices = Array.from(bodySet).sort((a, b) => a - b);
+
+  const headerComp = components.find((c) => c.type === 'HEADER') as
+    | { format?: string; text?: string }
+    | undefined;
+  const headerFormat = String(headerComp?.format || tpl.headerType || 'NONE').toUpperCase();
+  const headerVarIndices =
+    headerFormat === 'TEXT' ? parsePlaceholderIndices(headerComp?.text) : [];
+
+  const buttons = components.find((c) => c.type === 'BUTTONS')?.buttons || [];
+  const dynamicButtons: TemplateDynamicButtonParam[] = [];
+  buttons.forEach((btn, idx) => {
+    const btnType = String(btn.type || '').toUpperCase();
+    if (btnType === 'URL' && /\{\{\d+\}\}/.test(btn.url || '')) {
+      dynamicButtons.push({
+        index: idx,
+        subType: 'url',
+        label: btn.text || `Website Link ${idx + 1}`,
+        url: btn.url,
+        defaultExample: Array.isArray(btn.example) ? btn.example[0] || '' : '',
+      });
+    } else if (btnType === 'COPY_CODE') {
+      dynamicButtons.push({
+        index: idx,
+        subType: 'copy_code',
+        label: btn.text || 'Copy Code',
+        defaultExample: Array.isArray(btn.example) ? btn.example[0] || '' : '',
+      });
+    }
+  });
+
+  return {
+    bodyIndices,
+    maxBodyIndex,
+    headerVarIndices,
+    dynamicButtons,
+    unifiedCount: bodyIndices.length + headerVarIndices.length + dynamicButtons.length,
+  };
+}
 
 function normalizePhoneDigits(raw?: string | null): string {
   const digits = (raw || '').replace(/\D/g, '');
@@ -50,14 +150,12 @@ function normalizePhoneDigits(raw?: string | null): string {
   return digits;
 }
 
-function getTemplateVariableCount(tpl?: MetaTemplate | null): number {
-  if (!tpl) return 0;
-  const bodyComp = (tpl.components || []).find((c) => c.type === 'BODY');
-  const rawBody = bodyComp?.text || '';
-  const indices = Array.from(rawBody.matchAll(/\{\{(\d+)\}\}/g)).map((m) => parseInt(m[1], 10) || 0);
-  const maxFromText = indices.length > 0 ? Math.max(...indices) : 0;
-  return Math.max(tpl.bodyVariableCount || 0, maxFromText);
+function isPreviewableHttpUrl(raw?: string | null): boolean {
+  const val = (raw || '').trim();
+  return /^(https?:\/\/|data:|blob:)/i.test(val);
 }
+
+type ExtendedChannel = Channel & { wabaId?: string };
 
 export interface DispatchTemplateFormProps extends DispatchTemplateModalProps {
   variant?: 'modal' | 'drawer' | 'popover';
@@ -74,6 +172,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   onClose,
   onSuccess,
   onDispatched,
+  onSelectedTemplateChange,
   variant = 'drawer',
   onSelectOpenChange,
 }) => {
@@ -84,9 +183,12 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const [customerPhone, setCustomerPhone] = useState<string>(activeCustomer?.phone || '');
   const [customerName, setCustomerName] = useState<string>(activeCustomer?.name || '');
   const [mediaUrl, setMediaUrl] = useState<string>('');
-  const [variables, setVariables] = useState<Record<string, string>>({
-    '1': activeCustomer?.name || '',
-  });
+  const [variables, setVariables] = useState<Record<string, string>>({});
+  const [headerVarValues, setHeaderVarValues] = useState<Record<string, string>>({});
+  const [buttonParamValues, setButtonParamValues] = useState<Record<number, string>>({});
+  const [selectedChannelId, setSelectedChannelId] = useState<string>('');
+  const [forceTemplate, setForceTemplate] = useState<boolean>(false);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -131,7 +233,6 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
       if (!currentExists) {
         setSelectedTemplateName(preferredExists ? preferred : templates[0].name);
       } else if (preferredExists && isOpen && defaultTemplate?.name) {
-        // Follow explicit defaultTemplate selection when opened from a specific card/row
         setSelectedTemplateName(defaultTemplate.name);
       }
     }, 0);
@@ -144,8 +245,12 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
     [templates, selectedTemplateName]
   );
 
-  const variableCount = useMemo(
-    () => getTemplateVariableCount(selectedTemplate),
+  useEffect(() => {
+    onSelectedTemplateChange?.(selectedTemplate);
+  }, [selectedTemplate, onSelectedTemplateChange]);
+
+  const varSummary = useMemo(
+    () => extractTemplateVariables(selectedTemplate),
     [selectedTemplate]
   );
 
@@ -156,7 +261,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             type: 'HEADER';
             format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION';
             text?: string;
-            example?: { header_handle?: string[] };
+            example?: { header_handle?: string[]; header_text?: string[] };
           }
         | undefined,
     [selectedTemplate]
@@ -166,14 +271,77 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const needsMediaHeader =
     headerFormat === 'IMAGE' || headerFormat === 'VIDEO' || headerFormat === 'DOCUMENT';
 
-  // Reset media URL cleanly when selected template changes
+  // Reset media URL, body variables, header vars, and button params strictly per template (zero A->B bleed)
+  const templateHydrationKey = selectedTemplate?._id || selectedTemplate?.name || '';
+  const prevCustomerNameRef = useRef<string>(customerName);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (!selectedTemplate) {
+        setMediaUrl('');
+        setVariables({});
+        setHeaderVarValues({});
+        setButtonParamValues({});
+        return;
+      }
+
       const exampleHandle = headerComponent?.example?.header_handle?.[0] || '';
-      setMediaUrl(/^https?:\/\//i.test(exampleHandle) ? exampleHandle : '');
+      setMediaUrl(exampleHandle);
+
+      const nextVars: Record<string, string> = {};
+      varSummary.bodyIndices.forEach((idx) => {
+        if (
+          idx === 1 &&
+          customerName.trim() &&
+          selectedTemplate.category !== 'AUTHENTICATION'
+        ) {
+          nextVars[String(idx)] = customerName.trim();
+        } else {
+          nextVars[String(idx)] = '';
+        }
+      });
+      setVariables(nextVars);
+
+      const nextHeaderVars: Record<string, string> = {};
+      varSummary.headerVarIndices.forEach((idx, i) => {
+        nextHeaderVars[String(idx)] = headerComponent?.example?.header_text?.[i] || '';
+      });
+      setHeaderVarValues(nextHeaderVars);
+
+      const nextBtnParams: Record<number, string> = {};
+      varSummary.dynamicButtons.forEach((btn) => {
+        nextBtnParams[btn.index] = btn.defaultExample || '';
+      });
+      setButtonParamValues(nextBtnParams);
+      prevCustomerNameRef.current = customerName;
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [selectedTemplateName, headerComponent]);
+    // Reset only when switching templates or reopening; customerName edits handled gently below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templateHydrationKey, isOpen]);
+
+  // Keep {{1}} synced with customerName only if user hasn't typed a custom value on the current template
+  useEffect(() => {
+    const prevName = prevCustomerNameRef.current;
+    prevCustomerNameRef.current = customerName;
+    if (
+      !selectedTemplate ||
+      selectedTemplate.category === 'AUTHENTICATION' ||
+      !varSummary.bodyIndices.includes(1)
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setVariables((prev) => {
+        const curr = prev['1'] ?? '';
+        if (!curr || curr === prevName.trim()) {
+          return { ...prev, '1': customerName.trim() };
+        }
+        return prev;
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [customerName, selectedTemplate, varSummary.bodyIndices]);
 
   // Keyboard Escape listener when mounted inside modal
   useEffect(() => {
@@ -187,45 +355,48 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [variant, isOpen, onClose]);
 
-  // Initialize variable placeholders when selected template or customer name changes
-  useEffect(() => {
-    if (!selectedTemplate) return;
-    const timer = window.setTimeout(() => {
-      setVariables((prev) => {
-        const next: Record<string, string> = {};
-        for (let i = 1; i <= variableCount; i++) {
-          const key = String(i);
-          if (i === 1 && customerName.trim()) {
-            next[key] = prev[key] && prev[key] !== 'Customer' ? prev[key] : customerName.trim();
-          } else {
-            next[key] = prev[key] || '';
-          }
-        }
-        return next;
-      });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [selectedTemplate, variableCount, customerName]);
-
-  const handleVariableChange = (index: number, val: string) => {
+  const handleVariableChange = useCallback((index: number, val: string) => {
     setVariables((prev) => ({
       ...prev,
       [String(index)]: val,
     }));
-  };
+  }, []);
 
-  const getPreviewBodyText = () => {
+  const getPreviewHeaderText = useCallback(() => {
+    if (!headerComponent?.text) return undefined;
+    let text = headerComponent.text;
+    varSummary.headerVarIndices.forEach((idx) => {
+      const val = headerVarValues[String(idx)]?.trim() || `{{${idx}}}`;
+      text = text.replace(new RegExp(`\\{\\{${idx}\\}\\}`, 'g'), val);
+    });
+    return text;
+  }, [headerComponent, headerVarValues, varSummary.headerVarIndices]);
+
+  const getPreviewBodyText = useCallback(() => {
     if (!selectedTemplate) return 'Select an approved template to preview';
     const bodyComponent = (selectedTemplate.components || []).find((c) => c.type === 'BODY');
     if (!bodyComponent?.text) return '';
 
     let text = bodyComponent.text;
-    for (let i = 1; i <= variableCount; i++) {
-      const val = variables[String(i)] || `{{${i}}}`;
-      text = text.replace(new RegExp(`\\{\\{${i}\\}\\}`, 'g'), val);
-    }
+    varSummary.bodyIndices.forEach((idx) => {
+      const val = variables[String(idx)] || `{{${idx}}}`;
+      text = text.replace(new RegExp(`\\{\\{${idx}\\}\\}`, 'g'), val);
+    });
     return text;
-  };
+  }, [selectedTemplate, varSummary.bodyIndices, variables]);
+
+  const previewHeader = getPreviewHeaderText();
+  const previewFooter = selectedTemplate?.components?.find((c) => c.type === 'FOOTER')?.text;
+  const previewButtons = useMemo(() => {
+    const rawBtns = selectedTemplate?.components?.find((c) => c.type === 'BUTTONS')?.buttons || [];
+    return rawBtns.map((b, idx) => {
+      const customParam = buttonParamValues[idx]?.trim();
+      if (b.type === 'COPY_CODE' && customParam) {
+        return { ...b, text: `${b.text || 'Copy Code'} (${customParam})` };
+      }
+      return b;
+    });
+  }, [selectedTemplate, buttonParamValues]);
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,8 +409,37 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
       return;
     }
     if (!selectedTemplate) {
-      setErrorMsg('Please select an approved template');
+      setErrorMsg('Please select an approved template.');
       return;
+    }
+
+    // Validate non-empty header variables
+    for (const hIdx of varSummary.headerVarIndices) {
+      const val = (headerVarValues[String(hIdx)] || '').trim();
+      if (!val) {
+        setErrorMsg(`Please enter a value for Header {{${hIdx}}} before sending.`);
+        return;
+      }
+    }
+
+    // Validate non-empty body variables (Meta rejects empty "" params)
+    for (const bIdx of varSummary.bodyIndices) {
+      const val = (variables[String(bIdx)] || '').trim();
+      if (!val) {
+        setErrorMsg(`Please enter a value for variable {{${bIdx}}} before sending.`);
+        return;
+      }
+    }
+
+    // Validate non-empty dynamic button params
+    for (const db of varSummary.dynamicButtons) {
+      const val = (buttonParamValues[db.index] || '').trim();
+      if (!val) {
+        setErrorMsg(
+          `Please enter a ${db.subType === 'copy_code' ? 'code value' : 'URL parameter'} for "${db.label}".`
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -247,8 +447,8 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
     setSuccessMsg(null);
 
     try {
-      const templateParams = Array.from({ length: variableCount }, (_, idx) =>
-        variables[String(idx + 1)] ?? ''
+      const templateParams = varSummary.bodyIndices.map((idx) =>
+        (variables[String(idx)] || '').trim()
       );
 
       // Only bind activeCustomer._id if the phone number still matches activeCustomer.phone
@@ -267,10 +467,35 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         templateName: selectedTemplate.name,
         templateLanguage: selectedTemplate.language || 'en',
         templateParams,
+        ...(selectedChannelId ? { channelId: selectedChannelId } : {}),
+        ...(forceTemplate ? { forceTemplate: true } : {}),
       };
-      if (needsMediaHeader && trimmedMediaUrl) {
-        payload.mediaUrl = trimmedMediaUrl;
-        payload.mediaType = String(headerFormat).toLowerCase();
+
+      if (varSummary.headerVarIndices.length > 0) {
+        payload.headerParams = varSummary.headerVarIndices.map((idx) => ({
+          type: 'text',
+          text: (headerVarValues[String(idx)] || '').trim(),
+        }));
+      } else if (needsMediaHeader && trimmedMediaUrl) {
+        if (/^https?:\/\//i.test(trimmedMediaUrl)) {
+          payload.mediaUrl = trimmedMediaUrl;
+          payload.mediaType = String(headerFormat).toLowerCase();
+        } else if (!trimmedMediaUrl.startsWith('4::')) {
+          payload.headerParams = [
+            {
+              type: String(headerFormat).toLowerCase(),
+              mediaId: trimmedMediaUrl,
+            },
+          ];
+        }
+      }
+
+      if (varSummary.dynamicButtons.length > 0) {
+        payload.buttonParams = varSummary.dynamicButtons.map((db) => ({
+          subType: db.subType,
+          index: db.index,
+          text: (buttonParamValues[db.index] || '').trim(),
+        }));
       }
 
       await apiClient('/api/messages/send', {
@@ -293,7 +518,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
     }
   };
 
-  const estimatedFee = selectedTemplate?.category === 'MARKETING' ? '₹0.85' : '₹0.15';
+  const estimatedFee = getTemplateEstimatedFee(selectedTemplate?.category);
   const isDrawer = variant === 'drawer';
   const isPopover = variant === 'popover';
   const isCompactGlass = isDrawer || isPopover;
@@ -301,9 +526,371 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const inputSurfaceClass = isCompactGlass
     ? 'bg-white/80 focus:bg-white dark:bg-white/[0.07] dark:focus:bg-white/[0.11] border border-slate-200/85 dark:border-white/12'
     : 'border border-slate-200/90 dark:border-white/12 bg-white/80 dark:bg-white/[0.05]';
-  const previewHeader = headerComponent?.text;
-  const previewFooter = selectedTemplate?.components?.find((c) => c.type === 'FOOTER')?.text;
-  const previewButtons = selectedTemplate?.components?.find((c) => c.type === 'BUTTONS')?.buttons || [];
+  const tenantChannels = useMemo(
+    () => (tenant?.channels || []) as ExtendedChannel[],
+    [tenant?.channels]
+  );
+
+  // Build blocks for SalonPagedForm when mounted in Inspector drawer (`variant === 'drawer'`)
+  const drawerBlocks = useMemo<SalonPagedFormBlock[]>(() => {
+    const blocks: SalonPagedFormBlock[] = [
+      {
+        id: 'dispatch-recipient',
+        pageTitle: 'Recipient',
+        content: (
+          <div className="space-y-2.5">
+            <label className="block">
+              <span className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1">
+                Recipient Phone
+              </span>
+              <div className="relative">
+                <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="tel"
+                  required
+                  placeholder="+919876543210"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  className={`w-full h-9 pl-8.5 pr-3 text-xs text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none tabular-nums transition ${inputSurfaceClass}`}
+                />
+              </div>
+            </label>
+
+            <label className="block">
+              <span className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1">
+                Contact Name (Optional)
+              </span>
+              <div className="relative">
+                <User className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Rahul Sharma"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className={`w-full h-9 pl-8.5 pr-3 text-xs text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                />
+              </div>
+            </label>
+          </div>
+        ),
+      },
+      {
+        id: 'dispatch-template-select',
+        pageTitle: 'Template',
+        content: (
+          <div className="space-y-2.5">
+            <div>
+              <span className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1">
+                Approved Meta Template
+              </span>
+              <SalonSelect
+                hoverHighlightTone="default"
+                value={selectedTemplateName}
+                onValueChange={(next) => setSelectedTemplateName(next)}
+                onOpenChange={onSelectOpenChange}
+                disabled={templates.length === 0}
+                aria-label="Approved Meta Template"
+                className={`w-full h-9 px-3 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+              >
+                {templates.length === 0 ? (
+                  <option value="">No approved templates found</option>
+                ) : (
+                  templates.map((tpl) => (
+                    <option key={tpl._id} value={tpl.name}>
+                      {tpl.displayName || tpl.name} ({tpl.category} · {tpl.language})
+                    </option>
+                  ))
+                )}
+              </SalonSelect>
+            </div>
+
+            {tenantChannels.length > 0 && (
+              <div>
+                <span className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1">
+                  Sending Channel / WABA (Optional)
+                </span>
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  value={selectedChannelId}
+                  onValueChange={setSelectedChannelId}
+                  aria-label="Sending Channel"
+                  className={`w-full h-9 px-3 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+                >
+                  <option value="">Default / Auto-Route Channel</option>
+                  {tenantChannels.map((ch) => (
+                    <option key={ch.channelId} value={ch.channelId}>
+                      {ch.label || ch.displayPhoneNumber} ({ch.displayPhoneNumber}
+                      {ch.wabaId ? ` · WABA ${ch.wabaId}` : ''})
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            )}
+
+            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] cursor-pointer">
+              <div className="min-w-0">
+                <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>Force Meta Template</span>
+                </span>
+                <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 block">
+                  Bypass 24h open-window plain-text conversion
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={forceTemplate}
+                onChange={(e) => setForceTemplate(e.target.checked)}
+                className="accent-teal-700 dark:accent-teal-500 cursor-pointer shrink-0"
+              />
+            </label>
+          </div>
+        ),
+      },
+    ];
+
+    if (needsMediaHeader) {
+      blocks.push({
+        id: 'dispatch-media-header',
+        pageTitle: 'Header Media',
+        content: (
+          <label className="block">
+            <span className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1">
+              Header Media URL ({headerFormat}, Optional)
+            </span>
+            <div className="relative">
+              <ImageIcon className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                value={mediaUrl}
+                onChange={(e) => setMediaUrl(e.target.value)}
+                placeholder={
+                  headerFormat === 'DOCUMENT'
+                    ? 'https://example.com/receipt.pdf'
+                    : headerFormat === 'VIDEO'
+                    ? 'https://example.com/clip.mp4'
+                    : 'https://example.com/header-image.jpg'
+                }
+                className={`w-full h-9 pl-8.5 pr-3 text-xs text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+              />
+            </div>
+          </label>
+        ),
+      });
+    }
+
+    if (selectedTemplate && varSummary.unifiedCount > 0) {
+      blocks.push({
+        id: 'dispatch-variables',
+        pageTitle: 'Parameters',
+        content: (
+          <div className="space-y-2.5 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
+            <div className="flex items-center gap-1.5 font-semibold text-[11px] text-slate-800 dark:text-zinc-200 tabular-nums">
+              <Sparkles className="w-3 h-3 text-[#008069] dark:text-emerald-400 shrink-0" />
+              <span>Parameters ({varSummary.unifiedCount})</span>
+            </div>
+
+            {varSummary.headerVarIndices.length > 0 && (
+              <div className="space-y-1.5">
+                {varSummary.headerVarIndices.map((hIdx) => (
+                  <label key={`h-${hIdx}`} className="block">
+                    <span className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 tabular-nums">
+                      Header {'{{' + hIdx + '}}'}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      placeholder={`Header value {{${hIdx}}}`}
+                      value={headerVarValues[String(hIdx)] || ''}
+                      onChange={(e) =>
+                        setHeaderVarValues((prev) => ({
+                          ...prev,
+                          [String(hIdx)]: e.target.value,
+                        }))
+                      }
+                      className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {varSummary.bodyIndices.length > 0 && (
+              <div className="grid grid-cols-1 gap-2">
+                {varSummary.bodyIndices.map((paramNum) => (
+                  <label key={`b-${paramNum}`} className="block">
+                    <span className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 tabular-nums">
+                      Body {'{{' + paramNum + '}}'}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      placeholder={`Value {{${paramNum}}}`}
+                      value={variables[String(paramNum)] || ''}
+                      onChange={(e) => handleVariableChange(paramNum, e.target.value)}
+                      className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {varSummary.dynamicButtons.length > 0 && (
+              <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-white/10">
+                {varSummary.dynamicButtons.map((db) => (
+                  <label key={`btn-${db.index}`} className="block">
+                    <span className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 flex items-center gap-1 mb-0.5">
+                      {db.subType === 'copy_code' ? (
+                        <KeyRound className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <Link2 className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>
+                        {db.subType === 'copy_code'
+                          ? `Copy Code (${db.label})`
+                          : `Button URL Param (${db.label})`}
+                      </span>
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      placeholder={
+                        db.defaultExample ||
+                        (db.subType === 'copy_code' ? 'SAVE20' : 'inv_104')
+                      }
+                      value={buttonParamValues[db.index] || ''}
+                      onChange={(e) =>
+                        setButtonParamValues((prev) => ({
+                          ...prev,
+                          [db.index]: e.target.value,
+                        }))
+                      }
+                      className={`w-full h-8 px-2.5 text-xs rounded-xl text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        ),
+      });
+    }
+
+    blocks.push({
+      id: 'dispatch-preview',
+      pageTitle: 'Preview',
+      content: (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+            <span>Live Dispatch Preview</span>
+            <span className="inline-flex items-center gap-1 text-slate-500 dark:text-zinc-400 tabular-nums">
+              <IndianRupee className="w-3 h-3 shrink-0" />
+              <span>Est. {estimatedFee}</span>
+            </span>
+          </div>
+          <WhatsAppThreadPreview
+            compact
+            showComposerPreview={false}
+            businessName={tenant?.name || 'Tharo Business'}
+            subtitle={customerPhone.trim() || 'Meta 24-Hour Approved Template'}
+            headerFormat={headerFormat}
+            headerText={previewHeader}
+            mediaHeaderUrl={isPreviewableHttpUrl(mediaUrl) ? mediaUrl.trim() : undefined}
+            bodyContent={getPreviewBodyText()}
+            footerText={previewFooter}
+            buttons={previewButtons}
+            dateLabel="Approved Template"
+          />
+        </div>
+      ),
+    });
+
+    return blocks;
+  }, [
+    buttonParamValues,
+    customerName,
+    customerPhone,
+    estimatedFee,
+    forceTemplate,
+    getPreviewBodyText,
+    headerFormat,
+    headerVarValues,
+    handleVariableChange,
+    inputSurfaceClass,
+    mediaUrl,
+    needsMediaHeader,
+    onSelectOpenChange,
+    previewButtons,
+    previewFooter,
+    previewHeader,
+    selectedChannelId,
+    selectedTemplate,
+    selectedTemplateName,
+    templates,
+    tenant?.name,
+    tenantChannels,
+    varSummary,
+    variables,
+  ]);
+
+  if (isDrawer) {
+    return (
+      <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden select-none">
+        {/* Header Bar */}
+        <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+              Dispatch WhatsApp Template
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate tabular-nums">
+              {activeCustomer?.name ? `To ${activeCustomer.name}` : 'Send an approved Meta template'}{' '}
+              · Est. {estimatedFee}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            data-tahoe-tooltip="Close"
+            className="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <SalonPagedForm
+          blocks={drawerBlocks}
+          resetKey={`dispatch-${templateHydrationKey}-${activeCustomer?._id || 'custom'}`}
+          onSubmit={handleDispatch}
+          onCancel={onClose}
+          submitLabel="Send Template"
+          submittingLabel="Dispatching"
+          isSubmitting={isSubmitting}
+          submitDisabled={!selectedTemplate}
+          submitIcon={<Send className="w-3.5 h-3.5 shrink-0" />}
+          footerClassName="!bg-transparent !border-t-0"
+          topBanner={
+            errorMsg || successMsg ? (
+              <div className="space-y-1.5">
+                {errorMsg && (
+                  <div className="px-3 py-2 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl text-[11.5px] font-medium flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+                {successMsg && (
+                  <div className="px-3 py-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-200 rounded-xl text-[11.5px] font-medium flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>{successMsg}</span>
+                  </div>
+                )}
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full overflow-hidden select-none">
@@ -312,26 +899,22 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         className={`${
           isPopover
             ? 'px-3.5 pt-3 pb-2 border-b border-slate-200/70 dark:border-white/10'
-            : isDrawer
-            ? 'px-4 pt-3.5 pb-2.5 border-b border-slate-200/75 dark:border-white/10'
             : 'px-5 py-3.5 border-b border-slate-200/75 dark:border-white/10'
         } flex items-center justify-between gap-2 shrink-0`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          {!isDrawer && (
-            <div
-              className={`${
-                isPopover ? 'w-7 h-7 rounded-lg' : 'w-8 h-8 rounded-[9px]'
-              } bg-[#008069] text-white flex items-center justify-center shadow-2xs shrink-0`}
-            >
-              <Send className={isPopover ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
-            </div>
-          )}
+          <div
+            className={`${
+              isPopover ? 'w-7 h-7 rounded-lg' : 'w-8 h-8 rounded-[9px]'
+            } bg-[#008069] text-white flex items-center justify-center shadow-2xs shrink-0`}
+          >
+            <Send className="w-3.5 h-3.5" />
+          </div>
           <div className="min-w-0">
             <h3
               id={!isPopover ? 'dispatch-template-title' : undefined}
               className={`${
-                isPopover ? 'text-[13px]' : isDrawer ? 'text-[13.5px]' : 'text-sm sm:text-[15px]'
+                isPopover ? 'text-[13px]' : 'text-sm sm:text-[15px]'
               } font-semibold text-slate-900 dark:text-white leading-tight truncate`}
             >
               {isPopover ? 'Dispatch Template' : 'Dispatch WhatsApp Template'}
@@ -351,7 +934,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             <button
               type="button"
               onClick={() => setShowRecipientFields((prev) => !prev)}
-              data-tahoe-tooltip={showRecipientFields ? 'Hide recipient details' : 'Edit recipient details'}
+              data-tahoe-tooltip={
+                showRecipientFields ? 'Hide recipient details' : 'Edit recipient details'
+              }
               aria-label="Edit recipient details"
               className={`w-6 h-6 rounded-lg inline-flex items-center justify-center transition cursor-pointer ${
                 showRecipientFields
@@ -381,11 +966,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         id={formId}
         onSubmit={handleDispatch}
         className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${
-          isPopover
-            ? 'px-3.5 py-2.5 space-y-2.5'
-            : isDrawer
-            ? 'px-4 py-3 space-y-3'
-            : 'p-5 space-y-4'
+          isPopover ? 'px-3.5 py-2.5 space-y-2.5' : 'p-5 space-y-4'
         } text-xs`}
       >
         {errorMsg && (
@@ -404,14 +985,16 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
 
         {showRecipientFields && (
           <div
-            className={`grid grid-cols-1 ${
-              isDrawer ? 'gap-2.5' : 'sm:grid-cols-2'
-            } ${isPopover ? 'gap-2' : 'gap-3'} items-end`}
+            className={`grid grid-cols-1 sm:grid-cols-2 ${
+              isPopover ? 'gap-2' : 'gap-3'
+            } items-end`}
           >
             <div className="flex flex-col justify-end">
               <label
                 htmlFor={`${formId}-phone`}
-                className={`font-semibold ${isPopover ? 'text-[10.5px]' : 'text-[11.5px]'} text-slate-700 dark:text-zinc-300 block mb-1`}
+                className={`font-semibold ${
+                  isPopover ? 'text-[10.5px]' : 'text-[11.5px]'
+                } text-slate-700 dark:text-zinc-300 block mb-1`}
               >
                 Recipient Phone
               </label>
@@ -423,7 +1006,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
                   placeholder="+919876543210"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  className={`w-full ${isPopover ? 'h-8 pl-8 pr-2.5 text-[11.5px]' : 'h-9 pl-8.5 pr-3 text-xs'} text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none tabular-nums transition ${inputSurfaceClass}`}
+                  className={`w-full ${
+                    isPopover ? 'h-8 pl-8 pr-2.5 text-[11.5px]' : 'h-9 pl-8.5 pr-3 text-xs'
+                  } text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none tabular-nums transition ${inputSurfaceClass}`}
                   required
                 />
               </div>
@@ -432,7 +1017,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             <div className="flex flex-col justify-end">
               <label
                 htmlFor={`${formId}-name`}
-                className={`font-semibold ${isPopover ? 'text-[10.5px]' : 'text-[11.5px]'} text-slate-700 dark:text-zinc-300 block mb-1`}
+                className={`font-semibold ${
+                  isPopover ? 'text-[10.5px]' : 'text-[11.5px]'
+                } text-slate-700 dark:text-zinc-300 block mb-1`}
               >
                 Contact Name (Optional)
               </label>
@@ -444,7 +1031,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
                   placeholder="Rahul Sharma"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className={`w-full ${isPopover ? 'h-8 pl-8 pr-2.5 text-[11.5px]' : 'h-9 pl-8.5 pr-3 text-xs'} text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                  className={`w-full ${
+                    isPopover ? 'h-8 pl-8 pr-2.5 text-[11.5px]' : 'h-9 pl-8.5 pr-3 text-xs'
+                  } text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
                 />
               </div>
             </div>
@@ -454,7 +1043,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         <div>
           <label
             htmlFor={`${formId}-template`}
-            className={`font-semibold ${isPopover ? 'text-[10.5px]' : 'text-[11.5px]'} text-slate-700 dark:text-zinc-300 block mb-1`}
+            className={`font-semibold ${
+              isPopover ? 'text-[10.5px]' : 'text-[11.5px]'
+            } text-slate-700 dark:text-zinc-300 block mb-1`}
           >
             Approved Meta Template
           </label>
@@ -467,7 +1058,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             menuZIndex={isPopover ? 295 : undefined}
             disabled={templates.length === 0}
             aria-label="Approved Meta Template"
-            className={`w-full ${isPopover ? 'h-8 px-2.5 text-[11.5px]' : 'h-9 px-3 text-xs'} rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+            className={`w-full ${
+              isPopover ? 'h-8 px-2.5 text-[11.5px]' : 'h-9 px-3 text-xs'
+            } rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
           >
             {templates.length === 0 ? (
               <option value="">No approved templates found</option>
@@ -481,12 +1074,57 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
           </SalonSelect>
         </div>
 
+        {/* Optional Channel / WABA + Force Template */}
+        {!isPopover && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            {tenantChannels.length > 0 && (
+              <div>
+                <label
+                  htmlFor={`${formId}-channel`}
+                  className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1"
+                >
+                  Sending Channel / WABA
+                </label>
+                <SalonSelect
+                  id={`${formId}-channel`}
+                  hoverHighlightTone="default"
+                  value={selectedChannelId}
+                  onValueChange={setSelectedChannelId}
+                  aria-label="Sending Channel"
+                  className={`w-full h-9 px-3 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+                >
+                  <option value="">Default / Auto-Route</option>
+                  {tenantChannels.map((ch) => (
+                    <option key={ch.channelId} value={ch.channelId}>
+                      {ch.label || ch.displayPhoneNumber} ({ch.displayPhoneNumber})
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            )}
+
+            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] cursor-pointer mt-auto">
+              <span className="text-[11.5px] font-medium text-slate-700 dark:text-zinc-200">
+                Force Meta Template
+              </span>
+              <input
+                type="checkbox"
+                checked={forceTemplate}
+                onChange={(e) => setForceTemplate(e.target.checked)}
+                className="accent-teal-700 dark:accent-teal-500 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
         {/* Optional Header Media URL when selected template uses IMAGE / VIDEO / DOCUMENT header */}
         {needsMediaHeader && (
           <div>
             <label
               htmlFor={`${formId}-media-url`}
-              className={`font-semibold ${isPopover ? 'text-[10.5px]' : 'text-[11.5px]'} text-slate-700 dark:text-zinc-300 block mb-1`}
+              className={`font-semibold ${
+                isPopover ? 'text-[10.5px]' : 'text-[11.5px]'
+              } text-slate-700 dark:text-zinc-300 block mb-1`}
             >
               Header Media URL ({headerFormat}, Optional)
             </label>
@@ -494,7 +1132,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
               <ImageIcon className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 id={`${formId}-media-url`}
-                type="url"
+                type="text"
                 value={mediaUrl}
                 onChange={(e) => setMediaUrl(e.target.value)}
                 placeholder={
@@ -504,14 +1142,16 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
                     ? 'https://example.com/clip.mp4'
                     : 'https://example.com/header-image.jpg'
                 }
-                className={`w-full ${isPopover ? 'h-8 pl-8 pr-2.5 text-[11.5px]' : 'h-9 pl-8.5 pr-3 text-xs'} text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                className={`w-full ${
+                  isPopover ? 'h-8 pl-8 pr-2.5 text-[11.5px]' : 'h-9 pl-8.5 pr-3 text-xs'
+                } text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
               />
             </div>
           </div>
         )}
 
-        {/* Dynamic Variable Inputs */}
-        {selectedTemplate && variableCount > 0 && (
+        {/* Dynamic Variable Inputs (Header + Body + Button Params) */}
+        {selectedTemplate && varSummary.unifiedCount > 0 && (
           <div
             className={`${
               isPopover ? 'space-y-1.5 p-2.5 rounded-xl' : 'space-y-2.5 p-3 rounded-2xl'
@@ -521,39 +1161,107 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
           >
             <div className="flex items-center gap-1.5 font-semibold text-[11px] text-slate-800 dark:text-zinc-200 tabular-nums">
               <Sparkles className="w-3 h-3 text-[#008069] dark:text-emerald-400 shrink-0" />
-              <span>Variables ({variableCount})</span>
+              <span>Variables ({varSummary.unifiedCount})</span>
             </div>
-            <div className={`grid ${isPopover ? 'grid-cols-2 gap-2' : isDrawer ? 'grid-cols-1 gap-2.5' : 'grid-cols-1 sm:grid-cols-2 gap-2.5'} items-end`}>
-              {Array.from({ length: variableCount }).map((_, idx) => {
-                const paramNum = idx + 1;
-                return (
-                  <div key={paramNum} className="flex flex-col justify-end">
-                    <label
-                      htmlFor={`${formId}-var-${paramNum}`}
-                      className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 tabular-nums"
-                    >
-                      {'{{' + paramNum + '}}'}
-                    </label>
-                    <input
-                      id={`${formId}-var-${paramNum}`}
-                      type="text"
-                      placeholder={`Value {{${paramNum}}}`}
-                      value={variables[String(paramNum)] || ''}
-                      onChange={(e) => handleVariableChange(paramNum, e.target.value)}
-                      className={`w-full ${
-                        isPopover ? 'h-7 px-2 text-[11.5px] rounded-lg' : 'h-8 px-2.5 text-xs rounded-xl'
-                      } text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
-                    />
-                  </div>
-                );
-              })}
+            <div
+              className={`grid ${
+                isPopover ? 'grid-cols-2 gap-2' : 'grid-cols-1 sm:grid-cols-2 gap-2.5'
+              } items-end`}
+            >
+              {varSummary.headerVarIndices.map((hIdx) => (
+                <div key={`hdr-${hIdx}`} className="flex flex-col justify-end">
+                  <label
+                    htmlFor={`${formId}-hdr-${hIdx}`}
+                    className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 tabular-nums"
+                  >
+                    Header {'{{' + hIdx + '}}'}
+                  </label>
+                  <input
+                    id={`${formId}-hdr-${hIdx}`}
+                    type="text"
+                    required
+                    placeholder={`Header {{${hIdx}}}`}
+                    value={headerVarValues[String(hIdx)] || ''}
+                    onChange={(e) =>
+                      setHeaderVarValues((prev) => ({
+                        ...prev,
+                        [String(hIdx)]: e.target.value,
+                      }))
+                    }
+                    className={`w-full ${
+                      isPopover
+                        ? 'h-7 px-2 text-[11.5px] rounded-lg'
+                        : 'h-8 px-2.5 text-xs rounded-xl'
+                    } text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                  />
+                </div>
+              ))}
+
+              {varSummary.bodyIndices.map((paramNum) => (
+                <div key={`body-${paramNum}`} className="flex flex-col justify-end">
+                  <label
+                    htmlFor={`${formId}-var-${paramNum}`}
+                    className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 tabular-nums"
+                  >
+                    {'{{' + paramNum + '}}'}
+                  </label>
+                  <input
+                    id={`${formId}-var-${paramNum}`}
+                    type="text"
+                    required
+                    placeholder={`Value {{${paramNum}}}`}
+                    value={variables[String(paramNum)] || ''}
+                    onChange={(e) => handleVariableChange(paramNum, e.target.value)}
+                    className={`w-full ${
+                      isPopover
+                        ? 'h-7 px-2 text-[11.5px] rounded-lg'
+                        : 'h-8 px-2.5 text-xs rounded-xl'
+                    } text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                  />
+                </div>
+              ))}
+
+              {varSummary.dynamicButtons.map((db) => (
+                <div key={`btn-${db.index}`} className="flex flex-col justify-end">
+                  <label
+                    htmlFor={`${formId}-btn-${db.index}`}
+                    className="font-medium text-[10.5px] text-slate-600 dark:text-zinc-400 block mb-0.5 truncate"
+                  >
+                    {db.subType === 'copy_code'
+                      ? `Copy Code (${db.label})`
+                      : `URL Param (${db.label})`}
+                  </label>
+                  <input
+                    id={`${formId}-btn-${db.index}`}
+                    type="text"
+                    required
+                    placeholder={db.defaultExample || 'Value'}
+                    value={buttonParamValues[db.index] || ''}
+                    onChange={(e) =>
+                      setButtonParamValues((prev) => ({
+                        ...prev,
+                        [db.index]: e.target.value,
+                      }))
+                    }
+                    className={`w-full ${
+                      isPopover
+                        ? 'h-7 px-2 text-[11.5px] rounded-lg'
+                        : 'h-8 px-2.5 text-xs rounded-xl'
+                    } text-slate-900 dark:text-white focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
+                  />
+                </div>
+              ))}
             </div>
           </div>
         )}
 
         {/* WhatsApp Message Preview */}
         <div>
-          <span className={`font-semibold ${isPopover ? 'text-[10.5px] mb-1' : 'text-[11.5px] mb-1.5'} text-slate-700 dark:text-zinc-300 block`}>
+          <span
+            className={`font-semibold ${
+              isPopover ? 'text-[10.5px] mb-1' : 'text-[11.5px] mb-1.5'
+            } text-slate-700 dark:text-zinc-300 block`}
+          >
             {isPopover ? 'Preview' : 'Live Dispatch Preview'}
           </span>
           {isPopover ? (
@@ -602,7 +1310,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
               subtitle={customerPhone.trim() || 'Meta 24-Hour Approved Template'}
               headerFormat={headerFormat}
               headerText={previewHeader}
-              mediaHeaderUrl={mediaUrl.trim() || undefined}
+              mediaHeaderUrl={isPreviewableHttpUrl(mediaUrl) ? mediaUrl.trim() : undefined}
               bodyContent={getPreviewBodyText()}
               footerText={previewFooter}
               buttons={previewButtons}
@@ -617,14 +1325,21 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         className={`${
           isPopover
             ? 'px-3.5 py-2.5 border-t border-slate-200/70 dark:border-white/10 bg-transparent'
-            : isDrawer
-            ? 'px-4 py-3 border-t border-slate-200/75 dark:border-white/10 bg-transparent'
             : 'px-5 py-3 bg-slate-50/75 dark:bg-white/[0.03] border-t border-slate-200/75 dark:border-white/10'
         } flex items-center justify-between gap-2 shrink-0`}
       >
-        <div className={`${isPopover ? 'text-[11px]' : 'text-[11.5px]'} text-slate-500 dark:text-zinc-400 flex items-center gap-1.5 tabular-nums`}>
-          <Wallet className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span>Fee: <strong className="text-slate-800 dark:text-zinc-100 font-semibold">{estimatedFee}</strong></span>
+        <div
+          className={`${
+            isPopover ? 'text-[11px]' : 'text-[11.5px]'
+          } text-slate-500 dark:text-zinc-400 flex items-center gap-1 tabular-nums`}
+        >
+          <IndianRupee className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span>
+            Fee:{' '}
+            <strong className="text-slate-800 dark:text-zinc-100 font-semibold">
+              {estimatedFee}
+            </strong>
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -647,7 +1362,9 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             } flex items-center gap-1.5 font-semibold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 shadow-2xs transition disabled:opacity-50 cursor-pointer`}
           >
             {isSubmitting ? (
-              <RotateCw className={`${isPopover ? 'w-3 h-3' : 'w-3.5 h-3.5'} animate-spin shrink-0`} />
+              <RotateCw
+                className={`${isPopover ? 'w-3 h-3' : 'w-3.5 h-3.5'} animate-spin shrink-0`}
+              />
             ) : (
               <Send className={`${isPopover ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0`} />
             )}
@@ -678,7 +1395,7 @@ export const DispatchTemplateModal: React.FC<DispatchTemplateModalProps> = (prop
         panelKey={`dispatch-${activeKey}-${activeCustomer?._id || 'custom'}`}
         onClose={onClose}
         ariaLabel="Dispatch WhatsApp Template"
-        surface="glass"
+        surface="slate"
         size="wide"
         heightClassName="h-full max-h-full"
         workspaceId={workspaceId}

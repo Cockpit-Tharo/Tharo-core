@@ -258,7 +258,13 @@ async function getTenantId(req: Request, res?: Response): Promise<string | null>
 const UpdateCustomerSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   phone: z.string().min(5).max(25).optional(),
-  email: z.string().email().optional().or(z.literal('')),
+  email: z
+    .string()
+    .refine(
+      (val) => val === '' || val.includes('***') || z.string().email().safeParse(val).success,
+      { message: 'Please provide a valid email address.' }
+    )
+    .optional(),
   tags: z.array(z.string()).optional(),
   chatStatus: z.enum(['open', 'awaiting_reply', 'resolved', 'expired']).optional(),
   leadStage: z.string().optional(),
@@ -363,6 +369,62 @@ function normalizeE164Phone(raw: string): string {
     phone = phone.length === 10 ? `+91${phone}` : `+${phone}`;
   }
   return phone;
+}
+
+const RESERVED_CUSTOM_FIELD_KEYS = new Set([
+  'vertical',
+  'recordtype',
+  'tenantid',
+  'leadid',
+  '_id',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+function extractSanitizedImportCustomFields(raw: unknown): Record<string, string | number | boolean> {
+  let sourceObj: Record<string, any> | null = null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    sourceObj = raw as Record<string, any>;
+  } else if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        sourceObj = parsed as Record<string, any>;
+      }
+    } catch {
+      sourceObj = null;
+    }
+  }
+  if (!sourceObj) return {};
+
+  const sanitized: Record<string, string | number | boolean> = {};
+  for (const [rawKey, rawVal] of Object.entries(sourceObj)) {
+    const key = rawKey.trim();
+    if (!key || key.startsWith('$') || key.includes('.')) continue;
+    if (RESERVED_CUSTOM_FIELD_KEYS.has(key.toLowerCase())) continue;
+    if (typeof rawVal === 'string') {
+      const trimmed = rawVal.trim();
+      if (trimmed.length > 0) sanitized[key] = trimmed;
+    } else if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+      sanitized[key] = rawVal;
+    } else if (typeof rawVal === 'boolean') {
+      sanitized[key] = rawVal;
+    }
+  }
+  return sanitized;
+}
+
+function parseFilterDate(raw: unknown, endOfDay = false): Date | null {
+  if (!raw) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return null;
+  if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    parsed.setUTCHours(23, 59, 59, 999);
+  }
+  return parsed;
 }
 
 async function resolveVisibilityContext(req: Request, tenantId: string) {
@@ -1486,18 +1548,30 @@ router.delete('/attributes/:attrId', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
   }
 });
 
-router.get('/duplicates', async (req: Request, res: Response) => {
+router.get('/duplicates', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
     return;
   }
   try {
-    const customers = await Customer.find({
+    const query: Record<string, any> = {
       tenantId: new mongoose.Types.ObjectId(tenantId),
       isDeleted: { $ne: true },
-    })
-      .select('name phone email tags leadStage customFields lastInteraction createdAt totalSpend')
+    };
+    await applyVerticalCustomerFilter(req, query);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
+    if (Object.keys(visFilter).length > 0) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), visFilter];
+    }
+
+    const customers = await Customer.find(query)
+      .select('name phone email tags leadStage customFields lastInteraction createdAt lifetimeValue')
       .sort({ createdAt: 1 })
       .limit(2000)
       .lean();
@@ -1583,11 +1657,28 @@ router.post('/merge', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Re
     await primary.save();
 
     const secObjectIds = secondaries.map((s) => s._id);
+    const deletedAt = new Date();
     await Promise.all([
       Message.updateMany({ tenantId: tenantObjId, customerId: { $in: secObjectIds } }, { $set: { customerId: primary._id } }),
       ScheduledMessage.updateMany({ tenantId: tenantObjId, customerId: { $in: secObjectIds } }, { $set: { customerId: primary._id } }),
-      Customer.updateMany({ tenantId: tenantObjId, _id: { $in: secObjectIds } }, { $set: { isDeleted: true } }),
+      ...(CallRecord
+        ? [CallRecord.updateMany({ tenantId: tenantObjId, customerId: { $in: secObjectIds } }, { $set: { customerId: primary._id } })]
+        : []),
+      Customer.updateMany(
+        { tenantId: tenantObjId, _id: { $in: secObjectIds } },
+        { $set: { isDeleted: true, deletedAt } }
+      ),
     ]);
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: primary._id,
+      customer: primary,
+    });
+    for (const secId of secObjectIds) {
+      await broadcastRealtimeEvent(tenantId, 'customer:deleted', {
+        customerId: secId,
+      });
+    }
 
     return res.status(200).json({
       mergedCount: secondaries.length,
@@ -1619,9 +1710,23 @@ router.post('/segment-preview', async (req: Request, res: Response) => {
       tenantId: new mongoose.Types.ObjectId(tenantId),
       isDeleted: { $ne: true },
     };
+    const andClauses: any[] = [];
     if (req.body?.excludeOptedOut !== false) {
       baseQuery.optOut = { $ne: true };
     }
+
+    await applyVerticalCustomerFilter(req, baseQuery);
+    await applyAgentQueueScope(req, baseQuery, req.body?.queues || req.body?.chatQueue);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({
+      user: visCtx.user,
+      tenant: visCtx.tenant,
+      podUserIds: visCtx.podUserIds,
+    });
+    if (Object.keys(visFilter).length > 0) {
+      andClauses.push(visFilter);
+    }
+
     if (mappedConditions.length > 0) {
       const ruleClause = buildBroadcastGroupCustomerQuery({
         type: 'dynamic',
@@ -1629,8 +1734,12 @@ router.post('/segment-preview', async (req: Request, res: Response) => {
         dynamicRules: { match: logic, conditions: mappedConditions },
       } as any);
       if (Object.keys(ruleClause).length > 0) {
-        Object.assign(baseQuery, ruleClause);
+        andClauses.push(ruleClause);
       }
+    }
+
+    if (andClauses.length > 0) {
+      baseQuery.$and = [...(Array.isArray(baseQuery.$and) ? baseQuery.$and : []), ...andClauses];
     }
 
     const [count, sample] = await Promise.all([
@@ -1638,7 +1747,8 @@ router.post('/segment-preview', async (req: Request, res: Response) => {
       Customer.find(baseQuery).select('name phone tags leadStage customFields').limit(5).lean(),
     ]);
 
-    return res.status(200).json({ count, sample });
+    const maskedSample = sample.map((c: any) => applyCustomerPrivacyMask(c, visCtx.user));
+    return res.status(200).json({ count, sample: maskedSample });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -1650,6 +1760,10 @@ router.get('/:id', async (req: Request, res: Response) => {
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
     return;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
   }
 
   try {
@@ -1871,6 +1985,10 @@ router.put('/:id', async (req: Request, res: Response) => {
     return;
   }
 
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
+  }
+
   const parse = UpdateCustomerSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
@@ -1899,9 +2017,20 @@ router.put('/:id', async (req: Request, res: Response) => {
     }> = [];
 
     const data = parse.data;
+    const isMaskedPhone =
+      typeof data.phone === 'string' && (data.phone.includes('•') || data.phone.includes('*'));
+    const isMaskedEmail = typeof data.email === 'string' && data.email.includes('***');
+
     if (data.name !== undefined) customer.name = data.name;
-    if (data.phone !== undefined) customer.phone = normalizeE164Phone(data.phone);
-    if (data.email !== undefined) customer.email = data.email || undefined;
+    if (data.phone !== undefined && !isMaskedPhone) {
+      const normalizedPhone = normalizeE164Phone(data.phone);
+      if (normalizedPhone && normalizedPhone.length >= 8) {
+        customer.phone = normalizedPhone;
+      }
+    }
+    if (data.email !== undefined && !isMaskedEmail) {
+      customer.email = data.email || undefined;
+    }
     if (data.tags !== undefined) customer.tags = data.tags;
     if (data.chatStatus !== undefined) customer.chatStatus = data.chatStatus;
     if (data.leadStage !== undefined) customer.leadStage = data.leadStage;
@@ -2002,7 +2131,7 @@ router.put('/:id', async (req: Request, res: Response) => {
         leadUpdate.name = data.name;
         leadUpdate.fullName = data.name;
       }
-      if (data.email !== undefined) {
+      if (data.email !== undefined && !isMaskedEmail) {
         leadUpdate.email = data.email || undefined;
       }
       if (data.tags !== undefined) {
@@ -2026,6 +2155,12 @@ router.put('/:id', async (req: Request, res: Response) => {
 
     return res.status(200).json({ message: 'Customer updated successfully.', customer });
   } catch (err: any) {
+    if (err?.code === 11000 || (typeof err?.message === 'string' && err.message.includes('E11000'))) {
+      return res.status(409).json({
+        error: 'A contact with this phone number already exists in your workspace.',
+        code: 'DUPLICATE_PHONE',
+      });
+    }
     return res.status(500).json({ error: err.message });
   }
 });
@@ -2391,6 +2526,9 @@ router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGEN
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
     return;
   }
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
+  }
   try {
     const incoming = req.body?.attributes || req.body?.customFields;
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
@@ -2403,13 +2541,20 @@ router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGEN
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const schemas = await CustomAttributeSchema.find({ tenantId: new mongoose.Types.ObjectId(tenantId) }).lean();
     const schemaByKey = new Map(schemas.map((s) => [s.key, s]));
+    if (!customer.customFields) customer.customFields = new Map();
+    const prevCustomFields = normalizeCustomFields(customer.customFields);
     const updatedKeys: string[] = [];
 
     for (const [rawKey, val] of Object.entries(incoming)) {
       const key = rawKey.trim();
-      if (!key) continue;
+      if (!key || RESERVED_CUSTOM_FIELD_KEYS.has(key.toLowerCase())) continue;
       const schema = schemaByKey.get(key);
       if (schema) {
         if (schema.required && (val === null || val === undefined || String(val).trim() === '')) {
@@ -2424,13 +2569,25 @@ router.patch('/:id/attributes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGEN
           }
         }
       }
-      customer.customFields.set(key, val);
-      updatedKeys.push(key);
+
+      const hadPrev = Object.prototype.hasOwnProperty.call(prevCustomFields, key);
+      const prevVal = prevCustomFields[key];
+      const isPrevEmpty = !hadPrev || prevVal === undefined || prevVal === null || prevVal === '';
+      const isNextEmpty = val === undefined || val === null || val === '';
+      const serializedPrev = prevVal !== null && typeof prevVal === 'object' ? JSON.stringify(prevVal) : prevVal;
+      const serializedNext = val !== null && typeof val === 'object' ? JSON.stringify(val) : val;
+      const didChange =
+        isPrevEmpty && isNextEmpty ? false : !hadPrev || serializedPrev !== serializedNext;
+
+      if (didChange) {
+        customer.customFields.set(key, val);
+        updatedKeys.push(key);
+      }
     }
 
-    await customer.save();
-    await broadcastRealtimeEvent(tenantId, 'customer:updated', { id: customer._id, updatedKeys });
     if (updatedKeys.length > 0) {
+      await customer.save();
+      await broadcastRealtimeEvent(tenantId, 'customer:updated', { id: customer._id, updatedKeys });
       void triggerWorkflowsForEvent(tenantId, 'attribute_changed', customer, {
         updatedKeys,
         attributes: Object.fromEntries(customer.customFields.entries()),
@@ -2719,6 +2876,10 @@ router.delete('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Re
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
     return;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid customer ID.' });
   }
 
   try {
@@ -3134,6 +3295,7 @@ router.post('/import', async (req: Request, res: Response) => {
       const email = (row.email || row.Email || '').toString().trim();
       const rowTags = normalizeTagsList(row.tags ?? row.Tags);
       const tags = Array.from(new Set([...rowTags, ...batchDefaultTags]));
+      const sanitizedRowCustomFields = extractSanitizedImportCustomFields(row.customFields);
 
       // Optional WhatsApp verification on import
       if (shouldVerifyWhatsApp && defaultChannel) {
@@ -3156,6 +3318,12 @@ router.post('/import', async (req: Request, res: Response) => {
             existing.isDeleted = false;
             existing.deletedAt = undefined;
           }
+          if (Object.keys(sanitizedRowCustomFields).length > 0) {
+            if (!existing.customFields) existing.customFields = new Map();
+            for (const [cfKey, cfVal] of Object.entries(sanitizedRowCustomFields)) {
+              existing.customFields.set(cfKey, cfVal);
+            }
+          }
           if (activeImportVertical) {
             if (!existing.customFields) existing.customFields = new Map();
             existing.customFields.set('vertical', activeImportVertical);
@@ -3165,6 +3333,9 @@ router.post('/import', async (req: Request, res: Response) => {
           updatedCount++;
         } else {
           const rowCustomFields = new Map<string, any>();
+          for (const [cfKey, cfVal] of Object.entries(sanitizedRowCustomFields)) {
+            rowCustomFields.set(cfKey, cfVal);
+          }
           if (activeImportVertical) {
             rowCustomFields.set('vertical', activeImportVertical);
           }
@@ -3263,18 +3434,66 @@ router.get('/export/csv', async (req: Request, res: Response) => {
       andClauses.push(visFilter);
     }
 
-    if (req.body?.dynamicRules?.conditions && Array.isArray(req.body.dynamicRules.conditions) && req.body.dynamicRules.conditions.length > 0) {
+    let parsedDynamicRules: any = req.body?.dynamicRules;
+    if (!parsedDynamicRules && req.query.dynamicRules) {
+      if (typeof req.query.dynamicRules === 'string') {
+        try {
+          parsedDynamicRules = JSON.parse(req.query.dynamicRules);
+        } catch {
+          parsedDynamicRules = null;
+        }
+      } else if (typeof req.query.dynamicRules === 'object') {
+        parsedDynamicRules = req.query.dynamicRules;
+      }
+    }
+    if (
+      parsedDynamicRules?.conditions &&
+      Array.isArray(parsedDynamicRules.conditions) &&
+      parsedDynamicRules.conditions.length > 0
+    ) {
       const ruleClause = buildBroadcastGroupCustomerQuery({
         type: 'dynamic',
         customerIds: [],
         dynamicRules: {
-          match: String(req.body.dynamicRules.logic || req.body.dynamicRules.match || 'AND').toUpperCase() === 'OR' ? 'any' : 'all',
-          conditions: req.body.dynamicRules.conditions,
+          match: String(parsedDynamicRules.logic || parsedDynamicRules.match || 'AND').toUpperCase() === 'OR' ? 'any' : 'all',
+          conditions: parsedDynamicRules.conditions,
         },
       } as any);
       if (Object.keys(ruleClause).length > 0) {
         andClauses.push(ruleClause);
       }
+    }
+
+    if (req.query.assignedTo && req.query.assignedTo !== 'all') {
+      const assignedToVal = String(req.query.assignedTo);
+      if (assignedToVal === 'unassigned') {
+        andClauses.push({ $or: [{ assignedTo: { $exists: false } }, { assignedTo: null }] });
+      } else if (assignedToVal === 'me') {
+        if (req.user?.userId && mongoose.Types.ObjectId.isValid(req.user.userId)) {
+          query.assignedTo = new mongoose.Types.ObjectId(req.user.userId);
+        }
+      } else if (mongoose.Types.ObjectId.isValid(assignedToVal)) {
+        query.assignedTo = new mongoose.Types.ObjectId(assignedToVal);
+      }
+    }
+
+    if (
+      typeof req.query.sourceChannel === 'string' &&
+      req.query.sourceChannel.trim() &&
+      req.query.sourceChannel !== 'all'
+    ) {
+      query.sourceChannel = req.query.sourceChannel.trim();
+    }
+
+    const exportFromDate = parseFilterDate(req.query.dateFrom, false);
+    const exportToDate = parseFilterDate(req.query.dateTo, true);
+    const exportDateRange: Record<string, Date> = {};
+    if (exportFromDate) exportDateRange.$gte = exportFromDate;
+    if (exportToDate) exportDateRange.$lte = exportToDate;
+    if (Object.keys(exportDateRange).length > 0) {
+      andClauses.push({
+        $or: [{ lastInteraction: exportDateRange }, { createdAt: exportDateRange }],
+      });
     }
 
     if (req.query.leadStage && req.query.leadStage !== 'all') {
@@ -3347,7 +3566,7 @@ router.get('/export/csv', async (req: Request, res: Response) => {
     }
 
     if (andClauses.length > 0) {
-      query.$and = andClauses;
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), ...andClauses];
     }
     await applyVerticalCustomerFilter(req, query);
 
@@ -4727,46 +4946,56 @@ router.get('/tenants/:slug/tags', async (req: Request, res: Response) => {
 });
 
 async function handleRenameTenantTag(req: Request, res: Response, tenantObjId: mongoose.Types.ObjectId) {
-  const oldTag = normalizeTagName(req.params.tag);
+  const rawOldTag = String(req.params.tag || '').trim();
+  const normalizedOldTag = normalizeTagName(rawOldTag);
   const newTag = normalizeTagName(String(req.body?.newName || ''));
-  if (!oldTag || !newTag) {
+  if ((!rawOldTag && !normalizedOldTag) || !newTag) {
     return res.status(400).json({ error: 'Valid existing label and newName are required.' });
   }
-  if (oldTag === newTag) {
+
+  const oldTagVariants = Array.from(new Set([rawOldTag, normalizedOldTag].filter(Boolean)));
+  const oldTag = normalizedOldTag || rawOldTag;
+  if (oldTagVariants.length === 1 && oldTagVariants[0] === newTag) {
     return res.status(200).json({ updatedCount: 0, oldTag, newTag });
   }
 
   const addRes = await Customer.updateMany(
-    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: oldTag },
+    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: { $in: oldTagVariants } },
     { $addToSet: { tags: newTag } }
   );
-  await Customer.updateMany(
-    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: oldTag },
-    { $pull: { tags: oldTag } }
-  );
+  const pullVariants = oldTagVariants.filter((t) => t !== newTag);
+  if (pullVariants.length > 0) {
+    await Customer.updateMany(
+      { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: { $in: pullVariants } },
+      { $pull: { tags: { $in: pullVariants } } }
+    );
+  }
 
+  const updatedCount = Math.max(addRes.matchedCount || 0, addRes.modifiedCount || 0);
   await broadcastRealtimeEvent(tenantObjId.toString(), 'customer:updated', { bulk: true });
   return res.status(200).json({
-    message: `Renamed label "${oldTag}" to "${newTag}" on ${addRes.modifiedCount} contact(s).`,
-    updatedCount: addRes.modifiedCount,
+    message: `Renamed label "${oldTag}" to "${newTag}" on ${updatedCount} contact(s).`,
+    updatedCount,
     oldTag,
     newTag
   });
 }
 
 async function handleDeleteTenantTag(req: Request, res: Response, tenantObjId: mongoose.Types.ObjectId) {
-  const targetTag = normalizeTagName(req.params.tag);
-  if (!targetTag) {
+  const rawTag = String(req.params.tag || '').trim();
+  const targetTag = normalizeTagName(rawTag);
+  const tagVariants = Array.from(new Set([rawTag, targetTag].filter(Boolean)));
+  if (tagVariants.length === 0) {
     return res.status(400).json({ error: 'Valid label name is required.' });
   }
 
   const result = await Customer.updateMany(
-    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: targetTag },
-    { $pull: { tags: targetTag } }
+    { tenantId: tenantObjId, isDeleted: { $ne: true }, tags: { $in: tagVariants } },
+    { $pull: { tags: { $in: tagVariants } } }
   );
   await broadcastRealtimeEvent(tenantObjId.toString(), 'customer:updated', { bulk: true });
   return res.status(200).json({
-    message: `Removed label "${targetTag}" from ${result.modifiedCount} contact(s).`,
+    message: `Removed label "${targetTag || rawTag}" from ${result.modifiedCount} contact(s).`,
     updatedCount: result.modifiedCount
   });
 }
@@ -4844,6 +5073,9 @@ async function handleContactsQuery(req: Request, res: Response) {
     sessionWindow,
     slaBreachedOnly,
     inactiveDays,
+    dateFrom,
+    dateTo,
+    sourceChannel,
     optOutMode = 'all',
     search,
     sort,
@@ -4934,6 +5166,21 @@ async function handleContactsQuery(req: Request, res: Response) {
       query.lastInteraction = { $lt: threshold };
     }
 
+    if (typeof sourceChannel === 'string' && sourceChannel.trim() && sourceChannel !== 'all') {
+      query.sourceChannel = sourceChannel.trim();
+    }
+
+    const fromDate = parseFilterDate(dateFrom, false);
+    const toDate = parseFilterDate(dateTo, true);
+    const dateRange: Record<string, Date> = {};
+    if (fromDate) dateRange.$gte = fromDate;
+    if (toDate) dateRange.$lte = toDate;
+    if (Object.keys(dateRange).length > 0) {
+      andClauses.push({
+        $or: [{ lastInteraction: dateRange }, { createdAt: dateRange }],
+      });
+    }
+
     if (typeof search === 'string' && search.trim()) {
       const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
       andClauses.push({
@@ -4942,7 +5189,7 @@ async function handleContactsQuery(req: Request, res: Response) {
     }
 
     if (andClauses.length > 0) {
-      query.$and = andClauses;
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), ...andClauses];
     }
     await applyVerticalCustomerFilter(req, query);
 
@@ -4957,6 +5204,10 @@ async function handleContactsQuery(req: Request, res: Response) {
       sortSpec = { name: 1, lastInteraction: -1 };
     } else if (sort === 'name_desc') {
       sortSpec = { name: -1, lastInteraction: -1 };
+    } else if (sort === 'created_desc') {
+      sortSpec = { createdAt: -1 };
+    } else if (sort === 'created_asc') {
+      sortSpec = { createdAt: 1 };
     } else if (sort === 'recent') {
       sortSpec = { lastInteraction: -1 };
     }

@@ -12,6 +12,10 @@ import React, {
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ChevronRight, Grid3x3 } from 'lucide-react';
 import { SalonSegmentedControl } from './SalonSegmentedControl';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from './SalonStatusTheme';
 
 export type AtlasGroupDimension = 'domain' | 'alpha' | 'date' | 'page';
 
@@ -24,7 +28,9 @@ export interface SalonAtlasItem {
   subtitle?: string;
   metric?: string;
   statusLabel?: string;
+  statusBadgeClass?: string;
   secondaryBadge?: string;
+  secondaryBadgeClass?: string;
   statusTone?: 'neutral' | 'teal' | 'amber' | 'rose';
   domainGroup: string;
   dateValue?: string | Date | number | null;
@@ -126,10 +132,10 @@ export function appendAtlasViewOption<
   return options.map((opt) =>
     opt.value === 'grid'
       ? {
-          ...opt,
-          title: 'Grid View (Double-click for Atlas Zoom)',
-          enableAtlasDoubleClick: true,
-        }
+        ...opt,
+        title: 'Grid View (Double-click for Atlas Zoom)',
+        enableAtlasDoubleClick: true,
+      }
       : opt
   );
 }
@@ -299,6 +305,13 @@ export function useSalonAnchorPage<T>({
   const prevPageSizeRef = useRef<number>(pageSize);
   const prevPageRef = useRef<number>(currentPage);
   const lastTrackedActiveIdRef = useRef<string | null>(null);
+  const getItemIdRef = useRef(getItemId);
+  const onPageChangeRef = useRef(onPageChange);
+
+  useLayoutEffect(() => {
+    getItemIdRef.current = getItemId;
+    onPageChangeRef.current = onPageChange;
+  });
 
   useLayoutEffect(() => {
     const prevSize = prevPageSizeRef.current;
@@ -310,30 +323,124 @@ export function useSalonAnchorPage<T>({
 
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
     const safeCurrent = Math.min(Math.max(1, currentPage), totalPages);
+    const sizeChanged = prevSize !== pageSize && prevSize > 0;
 
     if (activeId) {
-      const idx = items.findIndex((item, i) => getItemId(item, i) === activeId);
+      const idx = items.findIndex((item, i) => getItemIdRef.current(item, i) === activeId);
+      const activeJustActivated = lastTrackedActiveIdRef.current !== activeId;
+      lastTrackedActiveIdRef.current = activeId;
+
       if (idx >= 0) {
         const targetPage = Math.floor(idx / pageSize) + 1;
-        const sizeChanged = prevSize !== pageSize;
-        const activeJustActivated = lastTrackedActiveIdRef.current !== activeId;
-        lastTrackedActiveIdRef.current = activeId;
-        if ((sizeChanged || activeJustActivated) && targetPage !== safeCurrent) {
-          onPageChange(targetPage);
+        if (activeJustActivated) {
+          if (targetPage !== safeCurrent) {
+            onPageChangeRef.current(targetPage);
+            return;
+          }
+        } else if (sizeChanged) {
+          const prevStart = Math.max(0, (prevPage - 1) * prevSize);
+          const prevEnd = prevPage * prevSize;
+          if (idx >= prevStart && idx < prevEnd) {
+            if (targetPage !== safeCurrent) {
+              onPageChangeRef.current(targetPage);
+            }
+            return;
+          }
+          const anchorIndex = Math.min(items.length - 1, prevStart);
+          const fallbackPage = Math.floor(anchorIndex / pageSize) + 1;
+          if (fallbackPage !== safeCurrent) {
+            onPageChangeRef.current(fallbackPage);
+          }
           return;
         }
       }
     } else {
       lastTrackedActiveIdRef.current = null;
-      if (prevSize !== pageSize && prevSize > 0) {
+      if (sizeChanged) {
         const anchorIndex = Math.min(items.length - 1, Math.max(0, (prevPage - 1) * prevSize));
         const targetPage = Math.floor(anchorIndex / pageSize) + 1;
         if (targetPage !== safeCurrent) {
-          onPageChange(targetPage);
+          onPageChangeRef.current(targetPage);
+          return;
         }
       }
     }
-  }, [activeId, currentPage, getItemId, isActive, items, onPageChange, pageSize]);
+
+    if (safeCurrent !== currentPage) {
+      onPageChangeRef.current(safeCurrent);
+    }
+  }, [activeId, currentPage, isActive, items, pageSize]);
+}
+
+/**
+ * Smoothly keeps a selected grid card (`data-salon-selected="true"`) inside the scroll
+ * container's visible bounds whenever drawer reflow moves cards across rows.
+ */
+export function useSalonScrollSelectedIntoView(
+  containerRef: React.RefObject<HTMLElement | null>,
+  selectedKey: string | null | undefined,
+  isActive: boolean = true
+): void {
+  const lastScrolledKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isActive || !selectedKey) {
+      lastScrolledKeyRef.current = null;
+      return;
+    }
+    if (lastScrolledKeyRef.current === selectedKey) return;
+    lastScrolledKeyRef.current = selectedKey;
+
+    const scrollSelectedIntoView = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      const selectedEl = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-salon-selected="true"]')
+      ).find((el) => el.offsetParent !== null && el.getBoundingClientRect().height > 0);
+      if (!selectedEl) return;
+
+      // Resolve the nearest actual scrollable container up to (and including) containerRef
+      let scrollHost: HTMLElement | null = null;
+      let cursor: HTMLElement | null = selectedEl.parentElement;
+      while (cursor) {
+        if (cursor.scrollHeight > cursor.clientHeight + 2) {
+          const ovY = window.getComputedStyle(cursor).overflowY;
+          if (ovY === 'auto' || ovY === 'scroll') {
+            scrollHost = cursor;
+            break;
+          }
+        }
+        if (cursor === container) break;
+        cursor = cursor.parentElement;
+      }
+      if (!scrollHost && container.scrollHeight > container.clientHeight + 2) {
+        scrollHost = container;
+      }
+      if (!scrollHost) return;
+
+      const cRect = scrollHost.getBoundingClientRect();
+      const eRect = selectedEl.getBoundingClientRect();
+      if (eRect.height <= 0) return;
+      if (eRect.top < cRect.top + 6) {
+        scrollHost.scrollTo({
+          top: Math.max(0, scrollHost.scrollTop + (eRect.top - cRect.top) - 8),
+          behavior: 'smooth',
+        });
+      } else if (eRect.bottom > cRect.bottom - 6) {
+        scrollHost.scrollTo({
+          top: scrollHost.scrollTop + (eRect.bottom - cRect.bottom) + 12,
+          behavior: 'smooth',
+        });
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(scrollSelectedIntoView);
+    const timerId = window.setTimeout(scrollSelectedIntoView, 235);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [containerRef, isActive, selectedKey]);
 }
 
 export interface UseSalonGridZoomGestureOptions {
@@ -428,16 +535,18 @@ export function useSalonGridZoomGesture({
   }, [isGrid, isAtlas, onZoomOut, onZoomIn]);
 }
 
-function getToneDotColor(tone: SalonAtlasItem['statusTone']): string {
+const ATLAS_NEUTRAL_BADGE_CLASS = `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`;
+
+function resolveFallbackAtlasBadgeClass(tone: SalonAtlasItem['statusTone']): string {
   switch (tone) {
     case 'teal':
-      return '#0d9488';
+      return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.sage}`;
     case 'amber':
-      return '#d97706';
+      return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`;
     case 'rose':
-      return '#e11d48';
+      return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.cancelled}`;
     default:
-      return '#94a3b8';
+      return ATLAS_NEUTRAL_BADGE_CLASS;
   }
 }
 
@@ -565,9 +674,54 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     }
   };
 
+  const atlasRootRef = useRef<HTMLDivElement>(null);
+  const selectedAtlasItemKey = useMemo(
+    () => items.find((it) => it.isSelected)?.id ?? null,
+    [items]
+  );
+
+  useEffect(() => {
+    if (!selectedAtlasItemKey) return;
+    const scrollTile = () => {
+      const root = atlasRootRef.current;
+      const selectedEl = root?.querySelector<HTMLElement>('[data-salon-selected="true"]');
+      if (!selectedEl) return;
+      let cursor: HTMLElement | null = selectedEl.parentElement;
+      while (cursor && cursor !== document.body) {
+        if (cursor.scrollHeight > cursor.clientHeight + 2) {
+          const ovY = window.getComputedStyle(cursor).overflowY;
+          if (ovY === 'auto' || ovY === 'scroll') {
+            const cRect = cursor.getBoundingClientRect();
+            const eRect = selectedEl.getBoundingClientRect();
+            if (eRect.top < cRect.top + 6) {
+              cursor.scrollTo({
+                top: Math.max(0, cursor.scrollTop + (eRect.top - cRect.top) - 16),
+                behavior: 'smooth',
+              });
+            } else if (eRect.bottom > cRect.bottom - 6) {
+              cursor.scrollTo({
+                top: cursor.scrollTop + (eRect.bottom - cRect.bottom) + 16,
+                behavior: 'smooth',
+              });
+            }
+            return;
+          }
+        }
+        cursor = cursor.parentElement;
+      }
+    };
+    const rafId = window.requestAnimationFrame(scrollTile);
+    const timerId = window.setTimeout(scrollTile, 220);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [selectedAtlasItemKey, effectiveGroupBy]);
+
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
+        ref={atlasRootRef}
         key={`${layoutId}-atlas-canvas`}
         initial={{ opacity: 0, scale: 1.03 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -599,7 +753,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                     <span className="text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-slate-700 dark:group-hover:text-white transition-colors truncate">
                       {cluster.label}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
+                    <span className={`${ATLAS_NEUTRAL_BADGE_CLASS} tabular-nums`}>
                       {cluster.items.length.toLocaleString('en-IN')}
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 group-hover:text-slate-700 dark:group-hover:text-zinc-200 transition-all shrink-0" />
@@ -618,7 +772,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 min-[340px]:grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 min-w-0">
+                <div className="grid grid-cols-1 min-[340px]:grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 p-0.5 min-w-0">
                   {visibleItems.map((item) => {
                     const targetPage = computeAtlasTargetPage(item.index, gridPageSize);
                     const isDomainRedundant =
@@ -628,22 +782,24 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                     const pillLabel = isDomainRedundant
                       ? item.secondaryBadge
                       : item.statusLabel || item.secondaryBadge;
-                    const dotColor = getToneDotColor(isDomainRedundant ? 'neutral' : item.statusTone);
+                    const resolvedBadgeClass = isDomainRedundant
+                      ? item.secondaryBadgeClass || ATLAS_NEUTRAL_BADGE_CLASS
+                      : item.statusLabel
+                      ? item.statusBadgeClass || resolveFallbackAtlasBadgeClass(item.statusTone)
+                      : item.secondaryBadgeClass || ATLAS_NEUTRAL_BADGE_CLASS;
 
                     return (
                       <button
                         key={`${item.id}-${item.index}`}
                         type="button"
+                        data-salon-selected={item.isSelected ? 'true' : undefined}
                         onClick={() => onSelectItem(item, targetPage)}
                         style={{
                           contentVisibility: 'auto',
                           containIntrinsicSize: '74px',
                         }}
-                        className={`group rounded-xl p-2.5 text-left cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 salon-tahoe-atlas-tile ${
-                          item.isSelected
-                            ? 'ring-1 ring-slate-900/25 dark:ring-white/30 border-slate-400/80 dark:border-white/30'
-                            : ''
-                        }`}
+                        className={`group rounded-xl p-2.5 text-left cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 salon-tahoe-atlas-tile ${item.isSelected ? 'salon-card-selected' : ''
+                          }`}
                       >
                         <div className="space-y-0.5 min-w-0">
                           {item.titleClassName ? (
@@ -665,20 +821,20 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.06] min-w-0">
-                          <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate">
-                            {item.metric || `P.${targetPage}`}
-                          </span>
-                          {pillLabel && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/[0.045] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 text-[9.5px] font-semibold truncate max-w-[92px] shrink-0">
-                              <span
-                                className="w-[5px] h-[5px] rounded-full shrink-0"
-                                style={{ backgroundColor: dotColor }}
-                              />
-                              <span className="truncate">{pillLabel}</span>
-                            </span>
-                          )}
-                        </div>
+                        {(item.metric || pillLabel) && (
+                          <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.06] min-w-0">
+                            {item.metric && (
+                              <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate min-w-0">
+                                {item.metric}
+                              </span>
+                            )}
+                            {pillLabel && (
+                              <span className={`${resolvedBadgeClass} ml-auto max-w-[120px]`}>
+                                <span className="truncate">{pillLabel}</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </button>
                     );
                   })}
@@ -714,7 +870,7 @@ export const SalonZoomCanvas: React.FC<SalonZoomCanvasProps> = ({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0.9, scale: 0.985 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className={className}
+        className={`@container ${className}`.trim()}
       >
         {children}
       </motion.div>

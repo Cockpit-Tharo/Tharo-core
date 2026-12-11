@@ -931,9 +931,49 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       payload.type = mediaType;
       payload[mediaType] = {
         link: mediaUrl,
-        caption: textWithMenu || undefined
+        ...(textWithMenu ? { caption: textWithMenu } : {}),
+        ...(mediaType === 'document' && fileName ? { filename: fileName } : {}),
       };
       finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
+    } else if (!resolvedMediaId && mediaBuffer && mediaType && !isSimulatedChannel) {
+      const baseMime = (mimeType || (mediaType === 'document' ? 'application/pdf' : 'application/octet-stream'))
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const formData = new FormData();
+      formData.append('messaging_product', 'whatsapp');
+      formData.append('type', baseMime);
+      formData.append('file', mediaBuffer, {
+        filename: fileName || 'document.pdf',
+        contentType: baseMime,
+      });
+      const uploadRes = await executeWithMetaBackoff(() =>
+        axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/media`, formData, {
+          headers: {
+            Authorization: `Bearer ${decryptedChToken}`,
+            ...formData.getHeaders(),
+          },
+          timeout: 15000,
+        })
+      );
+      resolvedMediaId = uploadRes.data?.id;
+      if (resolvedMediaId) {
+        payload.type = mediaType;
+        payload[mediaType] = {
+          id: resolvedMediaId,
+          ...(textWithMenu ? { caption: textWithMenu } : {}),
+          ...(mediaType === 'document' && fileName ? { filename: fileName } : {}),
+        };
+        finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
+      } else {
+        const bodyWithFallbackLink =
+          mediaUrl && textWithMenu && !textWithMenu.includes(mediaUrl)
+            ? `${textWithMenu}\n\nDocument link: ${mediaUrl}`
+            : textWithMenu || (mediaUrl ? `Document link: ${mediaUrl}` : 'Hello from our team!');
+        payload.type = 'text';
+        payload.text = { body: bodyWithFallbackLink };
+        finalContent = payload.text.body;
+      }
     } else if (resolvedMediaId) {
       payload.type = mediaType;
       payload[mediaType] = {
@@ -961,6 +1001,11 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   } else if (!payload.type && templateName) {
     // ── SENDING AS META TEMPLATE (BILLED DIRECTLY BY META TO BUSINESS WABA) ─
+    const normalizedTemplateParams = (Array.isArray(templateParams) ? templateParams : []).map((val) => {
+      const str = val === null || val === undefined ? '' : String(val).trim();
+      return (str.length > 0 ? str : '-').slice(0, 1024);
+    });
+
     if (templateDoc) {
       if (templateDoc.status === 'PAUSED') {
         throw new Error(`Template "${templateName}" is currently PAUSED by Meta due to low user quality feedback. Please choose an alternate template.`);
@@ -972,8 +1017,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         throw new Error(`Template "${templateName}" is currently ${templateDoc.status} on Meta and cannot be sent until approved.`);
       }
       const requiredVars = templateDoc.bodyVariableCount || 0;
-      while (templateParams.length < requiredVars) {
-        templateParams.push('-');
+      while (normalizedTemplateParams.length < requiredVars) {
+        normalizedTemplateParams.push('-');
       }
     }
 
@@ -984,11 +1029,13 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       components: []
     };
 
+    let hasHeaderComponent = false;
     if (Array.isArray(headerParams) && headerParams.length > 0) {
       const mappedHeaderParams = headerParams
         .map((hp) => {
           if (hp.type === 'text') {
-            return { type: 'text', text: String(hp.text ?? '').slice(0, 60) };
+            const headerTextVal = String(hp.text ?? '').trim();
+            return { type: 'text', text: (headerTextVal || '-').slice(0, 60) };
           }
           if (hp.type === 'image' || hp.type === 'video' || hp.type === 'document') {
             const mediaObj: Record<string, any> = hp.mediaId
@@ -1007,13 +1054,36 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
           type: 'header',
           parameters: mappedHeaderParams,
         });
+        hasHeaderComponent = true;
       }
     }
 
-    if (templateParams.length > 0) {
+    if (!hasHeaderComponent && mediaUrl) {
+      const normalizedMediaType = String(mediaType || '').toLowerCase();
+      if (
+        normalizedMediaType === 'image' ||
+        normalizedMediaType === 'video' ||
+        normalizedMediaType === 'document'
+      ) {
+        payload.template.components.push({
+          type: 'header',
+          parameters: [
+            {
+              type: normalizedMediaType,
+              [normalizedMediaType]: {
+                link: mediaUrl,
+                ...(normalizedMediaType === 'document' ? { filename: fileName || 'Document' } : {}),
+              },
+            },
+          ],
+        });
+      }
+    }
+
+    if (normalizedTemplateParams.length > 0) {
       payload.template.components.push({
         type: 'body',
-        parameters: templateParams.map(val => ({ type: 'text', text: (val || '').toString().slice(0, 1024) }))
+        parameters: normalizedTemplateParams.map(val => ({ type: 'text', text: val }))
       });
     }
 
@@ -1037,7 +1107,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     await persistPendingNumericMenuIfNeeded();
     finalContent = resolvedText
       ? `[Template: ${templateName}] ${resolvedText}`
-      : `[Template: ${templateName}] ${templateParams.join(' | ')}`;
+      : `[Template: ${templateName}] ${normalizedTemplateParams.join(' | ')}`;
     console.log(`[Smart Interceptor] 24h window CLOSED. Sending approved template "${templateName}" to ${cleanPhone}`);
   } else if (!payload.type) {
     throw new Error('Cannot send message: 24-hour customer service window is closed and no approved Meta template provided.');

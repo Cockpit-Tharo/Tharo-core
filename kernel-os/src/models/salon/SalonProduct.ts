@@ -22,13 +22,20 @@ export interface ISalonProduct extends Document {
   volume?: string;
   unitOfMeasure?: 'pcs' | 'ml' | 'g' | 'bottle' | 'tube' | 'box' | 'pack';
   netContentValue?: number;
+  contentUnit?: 'ml' | 'g' | 'pcs';
+  defaultPiecesPerBatch?: number;
   supplierId?: string;
   supplierName?: string;
   stockLevel: number;
   lowStockThreshold: number;
   parLevel?: number;
+  mrp?: number;
+  sellingPrice?: number;
   price: number;
   costPrice: number;
+  costPerContentUnit?: number;
+  activeBatchCount?: number;
+  totalBatchValue?: number;
   hsnCode?: string;
   gstRate?: number;
   taxInclusive?: boolean;
@@ -83,15 +90,22 @@ const SalonProductSchema = new Schema<ISalonProduct>(
       default: 'pcs',
     },
     netContentValue: { type: Number, default: 0, min: 0 },
+    contentUnit: { type: String, enum: ['ml', 'g', 'pcs'], default: 'pcs' },
+    defaultPiecesPerBatch: { type: Number, default: 1, min: 1 },
     supplierId: { type: String, trim: true, default: '' },
     supplierName: { type: String, trim: true, default: '' },
     stockLevel: { type: Number, required: true, default: 0, min: 0 },
     lowStockThreshold: { type: Number, default: 5, min: 0 },
     parLevel: { type: Number, default: 20, min: 0 },
+    mrp: { type: Number, default: 0, min: 0 },
+    sellingPrice: { type: Number, default: 0, min: 0 },
     price: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, default: 0, min: 0 },
+    costPerContentUnit: { type: Number, default: 0, min: 0 },
+    activeBatchCount: { type: Number, default: 0, min: 0 },
+    totalBatchValue: { type: Number, default: 0, min: 0 },
     hsnCode: { type: String, trim: true, default: '3305' },
-    gstRate: { type: Number, enum: [0, 5, 12, 18, 28], default: 18 },
+    gstRate: { type: Number, default: 18, min: 0, max: 100 },
     taxInclusive: { type: Boolean, default: true },
     commissionRate: { type: Number, default: null, min: 0, max: 100 },
     batchNumber: { type: String, trim: true, default: '' },

@@ -64,6 +64,7 @@ interface SalonPagedFormProps {
   bodyClassName?: string;
   footerClassName?: string;
   onPageChange?: (pageIndex: number, totalPages: number) => void;
+  focusLastPageToken?: number;
 }
 
 const DEFAULT_MAX_BODY_BUDGET = 440;
@@ -91,6 +92,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   bodyClassName = '',
   footerClassName = '',
   onPageChange,
+  focusLastPageToken,
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const bodyViewportRef = useRef<HTMLDivElement>(null);
@@ -106,6 +108,8 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const [validationError, setValidationError] = useState<SalonValidationError | null>(null);
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
 
+  const lastFocusTokenRef = useRef<number | undefined>(focusLastPageToken);
+
   if (resetKey !== prevResetKey) {
     setPrevResetKey(resetKey);
     setPageIndex(0);
@@ -113,6 +117,25 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     setIsLayoutReady(false);
     setPages(buildStrictSections(blocks));
   }
+
+  useEffect(() => {
+    if (
+      focusLastPageToken !== undefined &&
+      focusLastPageToken > 0 &&
+      focusLastPageToken !== lastFocusTokenRef.current
+    ) {
+      lastFocusTokenRef.current = focusLastPageToken;
+      const timer = window.setTimeout(() => {
+        setPages((curr) => {
+          setPageIndex(Math.max(0, curr.length - 1));
+          return curr;
+        });
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+    lastFocusTokenRef.current = focusLastPageToken;
+    return undefined;
+  }, [focusLastPageToken]);
 
   const structureKey = useMemo(
     () => blocks.map((b) => `${b.id}:${b.strictPageBreak ? 1 : 0}`).join('|'),

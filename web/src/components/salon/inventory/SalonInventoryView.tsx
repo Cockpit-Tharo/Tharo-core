@@ -13,6 +13,7 @@ import {
   PanelLeftClose,
   Plus,
   RefreshCw,
+  Settings2,
   SlidersHorizontal,
   Tag,
   Trash2,
@@ -21,11 +22,14 @@ import {
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import {
+  SalonInventoryBatch,
   SalonInventorySettings,
   SalonInventoryStats,
   SalonProduct,
+  SalonProductStatistics,
   SalonPurchaseOrder,
   SalonPurchaseOrderStatus,
+  SalonRetailEconomics,
   SalonServiceConsumable,
   SalonServiceRecipeSummary,
   SalonStockAudit,
@@ -33,7 +37,7 @@ import {
   SalonStockMovementRecord,
   SalonSupplier,
 } from '@/types/salon';
-import { apiClient } from '@/lib/api';
+import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -44,8 +48,10 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortState,
   SalonToolbarBar,
   SalonToolbarOverflowActionItem,
   SalonToolbarOverflowMenu,
@@ -53,12 +59,28 @@ import {
   SalonToolbarSearch,
   SalonViewMode,
   paginateSalonItems,
+  toggleSalonSortState,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  AuditEntrySortField,
+  AuditSortField,
+  CatalogSortField,
+  MovementSortField,
+  OrderSortField,
+  RecipeSortField,
+  SupplierSortField,
+} from './inventoryHelpers';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
-import { SalonDatePicker } from '../shared/SalonDatePicker';
+import {
+  SalonDateFilterSection,
+  SalonDateFilterState,
+  createDefaultSalonDateFilterState,
+  matchesSalonDateWindow,
+  resolveActiveSalonDateWindow,
+} from '../shared/SalonDateFilterSection';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import {
@@ -67,40 +89,53 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import { InventoryCatalogView } from './InventoryCatalogView';
 import { InventoryOrdersView } from './InventoryOrdersView';
 import { InventoryUsageView } from './InventoryUsageView';
 import { InventoryAuditView } from './InventoryAuditView';
 import {
+  AddBatchPayload,
+  AuditEntryInspectorDrawer,
   AuditScopeValue,
+  AuditSessionInspectorDrawer,
   BulkUpdateDrawer,
   BulkUpdatePayload,
   CategoryManagerDrawer,
   CreatePoPayload,
   GrnReceivePayload,
+  InventorySettingsDrawer,
+  InventorySettingsPayload,
+  MovementInspectorDrawer,
   ProductFormDrawer,
   ProductFormPayload,
   ProductInspectorDrawer,
   PurchaseOrderFormDrawer,
   PurchaseOrderInspectorDrawer,
   ServiceRecipeDrawer,
+  ServiceRecipeInspectorDrawer,
   StaffOption,
   StartAuditDrawer,
   StockAdjustDrawer,
   StockAdjustPayload,
   SupplierFormDrawer,
   SupplierFormPayload,
+  SupplierInspectorDrawer,
   UsageLogDrawer,
   UsageLogPayload,
 } from './InventoryDrawers';
 import {
   DEFAULT_INVENTORY_CATEGORIES,
+  DEFAULT_INVENTORY_SETTINGS,
+  computeProductEconomics,
   exportRowsToCsv,
   formatInr,
+  formatProductUnitSummary,
   formatShortDate,
   getExpiryMeta,
   getStockVisualMeta,
+  round2,
 } from './inventoryHelpers';
 
 interface SalonInventoryViewProps {
@@ -113,8 +148,6 @@ interface SalonInventoryViewProps {
 }
 
 type InventorySubPage = 'catalog' | 'orders' | 'usage' | 'audit';
-type CatalogSortMode = 'name' | 'stock_asc' | 'value_desc' | 'expiry_asc';
-type DatePeriodPreset = 'all' | 'this_month' | 'last_30d' | 'fy_2025_26' | 'fy_2026_27' | 'custom';
 
 type ActiveDrawer =
   | null
@@ -123,13 +156,20 @@ type ActiveDrawer =
   | { kind: 'product_edit'; product: SalonProduct }
   | { kind: 'stock_adjust'; product: SalonProduct }
   | { kind: 'po_create'; supplierId?: string; products?: SalonProduct[] }
+  | { kind: 'po_edit'; order: SalonPurchaseOrder }
   | { kind: 'po_inspect'; orderId: string; receiveMode?: boolean }
+  | { kind: 'supplier_inspect'; supplierId: string }
   | { kind: 'supplier_form'; supplier?: SalonSupplier | null }
+  | { kind: 'movement_inspect'; movementId: string }
   | { kind: 'usage_log' }
+  | { kind: 'recipe_inspect'; recipeId: string }
   | { kind: 'recipe_edit'; recipe: SalonServiceRecipeSummary }
+  | { kind: 'audit_inspect'; auditId: string }
+  | { kind: 'audit_entry_inspect'; auditId: string; productId: string }
   | { kind: 'audit_start' }
   | { kind: 'bulk_update' }
-  | { kind: 'categories' };
+  | { kind: 'categories' }
+  | { kind: 'settings' };
 
 interface ConfirmState {
   title: string;
@@ -137,6 +177,7 @@ interface ConfirmState {
   confirmLabel: string;
   tone: 'danger' | 'primary';
   anchorEl?: HTMLElement | null;
+  anchorRect?: DOMRect | null;
   action: () => Promise<void>;
 }
 
@@ -162,54 +203,6 @@ const EMPTY_STATS: SalonInventoryStats = {
 };
 
 const CATALOG_GRID_BREAKPOINTS = SALON_STANDARD_GRID_BREAKPOINTS;
-
-function computeDateRange(
-  preset: DatePeriodPreset,
-  customStart: string,
-  customEnd: string
-): { startMs: number | null; endMs: number | null } {
-  const now = new Date();
-  if (preset === 'all') return { startMs: null, endMs: null };
-  if (preset === 'this_month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    return { startMs: start, endMs: now.getTime() };
-  }
-  if (preset === 'last_30d') {
-    return { startMs: now.getTime() - 30 * 24 * 60 * 60 * 1000, endMs: now.getTime() };
-  }
-  if (preset === 'fy_2025_26') {
-    return {
-      startMs: new Date('2025-04-01T00:00:00').getTime(),
-      endMs: new Date('2026-03-31T23:59:59').getTime(),
-    };
-  }
-  if (preset === 'fy_2026_27') {
-    return {
-      startMs: new Date('2026-04-01T00:00:00').getTime(),
-      endMs: new Date('2027-03-31T23:59:59').getTime(),
-    };
-  }
-  const startMs = customStart ? new Date(`${customStart}T00:00:00`).getTime() : null;
-  const endMs = customEnd ? new Date(`${customEnd}T23:59:59`).getTime() : null;
-  return { startMs, endMs };
-}
-
-function getDatePeriodLabel(preset: DatePeriodPreset): string {
-  switch (preset) {
-    case 'this_month':
-      return 'This Month';
-    case 'last_30d':
-      return 'Last 30 Days';
-    case 'fy_2025_26':
-      return 'FY 2025–26';
-    case 'fy_2026_27':
-      return 'FY 2026–27';
-    case 'custom':
-      return 'Custom Range';
-    default:
-      return 'All Time';
-  }
-}
 
 export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   tenant,
@@ -240,8 +233,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [drawer, setDrawer] = useState<ActiveDrawer>(null);
   const [inspectedMovements, setInspectedMovements] = useState<SalonStockMovementRecord[]>([]);
   const [inspectedMovementsLoading, setInspectedMovementsLoading] = useState(false);
+  const [inspectedBatches, setInspectedBatches] = useState<SalonInventoryBatch[]>([]);
+  const [inspectedBatchesLoading, setInspectedBatchesLoading] = useState(false);
+  const [inspectedStats, setInspectedStats] = useState<SalonProductStatistics | undefined>(undefined);
+  const [inspectedEconomics, setInspectedEconomics] = useState<SalonRetailEconomics | undefined>(undefined);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [activeAuditId, setActiveAuditId] = useState<string | null>(null);
+  const [auditDraftId, setAuditDraftId] = useState<string | null>(null);
+  const [auditDraftEntries, setAuditDraftEntries] = useState<SalonStockAuditEntry[]>([]);
+  const [auditCountFilter, setAuditCountFilter] = useState<string>('');
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [watchlistAnchorEl, setWatchlistAnchorEl] = useState<HTMLElement | null>(null);
   const [referenceNowMs, setReferenceNowMs] = useState<number>(() => Date.now());
@@ -253,14 +253,37 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
   // ── Filters, Search & Sort State ───────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState('');
-  const [datePreset, setDatePreset] = useState<DatePeriodPreset>('all');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const [debouncedAuditCountFilter, setDebouncedAuditCountFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState<SalonDateFilterState>(() =>
+    createDefaultSalonDateFilterState()
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearchQuery(searchQuery), 180);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedAuditCountFilter(auditCountFilter), 180);
+    return () => window.clearTimeout(timer);
+  }, [auditCountFilter]);
+
+  const effectiveSearchQuery = searchQuery === '' ? '' : debouncedSearchQuery;
+  const effectiveAuditCountFilter = auditCountFilter === '' ? '' : debouncedAuditCountFilter;
   const [channelFilter, setChannelFilter] = useState<'all' | 'Retail' | 'Professional_Supply'>('all');
-  const [stockFilter, setStockFilter] = useState<'all' | 'healthy' | 'low' | 'out' | 'expiring_soon' | 'expired'>('all');
+  const [stockFilter, setStockFilter] = useState<
+    'all' | 'healthy' | 'low' | 'out' | 'expiring_soon' | 'expired' | 'risk' | 'dead_stock'
+  >('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [supplierFilter, setSupplierFilter] = useState<string>('all');
-  const [sortMode, setSortMode] = useState<CatalogSortMode>('name');
+  const [catalogSort, setCatalogSort] = useState<SalonSortState<CatalogSortField>>({ field: 'name', direction: 'asc' });
+  const [orderSort, setOrderSort] = useState<SalonSortState<OrderSortField>>({ field: 'po', direction: 'desc' });
+  const [supplierSort, setSupplierSort] = useState<SalonSortState<SupplierSortField>>({ field: 'name', direction: 'asc' });
+  const [movementSort, setMovementSort] = useState<SalonSortState<MovementSortField>>({ field: 'date', direction: 'desc' });
+  const [recipeSort, setRecipeSort] = useState<SalonSortState<RecipeSortField>>({ field: 'name', direction: 'asc' });
+  const [auditSort, setAuditSort] = useState<SalonSortState<AuditSortField>>({ field: 'date', direction: 'desc' });
+  const [auditEntrySort, setAuditEntrySort] = useState<SalonSortState<AuditEntrySortField>>({ field: 'name', direction: 'asc' });
   const [poStatusFilter, setPoStatusFilter] = useState<'all' | SalonPurchaseOrderStatus>('all');
   const [movementTypeFilter, setMovementTypeFilter] = useState<string>('all');
   const [auditStatusFilter, setAuditStatusFilter] = useState<'all' | 'in_progress' | 'completed' | 'cancelled'>('all');
@@ -406,34 +429,62 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     };
   }, [refreshAll]);
 
-  // Load uncapped product ledger when inspecting a product
+  // Load uncapped product ledger + active batch lots when inspecting a product
   const inspectedProductId = drawer?.kind === 'product_inspect' ? drawer.productId : null;
-  useEffect(() => {
-    if (!inspectedProductId) return;
+  const fetchInspectedDetails = useCallback((pid: string) => {
     let active = true;
-    const timer = window.setTimeout(() => {
-      if (!active) return;
-      setInspectedMovementsLoading(true);
+    setInspectedMovementsLoading(true);
+    setInspectedBatchesLoading(true);
+    Promise.allSettled([
       apiClient<{ success: boolean; history: SalonStockMovementRecord[] }>(
-        `/api/salon/products/${inspectedProductId}/history`
-      )
-        .then((res) => {
-          if (active && res?.success && Array.isArray(res.history)) {
-            setInspectedMovements(res.history);
-          }
-        })
-        .catch(() => {
-          if (active) setInspectedMovements([]);
-        })
-        .finally(() => {
-          if (active) setInspectedMovementsLoading(false);
-        });
-    }, 0);
+        `/api/salon/products/${pid}/history`
+      ),
+      apiClient<{
+        success: boolean;
+        batches: SalonInventoryBatch[];
+        statistics?: SalonProductStatistics;
+        economics?: SalonRetailEconomics;
+      }>(`/api/salon/inventory/products/${pid}/batches`),
+    ])
+      .then(([histRes, batchRes]) => {
+        if (!active) return;
+        if (histRes.status === 'fulfilled' && histRes.value?.success && Array.isArray(histRes.value.history)) {
+          setInspectedMovements(histRes.value.history);
+        } else {
+          setInspectedMovements([]);
+        }
+        if (batchRes.status === 'fulfilled' && batchRes.value?.success) {
+          setInspectedBatches(Array.isArray(batchRes.value.batches) ? batchRes.value.batches : []);
+          setInspectedStats(batchRes.value.statistics);
+          setInspectedEconomics(batchRes.value.economics);
+        } else {
+          setInspectedBatches([]);
+          setInspectedStats(undefined);
+          setInspectedEconomics(undefined);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setInspectedMovementsLoading(false);
+          setInspectedBatchesLoading(false);
+        }
+      });
     return () => {
       active = false;
-      window.clearTimeout(timer);
     };
-  }, [inspectedProductId, products]);
+  }, []);
+
+  useEffect(() => {
+    if (!inspectedProductId) return;
+    let cancelFetch: (() => void) | null = null;
+    const timer = window.setTimeout(() => {
+      cancelFetch = fetchInspectedDetails(inspectedProductId);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      if (cancelFetch) cancelFetch();
+    };
+  }, [inspectedProductId, products, fetchInspectedDetails]);
 
   // ── Derived Categories & Watchlist ─────────────────────────────────────────
   const categories = useMemo(() => {
@@ -441,7 +492,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       settings?.customCategories && settings.customCategories.length > 0
         ? settings.customCategories
         : DEFAULT_INVENTORY_CATEGORIES;
-    const fromProducts = products.map((p) => p.subCategory).filter((v): v is string => Boolean(v));
+    const fromProducts = products.map((p) => (p.subCategory || '').trim() || 'General');
     return Array.from(new Set([...configured, ...fromProducts]));
   }, [settings?.customCategories, products]);
 
@@ -457,34 +508,23 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       .sort((a, b) => a.stockLevel - b.stockLevel);
   }, [products, referenceNowMs]);
 
-  const dateRange = useMemo(
-    () => computeDateRange(datePreset, customStartDate, customEndDate),
-    [datePreset, customStartDate, customEndDate]
-  );
-
-  const matchesDateRange = useCallback(
-    (iso?: string | null) => {
-      if (!dateRange.startMs && !dateRange.endMs) return true;
-      if (!iso) return false;
-      const ms = new Date(iso).getTime();
-      if (Number.isNaN(ms)) return false;
-      if (dateRange.startMs && ms < dateRange.startMs) return false;
-      if (dateRange.endMs && ms > dateRange.endMs) return false;
-      return true;
-    },
-    [dateRange]
+  const activeDateWindow = useMemo(
+    () => resolveActiveSalonDateWindow(dateFilter),
+    [dateFilter]
   );
 
   // ── Filtered Lists for All 4 Sub-Pages ─────────────────────────────────────
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = effectiveSearchQuery.trim().toLowerCase();
     const now = referenceNowMs;
     const soonLimit = now + 30 * 24 * 60 * 60 * 1000;
 
     return products
       .filter((p) => {
         if (channelFilter !== 'all' && p.category !== channelFilter) return false;
-        if (categoryFilter !== 'all' && (p.subCategory || 'General') !== categoryFilter) return false;
+        if (categoryFilter !== 'all' && ((p.subCategory || '').trim() || 'General') !== categoryFilter) {
+          return false;
+        }
         if (supplierFilter !== 'all') {
           if (p.supplierId !== supplierFilter && p.supplierName !== supplierFilter) return false;
         }
@@ -499,7 +539,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           const ms = p.expiryDate ? new Date(p.expiryDate).getTime() : NaN;
           if (Number.isNaN(ms) || ms < now || ms > soonLimit) return false;
         }
-        if (!matchesDateRange(p.updatedAt || p.createdAt)) return false;
+        if (stockFilter === 'risk') {
+          const isLowOrOut = p.stockLevel <= p.lowStockThreshold;
+          const ms = p.expiryDate ? new Date(p.expiryDate).getTime() : NaN;
+          const isExpRisk = !Number.isNaN(ms) && ms <= soonLimit;
+          if (!isLowOrOut && !isExpRisk) return false;
+        }
+        if (stockFilter === 'dead_stock' && p.analytics?.velocityStatus !== 'dead_stock') return false;
         if (q) {
           const hay = [p.name, p.brand, p.sku, p.barcode, p.subCategory, p.supplierName]
             .filter(Boolean)
@@ -510,14 +556,31 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         return true;
       })
       .sort((a, b) => {
-        if (sortMode === 'stock_asc') return a.stockLevel - b.stockLevel || a.name.localeCompare(b.name);
-        if (sortMode === 'value_desc') return b.stockLevel * b.costPrice - a.stockLevel * a.costPrice;
-        if (sortMode === 'expiry_asc') {
-          const aMs = a.expiryDate ? new Date(a.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
-          const bMs = b.expiryDate ? new Date(b.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
-          return aMs - bMs;
+        const dir = catalogSort.direction === 'asc' ? 1 : -1;
+        if (catalogSort.field === 'stock') {
+          return (a.stockLevel - b.stockLevel) * dir || a.name.localeCompare(b.name);
         }
-        return a.name.localeCompare(b.name);
+        if (catalogSort.field === 'value') {
+          return (a.stockLevel * a.costPrice - b.stockLevel * b.costPrice) * dir || a.name.localeCompare(b.name);
+        }
+        if (catalogSort.field === 'price') {
+          const aVal = a.category === 'Retail' ? a.price : a.costPrice;
+          const bVal = b.category === 'Retail' ? b.price : b.costPrice;
+          return ((aVal || 0) - (bVal || 0)) * dir || a.name.localeCompare(b.name);
+        }
+        if (catalogSort.field === 'channel') {
+          return (a.category || '').localeCompare(b.category || '') * dir || a.name.localeCompare(b.name);
+        }
+        if (catalogSort.field === 'sku') {
+          return (a.sku || '').localeCompare(b.sku || '') * dir || a.name.localeCompare(b.name);
+        }
+        if (catalogSort.field === 'expiry') {
+          const fallback = catalogSort.direction === 'asc' ? Number.MAX_SAFE_INTEGER : Number.MIN_SAFE_INTEGER;
+          const aMs = a.expiryDate ? new Date(a.expiryDate).getTime() : fallback;
+          const bMs = b.expiryDate ? new Date(b.expiryDate).getTime() : fallback;
+          return (aMs - bMs) * dir || a.name.localeCompare(b.name);
+        }
+        return a.name.localeCompare(b.name) * dir;
       });
   }, [
     products,
@@ -525,68 +588,172 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     categoryFilter,
     supplierFilter,
     stockFilter,
-    matchesDateRange,
-    searchQuery,
-    sortMode,
+    effectiveSearchQuery,
+    catalogSort,
     referenceNowMs,
   ]);
 
   const filteredOrders = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return purchaseOrders.filter((po) => {
-      if (poStatusFilter !== 'all' && po.status !== poStatusFilter) return false;
-      if (!matchesDateRange(po.createdAt)) return false;
-      if (q) {
-        const hay = `${po.poNumber} ${po.supplierName} ${po.items.map((i) => i.productName).join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [purchaseOrders, poStatusFilter, matchesDateRange, searchQuery]);
+    const q = effectiveSearchQuery.trim().toLowerCase();
+    const dir = orderSort.direction === 'asc' ? 1 : -1;
+    return purchaseOrders
+      .filter((po) => {
+        if (poStatusFilter !== 'all' && po.status !== poStatusFilter) return false;
+        if (activeDateWindow && !matchesSalonDateWindow(po.createdAt, activeDateWindow)) return false;
+        if (q) {
+          const hay = `${po.poNumber} ${po.supplierName} ${po.items.map((i) => i.productName).join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (orderSort.field === 'total') return ((a.totalAmount || 0) - (b.totalAmount || 0)) * dir;
+        if (orderSort.field === 'status') return (a.status || '').localeCompare(b.status || '') * dir;
+        if (orderSort.field === 'eta') {
+          const aMs = a.expectedDeliveryDate ? new Date(a.expectedDeliveryDate).getTime() : 0;
+          const bMs = b.expectedDeliveryDate ? new Date(b.expectedDeliveryDate).getTime() : 0;
+          return (aMs - bMs) * dir;
+        }
+        return (a.poNumber || '').localeCompare(b.poNumber || '') * dir;
+      });
+  }, [purchaseOrders, poStatusFilter, activeDateWindow, effectiveSearchQuery, orderSort]);
 
   const filteredSuppliers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return suppliers.filter((s) => {
-      if (!q) return true;
-      const hay = `${s.name} ${s.contactPerson || ''} ${s.phone || ''} ${s.gstin || ''} ${s.email || ''}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [suppliers, searchQuery]);
+    const q = effectiveSearchQuery.trim().toLowerCase();
+    const dir = supplierSort.direction === 'asc' ? 1 : -1;
+    return suppliers
+      .filter((s) => {
+        if (!q) return true;
+        const hay = `${s.name} ${s.contactPerson || ''} ${s.phone || ''} ${s.gstin || ''} ${s.email || ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => {
+        if (supplierSort.field === 'leadTime') {
+          return ((a.leadTimeDays || 0) - (b.leadTimeDays || 0)) * dir || a.name.localeCompare(b.name);
+        }
+        return a.name.localeCompare(b.name) * dir;
+      });
+  }, [suppliers, effectiveSearchQuery, supplierSort]);
 
   const filteredMovements = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return movements.filter((m) => {
-      if (movementTypeFilter !== 'all' && m.type !== movementTypeFilter) return false;
-      if (!matchesDateRange(m.createdAt)) return false;
-      if (q) {
-        const hay = `${m.productName || ''} ${m.sku || ''} ${m.reason || ''} ${m.performedBy || ''} ${m.staffName || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [movements, movementTypeFilter, matchesDateRange, searchQuery]);
+    const q = effectiveSearchQuery.trim().toLowerCase();
+    const dir = movementSort.direction === 'asc' ? 1 : -1;
+    return movements
+      .filter((m) => {
+        if (movementTypeFilter !== 'all' && m.type !== movementTypeFilter) return false;
+        if (activeDateWindow && !matchesSalonDateWindow(m.createdAt, activeDateWindow)) return false;
+        if (q) {
+          const hay = `${m.productName || ''} ${m.sku || ''} ${m.reason || ''} ${m.performedBy || ''} ${m.staffName || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (movementSort.field === 'product') return (a.productName || '').localeCompare(b.productName || '') * dir;
+        if (movementSort.field === 'type') return (a.type || '').localeCompare(b.type || '') * dir;
+        if (movementSort.field === 'delta') return ((a.delta || 0) - (b.delta || 0)) * dir;
+        if (movementSort.field === 'cost') return ((a.totalCostImpact || 0) - (b.totalCostImpact || 0)) * dir;
+        return (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * dir;
+      });
+  }, [movements, movementTypeFilter, activeDateWindow, effectiveSearchQuery, movementSort]);
 
   const filteredRecipes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return recipes.filter((r) => {
-      if (!q) return true;
-      const hay = `${r.name} ${r.category || ''} ${(r.consumables || []).map((c) => c.productName).join(' ')}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [recipes, searchQuery]);
+    const q = effectiveSearchQuery.trim().toLowerCase();
+    const dir = recipeSort.direction === 'asc' ? 1 : -1;
+    return recipes
+      .filter((r) => {
+        if (!q) return true;
+        const hay = `${r.name} ${r.category || ''} ${(r.consumables || []).map((c) => c.productName).join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => {
+        if (recipeSort.field === 'category') return (a.category || '').localeCompare(b.category || '') * dir || a.name.localeCompare(b.name);
+        if (recipeSort.field === 'count') return ((a.consumables || []).length - (b.consumables || []).length) * dir || a.name.localeCompare(b.name);
+        return a.name.localeCompare(b.name) * dir;
+      });
+  }, [recipes, effectiveSearchQuery, recipeSort]);
 
   const filteredAudits = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return audits.filter((a) => {
-      if (auditStatusFilter !== 'all' && a.status !== auditStatusFilter) return false;
-      if (!matchesDateRange(a.createdAt)) return false;
-      if (q) {
-        const hay = `${a.auditCode} ${a.scope} ${a.notes || ''} ${a.performedBy || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+    const q = effectiveSearchQuery.trim().toLowerCase();
+    const dir = auditSort.direction === 'asc' ? 1 : -1;
+    return audits
+      .filter((a) => {
+        if (auditStatusFilter !== 'all' && a.status !== auditStatusFilter) return false;
+        if (activeDateWindow && !matchesSalonDateWindow(a.createdAt, activeDateWindow)) return false;
+        if (q) {
+          const hay = `${a.auditCode} ${a.scope} ${a.notes || ''} ${a.performedBy || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (auditSort.field === 'code') return (a.auditCode || '').localeCompare(b.auditCode || '') * dir;
+        if (auditSort.field === 'status') return (a.status || '').localeCompare(b.status || '') * dir;
+        if (auditSort.field === 'variance') return ((a.totalVarianceValue || 0) - (b.totalVarianceValue || 0)) * dir;
+        return (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * dir;
+      });
+  }, [audits, auditStatusFilter, activeDateWindow, effectiveSearchQuery, auditSort]);
+
+  const activeAudit = activeAuditId ? audits.find((a) => a._id === activeAuditId) || null : null;
+  const isAuditSheetOpen = activeSubPage === 'audit' && Boolean(activeAudit);
+
+  const effectiveAuditEntries = useMemo(() => {
+    if (!activeAudit) return [];
+    if (auditDraftId === activeAudit._id && auditDraftEntries.length > 0) return auditDraftEntries;
+    return activeAudit.entries || [];
+  }, [activeAudit, auditDraftId, auditDraftEntries]);
+
+  const productBarcodeMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of products) {
+      if (p.barcode) map.set(p._id, p.barcode.toLowerCase());
+    }
+    return map;
+  }, [products]);
+
+  const filteredAuditEntries = useMemo(() => {
+    const q = effectiveAuditCountFilter.trim().toLowerCase();
+    const dir = auditEntrySort.direction === 'asc' ? 1 : -1;
+    const base = !q
+      ? effectiveAuditEntries
+      : effectiveAuditEntries.filter(
+          (e) =>
+            e.productName.toLowerCase().includes(q) ||
+            e.sku.toLowerCase().includes(q) ||
+            (productBarcodeMap.get(e.productId) || '').includes(q)
+        );
+    return [...base].sort((a, b) => {
+      if (auditEntrySort.field === 'systemQty') return ((a.systemQty || 0) - (b.systemQty || 0)) * dir;
+      if (auditEntrySort.field === 'countedQty') return ((a.countedQty || 0) - (b.countedQty || 0)) * dir;
+      if (auditEntrySort.field === 'varianceQty') return ((a.varianceQty || 0) - (b.varianceQty || 0)) * dir;
+      if (auditEntrySort.field === 'varianceValue') return ((a.varianceValue || 0) - (b.varianceValue || 0)) * dir;
+      return (a.productName || '').localeCompare(b.productName || '') * dir;
     });
-  }, [audits, auditStatusFilter, matchesDateRange, searchQuery]);
+  }, [effectiveAuditEntries, effectiveAuditCountFilter, auditEntrySort, productBarcodeMap]);
+
+  const handleUpdateAuditEntry = useCallback(
+    (productId: string, patch: Partial<SalonStockAuditEntry>) => {
+      if (!activeAudit) return;
+      const base = auditDraftId === activeAudit._id ? auditDraftEntries : activeAudit.entries || [];
+      const next = base.map((entry) => {
+        if (entry.productId !== productId) return entry;
+        const merged = { ...entry, ...patch };
+        const counted = Math.max(0, Number(merged.countedQty || 0));
+        const varianceQty = Math.round((counted - Number(entry.systemQty || 0)) * 100) / 100;
+        const varianceValue = Math.round(varianceQty * Number(entry.unitCost || 0) * 100) / 100;
+        return {
+          ...merged,
+          countedQty: counted,
+          varianceQty,
+          varianceValue,
+          reason: varianceQty === 0 ? '' : merged.reason || 'Counting Correction',
+        };
+      });
+      setAuditDraftId(activeAudit._id);
+      setAuditDraftEntries(next);
+    },
+    [activeAudit, auditDraftId, auditDraftEntries]
+  );
 
   // Active list count for pagination
   const activeListCount = useMemo(() => {
@@ -597,12 +764,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     if (activeSubPage === 'usage') {
       return usageSection === 'ledger' ? filteredMovements.length : filteredRecipes.length;
     }
-    return activeAuditId ? 0 : filteredAudits.length;
+    return activeAudit ? filteredAuditEntries.length : filteredAudits.length;
   }, [
     activeSubPage,
     ordersSection,
     usageSection,
-    activeAuditId,
+    activeAudit,
+    filteredAuditEntries.length,
     filteredProducts.length,
     filteredOrders.length,
     filteredSuppliers.length,
@@ -612,31 +780,43 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   ]);
 
   // ── Dynamic Page Size & Anchor Pagination ──────────────────────────────────
-  const isCatalogGrid = activeSubPage === 'catalog' && viewMode === 'grid';
+  const invExtraTopOffset =
+    activeSubPage === 'orders' || activeSubPage === 'usage'
+      ? 44
+      : activeSubPage === 'audit' && activeAudit
+      ? 84
+      : 0;
+
   const dynamicPageSize = useSalonDynamicPageSize({
     containerRef: canvasRef,
-    viewMode: isCatalogGrid ? 'grid' : 'table',
+    viewMode: activeSubPage === 'catalog' ? viewMode : 'table',
     isFilterRailDocked: filterCtrl.isInlineDocked,
-    isRightInspectorOpen,
+    isRightInspectorOpen: filterCtrl.isRightDocked,
+    rightInspectorSize: 'standard',
     hasKpiRow: showKpiWidgets,
+    extraTopOffset: invExtraTopOffset,
     tableRowHeight: activeSubPage === 'catalog' ? 56 : 54,
-    gridCardHeight: 168,
-    mobileCardHeight: 108,
+    gridCardHeight: 204,
+    mobileCardHeight: 112,
     maxGridCols: 4,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
+    deterministicTransition: true,
     gridBreakpoints: CATALOG_GRID_BREAKPOINTS,
     minRows: 3,
-    layoutKey: `${activeSubPage}-${ordersSection}-${usageSection}-${viewMode}-${filterCtrl.isDockedOpen}-${isRightInspectorOpen}-${showKpiWidgets}`,
+    layoutKey: `${activeSubPage}-${ordersSection}-${usageSection}-${viewMode}-${activeAudit?._id || 'list'}`,
   });
 
   const activeItemsForAnchor = useMemo<Array<{ _id: string }>>(() => {
     if (activeSubPage === 'catalog') return filteredProducts;
     if (activeSubPage === 'orders') return ordersSection === 'purchase_orders' ? filteredOrders : filteredSuppliers;
     if (activeSubPage === 'usage') return usageSection === 'ledger' ? filteredMovements : filteredRecipes;
-    return filteredAudits;
+    return activeAudit ? [] : filteredAudits;
   }, [
     activeSubPage,
     ordersSection,
     usageSection,
+    activeAudit,
     filteredProducts,
     filteredOrders,
     filteredSuppliers,
@@ -650,6 +830,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       ? drawer.productId
       : drawer?.kind === 'po_inspect'
       ? drawer.orderId
+      : drawer?.kind === 'po_edit'
+      ? drawer.order._id
+      : drawer?.kind === 'supplier_inspect'
+      ? drawer.supplierId
+      : drawer?.kind === 'movement_inspect'
+      ? drawer.movementId
+      : drawer?.kind === 'recipe_inspect'
+      ? drawer.recipeId
+      : drawer?.kind === 'audit_inspect'
+      ? drawer.auditId
       : null;
 
   useSalonAnchorPage({
@@ -659,10 +849,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     pageSize: dynamicPageSize,
     currentPage,
     onPageChange: setCurrentPage,
+    isActive: !activeAudit && !(activeSubPage === 'catalog' && viewMode === 'atlas'),
   });
 
+  useSalonScrollSelectedIntoView(
+    canvasRef,
+    activeAnchorId,
+    activeSubPage === 'catalog' && viewMode === 'grid'
+  );
+
   // Reset page to 1 whenever filters, search, sort, or sub-page changes
-  const filterResetKey = `${activeSubPage}|${ordersSection}|${usageSection}|${searchQuery}|${datePreset}|${customStartDate}|${customEndDate}|${channelFilter}|${stockFilter}|${categoryFilter}|${supplierFilter}|${sortMode}|${poStatusFilter}|${movementTypeFilter}|${auditStatusFilter}`;
+  const filterResetKey = `${activeSubPage}|${ordersSection}|${usageSection}|${activeAuditId || ''}|${auditCountFilter}|${searchQuery}|${activeDateWindow?.startIso || ''}|${activeDateWindow?.endIso || ''}|${channelFilter}|${stockFilter}|${categoryFilter}|${supplierFilter}|${catalogSort.field}:${catalogSort.direction}|${orderSort.field}:${orderSort.direction}|${supplierSort.field}:${supplierSort.direction}|${movementSort.field}:${movementSort.direction}|${recipeSort.field}:${recipeSort.direction}|${auditSort.field}:${auditSort.direction}|${auditEntrySort.field}:${auditEntrySort.direction}|${poStatusFilter}|${movementTypeFilter}|${auditStatusFilter}`;
   const [prevFilterResetKey, setPrevFilterResetKey] = useState(filterResetKey);
   if (prevFilterResetKey !== filterResetKey) {
     setPrevFilterResetKey(filterResetKey);
@@ -678,51 +875,101 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     onZoomIn: () => setViewMode('grid'),
   });
 
-  const paginatedProducts = useMemo(
-    () => paginateSalonItems(filteredProducts, currentPage, dynamicPageSize).pagedItems,
+  const { pagedItems: paginatedProducts, safePage: safeProductsPage } = useMemo(
+    () => paginateSalonItems(filteredProducts, currentPage, dynamicPageSize),
     [filteredProducts, currentPage, dynamicPageSize]
   );
-  const paginatedOrders = useMemo(
-    () => paginateSalonItems(filteredOrders, currentPage, dynamicPageSize).pagedItems,
+  const { pagedItems: paginatedOrders, safePage: safeOrdersPage } = useMemo(
+    () => paginateSalonItems(filteredOrders, currentPage, dynamicPageSize),
     [filteredOrders, currentPage, dynamicPageSize]
   );
-  const paginatedSuppliers = useMemo(
-    () => paginateSalonItems(filteredSuppliers, currentPage, dynamicPageSize).pagedItems,
+  const { pagedItems: paginatedSuppliers, safePage: safeSuppliersPage } = useMemo(
+    () => paginateSalonItems(filteredSuppliers, currentPage, dynamicPageSize),
     [filteredSuppliers, currentPage, dynamicPageSize]
   );
-  const paginatedMovements = useMemo(
-    () => paginateSalonItems(filteredMovements, currentPage, dynamicPageSize).pagedItems,
+  const { pagedItems: paginatedMovements, safePage: safeMovementsPage } = useMemo(
+    () => paginateSalonItems(filteredMovements, currentPage, dynamicPageSize),
     [filteredMovements, currentPage, dynamicPageSize]
   );
-  const paginatedRecipes = useMemo(
-    () => paginateSalonItems(filteredRecipes, currentPage, dynamicPageSize).pagedItems,
+  const { pagedItems: paginatedRecipes, safePage: safeRecipesPage } = useMemo(
+    () => paginateSalonItems(filteredRecipes, currentPage, dynamicPageSize),
     [filteredRecipes, currentPage, dynamicPageSize]
   );
-  const paginatedAudits = useMemo(
-    () => paginateSalonItems(filteredAudits, currentPage, dynamicPageSize).pagedItems,
+  const { pagedItems: paginatedAudits, safePage: safeAuditsPage } = useMemo(
+    () => paginateSalonItems(filteredAudits, currentPage, dynamicPageSize),
     [filteredAudits, currentPage, dynamicPageSize]
   );
+  const { pagedItems: paginatedAuditEntries, safePage: safeAuditEntriesPage } = useMemo(
+    () => paginateSalonItems(filteredAuditEntries, currentPage, dynamicPageSize),
+    [filteredAuditEntries, currentPage, dynamicPageSize]
+  );
 
-  // Active filter count badge
+  const safeInventoryPage =
+    activeSubPage === 'catalog'
+      ? safeProductsPage
+      : activeSubPage === 'orders'
+      ? ordersSection === 'purchase_orders'
+        ? safeOrdersPage
+        : safeSuppliersPage
+      : activeSubPage === 'usage'
+      ? usageSection === 'ledger'
+        ? safeMovementsPage
+        : safeRecipesPage
+      : activeAudit
+      ? safeAuditEntriesPage
+      : safeAuditsPage;
+
+  const catalogAtlasClusterCount = useMemo(
+    () =>
+      new Set(
+        filteredProducts.map(
+          (p) => `${p.category === 'Retail' ? 'Retail' : 'Backbar'} · ${(p.subCategory || '').trim() || 'General'}`
+        )
+      ).size,
+    [filteredProducts]
+  );
+
+  // Active filter count badge (strictly scoped to active sub-page & section)
   const activeFiltersCount = useMemo(() => {
     let count = 0;
-    if (datePreset !== 'all') count++;
     if (activeSubPage === 'catalog') {
       if (channelFilter !== 'all') count++;
       if (stockFilter !== 'all') count++;
       if (categoryFilter !== 'all') count++;
       if (supplierFilter !== 'all') count++;
-    } else if (activeSubPage === 'orders' && poStatusFilter !== 'all') {
-      count++;
-    } else if (activeSubPage === 'usage' && movementTypeFilter !== 'all') {
-      count++;
-    } else if (activeSubPage === 'audit' && auditStatusFilter !== 'all') {
-      count++;
+      if (catalogSort.field !== 'name' || catalogSort.direction !== 'asc') count++;
+    } else if (activeSubPage === 'orders') {
+      if (ordersSection === 'purchase_orders') {
+        if (dateFilter.mode !== 'all') count++;
+        if (poStatusFilter !== 'all') count++;
+        if (orderSort.field !== 'po' || orderSort.direction !== 'desc') count++;
+      } else if (supplierSort.field !== 'name' || supplierSort.direction !== 'asc') {
+        count++;
+      }
+    } else if (activeSubPage === 'usage') {
+      if (usageSection === 'ledger') {
+        if (dateFilter.mode !== 'all') count++;
+        if (movementTypeFilter !== 'all') count++;
+        if (movementSort.field !== 'date' || movementSort.direction !== 'desc') count++;
+      } else if (recipeSort.field !== 'name' || recipeSort.direction !== 'asc') {
+        count++;
+      }
+    } else if (activeSubPage === 'audit') {
+      if (activeAudit) {
+        if (auditEntrySort.field !== 'name' || auditEntrySort.direction !== 'asc') count++;
+      } else {
+        if (dateFilter.mode !== 'all') count++;
+        if (auditStatusFilter !== 'all') count++;
+        if (auditSort.field !== 'date' || auditSort.direction !== 'desc') count++;
+      }
     }
     return count;
   }, [
-    datePreset,
+    dateFilter.mode,
     activeSubPage,
+    ordersSection,
+    usageSection,
+    activeAudit,
     channelFilter,
     stockFilter,
     categoryFilter,
@@ -730,18 +977,30 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     poStatusFilter,
     movementTypeFilter,
     auditStatusFilter,
+    catalogSort,
+    orderSort,
+    supplierSort,
+    movementSort,
+    recipeSort,
+    auditSort,
+    auditEntrySort,
   ]);
 
   const handleResetFilters = useCallback(() => {
     setSearchQuery('');
-    setDatePreset('all');
-    setCustomStartDate('');
-    setCustomEndDate('');
+    setAuditCountFilter('');
+    setDateFilter(createDefaultSalonDateFilterState());
     setChannelFilter('all');
     setStockFilter('all');
     setCategoryFilter('all');
     setSupplierFilter('all');
-    setSortMode('name');
+    setCatalogSort({ field: 'name', direction: 'asc' });
+    setOrderSort({ field: 'po', direction: 'desc' });
+    setSupplierSort({ field: 'name', direction: 'asc' });
+    setMovementSort({ field: 'date', direction: 'desc' });
+    setRecipeSort({ field: 'name', direction: 'asc' });
+    setAuditSort({ field: 'date', direction: 'desc' });
+    setAuditEntrySort({ field: 'name', direction: 'asc' });
     setPoStatusFilter('all');
     setMovementTypeFilter('all');
     setAuditStatusFilter('all');
@@ -796,13 +1055,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
-  const requestDeleteProduct = (product: SalonProduct, anchorEl?: HTMLElement | null) => {
+  const requestDeleteProduct = (
+    product: SalonProduct,
+    anchorEl?: HTMLElement | null,
+    anchorRect?: DOMRect | null
+  ) => {
     setConfirmState({
       title: `Remove ${product.name}?`,
       description: 'This SKU will be archived from active inventory while preserving historical invoices and ledger entries.',
       confirmLabel: 'Remove SKU',
       tone: 'danger',
       anchorEl,
+      anchorRect,
       action: async () => {
         const res = await apiClient<{ success: boolean; error?: string }>(
           `/api/salon/products/${product._id}`,
@@ -814,6 +1078,48 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           setDrawer(null);
         }
         notify(`${product.name} removed`);
+        await refreshAll(true);
+        broadcastInventoryMutation();
+      },
+    });
+  };
+
+  const requestCancelOrder = (
+    order: SalonPurchaseOrder,
+    anchorRect?: DOMRect | null
+  ) => {
+    setConfirmState({
+      title: `Cancel ${order.poNumber}?`,
+      description: 'Cancelling voids this purchase order so pending stock quantities are cleared.',
+      confirmLabel: 'Cancel PO',
+      tone: 'danger',
+      anchorRect,
+      action: async () => {
+        await handleUpdatePoStatus(order._id, 'cancelled');
+      },
+    });
+  };
+
+  const requestDeleteOrder = (
+    order: SalonPurchaseOrder,
+    anchorRect?: DOMRect | null
+  ) => {
+    setConfirmState({
+      title: `Delete ${order.poNumber}?`,
+      description: 'Permanently removes this draft or cancelled purchase order record.',
+      confirmLabel: 'Delete PO',
+      tone: 'danger',
+      anchorRect,
+      action: async () => {
+        const res = await apiClient<{ success: boolean; error?: string }>(
+          `/api/salon/inventory/purchase-orders/${order._id}`,
+          { method: 'DELETE' }
+        );
+        if (!res?.success) throw new Error(res?.error || 'Failed to delete purchase order');
+        if (drawer?.kind === 'po_inspect' && drawer.orderId === order._id) {
+          setDrawer(null);
+        }
+        notify(`${order.poNumber} deleted`);
         await refreshAll(true);
         broadcastInventoryMutation();
       },
@@ -890,15 +1196,82 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
+  const handleSaveInventorySettings = async (payload: InventorySettingsPayload) => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{ success: boolean; settings: SalonInventorySettings; error?: string }>(
+        '/api/salon/inventory/settings',
+        { method: 'PUT', body: JSON.stringify(payload) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to save inventory policy');
+      setSettings(res.settings);
+      setDrawer(null);
+      notify('Inventory accounting policy updated');
+      await refreshAll(true);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to save inventory policy', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAddBatch = async (product: SalonProduct, payload: AddBatchPayload) => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{ success: boolean; error?: string }>(
+        `/api/salon/inventory/products/${product._id}/batches`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to receive batch lot');
+      notify(`Batch received for ${product.name}`);
+      await refreshAll(true);
+      fetchInspectedDetails(product._id);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to add batch lot', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleToggleBatchStatus = async (batchId: string, nextStatus: 'active' | 'quarantined') => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{ success: boolean; error?: string }>(
+        `/api/salon/inventory/batches/${batchId}`,
+        { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to update batch status');
+      notify(nextStatus === 'quarantined' ? 'Batch quarantined' : 'Batch restored');
+      await refreshAll(true);
+      if (inspectedProductId) fetchInspectedDetails(inspectedProductId);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to update batch lot', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleCreatePo = async (payload: CreatePoPayload) => {
     setIsSubmitting(true);
     try {
-      const res = await apiClient<{ success: boolean; purchaseOrder: SalonPurchaseOrder; error?: string }>(
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
         '/api/salon/inventory/purchase-orders',
         { method: 'POST', body: JSON.stringify(payload) }
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to create purchase order');
-      notify(`Created ${res.purchaseOrder.poNumber}`);
+      notify(
+        res.whatsappDispatched
+          ? `Created ${res.purchaseOrder.poNumber} & sent PDF via WhatsApp`
+          : `Created ${res.purchaseOrder.poNumber}`
+      );
       setActiveSubPage('orders');
       setOrdersSection('purchase_orders');
       setDrawer({ kind: 'po_inspect', orderId: res.purchaseOrder._id });
@@ -911,15 +1284,25 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
-  const handleUpdatePoStatus = async (orderId: string, status: 'ordered' | 'cancelled') => {
+  const handleUpdatePo = async (orderId: string, payload: CreatePoPayload) => {
     setIsSubmitting(true);
     try {
-      const res = await apiClient<{ success: boolean; purchaseOrder: SalonPurchaseOrder; error?: string }>(
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
         `/api/salon/inventory/purchase-orders/${orderId}`,
-        { method: 'PUT', body: JSON.stringify({ status }) }
+        { method: 'PUT', body: JSON.stringify(payload) }
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to update purchase order');
-      notify(`${res.purchaseOrder.poNumber} marked as ${status}`);
+      notify(
+        res.whatsappDispatched
+          ? `Updated ${res.purchaseOrder.poNumber} & sent PDF via WhatsApp`
+          : `Updated ${res.purchaseOrder.poNumber}`
+      );
+      setDrawer({ kind: 'po_inspect', orderId: res.purchaseOrder._id });
       await refreshAll(true);
       broadcastInventoryMutation();
     } catch (err: unknown) {
@@ -929,15 +1312,110 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
+  const handleUpdatePoStatus = async (orderId: string, status: 'ordered' | 'cancelled') => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
+        `/api/salon/inventory/purchase-orders/${orderId}`,
+        { method: 'PUT', body: JSON.stringify({ status }) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to update purchase order');
+      notify(
+        status === 'ordered' && res.whatsappDispatched
+          ? `${res.purchaseOrder.poNumber} sent to supplier on WhatsApp`
+          : `${res.purchaseOrder.poNumber} marked as ${status === 'ordered' ? 'Sent' : 'Cancelled'}`
+      );
+      await refreshAll(true);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to update purchase order', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSendPoWhatsapp = async (order: SalonPurchaseOrder) => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        supplierPhone?: string;
+        error?: string;
+      }>(
+        `/api/salon/inventory/purchase-orders/${order._id}/send-whatsapp`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (!res?.success) throw new Error(res?.error || 'Failed to dispatch PO PDF');
+      notify(
+        res.whatsappDispatched
+          ? `Sent ${res.purchaseOrder.poNumber} PDF on WhatsApp`
+          : res.supplierPhone
+            ? `PO PDF generated (${res.purchaseOrder.poNumber}); WhatsApp queued for ${res.supplierPhone}`
+            : `PO PDF generated — add supplier phone to send via WhatsApp`
+      );
+      await refreshAll(true);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to send PO on WhatsApp', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDownloadPoPdf = async (order: SalonPurchaseOrder) => {
+    try {
+      const token = await getAuthToken();
+      const tenantId = getStoredTenantId();
+      const branchId = typeof window !== 'undefined' ? localStorage.getItem('tharo_active_branch_id') : '';
+      const res = await fetch(`/api/salon/inventory/purchase-orders/${order._id}/pdf`, {
+        credentials: 'include',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+          ...(branchId ? { 'x-branch-id': branchId } : {}),
+          'x-active-vertical': 'salon',
+        },
+      });
+      if (!res.ok) throw new Error('Unable to generate PO PDF');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${order.poNumber.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to download PO PDF', 'error');
+    }
+  };
+
   const handleReceiveGrn = async (orderId: string, payload: GrnReceivePayload) => {
     setIsSubmitting(true);
     try {
-      const res = await apiClient<{ success: boolean; purchaseOrder: SalonPurchaseOrder; error?: string }>(
+      const res = await apiClient<{
+        success: boolean;
+        purchaseOrder: SalonPurchaseOrder;
+        whatsappDispatched?: boolean;
+        error?: string;
+      }>(
         `/api/salon/inventory/purchase-orders/${orderId}/receive`,
         { method: 'POST', body: JSON.stringify(payload) }
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to post GRN');
-      notify(`GRN posted for ${res.purchaseOrder.poNumber} — stock and WAC updated`);
+      notify(
+        res.whatsappDispatched
+          ? `Completed ${res.purchaseOrder.poNumber} — stock updated & receipt sent on WhatsApp`
+          : `GRN posted for ${res.purchaseOrder.poNumber} — stock and WAC updated`
+      );
       setDrawer({ kind: 'po_inspect', orderId: res.purchaseOrder._id, receiveMode: false });
       await refreshAll(true);
       broadcastInventoryMutation();
@@ -983,6 +1461,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           { method: 'DELETE' }
         );
         if (!res?.success) throw new Error(res?.error || 'Failed to remove supplier');
+        if (drawer?.kind === 'supplier_inspect' && drawer.supplierId === supplier._id) {
+          setDrawer(null);
+        }
         notify(`${supplier.name} removed`);
         await refreshAll(true);
       },
@@ -1059,6 +1540,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       );
       if (!res?.success) throw new Error(res?.error || 'Failed to save audit counts');
       notify('Audit draft saved');
+      setAuditDraftId(null);
+      setAuditDraftEntries([]);
       await fetchSecondaryTabs();
     } catch (err: unknown) {
       notify(err instanceof Error ? err.message : 'Unable to save audit draft', 'error');
@@ -1089,6 +1572,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         );
         if (!res?.success) throw new Error(res?.error || 'Failed to finalize audit');
         notify(`${audit.auditCode} finalized and stock reconciled`);
+        setAuditDraftId(null);
+        setAuditDraftEntries([]);
         await refreshAll(true);
         broadcastInventoryMutation();
       },
@@ -1119,24 +1604,64 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const handleExportCsv = useCallback(() => {
     const stamp = new Date().toISOString().slice(0, 10);
     if (activeSubPage === 'catalog') {
+      const commBasis = (settings || DEFAULT_INVENTORY_SETTINGS).commissionBasis;
       exportRowsToCsv(
         `salon-inventory-catalog-${stamp}.csv`,
-        ['Name', 'Brand', 'SKU', 'Barcode', 'Channel', 'Category', 'On Hand', 'Reorder Point', 'Par Level', 'WAC Cost', 'Retail MRP', 'Supplier', 'Expiry'],
-        filteredProducts.map((p) => [
-          p.name,
-          p.brand || '',
-          p.sku,
-          p.barcode || '',
-          p.category === 'Retail' ? 'Retail' : 'Backbar',
-          p.subCategory || '',
-          p.stockLevel,
-          p.lowStockThreshold,
-          p.parLevel ?? '',
-          p.costPrice,
-          p.price,
-          p.supplierName || '',
-          p.expiryDate ? p.expiryDate.slice(0, 10) : '',
-        ])
+        [
+          'Name',
+          'Brand',
+          'SKU',
+          'Barcode',
+          'Channel',
+          'Category',
+          'Unit Summary',
+          'Pcs/Batch',
+          'Active Batches',
+          'On Hand',
+          'Reorder Point',
+          'Par Level',
+          'Cost/pc',
+          'All-Batch Value',
+          'MRP',
+          'Selling Price',
+          'Net Margin %',
+          'GST %',
+          'HSN',
+          'Comm %',
+          '30d Daily Burn',
+          'ABC Class',
+          'Supplier',
+          'Expiry',
+        ],
+        filteredProducts.map((p) => {
+          const econ = p.economics || computeProductEconomics(p, commBasis);
+          return [
+            p.name,
+            p.brand || '',
+            p.sku,
+            p.barcode || '',
+            p.category === 'Retail' ? 'Retail' : 'Backbar',
+            p.subCategory || '',
+            formatProductUnitSummary(p),
+            p.defaultPiecesPerBatch ?? 1,
+            p.activeBatchCount ?? 1,
+            p.stockLevel,
+            p.lowStockThreshold,
+            p.parLevel ?? '',
+            p.costPrice,
+            round2(p.totalBatchValue ?? p.stockLevel * p.costPrice),
+            econ.mrp,
+            econ.sellingPrice,
+            p.category === 'Retail' ? econ.netMarginPct : '',
+            p.gstRate ?? '',
+            p.hsnCode || '',
+            p.commissionRate ?? '',
+            p.analytics?.avgDailyUsage30d ?? '',
+            p.analytics?.abcClass ?? '',
+            p.supplierName || '',
+            p.expiryDate ? p.expiryDate.slice(0, 10) : '',
+          ];
+        })
       );
       notify(`Exported ${filteredProducts.length} catalog SKUs`);
     } else if (activeSubPage === 'orders') {
@@ -1213,6 +1738,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     filteredMovements,
     filteredAudits,
     notify,
+    settings,
   ]);
 
   // One-click Draft PO from Reorder Watchlist (groups by primary low-stock supplier)
@@ -1290,6 +1816,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         onClick: () => setDrawer({ kind: 'categories' }),
       },
       {
+        id: 'settings',
+        label: 'Accounting & Policy',
+        icon: <Settings2 className="w-3.5 h-3.5" />,
+        isActive: drawer?.kind === 'settings',
+        onClick: () => setDrawer({ kind: 'settings' }),
+      },
+      {
         id: 'export',
         label: 'Export CSV',
         icon: <Download className="w-3.5 h-3.5" />,
@@ -1332,6 +1865,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       ? usageSection === 'ledger'
         ? 'Search ledger product, stylist, reason'
         : 'Search service or consumable'
+      : isAuditSheetOpen
+      ? 'Search SKU, product, barcode'
       : 'Search audit code or scope';
 
   const inspectedProduct =
@@ -1344,7 +1879,66 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       ? purchaseOrders.find((po) => po._id === drawer.orderId) || null
       : null;
 
-  const activeAudit = activeAuditId ? audits.find((a) => a._id === activeAuditId) || null : null;
+  const inspectedSupplier =
+    drawer?.kind === 'supplier_inspect'
+      ? suppliers.find((s) => s._id === drawer.supplierId) || null
+      : null;
+
+  const inspectedSupplierOrders = useMemo(() => {
+    if (!inspectedSupplier) return { count: 0, totalSpend: 0 };
+    const matched = purchaseOrders.filter(
+      (po) =>
+        po.supplierId === inspectedSupplier._id ||
+        po.supplierName.toLowerCase() === inspectedSupplier.name.toLowerCase()
+    );
+    return {
+      count: matched.length,
+      totalSpend: round2(matched.reduce((s, po) => s + Number(po.totalAmount || 0), 0)),
+    };
+  }, [inspectedSupplier, purchaseOrders]);
+
+  const inspectedMovement =
+    drawer?.kind === 'movement_inspect'
+      ? movements.find((m) => m._id === drawer.movementId) || null
+      : null;
+
+  const inspectedMovementProduct = useMemo(() => {
+    if (!inspectedMovement) return null;
+    return products.find((p) => p._id === inspectedMovement.productId) || null;
+  }, [inspectedMovement, products]);
+
+  const inspectedRecipe =
+    drawer?.kind === 'recipe_inspect'
+      ? recipes.find((r) => r._id === drawer.recipeId) || null
+      : null;
+
+  const inspectedAudit =
+    drawer?.kind === 'audit_inspect' || drawer?.kind === 'audit_entry_inspect'
+      ? audits.find((a) => a._id === drawer.auditId) || null
+      : null;
+
+  const inspectedAuditEntry = useMemo(() => {
+    if (drawer?.kind !== 'audit_entry_inspect' || !inspectedAudit) return null;
+    const pool =
+      activeAudit && activeAudit._id === inspectedAudit._id
+        ? effectiveAuditEntries
+        : inspectedAudit.entries || [];
+    return pool.find((e) => e.productId === drawer.productId) || null;
+  }, [drawer, inspectedAudit, activeAudit, effectiveAuditEntries]);
+
+  const inspectedAuditEntryProduct = useMemo(() => {
+    if (!inspectedAuditEntry) return null;
+    return products.find((p) => p._id === inspectedAuditEntry.productId) || null;
+  }, [inspectedAuditEntry, products]);
+
+  const isReadOnlyInspectDrawer =
+    drawer?.kind === 'product_inspect' ||
+    (drawer?.kind === 'po_inspect' && !drawer.receiveMode) ||
+    drawer?.kind === 'supplier_inspect' ||
+    drawer?.kind === 'movement_inspect' ||
+    drawer?.kind === 'recipe_inspect' ||
+    drawer?.kind === 'audit_inspect' ||
+    drawer?.kind === 'audit_entry_inspect';
 
   const riskCount = stats.lowStockCount + stats.outOfStockCount;
   const expiryRiskCount = stats.expiringSoonCount + stats.expiredCount;
@@ -1392,14 +1986,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           value={<span className="tabular-nums">{riskCount}</span>}
           subtext={
             <span className="tabular-nums">
-              {stats.outOfStockCount} out · {expiryRiskCount} exp risk
+              {stats.outOfStockCount} out · {expiryRiskCount} exp{(stats.deadStockCount ?? 0) > 0 ? ` · ${stats.deadStockCount} dead` : ''}
             </span>
           }
           tone={riskCount > 0 || expiryRiskCount > 0 ? 'amber' : 'teal'}
-          isActive={activeSubPage === 'catalog' && (stockFilter === 'low' || stockFilter === 'out')}
+          isActive={
+            activeSubPage === 'catalog' &&
+            (stockFilter === 'risk' || stockFilter === 'low' || stockFilter === 'out')
+          }
           onClick={() => {
             setActiveSubPage('catalog');
-            setStockFilter((prev) => (prev === 'low' ? 'all' : 'low'));
+            setStockFilter((prev) => (prev === 'risk' ? 'all' : 'risk'));
           }}
           bottomVisual={
             <MicroProportionalTrack
@@ -1434,7 +2031,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           value={<span className="tabular-nums">{formatInr(stats.backbarCostValue)}</span>}
           subtext={
             <span className="tabular-nums">
-              {stats.supplyCount} supplies · {formatInr(stats.shrinkage30dValue)} 30d loss
+              {stats.supplyCount} SKUs · {formatInr(stats.cogs30dValue ?? stats.shrinkage30dValue)} COGS
             </span>
           }
           tone="neutral"
@@ -1476,7 +2073,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
       {/* ── 2. Workspace Row: Adaptive Filter Rail + Main Canvas + Split Inspector ── */}
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
           {/* Adaptive Left Filter Drawer */}
           <SalonAdaptiveFilterDrawer
             mode={filterCtrl.mode}
@@ -1493,11 +2090,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     Filters
                   </h3>
                   <div className="flex items-center gap-1 shrink-0">
-                    {(activeFiltersCount > 0 || searchQuery.trim() !== '') && (
+                    {(activeFiltersCount > 0 || (isAuditSheetOpen ? auditCountFilter.trim() !== '' : searchQuery.trim() !== '')) && (
                       <button
                         type="button"
                         onClick={handleResetFilters}
-                        className="tahoe-touch-target relative text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                        className="tahoe-touch-target relative text-[11px] font-medium text-[#0f766e] dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                       >
                         Reset
                       </button>
@@ -1529,40 +2126,49 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
               {/* Scrollable Disclosure Sections */}
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-                {/* #1 Date & Financial Year (Required first & open by default) */}
-            <SalonFilterDisclosureSection
-              title="Date & Financial Year"
-              isOpen={openFilterSections.date}
-              onToggle={() => setOpenFilterSections((s) => ({ ...s, date: !s.date }))}
-              summary={getDatePeriodLabel(datePreset)}
-            >
-              {(
-                [
-                  ['all', 'All Time'],
-                  ['this_month', 'This Month'],
-                  ['last_30d', 'Last 30 Days'],
-                  ['fy_2025_26', 'FY 2025–26'],
-                  ['fy_2026_27', 'FY 2026–27'],
-                  ['custom', 'Custom Range'],
-                ] as Array<[DatePeriodPreset, string]>
-              ).map(([val, lbl]) => renderFilterOption(lbl, datePreset === val, () => setDatePreset(val)))}
-              {datePreset === 'custom' && (
-                <div className="px-1.5 pt-1.5 space-y-1.5">
-                  <SalonDatePicker
-                    value={customStartDate}
-                    onValueChange={setCustomStartDate}
-                    placeholder="From date"
-                    className="w-full h-8 px-2.5 rounded-lg text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
+                <SalonAtlasFilterSection
+                  layoutId="salon-inventory-atlas"
+                  domainLabel="Category"
+                  isVisible={activeSubPage === 'catalog' && viewMode === 'atlas'}
+                  hasDateValues={true}
+                />
+
+                {/* #1 Date & Financial Year (strictly for Orders -> POs, Usage -> Ledger & Audit list) */}
+                {((activeSubPage === 'orders' && ordersSection === 'purchase_orders') ||
+                  (activeSubPage === 'usage' && usageSection === 'ledger') ||
+                  (activeSubPage === 'audit' && !activeAudit)) && (
+                  <SalonDateFilterSection
+                    state={dateFilter}
+                    onChange={(next) => {
+                      setDateFilter(next);
+                      setCurrentPage(1);
+                    }}
+                    isOpen={openFilterSections.date}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, date: !s.date }))}
+                    getCountForWindow={(windowBounds) => {
+                      if (activeSubPage === 'orders') {
+                        return windowBounds === null
+                          ? purchaseOrders.length
+                          : purchaseOrders.filter((po) => matchesSalonDateWindow(po.createdAt, windowBounds)).length;
+                      }
+                      if (activeSubPage === 'usage') {
+                        return windowBounds === null
+                          ? movements.length
+                          : movements.filter((m) => matchesSalonDateWindow(m.createdAt, windowBounds)).length;
+                      }
+                      return windowBounds === null
+                        ? audits.length
+                        : audits.filter((a) => matchesSalonDateWindow(a.createdAt, windowBounds)).length;
+                    }}
+                    ariaLabelPrefix={
+                      activeSubPage === 'orders'
+                        ? 'purchase order'
+                        : activeSubPage === 'usage'
+                        ? 'stock movement'
+                        : 'stock audit'
+                    }
                   />
-                  <SalonDatePicker
-                    value={customEndDate}
-                    onValueChange={setCustomEndDate}
-                    placeholder="To date"
-                    className="w-full h-8 px-2.5 rounded-lg text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
-                  />
-                </div>
-              )}
-            </SalonFilterDisclosureSection>
+                )}
 
             {/* Sub-page specific filters */}
             {activeSubPage === 'catalog' && (
@@ -1591,11 +2197,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   summary={stockFilter === 'all' ? 'All' : stockFilter.replace('_', ' ')}
                 >
                   {renderFilterOption('All Statuses', stockFilter === 'all', () => setStockFilter('all'))}
+                  {renderFilterOption('Reorder & Exp Risk', stockFilter === 'risk', () => setStockFilter('risk'), riskCount)}
                   {renderFilterOption('In Stock', stockFilter === 'healthy', () => setStockFilter('healthy'))}
                   {renderFilterOption('Low Stock', stockFilter === 'low', () => setStockFilter('low'), stats.lowStockCount)}
                   {renderFilterOption('Out of Stock', stockFilter === 'out', () => setStockFilter('out'), stats.outOfStockCount)}
                   {renderFilterOption('Expiring <= 30d', stockFilter === 'expiring_soon', () => setStockFilter('expiring_soon'), stats.expiringSoonCount)}
                   {renderFilterOption('Expired', stockFilter === 'expired', () => setStockFilter('expired'), stats.expiredCount)}
+                  {renderFilterOption('Dead Stock (60d+)', stockFilter === 'dead_stock', () => setStockFilter('dead_stock'), stats.deadStockCount ?? 0)}
                 </SalonFilterDisclosureSection>
 
                 <SalonFilterDisclosureSection
@@ -1619,7 +2227,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       cat,
                       categoryFilter === cat,
                       () => setCategoryFilter(cat),
-                      products.filter((p) => (p.subCategory || 'General') === cat).length
+                      products.filter((p) => ((p.subCategory || '').trim() || 'General') === cat).length
                     )
                   )}
                 </SalonFilterDisclosureSection>
@@ -1642,95 +2250,234 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </SalonFilterDisclosureSection>
                 )}
 
-                <SalonAtlasFilterSection
-                  layoutId="salon-inventory-atlas"
-                  domainLabel="Category"
-                  isVisible={viewMode === 'atlas'}
-                />
-
-                <SalonFilterDisclosureSection
-                  title="Sort"
+                <SalonFilterSortSection
                   isOpen={openFilterSections.sort}
                   onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
-                  summary={sortMode.replace('_', ' ')}
-                >
-                  {renderFilterOption('Name (A–Z)', sortMode === 'name', () => setSortMode('name'))}
-                  {renderFilterOption('Lowest Stock First', sortMode === 'stock_asc', () => setSortMode('stock_asc'))}
-                  {renderFilterOption('Highest Cost Value', sortMode === 'value_desc', () => setSortMode('value_desc'))}
-                  {renderFilterOption('Expiry Soonest', sortMode === 'expiry_asc', () => setSortMode('expiry_asc'))}
-                </SalonFilterDisclosureSection>
+                  activeValue={catalogSort.field}
+                  activeDirection={catalogSort.direction}
+                  defaultValue="name"
+                  onSelect={(field) =>
+                    setCatalogSort((prev) =>
+                      toggleSalonSortState(
+                        prev,
+                        field,
+                        field === 'value' || field === 'price' ? 'desc' : 'asc'
+                      )
+                    )
+                  }
+                  options={[
+                    { value: 'name', label: 'Product Name' },
+                    { value: 'channel', label: 'Channel' },
+                    { value: 'sku', label: 'SKU / Unit' },
+                    { value: 'stock', label: 'Stock Level' },
+                    { value: 'price', label: 'Price / Cost' },
+                    { value: 'value', label: 'Stock Value' },
+                    { value: 'expiry', label: 'Expiry Date' },
+                  ]}
+                />
               </>
             )}
 
             {activeSubPage === 'orders' && (
-              <SalonFilterDisclosureSection
-                title="Order Status"
-                isOpen={openFilterSections.poStatus}
-                onToggle={() => setOpenFilterSections((s) => ({ ...s, poStatus: !s.poStatus }))}
-                summary={poStatusFilter === 'all' ? 'All' : poStatusFilter}
-              >
-                {(
-                  [
-                    ['all', 'All Orders'],
-                    ['draft', 'Draft'],
-                    ['ordered', 'Ordered'],
-                    ['partially_received', 'Partial GRN'],
-                    ['received', 'Received'],
-                    ['cancelled', 'Cancelled'],
-                  ] as Array<['all' | SalonPurchaseOrderStatus, string]>
-                ).map(([val, lbl]) => renderFilterOption(lbl, poStatusFilter === val, () => setPoStatusFilter(val)))}
-              </SalonFilterDisclosureSection>
+              <>
+                {ordersSection === 'purchase_orders' && (
+                  <SalonFilterDisclosureSection
+                    title="Order Status"
+                    isOpen={openFilterSections.poStatus}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, poStatus: !s.poStatus }))}
+                    summary={poStatusFilter === 'all' ? 'All' : poStatusFilter}
+                  >
+                    {(
+                      [
+                        ['all', 'All Orders'],
+                        ['draft', 'Draft'],
+                        ['ordered', 'Sent'],
+                        ['partially_received', 'Partial GRN'],
+                        ['received', 'Completed'],
+                        ['cancelled', 'Cancelled'],
+                      ] as Array<['all' | SalonPurchaseOrderStatus, string]>
+                    ).map(([val, lbl]) => renderFilterOption(lbl, poStatusFilter === val, () => setPoStatusFilter(val)))}
+                  </SalonFilterDisclosureSection>
+                )}
+
+                {ordersSection === 'purchase_orders' ? (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
+                    activeValue={orderSort.field}
+                    activeDirection={orderSort.direction}
+                    defaultValue="po"
+                    onSelect={(field) =>
+                      setOrderSort((prev) =>
+                        toggleSalonSortState(prev, field, field === 'total' || field === 'po' ? 'desc' : 'asc')
+                      )
+                    }
+                    options={[
+                      { value: 'po', label: 'PO & Supplier' },
+                      { value: 'eta', label: 'Expected Delivery' },
+                      { value: 'status', label: 'Status' },
+                      { value: 'total', label: 'Total Amount' },
+                    ]}
+                  />
+                ) : (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
+                    activeValue={supplierSort.field}
+                    activeDirection={supplierSort.direction}
+                    defaultValue="name"
+                    onSelect={(field) => setSupplierSort((prev) => toggleSalonSortState(prev, field, 'asc'))}
+                    options={[
+                      { value: 'name', label: 'Supplier Name' },
+                      { value: 'leadTime', label: 'Lead Time' },
+                    ]}
+                  />
+                )}
+              </>
             )}
 
             {activeSubPage === 'usage' && (
-              <SalonFilterDisclosureSection
-                title="Movement Type"
-                isOpen={openFilterSections.moveType}
-                onToggle={() => setOpenFilterSections((s) => ({ ...s, moveType: !s.moveType }))}
-                summary={movementTypeFilter === 'all' ? 'All' : movementTypeFilter.replace('_', ' ')}
-              >
-                {[
-                  ['all', 'All Movements'],
-                  ['grn_receipt', 'GRN Receipt'],
-                  ['pos_sale', 'POS Sale'],
-                  ['pos_return', 'POS Refund'],
-                  ['service_consumption', 'Service Recipe'],
-                  ['backbar_usage', 'Backbar Usage'],
-                  ['wastage', 'Wastage'],
-                  ['audit_adjustment', 'Stock Audit'],
-                  ['manual_add', 'Manual Add'],
-                  ['manual_deduct', 'Manual Deduct'],
-                ].map(([val, lbl]) =>
-                  renderFilterOption(lbl, movementTypeFilter === val, () => setMovementTypeFilter(val))
+              <>
+                {usageSection === 'ledger' && (
+                  <SalonFilterDisclosureSection
+                    title="Movement Type"
+                    isOpen={openFilterSections.moveType}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, moveType: !s.moveType }))}
+                    summary={movementTypeFilter === 'all' ? 'All' : movementTypeFilter.replace('_', ' ')}
+                  >
+                    {[
+                      ['all', 'All Movements'],
+                      ['grn_receipt', 'GRN Receipt'],
+                      ['pos_sale', 'POS Sale'],
+                      ['pos_return', 'POS Refund'],
+                      ['service_consumption', 'Service Recipe'],
+                      ['backbar_usage', 'Backbar Usage'],
+                      ['wastage', 'Wastage'],
+                      ['audit_adjustment', 'Stock Audit'],
+                      ['manual_add', 'Manual Add'],
+                      ['manual_deduct', 'Manual Deduct'],
+                    ].map(([val, lbl]) =>
+                      renderFilterOption(lbl, movementTypeFilter === val, () => setMovementTypeFilter(val))
+                    )}
+                  </SalonFilterDisclosureSection>
                 )}
-              </SalonFilterDisclosureSection>
+
+                {usageSection === 'ledger' ? (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
+                    activeValue={movementSort.field}
+                    activeDirection={movementSort.direction}
+                    defaultValue="date"
+                    onSelect={(field) =>
+                      setMovementSort((prev) =>
+                        toggleSalonSortState(prev, field, field === 'date' || field === 'cost' ? 'desc' : 'asc')
+                      )
+                    }
+                    options={[
+                      { value: 'date', label: 'Timestamp' },
+                      { value: 'product', label: 'Product' },
+                      { value: 'type', label: 'Movement Type' },
+                      { value: 'delta', label: 'Stock Change' },
+                      { value: 'cost', label: 'Cost Impact' },
+                    ]}
+                  />
+                ) : (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
+                    activeValue={recipeSort.field}
+                    activeDirection={recipeSort.direction}
+                    defaultValue="name"
+                    onSelect={(field) =>
+                      setRecipeSort((prev) =>
+                        toggleSalonSortState(prev, field, field === 'count' ? 'desc' : 'asc')
+                      )
+                    }
+                    options={[
+                      { value: 'name', label: 'Treatment Name' },
+                      { value: 'category', label: 'Category' },
+                      { value: 'count', label: 'Consumables Count' },
+                    ]}
+                  />
+                )}
+              </>
             )}
 
             {activeSubPage === 'audit' && (
-              <SalonFilterDisclosureSection
-                title="Audit Status"
-                isOpen={openFilterSections.auditStatus}
-                onToggle={() => setOpenFilterSections((s) => ({ ...s, auditStatus: !s.auditStatus }))}
-                summary={auditStatusFilter === 'all' ? 'All' : auditStatusFilter}
-              >
-                {(
-                  [
-                    ['all', 'All Audits'],
-                    ['in_progress', 'In Progress'],
-                    ['completed', 'Completed'],
-                    ['cancelled', 'Cancelled'],
-                  ] as Array<['all' | 'in_progress' | 'completed' | 'cancelled', string]>
-                ).map(([val, lbl]) =>
-                  renderFilterOption(lbl, auditStatusFilter === val, () => setAuditStatusFilter(val))
+              <>
+                {!activeAudit ? (
+                  <>
+                    <SalonFilterDisclosureSection
+                      title="Audit Status"
+                      isOpen={openFilterSections.auditStatus}
+                      onToggle={() => setOpenFilterSections((s) => ({ ...s, auditStatus: !s.auditStatus }))}
+                      summary={auditStatusFilter === 'all' ? 'All' : auditStatusFilter}
+                    >
+                      {(
+                        [
+                          ['all', 'All Audits'],
+                          ['in_progress', 'In Progress'],
+                          ['completed', 'Completed'],
+                          ['cancelled', 'Cancelled'],
+                        ] as Array<['all' | 'in_progress' | 'completed' | 'cancelled', string]>
+                      ).map(([val, lbl]) =>
+                        renderFilterOption(lbl, auditStatusFilter === val, () => setAuditStatusFilter(val))
+                      )}
+                    </SalonFilterDisclosureSection>
+
+                    <SalonFilterSortSection
+                      isOpen={openFilterSections.sort}
+                      onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
+                      activeValue={auditSort.field}
+                      activeDirection={auditSort.direction}
+                      defaultValue="date"
+                      onSelect={(field) =>
+                        setAuditSort((prev) =>
+                          toggleSalonSortState(prev, field, field === 'date' ? 'desc' : 'asc')
+                        )
+                      }
+                      options={[
+                        { value: 'date', label: 'Timestamp' },
+                        { value: 'code', label: 'Audit Code' },
+                        { value: 'status', label: 'Status' },
+                        { value: 'variance', label: 'Variance Impact' },
+                      ]}
+                    />
+                  </>
+                ) : (
+                  <SalonFilterSortSection
+                    isOpen={openFilterSections.sort}
+                    onToggle={() => setOpenFilterSections((s) => ({ ...s, sort: !s.sort }))}
+                    activeValue={auditEntrySort.field}
+                    activeDirection={auditEntrySort.direction}
+                    defaultValue="name"
+                    onSelect={(field) =>
+                      setAuditEntrySort((prev) =>
+                        toggleSalonSortState(
+                          prev,
+                          field,
+                          field === 'varianceQty' || field === 'varianceValue' ? 'desc' : 'asc'
+                        )
+                      )
+                    }
+                    options={[
+                      { value: 'name', label: 'Product / SKU' },
+                      { value: 'systemQty', label: 'System Qty' },
+                      { value: 'countedQty', label: 'Counted Qty' },
+                      { value: 'varianceQty', label: 'Variance Qty' },
+                      { value: 'varianceValue', label: 'Variance Impact' },
+                    ]}
+                  />
                 )}
-              </SalonFilterDisclosureSection>
+              </>
             )}
               </div>
             </div>
           </SalonAdaptiveFilterDrawer>
 
           {/* Main Operations Column */}
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             {/* Unified Single-Row Toolbar */}
             <SalonToolbarBar compactThreshold={980} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1799,8 +2546,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                 {filterCtrl.showToolbarSearch && (
                   <SalonToolbarSearch
-                    value={searchQuery}
-                    onChange={setSearchQuery}
+                    value={isAuditSheetOpen ? auditCountFilter : searchQuery}
+                    onChange={(val) =>
+                      isAuditSheetOpen ? setAuditCountFilter(val) : setSearchQuery(val)
+                    }
                     placeholder={searchPlaceholder}
                     compact={filterCtrl.isSearchCompact}
                     className="flex-1 min-w-0 max-w-[320px]"
@@ -1812,11 +2561,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 {activeListCount > 0 && (
                   <SalonListPagination
                     totalItems={activeListCount}
-                    currentPage={currentPage}
+                    currentPage={safeInventoryPage}
                     pageSize={dynamicPageSize}
                     onPageChange={setCurrentPage}
                     isAtlasMode={activeSubPage === 'catalog' && viewMode === 'atlas'}
-                    atlasClusterCount={categories.length}
+                    atlasClusterCount={catalogAtlasClusterCount}
                     onOpenAtlas={activeSubPage === 'catalog' ? () => setViewMode('atlas') : undefined}
                   />
                 )}
@@ -1834,14 +2583,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label={primaryAction.label}
                     mobileLabel={primaryAction.mobileLabel}
-                    compact={filterCtrl.isToolbarCompact}
+                    compact={filterCtrl.isToolbarCompact || isRightInspectorOpen}
                     onClick={primaryAction.onClick}
                   />
                 )}
               </div>
             </SalonToolbarBar>
 
-          {/* Active Sub-Page Content */}
+          {/* Active Sub-Page Content (Unified Persistent Canvas Ref) */}
+          <div ref={canvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
           {activeSubPage === 'catalog' && (
             <InventoryCatalogView
               loading={loading}
@@ -1854,7 +2604,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               activeProductId={inspectedProductId}
               highlightedProductId={highlightedProductId}
               onOrderUnitsMap={stats.onOrderUnitsMap || {}}
-              canvasRef={canvasRef}
+              sortState={catalogSort}
+              onSortField={(field) =>
+                setCatalogSort((prev) =>
+                  toggleSalonSortState(prev, field, field === 'price' ? 'desc' : 'asc')
+                )
+              }
               onToggleSelect={(id) =>
                 setSelectedProductIds((prev) =>
                   prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -1868,6 +2623,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     ? prev.filter((id) => !pageIds.includes(id))
                     : Array.from(new Set([...prev, ...pageIds]))
                 );
+              }}
+              onToggleSelectAllFiltered={() => {
+                const allIds = filteredProducts.map((p) => p._id);
+                const allSelected = allIds.length > 0 && allIds.every((id) => selectedProductIds.includes(id));
+                setSelectedProductIds(allSelected ? [] : allIds);
               }}
               onInspectProduct={(p) => setDrawer({ kind: 'product_inspect', productId: p._id })}
               onEditProduct={(p) => setDrawer({ kind: 'product_edit', product: p })}
@@ -1889,7 +2649,19 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 triggerProductPulse(p._id);
                 setDrawer({ kind: 'product_inspect', productId: p._id });
               }}
-              onAtlasFocusGroup={(groupKey) => setCategoryFilter(groupKey)}
+              onAtlasFocusGroup={(groupKey) => {
+                const parts = groupKey.split(' · ');
+                const channelPart = parts[0];
+                const subPart = parts.slice(1).join(' · ').trim();
+                if (channelPart === 'Retail') {
+                  setChannelFilter('Retail');
+                } else if (channelPart === 'Backbar') {
+                  setChannelFilter('Professional_Supply');
+                }
+                setCategoryFilter(subPart || 'all');
+                setCurrentPage(1);
+                setViewMode('grid');
+              }}
               onExitAtlas={() => setViewMode('grid')}
             />
           )}
@@ -1902,17 +2674,44 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 setCurrentPage(1);
               }}
               purchaseOrders={filteredOrders}
+              totalOrdersCount={purchaseOrders.length}
               paginatedOrders={paginatedOrders}
               suppliers={filteredSuppliers}
+              totalSuppliersCount={suppliers.length}
               paginatedSuppliers={paginatedSuppliers}
               activeOrderId={drawer?.kind === 'po_inspect' ? drawer.orderId : null}
-              canvasRef={canvasRef}
-              onInspectOrder={(po) => setDrawer({ kind: 'po_inspect', orderId: po._id, receiveMode: false })}
+              activeSupplierId={drawer?.kind === 'supplier_inspect' ? drawer.supplierId : null}
+              orderSort={orderSort}
+              onSortOrder={(field) =>
+                setOrderSort((prev) =>
+                  toggleSalonSortState(prev, field, field === 'total' || field === 'po' ? 'desc' : 'asc')
+                )
+              }
+              supplierSort={supplierSort}
+              onSortSupplier={(field) =>
+                setSupplierSort((prev) => toggleSalonSortState(prev, field, 'asc'))
+              }
+              onInspectOrder={(po) =>
+                setDrawer((prev) =>
+                  prev?.kind === 'po_inspect' && prev.orderId === po._id && !prev.receiveMode
+                    ? null
+                    : { kind: 'po_inspect', orderId: po._id, receiveMode: false }
+                )
+              }
+              onEditOrder={(po) => setDrawer({ kind: 'po_edit', order: po })}
               onReceiveOrder={(po) => setDrawer({ kind: 'po_inspect', orderId: po._id, receiveMode: true })}
               onCreateOrder={(sup) => setDrawer({ kind: 'po_create', supplierId: sup?._id })}
+              onInspectSupplier={(sup) =>
+                setDrawer((prev) =>
+                  prev?.kind === 'supplier_inspect' && prev.supplierId === sup._id
+                    ? null
+                    : { kind: 'supplier_inspect', supplierId: sup._id }
+                )
+              }
               onCreateSupplier={() => setDrawer({ kind: 'supplier_form', supplier: null })}
               onEditSupplier={(sup) => setDrawer({ kind: 'supplier_form', supplier: sup })}
               onDeleteSupplier={(sup, el) => requestDeleteSupplier(sup, el)}
+              onResetFilters={handleResetFilters}
             />
           )}
 
@@ -1924,29 +2723,107 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 setCurrentPage(1);
               }}
               movements={filteredMovements}
+              totalMovementsCount={movements.length}
               paginatedMovements={paginatedMovements}
               recipes={filteredRecipes}
+              totalRecipesCount={recipes.length}
               paginatedRecipes={paginatedRecipes}
-              canvasRef={canvasRef}
+              movementSort={movementSort}
+              onSortMovement={(field) =>
+                setMovementSort((prev) =>
+                  toggleSalonSortState(prev, field, field === 'date' || field === 'cost' ? 'desc' : 'asc')
+                )
+              }
+              recipeSort={recipeSort}
+              onSortRecipe={(field) =>
+                setRecipeSort((prev) =>
+                  toggleSalonSortState(prev, field, field === 'count' ? 'desc' : 'asc')
+                )
+              }
+              activeMovementId={drawer?.kind === 'movement_inspect' ? drawer.movementId : null}
+              activeRecipeId={drawer?.kind === 'recipe_inspect' ? drawer.recipeId : null}
+              onInspectMovement={(m) =>
+                setDrawer((prev) =>
+                  prev?.kind === 'movement_inspect' && prev.movementId === m._id
+                    ? null
+                    : { kind: 'movement_inspect', movementId: m._id }
+                )
+              }
               onLogUsage={() => setDrawer({ kind: 'usage_log' })}
+              onInspectRecipe={(rec) =>
+                setDrawer((prev) =>
+                  prev?.kind === 'recipe_inspect' && prev.recipeId === rec._id
+                    ? null
+                    : { kind: 'recipe_inspect', recipeId: rec._id }
+                )
+              }
               onEditRecipe={(rec) => setDrawer({ kind: 'recipe_edit', recipe: rec })}
+              onResetFilters={handleResetFilters}
             />
           )}
 
           {activeSubPage === 'audit' && (
             <InventoryAuditView
               audits={filteredAudits}
+              totalAuditsCount={audits.length}
               paginatedAudits={paginatedAudits}
               activeAudit={activeAudit}
+              activeInspectAuditId={drawer?.kind === 'audit_inspect' ? drawer.auditId : null}
+              activeInspectEntryProductId={
+                drawer?.kind === 'audit_entry_inspect' ? drawer.productId : null
+              }
+              effectiveAuditEntries={effectiveAuditEntries}
+              paginatedAuditEntries={paginatedAuditEntries}
+              auditSort={auditSort}
+              onSortAudit={(field) =>
+                setAuditSort((prev) =>
+                  toggleSalonSortState(prev, field, field === 'date' ? 'desc' : 'asc')
+                )
+              }
+              auditEntrySort={auditEntrySort}
+              onSortAuditEntry={(field) =>
+                setAuditEntrySort((prev) =>
+                  toggleSalonSortState(
+                    prev,
+                    field,
+                    field === 'varianceQty' || field === 'varianceValue' ? 'desc' : 'asc'
+                  )
+                )
+              }
+              onUpdateAuditEntry={handleUpdateAuditEntry}
               savingAudit={isSubmitting}
-              canvasRef={canvasRef}
-              onOpenAudit={(a) => setActiveAuditId(a ? a._id : null)}
+              onOpenAudit={(a) => {
+                setAuditCountFilter('');
+                setAuditDraftId(null);
+                setAuditDraftEntries([]);
+                setCurrentPage(1);
+                setActiveAuditId(a ? a._id : null);
+                setDrawer(null);
+              }}
+              onInspectAudit={(a) =>
+                setDrawer((prev) =>
+                  prev?.kind === 'audit_inspect' && prev.auditId === a._id
+                    ? null
+                    : { kind: 'audit_inspect', auditId: a._id }
+                )
+              }
+              onInspectAuditEntry={(a, entry) =>
+                setDrawer((prev) =>
+                  prev?.kind === 'audit_entry_inspect' &&
+                  prev.auditId === a._id &&
+                  prev.productId === entry.productId
+                    ? null
+                    : { kind: 'audit_entry_inspect', auditId: a._id, productId: entry.productId }
+                )
+              }
               onStartAudit={() => setDrawer({ kind: 'audit_start' })}
               onSaveAuditDraft={handleSaveAuditDraft}
               onFinalizeAudit={requestFinalizeAudit}
               onCancelAudit={requestCancelAudit}
+              onResetFilters={handleResetFilters}
             />
           )}
+          </div>
 
           {/* Single Floating Bulk Selection Bar (Catalog only) */}
           {activeSubPage === 'catalog' && selectedProductIds.length > 0 && (
@@ -1986,9 +2863,29 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         {/* Unified Adaptive Split Inspector (glass for forms/actions, slate for read-only detail views) */}
         <SalonSplitInspector
           isOpen={drawer !== null}
-          panelKey={drawer ? `${drawer.kind}-${'productId' in drawer ? drawer.productId : 'orderId' in drawer ? drawer.orderId : 'active'}` : null}
+          panelKey={
+            drawer
+              ? `${drawer.kind}-${
+                  'productId' in drawer && 'auditId' in drawer
+                    ? `${drawer.auditId}-${drawer.productId}`
+                    : 'productId' in drawer
+                    ? drawer.productId
+                    : 'orderId' in drawer
+                    ? drawer.orderId
+                    : 'supplierId' in drawer
+                    ? drawer.supplierId
+                    : 'movementId' in drawer
+                    ? drawer.movementId
+                    : 'recipeId' in drawer
+                    ? drawer.recipeId
+                    : 'auditId' in drawer
+                    ? drawer.auditId
+                    : 'active'
+                }`
+              : null
+          }
           onClose={() => setDrawer(null)}
-          surface="glass"
+          surface={isReadOnlyInspectDrawer ? 'slate' : 'glass'}
           size="standard"
           ariaLabel="Inventory Inspector"
         >
@@ -1997,7 +2894,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               product={inspectedProduct}
               movements={inspectedMovements}
               movementsLoading={inspectedMovementsLoading}
+              batches={inspectedBatches}
+              batchesLoading={inspectedBatchesLoading}
+              statistics={inspectedStats || inspectedProduct.analytics}
+              economics={inspectedEconomics || inspectedProduct.economics}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
               onOrderQty={stats.onOrderUnitsMap?.[inspectedProduct._id] || 0}
+              isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onEdit={(p) => setDrawer({ kind: 'product_edit', product: p })}
               onAdjustStock={(p) => setDrawer({ kind: 'stock_adjust', product: p })}
@@ -2005,6 +2908,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 setDrawer({ kind: 'po_create', supplierId: p.supplierId, products: [p] })
               }
               onSellInPos={onNavigateToPOS}
+              onAddBatch={handleAddBatch}
+              onToggleBatchStatus={handleToggleBatchStatus}
               onDelete={requestDeleteProduct}
             />
           )}
@@ -2015,6 +2920,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               initialProduct={drawer.kind === 'product_edit' ? drawer.product : null}
               categories={categories}
               suppliers={suppliers}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onSubmit={handleSaveProduct}
@@ -2024,6 +2930,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           {drawer?.kind === 'stock_adjust' && (
             <StockAdjustDrawer
               product={drawer.product}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onSubmit={(payload) => handleAdjustStock(drawer.product, payload)}
@@ -2034,6 +2941,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             <PurchaseOrderFormDrawer
               products={products}
               suppliers={suppliers}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
               onOrderMap={stats.onOrderUnitsMap || {}}
               initialSupplierId={drawer.supplierId}
               initialProducts={drawer.products}
@@ -2043,14 +2951,46 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             />
           )}
 
+          {drawer?.kind === 'po_edit' && (
+            <PurchaseOrderFormDrawer
+              products={products}
+              suppliers={suppliers}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
+              onOrderMap={stats.onOrderUnitsMap || {}}
+              initialOrder={drawer.order}
+              isSubmitting={isSubmitting}
+              onClose={() => setDrawer({ kind: 'po_inspect', orderId: drawer.order._id })}
+              onSubmit={(payload) => handleUpdatePo(drawer.order._id, payload)}
+            />
+          )}
+
           {drawer?.kind === 'po_inspect' && inspectedOrder && (
             <PurchaseOrderInspectorDrawer
               order={inspectedOrder}
+              products={products}
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
               initialReceiveMode={drawer.receiveMode}
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
+              onEditOrder={(po) => setDrawer({ kind: 'po_edit', order: po })}
               onUpdateStatus={handleUpdatePoStatus}
+              onSendWhatsapp={handleSendPoWhatsapp}
+              onDownloadPdf={handleDownloadPoPdf}
+              onRequestCancelOrder={requestCancelOrder}
+              onRequestDeleteOrder={requestDeleteOrder}
               onReceiveGrn={handleReceiveGrn}
+            />
+          )}
+
+          {drawer?.kind === 'supplier_inspect' && inspectedSupplier && (
+            <SupplierInspectorDrawer
+              supplier={inspectedSupplier}
+              ordersCount={inspectedSupplierOrders.count}
+              totalOrderSpend={inspectedSupplierOrders.totalSpend}
+              onClose={() => setDrawer(null)}
+              onCreatePo={(sup) => setDrawer({ kind: 'po_create', supplierId: sup._id })}
+              onEdit={(sup) => setDrawer({ kind: 'supplier_form', supplier: sup })}
+              onDelete={(sup, el) => requestDeleteSupplier(sup, el)}
             />
           )}
 
@@ -2060,6 +3000,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onSubmit={handleSaveSupplier}
+            />
+          )}
+
+          {drawer?.kind === 'movement_inspect' && inspectedMovement && (
+            <MovementInspectorDrawer
+              movement={inspectedMovement}
+              product={inspectedMovementProduct}
+              onClose={() => setDrawer(null)}
+              onInspectProduct={(p) => {
+                setActiveSubPage('catalog');
+                setDrawer({ kind: 'product_inspect', productId: p._id });
+              }}
             />
           )}
 
@@ -2073,6 +3025,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             />
           )}
 
+          {drawer?.kind === 'recipe_inspect' && inspectedRecipe && (
+            <ServiceRecipeInspectorDrawer
+              recipe={inspectedRecipe}
+              products={products}
+              onClose={() => setDrawer(null)}
+              onEditRecipe={(rec) => setDrawer({ kind: 'recipe_edit', recipe: rec })}
+            />
+          )}
+
           {drawer?.kind === 'recipe_edit' && (
             <ServiceRecipeDrawer
               recipe={drawer.recipe}
@@ -2080,6 +3041,35 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onSubmit={handleSaveRecipe}
+            />
+          )}
+
+          {drawer?.kind === 'audit_inspect' && inspectedAudit && (
+            <AuditSessionInspectorDrawer
+              audit={inspectedAudit}
+              onClose={() => setDrawer(null)}
+              onOpenCountSheet={(a) => {
+                setAuditCountFilter('');
+                setAuditDraftId(null);
+                setAuditDraftEntries([]);
+                setCurrentPage(1);
+                setActiveAuditId(a._id);
+                setDrawer(null);
+              }}
+            />
+          )}
+
+          {drawer?.kind === 'audit_entry_inspect' && inspectedAudit && inspectedAuditEntry && (
+            <AuditEntryInspectorDrawer
+              audit={inspectedAudit}
+              entry={inspectedAuditEntry}
+              product={inspectedAuditEntryProduct}
+              onClose={() => setDrawer(null)}
+              onInspectProduct={(p) => {
+                setActiveAuditId(null);
+                setActiveSubPage('catalog');
+                setDrawer({ kind: 'product_inspect', productId: p._id });
+              }}
             />
           )}
 
@@ -2109,6 +3099,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onSaveCategories={handleSaveCategories}
+            />
+          )}
+
+          {drawer?.kind === 'settings' && (
+            <InventorySettingsDrawer
+              settings={settings || DEFAULT_INVENTORY_SETTINGS}
+              isSubmitting={isSubmitting}
+              onClose={() => setDrawer(null)}
+              onSubmit={handleSaveInventorySettings}
             />
           )}
         </SalonSplitInspector>
@@ -2182,7 +3181,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         )}
                       </div>
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 ${stockMeta.badgeCls}`}>
+                    <span className={stockMeta.badgeCls}>
                       {stockMeta.label}
                     </span>
                   </button>
@@ -2201,6 +3200,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         confirmLabel={confirmState?.confirmLabel || 'Confirm'}
         tone={confirmState?.tone || 'danger'}
         anchorEl={confirmState?.anchorEl || null}
+        anchorRect={confirmState?.anchorRect || null}
         isBusy={confirmBusy}
         onCancel={() => !confirmBusy && setConfirmState(null)}
         onConfirm={async () => {

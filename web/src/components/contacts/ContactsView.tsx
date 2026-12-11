@@ -3,6 +3,7 @@
 import React, {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,13 +21,18 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Grid3x3,
+  IndianRupee,
   LayoutGrid,
   List,
-  ListChecks,
   Megaphone,
   MessageSquare,
+  MoreHorizontal,
   PanelLeftClose,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -48,8 +54,15 @@ import {
   ContactEditDrawerBody,
   formatChatStatusLabel,
   formatContactDate,
+  formatLeadStageLabel,
+  formatSourceChannelLabel,
+  getChatStatusBentoClass,
+  getOptOutBentoClass,
+  getSlaBreachedBentoClass,
+  getWindowBentoClass,
   ImportCsvDrawerBody,
   isContactWindowActive,
+  LEAD_STAGE_OPTIONS,
   ManageAttributesDrawerBody,
   ManageLabelsDrawerBody,
   MergeDuplicatesDrawerBody,
@@ -62,10 +75,16 @@ import {
 } from '@/components/shared/SmartSegmentBuilder';
 import { DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_BREAKPOINTS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortOption,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -73,6 +92,42 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonAtlasItem,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SalonDateFilterSection,
+  SalonDateFilterState,
+  createDefaultSalonDateFilterState,
+  resolveActiveSalonDateWindow,
+} from '@/components/salon/shared/SalonDateFilterSection';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
+import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
+import {
+  getSalonTableIconBtnClass,
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
+import {
+  SalonPhoneInline,
+  SalonEmailInline,
+  formatSalonPhone,
+} from '@/components/salon/shared/salonPhone';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots,
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
@@ -81,9 +136,26 @@ import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover'
 const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'];
 const ADMIN_ROLES = ['TENANT_ADMIN', 'SUPER_ADMIN'];
 
-type ContactViewMode = 'table' | 'grid';
-type InspectorMode = 'detail' | 'edit' | 'add' | 'import' | 'labels' | 'attributes' | 'duplicates' | null;
-type SortOption = 'recent' | 'oldest' | 'name_asc' | 'name_desc';
+const KPI_WIDGETS_STORAGE_KEY = 'tharo_contacts_show_kpi_widgets_v2';
+const KPI_WIDGETS_STORAGE_EVENT = 'tharo-contacts-widgets-storage';
+
+type ContactViewMode = 'table' | 'grid' | 'atlas';
+type InspectorMode =
+  | 'detail'
+  | 'edit'
+  | 'add'
+  | 'import'
+  | 'labels'
+  | 'attributes'
+  | 'duplicates'
+  | null;
+type SortOption =
+  | 'recent'
+  | 'oldest'
+  | 'name_asc'
+  | 'name_desc'
+  | 'created_desc'
+  | 'created_asc';
 
 interface NoticeState {
   id: string;
@@ -97,12 +169,22 @@ interface WorkflowSummary {
   enabled: boolean;
 }
 
+interface ContactsSummary {
+  total: number;
+  optedOut: number;
+  tagged: number;
+  unlabeled: number;
+  awaiting: number;
+  slaBreached: number;
+}
+
 interface ContactsQueryResponse {
   customers?: Customer[];
   totalCount?: number;
   page?: number;
   limit?: number;
   totalPages?: number;
+  estimatedCostINR?: number;
   estimatedCostFormatted?: string;
 }
 
@@ -121,7 +203,19 @@ interface TemplatesListResponse {
 export interface BroadcastTargetPayload {
   customerIds?: string[];
   tags?: string[];
+  tagMatch?: 'any' | 'all';
   inactiveDays?: number;
+  sessionWindow?: 'active' | 'expired';
+  status?: string;
+  optOutMode?: 'active_only' | 'all' | 'opted_out';
+  slaBreachedOnly?: boolean;
+  assignedTo?: string;
+  leadStage?: string;
+  sourceChannel?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  dynamicRules?: SmartSegmentRuleSet;
   count?: number;
 }
 
@@ -133,11 +227,13 @@ export interface ContactsViewProps {
   onNavigateTab?: (tab: TabType) => void;
 }
 
-const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
-  { value: 'recent', label: 'Recent Activity' },
-  { value: 'oldest', label: 'Oldest Activity' },
-  { value: 'name_asc', label: 'Name (A–Z)' },
-  { value: 'name_desc', label: 'Name (Z–A)' },
+const SORT_OPTIONS: readonly SalonFilterSortOption<SortOption>[] = [
+  { value: 'recent', label: 'Recent Activity', direction: 'desc' },
+  { value: 'oldest', label: 'Oldest Activity', direction: 'asc' },
+  { value: 'name_asc', label: 'Name (A–Z)', direction: 'asc' },
+  { value: 'name_desc', label: 'Name (Z–A)', direction: 'desc' },
+  { value: 'created_desc', label: 'Newest Added', direction: 'desc' },
+  { value: 'created_asc', label: 'Oldest Added', direction: 'asc' },
 ];
 
 const INACTIVE_PRESETS: Array<{ label: string; value: string }> = [
@@ -148,6 +244,24 @@ const INACTIVE_PRESETS: Array<{ label: string; value: string }> = [
   { label: '180d+', value: '180' },
 ];
 
+const BASE_SOURCE_CHANNELS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'manual', label: 'Manual Entry' },
+  { value: 'csv_import', label: 'CSV Import' },
+  { value: 'meta_ctwa', label: 'Meta CTWA' },
+  { value: 'meta_ads', label: 'Meta Ads' },
+  { value: 'google_ads', label: 'Google Ads' },
+  { value: 'web_widget', label: 'Web Chat' },
+  { value: 'web', label: 'Website' },
+  { value: 'instagram', label: 'Instagram DM' },
+];
+
+const REAL_ESTATE_SOURCE_CHANNELS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '99acres', label: '99acres' },
+  { value: 'magicbricks', label: 'MagicBricks' },
+  { value: 'housing', label: 'Housing.com' },
+];
+
 const FILTER_INPUT_CLASS =
   'w-full min-h-[34px] px-2.5 py-1.5 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30 transition-colors';
 
@@ -156,6 +270,28 @@ const subscribeUserRole = (callback: () => void) => {
   window.addEventListener('storage', callback);
   return () => window.removeEventListener('storage', callback);
 };
+
+function subscribeKpiWidgetsPref(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener(KPI_WIDGETS_STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(KPI_WIDGETS_STORAGE_EVENT, callback);
+  };
+}
+
+function getKpiWidgetsSnapshot(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = window.localStorage.getItem(KPI_WIDGETS_STORAGE_KEY);
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return true;
+}
 
 function extractTags(rawTags?: Customer['tags']): string[] {
   if (!Array.isArray(rawTags)) return [];
@@ -179,6 +315,13 @@ function getErrorText(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function formatInrAmount(amount: number): string {
+  return `₹${Math.max(0, amount).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export const ContactsView: React.FC<ContactsViewProps> = ({
   tenant,
   onLaunchCampaign,
@@ -194,33 +337,63 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   );
   const isAdmin = Boolean(userRole && ADMIN_ROLES.includes(userRole));
   const canWrite = Boolean(userRole && WRITE_ROLES.includes(userRole));
+  const [canExportCsv, setCanExportCsv] = useState<boolean>(false);
+
+  const showKpiWidgets = useSyncExternalStore(
+    subscribeKpiWidgetsPref,
+    getKpiWidgetsSnapshot,
+    () => true
+  );
+
+  const toggleKpiWidgets = () => {
+    const next = !showKpiWidgets;
+    try {
+      window.localStorage.setItem(KPI_WIDGETS_STORAGE_KEY, String(next));
+      window.dispatchEvent(new Event(KPI_WIDGETS_STORAGE_EVENT));
+    } catch {
+      // Ignore storage access restrictions
+    }
+  };
 
   // Filter & Sort State
   const [availableTags, setAvailableTags] = useState<TenantTagSummary[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagMatch, setTagMatch] = useState<'any' | 'all'>('any');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
+  const [dateFilter, setDateFilter] = useState<SalonDateFilterState>(() =>
+    createDefaultSalonDateFilterState()
+  );
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [selectedLeadStage, setSelectedLeadStage] = useState<string>('all');
+  const [selectedSourceChannel, setSelectedSourceChannel] = useState<string>('all');
   const [sessionWindow, setSessionWindow] = useState<'all' | 'active' | 'expired'>('all');
   const [slaBreachedOnly, setSlaBreachedOnly] = useState<boolean>(false);
+  const [kpiTaggedOnly, setKpiTaggedOnly] = useState<boolean>(false);
   const [optOutMode, setOptOutMode] = useState<'active_only' | 'all' | 'opted_out'>('all');
   const [inactiveDays, setInactiveDays] = useState<string>('');
   const [selectedOwner, setSelectedOwner] = useState<string>('all');
   const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
   const [customAttributes, setCustomAttributes] = useState<CustomAttributeDefinition[]>([]);
-  const [smartSegment, setSmartSegment] = useState<SmartSegmentRuleSet>({ logic: 'AND', conditions: [] });
-  const [isSegmentSectionOpen, setIsSegmentSectionOpen] = useState<boolean>(false);
+  const [smartSegment, setSmartSegment] = useState<SmartSegmentRuleSet>({
+    logic: 'AND',
+    conditions: [],
+  });
+
   const leadAssignmentEnabled = Boolean(tenant?.settings?.leadAssignmentEnabled);
 
   // Left Filter Disclosure Sections (#1 Labels & Sort open by default; secondary collapsed)
   const [isLabelsSectionOpen, setIsLabelsSectionOpen] = useState<boolean>(true);
   const [showAllLabels, setShowAllLabels] = useState<boolean>(false);
   const [isSortSectionOpen, setIsSortSectionOpen] = useState<boolean>(true);
+  const [isDateSectionOpen, setIsDateSectionOpen] = useState<boolean>(false);
   const [isSubscriptionSectionOpen, setIsSubscriptionSectionOpen] = useState<boolean>(false);
   const [isStatusSectionOpen, setIsStatusSectionOpen] = useState<boolean>(false);
+  const [isLeadStageSectionOpen, setIsLeadStageSectionOpen] = useState<boolean>(false);
+  const [isSourceChannelSectionOpen, setIsSourceChannelSectionOpen] = useState<boolean>(false);
   const [isInactiveSectionOpen, setIsInactiveSectionOpen] = useState<boolean>(false);
   const [isSlaSectionOpen, setIsSlaSectionOpen] = useState<boolean>(false);
   const [isOwnerSectionOpen, setIsOwnerSectionOpen] = useState<boolean>(false);
+  const [isSegmentSectionOpen, setIsSegmentSectionOpen] = useState<boolean>(false);
 
   // Search, View & Pagination State
   const [viewMode, setViewMode] = useState<ContactViewMode>('table');
@@ -228,10 +401,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [page, setPage] = useState<number>(1);
 
-  // Directory Data State
+  // Directory Data & Summary State
   const [contacts, setContacts] = useState<Customer[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
-  const [estimatedCost, setEstimatedCost] = useState<string>('INR 0.00');
+  const [estimatedCost, setEstimatedCost] = useState<string>('₹0.00');
+  const [summary, setSummary] = useState<ContactsSummary>({
+    total: 0,
+    optedOut: 0,
+    tagged: 0,
+    unlabeled: 0,
+    awaiting: 0,
+    slaBreached: 0,
+  });
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -242,40 +423,132 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [isBulkWorking, setIsBulkWorking] = useState<boolean>(false);
   const [availableWorkflows, setAvailableWorkflows] = useState<WorkflowSummary[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
-  const [bulkDeleteBtnEl, setBulkDeleteBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [bulkMoreBtnEl, setBulkMoreBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [isBulkMoreOpen, setIsBulkMoreOpen] = useState<boolean>(false);
   const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState<boolean>(false);
-  const [bulkAssignBtnEl, setBulkAssignBtnEl] = useState<HTMLButtonElement | null>(null);
   const [isBulkAssignOpen, setIsBulkAssignOpen] = useState<boolean>(false);
 
   // Unified Right Split Inspector State
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>(null);
   const [inspectedContact, setInspectedContact] = useState<Customer | null>(null);
 
-  // Dispatch Template Modal
+  // Dispatch Template Inspector
   const [selectedTemplateCustomer, setSelectedTemplateCustomer] = useState<Customer | null>(null);
   const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
+  const [gridDeleteTarget, setGridDeleteTarget] = useState<{
+    contact: Customer;
+    anchorEl: HTMLButtonElement;
+  } | null>(null);
+  const [isDeletingGridContact, setIsDeletingGridContact] = useState<boolean>(false);
 
+  const contactsCanvasRef = useRef<HTMLDivElement>(null);
   const fetchSeqRef = useRef(0);
+  const [highlightedContactId, triggerContactPulse] = useSalonAtlasReturnPulse();
 
-  const isRightInspectorOpen = inspectorMode !== null;
+  const isRightInspectorOpen =
+    inspectorMode !== null || Boolean(selectedTemplateCustomer);
 
   const filterController = useSalonFilterController(
     'tharo_contacts_filter_rail',
-    true,
+    false,
     isRightInspectorOpen,
     'contacts-workspace'
   );
 
   const dynamicPageSize = useSalonDynamicPageSize({
-    viewMode: viewMode === 'table' ? 'table' : 'grid',
+    workspaceId: 'contacts-workspace',
+    containerRef: contactsCanvasRef,
+    viewMode: viewMode === 'table' ? 'table' : viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen,
-    hasKpiRow: false,
-    extraTopOffset: selectedIds.size > 0 ? 54 : 0,
-    tableRowHeight: 62,
+    isRightInspectorOpen: filterController.isRightDocked,
+    hasKpiRow: showKpiWidgets,
+    extraTopOffset: selectedIds.size > 0 ? 56 : 0,
+    tableRowHeight: 70,
     gridCardHeight: 204,
-    maxGridCols: 3,
+    mobileCardHeight: 128,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
+    maxGridCols: 4,
+    gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
+    deterministicTransition: true,
   });
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / Math.max(1, dynamicPageSize)));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+
+  const selectedContactId =
+    inspectedContact?._id &&
+    (inspectorMode === 'detail' || inspectorMode === 'edit')
+      ? inspectedContact._id
+      : selectedTemplateCustomer?._id || null;
+
+  useSalonScrollSelectedIntoView(
+    contactsCanvasRef,
+    selectedContactId,
+    viewMode === 'grid'
+  );
+
+  useSalonGridZoomGesture({
+    containerRef: contactsCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
+  const activeDateWindow = useMemo(
+    () => resolveActiveSalonDateWindow(dateFilter),
+    [dateFilter]
+  );
+
+  const effectiveDynamicRules = useMemo<SmartSegmentRuleSet | undefined>(() => {
+    const baseConditions = smartSegment.conditions.filter((c) => c.field.trim() !== '');
+    if (!kpiTaggedOnly && baseConditions.length === 0) return undefined;
+    if (!kpiTaggedOnly) {
+      return { logic: smartSegment.logic, conditions: baseConditions };
+    }
+    const tagExistsRule = { field: 'tags', operator: 'exists' as const, value: 'true' };
+    if (baseConditions.length === 0) {
+      return { logic: 'AND', conditions: [tagExistsRule] };
+    }
+    return {
+      logic: 'AND',
+      conditions: [tagExistsRule, ...baseConditions],
+    };
+  }, [smartSegment, kpiTaggedOnly]);
+
+  const availableLeadStages = useMemo(() => {
+    const seen = new Set(LEAD_STAGE_OPTIONS.map((o) => o.value));
+    const extras: Array<{ value: string; label: string }> = [];
+    for (const c of contacts) {
+      if (c.leadStage && !seen.has(c.leadStage)) {
+        seen.add(c.leadStage);
+        extras.push({ value: c.leadStage, label: formatLeadStageLabel(c.leadStage) });
+      }
+    }
+    return [...LEAD_STAGE_OPTIONS, ...extras];
+  }, [contacts]);
+
+  const availableSourceChannels = useMemo(() => {
+    const isRealEstate =
+      activeVertical === 'developer_os' ||
+      activeVertical === 'broker_os' ||
+      tenant?.vertical === 'real_estate';
+    const base = isRealEstate
+      ? [...BASE_SOURCE_CHANNELS, ...REAL_ESTATE_SOURCE_CHANNELS]
+      : [...BASE_SOURCE_CHANNELS];
+    const seen = new Set(base.map((o) => o.value));
+    for (const c of contacts) {
+      if (c.sourceChannel && !seen.has(c.sourceChannel)) {
+        seen.add(c.sourceChannel);
+        base.push({
+          value: c.sourceChannel,
+          label: formatSourceChannelLabel(c.sourceChannel),
+        });
+      }
+    }
+    return base;
+  }, [activeVertical, tenant?.vertical, contacts]);
 
   const showNotice = useCallback(
     (message: string, tone: 'info' | 'success' | 'error' = 'success') => {
@@ -297,6 +570,42 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => {
+    if (!tenant) return;
+    let cancelled = false;
+    apiClient<{ user?: { canExportCsv?: boolean } }>('/api/agents/me')
+      .then((res) => {
+        if (!cancelled) setCanExportCsv(Boolean(res?.user?.canExportCsv));
+      })
+      .catch(() => {
+        if (!cancelled) setCanExportCsv(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tenant]);
+
+  const fetchSummary = useCallback(async () => {
+    if (!tenant) return;
+    try {
+      const res = await apiClient<{ summary?: Partial<ContactsSummary> }>(
+        `/api/customers/summary?tenantId=${tenant.id}`
+      );
+      if (res?.summary) {
+        setSummary({
+          total: Number(res.summary.total || 0),
+          optedOut: Number(res.summary.optedOut || 0),
+          tagged: Number(res.summary.tagged || 0),
+          unlabeled: Number(res.summary.unlabeled || 0),
+          awaiting: Number(res.summary.awaiting || 0),
+          slaBreached: Number(res.summary.slaBreached || 0),
+        });
+      }
+    } catch {
+      // Keep last known telemetry on transient errors
+    }
+  }, [tenant]);
 
   const fetchTags = useCallback(async () => {
     if (!tenant) return;
@@ -344,6 +653,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         inactiveDays.trim() && Number(inactiveDays) > 0
           ? parseInt(inactiveDays, 10)
           : undefined;
+      const isAtlas = viewMode === 'atlas';
+      const queryPage = isAtlas ? 1 : safePage;
+      const queryLimit = isAtlas ? 250 : dynamicPageSize;
 
       const res = await apiClient<ContactsQueryResponse>('/api/customers/contacts-query', {
         method: 'POST',
@@ -352,6 +664,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           tags: selectedTags,
           tagMatch,
           statuses: selectedStatus === 'all' ? undefined : [selectedStatus],
+          stages: selectedLeadStage === 'all' ? undefined : [selectedLeadStage],
+          sourceChannel: selectedSourceChannel === 'all' ? undefined : selectedSourceChannel,
           sessionWindow: sessionWindow === 'all' ? undefined : sessionWindow,
           slaBreachedOnly,
           optOutMode,
@@ -359,11 +673,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             ? { assignedTo: selectedOwner }
             : {}),
           inactiveDays: parsedInactiveDays,
+          dateFrom: activeDateWindow?.startIso,
+          dateTo: activeDateWindow?.endIso,
           search: debouncedSearch || undefined,
-          ...(smartSegment.conditions.length > 0 ? { dynamicRules: smartSegment } : {}),
+          ...(effectiveDynamicRules ? { dynamicRules: effectiveDynamicRules } : {}),
           sort: sortBy,
-          page,
-          limit: dynamicPageSize,
+          page: queryPage,
+          limit: queryLimit,
         }),
       });
 
@@ -371,17 +687,23 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
       const list = Array.isArray(res?.customers) ? res.customers : [];
       const nextTotal = res?.totalCount || 0;
-      const nextTotalPages = Math.max(1, res?.totalPages || Math.ceil(nextTotal / dynamicPageSize));
+      const nextTotalPages = Math.max(
+        1,
+        Math.ceil(nextTotal / Math.max(1, dynamicPageSize))
+      );
 
-      if (page > nextTotalPages) {
+      if (!isAtlas && nextTotal > 0 && safePage > nextTotalPages) {
         setPage(nextTotalPages);
       }
 
+      const rawCost =
+        typeof res?.estimatedCostINR === 'number'
+          ? res.estimatedCostINR
+          : nextTotal * 0.85;
+
       setContacts(list);
       setTotalCount(nextTotal);
-      setEstimatedCost(
-        res?.estimatedCostFormatted || `INR ${(nextTotal * 0.85).toFixed(2)}`
-      );
+      setEstimatedCost(formatInrAmount(rawCost));
       setInspectedContact((prev) =>
         prev ? list.find((c) => c._id === prev._id) || prev : null
       );
@@ -400,16 +722,20 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     selectedTags,
     tagMatch,
     selectedStatus,
+    selectedLeadStage,
+    selectedSourceChannel,
     sessionWindow,
     slaBreachedOnly,
     optOutMode,
     leadAssignmentEnabled,
     selectedOwner,
     inactiveDays,
+    activeDateWindow,
     debouncedSearch,
-    smartSegment,
+    effectiveDynamicRules,
     sortBy,
-    page,
+    viewMode,
+    safePage,
     dynamicPageSize,
     showNotice,
   ]);
@@ -417,9 +743,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   useEffect(() => {
     const id = window.setTimeout(() => {
       void fetchTags();
+      void fetchSummary();
     }, 0);
     return () => window.clearTimeout(id);
-  }, [fetchTags]);
+  }, [fetchTags, fetchSummary]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -435,8 +762,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       .catch(() => setApprovedTemplates([]));
 
     const handleMetadataSync = () => {
-      fetchTags();
-      fetchContacts();
+      void fetchTags();
+      void fetchSummary();
+      void fetchContacts();
     };
     window.addEventListener('tharo:metadata_updated', handleMetadataSync);
     window.addEventListener('tharo:vertical_changed', handleMetadataSync);
@@ -444,7 +772,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
       window.removeEventListener('tharo:vertical_changed', handleMetadataSync);
     };
-  }, [tenant, fetchTags, fetchContacts]);
+  }, [tenant, fetchTags, fetchSummary, fetchContacts]);
 
   useEffect(() => {
     if (!tenant) return;
@@ -472,11 +800,16 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const activeSidebarFilterCount =
     (selectedTags.length > 0 ? 1 : 0) +
     (sortBy !== 'recent' ? 1 : 0) +
+    (dateFilter.mode !== 'all' ? 1 : 0) +
     (optOutMode !== 'all' ? 1 : 0) +
     (selectedStatus !== 'all' ? 1 : 0) +
+    (selectedLeadStage !== 'all' ? 1 : 0) +
+    (selectedSourceChannel !== 'all' ? 1 : 0) +
     (inactiveDays.trim() !== '' ? 1 : 0) +
     (slaBreachedOnly ? 1 : 0) +
-    (leadAssignmentEnabled && selectedOwner !== 'all' ? 1 : 0);
+    (leadAssignmentEnabled && selectedOwner !== 'all' ? 1 : 0) +
+    (smartSegment.conditions.length > 0 || kpiTaggedOnly ? 1 : 0) +
+    (sessionWindow !== 'all' ? 1 : 0);
 
   const hasAnyActiveFilter =
     activeSidebarFilterCount > 0 ||
@@ -487,17 +820,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     setSelectedTags([]);
     setTagMatch('any');
     setSortBy('recent');
+    setDateFilter(createDefaultSalonDateFilterState());
     setSelectedStatus('all');
+    setSelectedLeadStage('all');
+    setSelectedSourceChannel('all');
     setSessionWindow('all');
     setSlaBreachedOnly(false);
+    setKpiTaggedOnly(false);
     setOptOutMode('all');
     setSelectedOwner('all');
     setInactiveDays('');
+    setSmartSegment({ logic: 'AND', conditions: [] });
     setSearchInput('');
     setDebouncedSearch('');
     setPage(1);
     setSelectedIds(new Set());
   };
+
+  const selectedIdsArray = Array.from(selectedIds);
 
   const runBulkAssign = async (agentId: string | null) => {
     if (!tenant || selectedIdsArray.length === 0) return;
@@ -513,7 +853,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       });
       setIsBulkAssignOpen(false);
       showNotice(res?.message || 'Contacts updated', 'success');
-      await fetchContacts();
+      await Promise.all([fetchContacts(), fetchSummary()]);
     } catch (err: unknown) {
       showNotice(getErrorText(err, 'Bulk assign failed'), 'error');
     } finally {
@@ -531,6 +871,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   const toggleTagFilter = (tagName: string) => {
     setPage(1);
+    setKpiTaggedOnly(false);
     setSelectedTags((prev) =>
       prev.includes(tagName) ? prev.filter((t) => t !== tagName) : [...prev, tagName]
     );
@@ -563,13 +904,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     });
   };
 
-  const selectedIdsArray = Array.from(selectedIds);
-
   const closeInspector = useCallback(() => {
     setInspectorMode(null);
   }, []);
 
   const handleInspectContact = (cust: Customer) => {
+    setSelectedTemplateCustomer(null);
     if (inspectorMode === 'detail' && inspectedContact?._id === cust._id) {
       closeInspector();
       return;
@@ -578,7 +918,48 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     setInspectorMode('detail');
   };
 
+  const handleOpenTemplateInspector = (cust: Customer) => {
+    setInspectorMode(null);
+    setSelectedTemplateCustomer(cust);
+  };
+
+  const handleConfirmGridDelete = async () => {
+    if (!tenant || !gridDeleteTarget) return;
+    const deletedId = gridDeleteTarget.contact._id;
+    setIsDeletingGridContact(true);
+    try {
+      const res = await apiClient<{ message?: string }>(
+        `/api/customers/${deletedId}?tenantId=${tenant.id}`,
+        { method: 'DELETE' }
+      );
+      if (inspectedContact?._id === deletedId) {
+        setInspectedContact(null);
+        if (inspectorMode === 'detail' || inspectorMode === 'edit') {
+          setInspectorMode(null);
+        }
+      }
+      if (selectedTemplateCustomer?._id === deletedId) {
+        setSelectedTemplateCustomer(null);
+      }
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(deletedId);
+        return next;
+      });
+      setGridDeleteTarget(null);
+      showNotice(res?.message || 'Contact deleted', 'success');
+      void fetchContacts();
+      void fetchTags();
+      void fetchSummary();
+    } catch (err: unknown) {
+      showNotice(getErrorText(err, 'Could not delete contact'), 'error');
+    } finally {
+      setIsDeletingGridContact(false);
+    }
+  };
+
   const openPanel = (mode: Exclude<InspectorMode, 'detail' | 'edit'>) => {
+    setSelectedTemplateCustomer(null);
     if (inspectorMode === mode) {
       closeInspector();
       return;
@@ -606,6 +987,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         }
       );
       if (!explicitTag) setBulkTagInput('');
+      setIsBulkMoreOpen(false);
       showNotice(res?.message || 'Labels updated', 'success');
       if (action === 'add') {
         emitWorkspaceAction('contacts_labeled', {
@@ -613,7 +995,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           tags: rawTags,
         });
       }
-      await Promise.all([fetchContacts(), fetchTags()]);
+      await Promise.all([fetchContacts(), fetchTags(), fetchSummary()]);
     } catch (err: unknown) {
       showNotice(getErrorText(err, 'Bulk label operation failed'), 'error');
     } finally {
@@ -648,10 +1030,14 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             setInspectorMode(null);
           }
         }
+        if (selectedTemplateCustomer && selectedIds.has(selectedTemplateCustomer._id)) {
+          setSelectedTemplateCustomer(null);
+        }
         setSelectedIds(new Set());
       }
+      setIsBulkMoreOpen(false);
       showNotice(res?.message || 'Contacts updated', 'success');
-      await Promise.all([fetchContacts(), fetchTags()]);
+      await Promise.all([fetchContacts(), fetchTags(), fetchSummary()]);
     } catch (err: unknown) {
       showNotice(getErrorText(err, 'Bulk action failed'), 'error');
     } finally {
@@ -671,6 +1057,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         }
       );
       const count = res?.enrolledCount || selectedIds.size;
+      setIsBulkMoreOpen(false);
       showNotice(
         res?.message || `Enrolled ${count} contact(s) into workflow`,
         'success'
@@ -705,6 +1092,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       }
       if (optOutMode !== 'all') params.set('optOutMode', optOutMode);
       if (selectedStatus !== 'all') params.set('status', selectedStatus);
+      if (selectedLeadStage !== 'all') params.set('leadStage', selectedLeadStage);
+      if (selectedSourceChannel !== 'all') params.set('sourceChannel', selectedSourceChannel);
+      if (leadAssignmentEnabled && selectedOwner !== 'all') {
+        params.set('assignedTo', selectedOwner);
+      }
+      if (activeDateWindow) {
+        params.set('dateFrom', activeDateWindow.startIso);
+        params.set('dateTo', activeDateWindow.endIso);
+      }
+      if (effectiveDynamicRules) {
+        params.set('dynamicRules', JSON.stringify(effectiveDynamicRules));
+      }
       if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
 
       const res = await apiClient<string | { csvContent?: string }>(
@@ -727,13 +1126,43 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   };
 
   const handleLaunchBroadcast = () => {
+    const parsedInactiveDays =
+      inactiveDays.trim() && Number(inactiveDays) > 0
+        ? parseInt(inactiveDays, 10)
+        : undefined;
+    const isFilteredLaunch = selectedIds.size === 0;
+
     onLaunchCampaign({
       customerIds: selectedIds.size > 0 ? selectedIdsArray : undefined,
-      tags: selectedIds.size === 0 ? selectedTags : undefined,
-      inactiveDays:
-        selectedIds.size === 0 && inactiveDays.trim() && Number(inactiveDays) > 0
-          ? parseInt(inactiveDays, 10)
+      tags: isFilteredLaunch && selectedTags.length > 0 ? selectedTags : undefined,
+      tagMatch: isFilteredLaunch && selectedTags.length > 0 ? tagMatch : undefined,
+      inactiveDays: isFilteredLaunch ? parsedInactiveDays : undefined,
+      sessionWindow:
+        isFilteredLaunch && sessionWindow !== 'all' ? sessionWindow : undefined,
+      status:
+        isFilteredLaunch && selectedStatus !== 'all' ? selectedStatus : undefined,
+      optOutMode:
+        isFilteredLaunch && optOutMode !== 'all' ? optOutMode : undefined,
+      slaBreachedOnly: isFilteredLaunch && slaBreachedOnly ? true : undefined,
+      assignedTo:
+        isFilteredLaunch && leadAssignmentEnabled && selectedOwner !== 'all'
+          ? selectedOwner
           : undefined,
+      leadStage:
+        isFilteredLaunch && selectedLeadStage !== 'all'
+          ? selectedLeadStage
+          : undefined,
+      sourceChannel:
+        isFilteredLaunch && selectedSourceChannel !== 'all'
+          ? selectedSourceChannel
+          : undefined,
+      dateFrom: isFilteredLaunch ? activeDateWindow?.startIso : undefined,
+      dateTo: isFilteredLaunch ? activeDateWindow?.endIso : undefined,
+      search:
+        isFilteredLaunch && debouncedSearch.trim()
+          ? debouncedSearch.trim()
+          : undefined,
+      dynamicRules: isFilteredLaunch ? effectiveDynamicRules : undefined,
       count: selectedIds.size > 0 ? selectedIds.size : totalCount,
     });
   };
@@ -767,6 +1196,55 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       };
     });
   };
+
+  const atlasContactItems = useMemo<SalonAtlasItem[]>(
+    () =>
+      contacts.map((cust, index) => {
+        const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
+        const tags = extractTags(cust.tags);
+        const domainGroup = cust.optOut
+          ? 'Opted Out'
+          : cust.slaBreached
+          ? 'SLA Breached'
+          : open24h
+          ? '24h Active'
+          : 'Template Only';
+        const statusBadgeClass = cust.optOut
+          ? getOptOutBentoClass()
+          : cust.slaBreached
+          ? getSlaBreachedBentoClass()
+          : open24h
+          ? getWindowBentoClass(true)
+          : getWindowBentoClass(false);
+        const isSelected =
+          (inspectedContact?._id === cust._id &&
+            (inspectorMode === 'detail' || inspectorMode === 'edit')) ||
+          selectedTemplateCustomer?._id === cust._id;
+
+        return {
+          id: cust._id,
+          index,
+          title: cust.name || 'Unnamed Contact',
+          subtitle: formatSalonPhone(cust.phone, '') || cust.phone,
+          metric: formatChatStatusLabel(cust.chatStatus),
+          statusLabel: domainGroup,
+          statusBadgeClass,
+          secondaryBadge: tags[0] || formatLeadStageLabel(cust.leadStage),
+          secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
+          statusTone: cust.optOut
+            ? 'rose'
+            : cust.slaBreached
+            ? 'amber'
+            : open24h
+            ? 'teal'
+            : 'neutral',
+          domainGroup,
+          dateValue: cust.lastInteraction || cust.lastMessageReceivedAt,
+          isSelected,
+        };
+      }),
+    [contacts, inspectedContact?._id, inspectorMode, selectedTemplateCustomer?._id]
+  );
 
   const inspectorPanelKey = (() => {
     if (inspectorMode === 'detail' && inspectedContact) {
@@ -808,32 +1286,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     if (inspectorMode === 'detail' && inspectedContact) {
       return (
         <ContactDetailDrawerBody
+          key={`detail-${inspectedContact._id}`}
           contact={inspectedContact}
           tenant={tenant}
+          teamAgents={teamAgents}
+          canExportDossier={isAdmin || canExportCsv}
           onClose={closeInspector}
-          onEdit={() => setInspectorMode('edit')}
           onOpenChat={onOpenChat}
-          onOpenTemplate={(cust) => setSelectedTemplateCustomer(cust)}
+          onOpenTemplate={(cust) => handleOpenTemplateInspector(cust)}
           onContactUpdated={(updated, message) => {
             setInspectedContact(updated);
             setContacts((prev) =>
               prev.map((c) => (c._id === updated._id ? { ...c, ...updated } : c))
             );
             showNotice(message, 'success');
-            fetchContacts();
+            void fetchContacts();
+            void fetchSummary();
           }}
-          onContactDeleted={(deletedId, message) => {
-            setInspectedContact(null);
-            setInspectorMode(null);
-            setSelectedIds((prev) => {
-              const next = new Set(prev);
-              next.delete(deletedId);
-              return next;
-            });
-            showNotice(message, 'success');
-            fetchContacts();
-            fetchTags();
-          }}
+          onNotice={showNotice}
           onError={(msg) => showNotice(msg, 'error')}
         />
       );
@@ -846,6 +1316,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           contact={inspectedContact}
           tenant={tenant}
           availableTags={availableTags}
+          teamAgents={teamAgents}
+          leadAssignmentEnabled={leadAssignmentEnabled}
           onBack={() => setInspectorMode('detail')}
           onClose={closeInspector}
           onSaved={(updated, message) => {
@@ -855,8 +1327,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             );
             setInspectorMode('detail');
             showNotice(message, 'success');
-            fetchContacts();
-            fetchTags();
+            void fetchContacts();
+            void fetchTags();
+            void fetchSummary();
           }}
         />
       );
@@ -870,8 +1343,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           onClose={closeInspector}
           onSuccess={(msg) => {
             showNotice(msg, 'success');
-            fetchContacts();
-            fetchTags();
+            void fetchContacts();
+            void fetchTags();
+            void fetchSummary();
             emitWorkspaceAction('contacts_imported');
           }}
         />
@@ -885,8 +1359,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           onClose={closeInspector}
           onSuccess={(msg) => {
             showNotice(msg, 'success');
-            fetchContacts();
-            fetchTags();
+            void fetchContacts();
+            void fetchTags();
+            void fetchSummary();
             emitWorkspaceAction('contacts_imported');
           }}
         />
@@ -900,8 +1375,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           tags={availableTags}
           onClose={closeInspector}
           onRefresh={() => {
-            fetchTags();
-            fetchContacts();
+            void fetchTags();
+            void fetchSummary();
+            void fetchContacts();
           }}
           onTagRenamed={handleTagRenamed}
           onTagDeleted={handleTagDeleted}
@@ -917,7 +1393,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           onClose={closeInspector}
           onRefresh={() => {
             void fetchCustomAttributes();
-            fetchContacts();
+            void fetchContacts();
           }}
           onNotice={showNotice}
         />
@@ -930,8 +1406,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           tenant={tenant}
           onClose={closeInspector}
           onMerged={() => {
-            fetchContacts();
-            fetchTags();
+            void fetchContacts();
+            void fetchTags();
+            void fetchSummary();
           }}
           onNotice={showNotice}
         />
@@ -951,19 +1428,33 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const statusSummary =
     selectedStatus !== 'all' ? formatChatStatusLabel(selectedStatus) : undefined;
 
-  const sortSummary = SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label;
+  const leadStageSummary =
+    selectedLeadStage !== 'all' ? formatLeadStageLabel(selectedLeadStage) : undefined;
+
+  const sourceChannelSummary =
+    selectedSourceChannel !== 'all'
+      ? formatSourceChannelLabel(selectedSourceChannel)
+      : undefined;
+
+  const sortDirectionForSection = SORT_OPTIONS.find((opt) => opt.value === sortBy)?.direction ?? null;
+
+  const activeReachableCount = Math.max(0, summary.total - summary.optedOut);
+  const taggedPct =
+    summary.total > 0 ? Math.round((summary.tagged / summary.total) * 100) : 0;
+  const optedOutPct =
+    summary.total > 0 ? Math.round((summary.optedOut / summary.total) * 100) : 0;
 
   return (
     <MotionConfig reducedMotion="user">
       <div
         id="contacts-workspace"
         data-tahoe-tooltip-scope="true"
-        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden scrollbar-none salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
       >
         <SalonNoticeToast notice={notice} onDismiss={dismissNotice} />
 
         {/* Classic Non-Sticky Top Action Header */}
-        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
+        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0 flex-1 py-0.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               {verticalProfile.contactNoun} Directory
@@ -972,11 +1463,185 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               Segment WhatsApp contacts, manage labels, inspect 24h windows, and launch targeted broadcasts
             </p>
           </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={toggleKpiWidgets}
+              aria-pressed={showKpiWidgets}
+              data-tahoe-tooltip={showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+              aria-label={showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
+                showKpiWidgets
+                  ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                  : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white'
+              }`}
+            >
+              <LayoutGrid
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  showKpiWidgets
+                    ? 'text-slate-600 dark:text-zinc-300'
+                    : 'text-teal-600 dark:text-teal-400'
+                }`}
+              />
+              <span className="hidden sm:inline whitespace-nowrap">
+                {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+              </span>
+              {showKpiWidgets ? (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+              )}
+            </button>
+          </div>
         </header>
 
-        {/* Tri-Pane Split Workspace */}
-        <div className="px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4 lg:overflow-hidden flex-1 min-h-0 flex flex-col">
-          <div className="relative flex items-start lg:items-stretch flex-1 min-h-0 lg:overflow-hidden min-w-0">
+        {/* Main Workspace Wrapper */}
+        <div className="px-3 sm:px-5 pt-2 sm:pt-2.5 pb-24 lg:pb-4 lg:overflow-hidden flex-1 min-h-0 flex flex-col">
+          {/* Collapsible 4-Card KPI Strip */}
+          <SalonKpiStrip visible={showKpiWidgets} columns={4}>
+            <SalonKpiCard
+              label="Total Contacts"
+              value={summary.total.toLocaleString('en-IN')}
+              tone="blue"
+              badge={`${activeReachableCount.toLocaleString('en-IN')} reachable`}
+              subtext={`${summary.tagged.toLocaleString('en-IN')} tagged · ${summary.unlabeled.toLocaleString('en-IN')} unlabeled`}
+              tooltip={`Total contacts: ${summary.total.toLocaleString('en-IN')} · Reachable: ${activeReachableCount.toLocaleString('en-IN')} · Opted out: ${summary.optedOut.toLocaleString('en-IN')}`}
+              bottomVisual={
+                summary.total > 0 ? (
+                  <MicroProportionalTrack
+                    segments={[
+                      {
+                        pct: Math.round((summary.tagged / summary.total) * 100),
+                        tone: 'teal',
+                        label: 'Tagged',
+                      },
+                      {
+                        pct: Math.round((summary.unlabeled / summary.total) * 100),
+                        tone: 'sky',
+                        label: 'Unlabeled',
+                      },
+                      {
+                        pct: Math.round((summary.optedOut / summary.total) * 100),
+                        tone: 'coral',
+                        label: 'Opted Out',
+                      },
+                    ]}
+                  />
+                ) : undefined
+              }
+              onClick={() => {
+                setKpiTaggedOnly(false);
+                setSlaBreachedOnly(false);
+                setOptOutMode('all');
+                setSelectedStatus('all');
+                setSelectedTags([]);
+                setPage(1);
+              }}
+              isActive={false}
+            />
+
+            <SalonKpiCard
+              label="Tagged / Segmented"
+              value={summary.tagged.toLocaleString('en-IN')}
+              tone="teal"
+              badge={`${summary.unlabeled.toLocaleString('en-IN')} unlabeled`}
+              subtext={`${taggedPct}% segmented · Tap to filter`}
+              tooltip={`Tagged contacts: ${summary.tagged.toLocaleString('en-IN')} · Unlabeled active contacts: ${summary.unlabeled.toLocaleString('en-IN')}`}
+              microVisual={<MicroGradientRing pct={taggedPct} tone="teal" />}
+              onClick={() => {
+                setPage(1);
+                if (kpiTaggedOnly) {
+                  setKpiTaggedOnly(false);
+                  setOptOutMode('all');
+                } else {
+                  setKpiTaggedOnly(true);
+                  setOptOutMode('active_only');
+                  setSlaBreachedOnly(false);
+                  setSelectedStatus('all');
+                  setSelectedTags([]);
+                }
+              }}
+              isActive={kpiTaggedOnly}
+            />
+
+            <SalonKpiCard
+              label="Awaiting & SLA"
+              value={summary.awaiting.toLocaleString('en-IN')}
+              tone={summary.slaBreached > 0 ? 'coral' : 'amber'}
+              badge={`${summary.slaBreached.toLocaleString('en-IN')} SLA breached`}
+              subtext={
+                summary.slaBreached > 0
+                  ? `${summary.slaBreached.toLocaleString('en-IN')} overdue · Tap to triage`
+                  : 'Awaiting customer or agent reply'
+              }
+              tooltip={`Awaiting reply or SLA breached: ${summary.awaiting.toLocaleString('en-IN')} · SLA breached: ${summary.slaBreached.toLocaleString('en-IN')}`}
+              microVisual={
+                <MicroCapsuleBars
+                  tone={summary.slaBreached > 0 ? 'coral' : 'amber'}
+                  labels={['Awaiting', 'SLA Breached', 'Reachable']}
+                  values={[
+                    Math.max(1, summary.awaiting),
+                    Math.max(0, summary.slaBreached),
+                    Math.max(1, activeReachableCount),
+                  ]}
+                />
+              }
+              onClick={() => {
+                setPage(1);
+                setKpiTaggedOnly(false);
+                if (summary.slaBreached > 0) {
+                  const next = !slaBreachedOnly;
+                  setSlaBreachedOnly(next);
+                  setSelectedStatus('all');
+                  setOptOutMode(next ? 'active_only' : 'all');
+                } else {
+                  const next = selectedStatus !== 'awaiting_reply';
+                  setSlaBreachedOnly(false);
+                  setSelectedStatus(next ? 'awaiting_reply' : 'all');
+                  setOptOutMode(next ? 'active_only' : 'all');
+                }
+              }}
+              isActive={slaBreachedOnly || selectedStatus === 'awaiting_reply'}
+            />
+
+            <SalonKpiCard
+              label="Opted Out"
+              value={summary.optedOut.toLocaleString('en-IN')}
+              tone={summary.optedOut > 0 ? 'coral' : 'neutral'}
+              badge={`${optedOutPct}% DND`}
+              subtext="STOP / Do-Not-Disturb contacts"
+              tooltip={`Opted out contacts: ${summary.optedOut.toLocaleString('en-IN')} (${optedOutPct}% of directory)`}
+              microVisual={
+                <MicroStepDots
+                  filled={
+                    summary.total > 0
+                      ? Math.min(
+                          5,
+                          Math.max(
+                            summary.optedOut > 0 ? 1 : 0,
+                            Math.round((summary.optedOut / summary.total) * 5)
+                          )
+                        )
+                      : 0
+                  }
+                  total={5}
+                  tone={summary.optedOut > 0 ? 'coral' : 'neutral'}
+                />
+              }
+              onClick={() => {
+                setPage(1);
+                setKpiTaggedOnly(false);
+                setSlaBreachedOnly(false);
+                setSelectedStatus('all');
+                setOptOutMode((prev) => (prev === 'opted_out' ? 'all' : 'opted_out'));
+              }}
+              isActive={optOutMode === 'opted_out'}
+            />
+          </SalonKpiStrip>
+
+          {/* Tri-Pane Split Workspace */}
+          <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
             {/* 1. Adaptive Left Filter Drawer */}
             <SalonAdaptiveFilterDrawer
               mode={filterController.mode}
@@ -1024,6 +1689,14 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                 {/* Scrollable Disclosure Sections */}
                 <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                  {/* Atlas Grouping Pills (visible when Atlas Zoom View is active) */}
+                  <SalonAtlasFilterSection
+                    layoutId="contacts-atlas"
+                    domainLabel="Segment"
+                    hasDateValues
+                    isVisible={viewMode === 'atlas'}
+                  />
+
                   {/* #1 Labels (Open by default) */}
                   <SalonFilterDisclosureSection
                     title="Labels"
@@ -1093,46 +1766,42 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             onClick={() => setShowAllLabels((prev) => !prev)}
                             className="w-full px-2.5 py-1 text-left text-[11.5px] font-semibold text-[#0f766e] dark:text-teal-300 hover:underline cursor-pointer"
                           >
-                            {showAllLabels ? 'Show fewer labels' : `Show all ${availableTags.length} labels`}
+                            {showAllLabels
+                              ? 'Show fewer labels'
+                              : `Show all ${availableTags.length} labels`}
                           </button>
                         )}
                       </div>
                     )}
                   </SalonFilterDisclosureSection>
 
-                  {/* #2 Sort (Open by default) */}
-                  <SalonFilterDisclosureSection
-                    title="Sort"
+                  {/* #2 Sort (Open by default, bidirectionally synced with Table headers) */}
+                  <SalonFilterSortSection<SortOption>
                     isOpen={isSortSectionOpen}
                     onToggle={() => setIsSortSectionOpen((prev) => !prev)}
-                    summary={!isSortSectionOpen ? sortSummary : undefined}
-                  >
-                    <div className="space-y-0.5">
-                      {SORT_OPTIONS.map((opt) => {
-                        const active = sortBy === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => {
-                              setPage(1);
-                              setSortBy(opt.value);
-                            }}
-                            className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                              active
-                                ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                : 'text-slate-700 dark:text-zinc-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                            }`}
-                          >
-                            <span className="truncate">{opt.label}</span>
-                            {active && <Check className="w-3 h-3 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </SalonFilterDisclosureSection>
+                    options={SORT_OPTIONS}
+                    activeValue={sortBy}
+                    activeDirection={sortDirectionForSection}
+                    defaultValue="recent"
+                    onSelect={(nextSort) => {
+                      setPage(1);
+                      setSortBy(nextSort);
+                    }}
+                  />
 
-                  {/* #3 Subscription (Collapsed by default) */}
+                  {/* #3 Date & Financial Year */}
+                  <SalonDateFilterSection
+                    state={dateFilter}
+                    onChange={(next) => {
+                      setPage(1);
+                      setDateFilter(next);
+                    }}
+                    isOpen={isDateSectionOpen}
+                    onToggle={() => setIsDateSectionOpen((prev) => !prev)}
+                    ariaLabelPrefix="contact activity"
+                  />
+
+                  {/* #4 Subscription */}
                   <SalonFilterDisclosureSection
                     title="Subscription"
                     isOpen={isSubscriptionSectionOpen}
@@ -1144,9 +1813,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         aria-label="Subscription Status"
                         hoverHighlightTone="default"
                         value={optOutMode}
-                        onChange={(e) => {
+                        onValueChange={(val) => {
                           setPage(1);
-                          setOptOutMode(e.target.value as 'active_only' | 'all' | 'opted_out');
+                          setOptOutMode(val as 'active_only' | 'all' | 'opted_out');
                         }}
                         className={FILTER_INPUT_CLASS}
                       >
@@ -1157,7 +1826,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
                   </SalonFilterDisclosureSection>
 
-                  {/* #4 Conversation Status (Collapsed by default) */}
+                  {/* #5 Conversation Status */}
                   <SalonFilterDisclosureSection
                     title="Conversation Status"
                     isOpen={isStatusSectionOpen}
@@ -1169,9 +1838,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         aria-label="Conversation Status"
                         hoverHighlightTone="default"
                         value={selectedStatus}
-                        onChange={(e) => {
+                        onValueChange={(val) => {
                           setPage(1);
-                          setSelectedStatus(e.target.value);
+                          setSelectedStatus(val);
                         }}
                         className={FILTER_INPUT_CLASS}
                       >
@@ -1184,7 +1853,63 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
                   </SalonFilterDisclosureSection>
 
-                  {/* #5 Inactive Recall (Collapsed by default) */}
+                  {/* #6 Lead Stage */}
+                  <SalonFilterDisclosureSection
+                    title="Lead Stage"
+                    isOpen={isLeadStageSectionOpen}
+                    onToggle={() => setIsLeadStageSectionOpen((prev) => !prev)}
+                    summary={!isLeadStageSectionOpen ? leadStageSummary : undefined}
+                  >
+                    <div className="px-1 py-1">
+                      <SalonSelect
+                        aria-label="Lead Stage"
+                        hoverHighlightTone="default"
+                        value={selectedLeadStage}
+                        onValueChange={(val) => {
+                          setPage(1);
+                          setSelectedLeadStage(val);
+                        }}
+                        className={FILTER_INPUT_CLASS}
+                      >
+                        <option value="all">All Stages</option>
+                        {availableLeadStages.map((st) => (
+                          <option key={st.value} value={st.value}>
+                            {st.label}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                  </SalonFilterDisclosureSection>
+
+                  {/* #7 Source Channel */}
+                  <SalonFilterDisclosureSection
+                    title="Source Channel"
+                    isOpen={isSourceChannelSectionOpen}
+                    onToggle={() => setIsSourceChannelSectionOpen((prev) => !prev)}
+                    summary={!isSourceChannelSectionOpen ? sourceChannelSummary : undefined}
+                  >
+                    <div className="px-1 py-1">
+                      <SalonSelect
+                        aria-label="Source Channel"
+                        hoverHighlightTone="default"
+                        value={selectedSourceChannel}
+                        onValueChange={(val) => {
+                          setPage(1);
+                          setSelectedSourceChannel(val);
+                        }}
+                        className={FILTER_INPUT_CLASS}
+                      >
+                        <option value="all">All Channels</option>
+                        {availableSourceChannels.map((ch) => (
+                          <option key={ch.value} value={ch.value}>
+                            {ch.label}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                  </SalonFilterDisclosureSection>
+
+                  {/* #8 Inactive Recall */}
                   <SalonFilterDisclosureSection
                     title="Inactive Recall"
                     isOpen={isInactiveSectionOpen}
@@ -1233,7 +1958,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
                   </SalonFilterDisclosureSection>
 
-                  {/* #6 SLA Breached (Collapsed by default) */}
+                  {/* #9 SLA Breached */}
                   <SalonFilterDisclosureSection
                     title="SLA Breached"
                     isOpen={isSlaSectionOpen}
@@ -1256,7 +1981,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
                   </SalonFilterDisclosureSection>
 
-                  {/* #7 Owner (Opt-in when Lead Assignment is enabled) */}
+                  {/* #10 Owner (Opt-in when Lead Assignment is enabled) */}
                   {leadAssignmentEnabled && (
                     <SalonFilterDisclosureSection
                       title="Owner"
@@ -1267,8 +1992,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           ? selectedOwner === 'me'
                             ? 'Mine'
                             : selectedOwner === 'unassigned'
-                              ? 'Unassigned'
-                              : teamAgents.find((a) => a.id === selectedOwner)?.name || 'Filtered'
+                            ? 'Unassigned'
+                            : teamAgents.find((a) => a.id === selectedOwner)?.name || 'Filtered'
                           : undefined
                       }
                     >
@@ -1295,7 +2020,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </SalonFilterDisclosureSection>
                   )}
 
-                  {/* #8 Smart Segment Builder */}
+                  {/* #11 Smart Segment Builder */}
                   {tenant && (
                     <SalonFilterDisclosureSection
                       title="Smart Segment"
@@ -1311,7 +2036,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         <SmartSegmentBuilder
                           tenantId={tenant.id}
                           value={smartSegment}
-                          onChange={setSmartSegment}
+                          onChange={(next) => {
+                            setPage(1);
+                            setSmartSegment(next);
+                          }}
                           attributes={customAttributes}
                           compact
                         />
@@ -1322,8 +2050,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               </div>
             </SalonAdaptiveFilterDrawer>
 
-            {/* 2. Center Main Column (Upper Toolbar + Bulk Bar + Directory Viewport) */}
-            <div className="flex-1 min-w-0 space-y-2.5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-2.5">
+            {/* 2. Center Main Column (Upper Toolbar + Compact Bulk Bar + Directory Viewport) */}
+            <div className="flex-1 min-w-0 space-y-2.5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-2.5">
               {/* Upper Tahoe Toolbar */}
               <SalonToolbarBar workspaceId="contacts-workspace" className="shrink-0">
                 {/* Leading Controls */}
@@ -1340,6 +2068,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   <SalonSegmentedControl<'all' | 'active' | 'expired'>
                     layoutId="contacts-session-window"
                     ariaLabel="WhatsApp 24h Window"
+                    compact={filterController.isToolbarCompact || isRightInspectorOpen}
                     equalWidth={false}
                     className="shrink-0"
                     value={sessionWindow}
@@ -1354,32 +2083,31 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     ]}
                   />
 
-                  <SalonToolbarSearch
-                    value={searchInput}
-                    onChange={setSearchInput}
-                    placeholder="Search name, phone, email"
-                    compact={filterController.isSearchCompact}
-                    className="flex-1 min-w-0 max-w-[300px]"
-                  />
+                  {filterController.showToolbarSearch && (
+                    <SalonToolbarSearch
+                      value={searchInput}
+                      onChange={setSearchInput}
+                      placeholder="Search name, phone, email"
+                      compact={filterController.isSearchCompact}
+                      className="flex-1 min-w-0 max-w-[300px]"
+                    />
+                  )}
                 </div>
 
                 {/* Trailing Controls */}
                 <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                   <SalonListPagination
                     totalItems={totalCount}
-                    currentPage={page}
+                    currentPage={safePage}
                     pageSize={dynamicPageSize}
                     onPageChange={setPage}
-                    isAtlasMode={false}
+                    onOpenAtlas={() => setViewMode('atlas')}
+                    isAtlasMode={viewMode === 'atlas'}
                   />
 
                   <SalonToolbarOverflowMenu
                     hoverHighlightTone="default"
-                    compact={
-                      filterController.isToolbarCompact || isRightInspectorOpen
-                        ? true
-                        : undefined
-                    }
+                    compact={true}
                     items={[
                       {
                         id: 'import-csv',
@@ -1422,7 +2150,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         title: 'Export CSV',
                         icon: <Download className="w-3.5 h-3.5 shrink-0" />,
                         onClick: handleExportCsv,
-                        hidden: !isAdmin,
+                        hidden: !(isAdmin || canExportCsv),
                       },
                       {
                         id: 'launch-broadcast',
@@ -1439,44 +2167,61 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         disabled: selectedIds.size === 0 && totalCount === 0,
                       },
                     ]}
-                    viewToggle={{
-                      layoutId: 'contacts-view-mode',
-                      ariaLabel: 'View layout',
-                      value: viewMode,
-                      onChange: (next) => setViewMode(next as ContactViewMode),
-                      options: [
-                        {
-                          value: 'table',
-                          label: 'Table View',
-                          title: 'Table View',
-                          icon: <List className="w-3.5 h-3.5 shrink-0" />,
-                        },
-                        {
-                          value: 'grid',
-                          label: 'Grid View',
-                          title: 'Grid View',
-                          icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
-                        },
-                      ],
+                  />
+
+                  <SalonSegmentedControl
+                    layoutId="contacts-view-mode"
+                    ariaLabel="View layout"
+                    compact={false}
+                    equalWidth={false}
+                    className="w-fit self-start shrink-0"
+                    buttonClassName="w-7 px-0"
+                    value={viewMode === 'atlas' ? 'grid' : viewMode}
+                    onChange={(next) => {
+                      if (next === 'grid' && viewMode === 'atlas') return;
+                      setViewMode(next as ContactViewMode);
                     }}
+                    options={[
+                      {
+                        value: 'table',
+                        label: <List className="w-3.5 h-3.5 shrink-0" />,
+                        ariaLabel: 'Table View',
+                        title: 'Table View',
+                      },
+                      {
+                        value: 'grid',
+                        label:
+                          viewMode === 'atlas' ? (
+                            <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                          ),
+                        ariaLabel: 'Grid View',
+                        title:
+                          viewMode === 'atlas'
+                            ? 'Atlas Zoom View (Double-click for Card Grid)'
+                            : 'Grid View (Double-click for Atlas Zoom)',
+                        onDoubleClick: () =>
+                          setViewMode((prev) => (prev === 'atlas' ? 'grid' : 'atlas')),
+                      },
+                    ]}
                   />
 
                   <RoleGuard allowed={WRITE_ROLES}>
-                    {inspectorMode !== 'add' && (
-                      <SalonToolbarPrimaryButton
-                        icon={<Plus className="w-3.5 h-3.5" />}
-                        label="Add Contact"
-                        mobileLabel="Add"
-                        compact={filterController.isToolbarCompact || isRightInspectorOpen}
-                        onClick={() => openPanel('add')}
-                        title="Add Contact"
-                      />
-                    )}
+                    <SalonToolbarPrimaryButton
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      label="Add Contact"
+                      mobileLabel="Add"
+                      compact={filterController.isToolbarCompact || isRightInspectorOpen}
+                      isActive={inspectorMode === 'add'}
+                      onClick={() => openPanel('add')}
+                      title={inspectorMode === 'add' ? 'Close Add Contact' : 'Add Contact'}
+                    />
                   </RoleGuard>
                 </div>
               </SalonToolbarBar>
 
-              {/* Contextual Bulk Actions Bar */}
+              {/* Single-Row Contextual Bulk Actions Bar */}
               <AnimatePresence initial={false}>
                 {selectedIds.size > 0 && (
                   <motion.div
@@ -1485,32 +2230,33 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="p-2.5 rounded-2xl salon-tahoe-toolbar flex flex-wrap items-center justify-between gap-2.5 shrink-0"
+                    className="px-2.5 py-1.5 rounded-2xl salon-tahoe-toolbar flex flex-nowrap items-center justify-between gap-2 shrink-0 min-w-0 overflow-x-auto scrollbar-none"
                   >
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+                    <div className="flex flex-nowrap items-center gap-2 shrink-0">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
                         {selectedIds.size} selected
                       </span>
                       <button
                         type="button"
                         onClick={() => setSelectedIds(new Set())}
-                        className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                        className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap"
                       >
                         Clear
                       </button>
                       <button
                         type="button"
                         onClick={handleLaunchBroadcast}
-                        className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+                        data-tahoe-tooltip={`Estimated cost: ${estimatedCost}`}
+                        className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                       >
                         <Megaphone className="w-3 h-3 shrink-0" />
                         <span>Broadcast</span>
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
                       <RoleGuard allowed={WRITE_ROLES}>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
                           <input
                             type="text"
                             placeholder="Label name"
@@ -1520,163 +2266,57 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' && bulkTagInput.trim()) {
                                 e.preventDefault();
-                                runBulkLabels('add');
+                                void runBulkLabels('add');
                               }
                             }}
-                            className="w-32 sm:w-36 h-8 px-2.5 text-xs rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30"
+                            className="w-24 sm:w-32 h-7 px-2.5 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30"
                           />
                           <button
                             type="button"
                             disabled={isBulkWorking || !bulkTagInput.trim()}
-                            onClick={() => runBulkLabels('add')}
-                            className="h-8 px-2.5 text-xs font-semibold rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer disabled:opacity-45"
+                            onClick={() => void runBulkLabels('add')}
+                            className="h-7 px-2.5 text-xs font-semibold rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer disabled:opacity-45 whitespace-nowrap shrink-0"
                           >
                             Add Label
                           </button>
-                          <button
-                            type="button"
-                            disabled={isBulkWorking || !bulkTagInput.trim()}
-                            onClick={() => runBulkLabels('remove')}
-                            className="h-8 px-2.5 text-xs font-medium rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-45"
-                          >
-                            Remove Label
-                          </button>
                         </div>
-
-                        <button
-                          type="button"
-                          disabled={isBulkWorking}
-                          onClick={() =>
-                            runBulkAction('set_status', { chatStatus: 'resolved' })
-                          }
-                          className="h-8 px-2.5 text-xs font-medium rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-45"
-                        >
-                          Mark Resolved
-                        </button>
-
-                        {leadAssignmentEnabled && (
-                          <>
-                            <button
-                              ref={setBulkAssignBtnEl}
-                              type="button"
-                              disabled={isBulkWorking}
-                              onClick={() => setIsBulkAssignOpen((prev) => !prev)}
-                              className="h-8 px-2.5 text-xs font-medium rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-45"
-                            >
-                              <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>Assign Owner</span>
-                            </button>
-
-                            <TahoeAnchoredPopover
-                              open={isBulkAssignOpen}
-                              onClose={() => setIsBulkAssignOpen(false)}
-                              anchorEl={bulkAssignBtnEl}
-                              preferredPlacement="bottom-end"
-                              width={240}
-                              mobileMode="sheet"
-                              showArrow={false}
-                              ariaLabel="Bulk assign owner"
-                              className="p-2 space-y-1"
-                            >
-                              <div className="px-2 py-1 text-xs font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
-                                Assign {selectedIds.size} contact(s)
-                              </div>
-                              <button
-                                type="button"
-                                disabled={isBulkWorking}
-                                onClick={() => runBulkAssign(null)}
-                                className="w-full min-h-[32px] text-left px-2.5 py-1.5 rounded-lg text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
-                              >
-                                Unassign Owner
-                              </button>
-                              <div className="max-h-48 overflow-y-auto space-y-0.5">
-                                {teamAgents.map((agent) => (
-                                  <button
-                                    key={agent.id}
-                                    type="button"
-                                    disabled={isBulkWorking}
-                                    onClick={() => runBulkAssign(agent.id)}
-                                    className="w-full min-h-[32px] text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 whitespace-normal break-words leading-snug cursor-pointer"
-                                  >
-                                    {agent.name}
-                                  </button>
-                                ))}
-                              </div>
-                            </TahoeAnchoredPopover>
-                          </>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={isBulkWorking}
-                          onClick={() => runBulkAction('set_opt_out', { optOut: true })}
-                          className="h-8 px-2.5 text-xs font-medium rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-45"
-                        >
-                          <Ban className="w-3 h-3 shrink-0" />
-                          <span>Opt-Out</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={isBulkWorking}
-                          onClick={() => runBulkAction('set_opt_out', { optOut: false })}
-                          className="h-8 px-2.5 text-xs font-medium rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-45"
-                        >
-                          <CheckCircle2 className="w-3 h-3 shrink-0" />
-                          <span>Re-Subscribe</span>
-                        </button>
-
-                        {availableWorkflows.length > 0 && (
-                          <div className="flex items-center gap-1.5">
-                            <SalonSelect
-                              hoverHighlightTone="default"
-                              value={selectedWorkflowId}
-                              onChange={(e) => setSelectedWorkflowId(e.target.value)}
-                              aria-label="Select workflow"
-                              className="max-w-[172px] min-h-[32px] px-2.5 py-1 text-xs rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 text-slate-800 dark:text-zinc-100"
-                            >
-                              {availableWorkflows.map((wf) => (
-                                <option key={wf._id} value={wf._id}>
-                                  {wf.name}
-                                </option>
-                              ))}
-                            </SalonSelect>
-                            <button
-                              type="button"
-                              disabled={isBulkWorking || !selectedWorkflowId}
-                              onClick={runBulkEnrollWorkflow}
-                              className="h-8 px-2.5 text-xs font-semibold rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-45"
-                            >
-                              <Play className="w-3 h-3 shrink-0" />
-                              <span>Run Workflow</span>
-                            </button>
-                          </div>
-                        )}
                       </RoleGuard>
 
-                      <RoleGuard allowed={ADMIN_ROLES}>
+                      {(canWrite || isAdmin) && (
                         <button
-                          ref={setBulkDeleteBtnEl}
+                          ref={setBulkMoreBtnEl}
                           type="button"
-                          disabled={isBulkWorking}
-                          onClick={() => setIsBulkDeleteConfirmOpen(true)}
-                          className="h-8 px-2.5 text-xs font-semibold rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-45"
+                          aria-label="More bulk actions"
+                          aria-haspopup="menu"
+                          aria-expanded={isBulkMoreOpen}
+                          data-tahoe-tooltip="More bulk actions"
+                          onClick={() => setIsBulkMoreOpen((prev) => !prev)}
+                          className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition cursor-pointer shrink-0 ${
+                            isBulkMoreOpen
+                              ? 'bg-[#eef1f6] dark:bg-white/[0.15] border-slate-300/95 dark:border-white/25 text-slate-900 dark:text-white'
+                              : 'border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200'
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Delete</span>
+                          <MoreHorizontal className="w-3.5 h-3.5" />
                         </button>
-                      </RoleGuard>
+                      )}
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* Main Contacts Table / Grid Viewport */}
+              {/* Main Contacts Table / Grid / Atlas Viewport */}
               <div
+                ref={contactsCanvasRef}
+                data-salon-scroll-canvas="true"
                 className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
-                  viewMode === 'table' && contacts.length > 0 && !isLoading
-                    ? 'lg:flex lg:flex-col lg:overflow-hidden'
-                    : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+                  viewMode === 'table' && contacts.length > 0
+                    ? 'md:flex md:flex-col md:overflow-hidden'
+                    : `lg:overflow-y-auto overscroll-contain scrollbar-none${
+                        viewMode !== 'table' && contacts.length > 0
+                          ? ' salon-grid-shadow-canvas'
+                          : ''
+                      }`
                 }`}
               >
                 {isLoading && contacts.length === 0 ? (
@@ -1693,7 +2333,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-zinc-400">{loadError}</p>
                     <button
                       type="button"
-                      onClick={fetchContacts}
+                      onClick={() => void fetchContacts()}
                       className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold transition cursor-pointer"
                     >
                       Retry
@@ -1745,17 +2385,77 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       )}
                     </div>
                   </div>
+                ) : viewMode === 'atlas' ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition"
+                      >
+                        {allVisibleSelected ? (
+                          <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : `Select all (${contacts.length})`}
+                        </span>
+                      </button>
+                    </div>
+                    <SalonSemanticAtlas
+                      layoutId="contacts-atlas"
+                      domainLabel="Segment"
+                      gridPageSize={dynamicPageSize}
+                      items={atlasContactItems}
+                      onSelectItem={(item, targetPage) => {
+                        const target = contacts[item.index];
+                        setPage(targetPage);
+                        setViewMode('grid');
+                        triggerContactPulse(item.id);
+                        if (target) {
+                          setSelectedTemplateCustomer(null);
+                          setInspectedContact(target);
+                          setInspectorMode('detail');
+                        }
+                      }}
+                      onFocusGroup={(groupKey) => {
+                        setPage(1);
+                        if (groupKey === 'Opted Out') {
+                          setOptOutMode('opted_out');
+                          setSessionWindow('all');
+                          setSlaBreachedOnly(false);
+                        } else if (groupKey === 'SLA Breached') {
+                          setSlaBreachedOnly(true);
+                          setOptOutMode('all');
+                          setSessionWindow('all');
+                        } else if (groupKey === '24h Active') {
+                          setSessionWindow('active');
+                          setOptOutMode('all');
+                          setSlaBreachedOnly(false);
+                        } else if (groupKey === 'Template Only') {
+                          setSessionWindow('expired');
+                          setOptOutMode('all');
+                          setSlaBreachedOnly(false);
+                        }
+                        setViewMode('grid');
+                      }}
+                      onExitAtlas={() => setViewMode('grid')}
+                    />
+                  </div>
                 ) : viewMode === 'table' ? (
-                  /* ── TABLE VIEW ── */
+                  /* ── LIST / TABLE VIEW (Sortable Desktop Table + Zero-Overflow Mobile Cards) ── */
                   <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                    <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 md:overflow-y-auto overscroll-contain scrollbar-none">
                       <table
                         data-tahoe-grid-table="true"
                         className="w-full text-xs border-collapse"
                       >
                         <thead className="sticky top-0 z-10 backdrop-blur-sm">
                           <tr className="text-xs font-semibold text-slate-600 dark:text-zinc-400">
-                            <th className="w-11 py-2.5 px-2 text-center align-middle whitespace-nowrap">
+                            <th className="w-12 py-2.5 px-3 text-center align-middle whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={toggleSelectAllVisible}
@@ -1776,8 +2476,25 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 )}
                               </button>
                             </th>
-                            <th className="py-2.5 px-3 @[920px]:px-4 text-center align-middle whitespace-nowrap">
-                              Contact
+                            <th className="py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
+                              <SalonSortableHeader
+                                label="Contact"
+                                active={sortBy === 'name_asc' || sortBy === 'name_desc'}
+                                direction={
+                                  sortBy === 'name_asc'
+                                    ? 'asc'
+                                    : sortBy === 'name_desc'
+                                    ? 'desc'
+                                    : null
+                                }
+                                onClick={() => {
+                                  setPage(1);
+                                  setSortBy((prev) =>
+                                    prev === 'name_asc' ? 'name_desc' : 'name_asc'
+                                  );
+                                }}
+                                title="Sort by contact name"
+                              />
                             </th>
                             <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
                               Phone
@@ -1794,9 +2511,26 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               24h Window
                             </th>
                             <th className="hidden @[900px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
-                              Last Active
+                              <SalonSortableHeader
+                                label="Last Active"
+                                active={sortBy === 'recent' || sortBy === 'oldest'}
+                                direction={
+                                  sortBy === 'recent'
+                                    ? 'desc'
+                                    : sortBy === 'oldest'
+                                    ? 'asc'
+                                    : null
+                                }
+                                onClick={() => {
+                                  setPage(1);
+                                  setSortBy((prev) =>
+                                    prev === 'recent' ? 'oldest' : 'recent'
+                                  );
+                                }}
+                                title="Sort by last activity"
+                              />
                             </th>
-                            <th className="py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                               Actions
                             </th>
                           </tr>
@@ -1806,8 +2540,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           {contacts.map((cust) => {
                             const checked = selectedIds.has(cust._id);
                             const isInspected =
-                              inspectedContact?._id === cust._id &&
-                              (inspectorMode === 'detail' || inspectorMode === 'edit');
+                              (inspectedContact?._id === cust._id &&
+                                (inspectorMode === 'detail' || inspectorMode === 'edit')) ||
+                              selectedTemplateCustomer?._id === cust._id;
                             const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
                             const tags = extractTags(cust.tags);
                             const labelsText =
@@ -1817,28 +2552,23 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                     tags.length > 4 ? ` +${tags.length - 4}` : ''
                                   }`;
                             const lastActiveLabel = formatContactDate(cust.lastInteraction);
-                            const initials = (cust.name || 'UC')
-                              .split(/\s+/)
-                              .map((part) => part[0] || '')
-                              .join('')
-                              .toUpperCase()
-                              .slice(0, 2);
 
                             return (
                               <tr
                                 key={cust._id}
+                                data-salon-selected={isInspected ? 'true' : undefined}
                                 onClick={() => handleInspectContact(cust)}
-                                className={`cursor-pointer transition-colors ${
+                                className={`cursor-pointer ${
                                   isInspected
-                                    ? 'bg-teal-50/75 dark:bg-teal-950/30'
+                                    ? 'salon-row-selected'
                                     : checked
                                     ? 'bg-slate-900/[0.045] dark:bg-white/[0.06]'
-                                    : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.03]'
+                                    : ''
                                 }`}
                               >
                                 {/* Selection Checkbox */}
                                 <td
-                                  className="py-2.5 px-2 text-center align-middle"
+                                  className="w-12 py-2.5 px-3 text-center align-middle"
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <button
@@ -1855,41 +2585,38 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   </button>
                                 </td>
 
-                                {/* Primary Contact Cell (Left-aligned with @container labeled merges) */}
-                                <td className="py-2.5 px-3 @[920px]:px-4 text-left align-middle">
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    <div className="w-7 h-7 rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
-                                      {initials}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                {/* Primary Contact Cell */}
+                                <td className="py-2.5 px-2.5 @[920px]:px-3 text-left align-middle">
+                                  <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
                                         <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                           {cust.name || 'Unnamed Contact'}
                                         </span>
+                                        <span className={getChatStatusBentoClass(cust.chatStatus)}>
+                                          {formatChatStatusLabel(cust.chatStatus)}
+                                        </span>
                                         {cust.optOut && (
-                                          <span className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-400">
-                                            Opted Out
-                                          </span>
+                                          <span className={getOptOutBentoClass()}>Opted Out</span>
                                         )}
                                         {cust.slaBreached && (
-                                          <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
-                                            SLA
+                                          <span className={getSlaBreachedBentoClass()}>
+                                            SLA Breached
                                           </span>
                                         )}
                                       </div>
 
                                       {cust.email && (
-                                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all leading-snug">
-                                          {cust.email}
+                                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 min-w-0">
+                                          <SalonEmailInline
+                                            email={cust.email}
+                                            className="max-w-full"
+                                          />
                                         </div>
                                       )}
 
-                                      {/* Responsive Labeled Column Merges (Zero Horizontal Overflow) */}
-                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words mt-0.5 @[640px]:hidden">
-                                        <span className="font-semibold text-slate-600 dark:text-zinc-300">
-                                          Phone:
-                                        </span>{' '}
-                                        {cust.phone}
+                                      {/* Responsive Labeled Merges */}
+                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 @[640px]:hidden">
+                                        <SalonPhoneInline phone={cust.phone} />
                                       </div>
 
                                       <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-words mt-0.5 @[780px]:hidden">
@@ -1899,17 +2626,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                         {labelsText}
                                       </div>
 
-                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 @[560px]:hidden">
-                                        <span className="font-semibold text-slate-600 dark:text-zinc-300">
-                                          Window:
-                                        </span>{' '}
-                                        <span
-                                          className={
-                                            open24h
-                                              ? 'text-teal-700 dark:text-teal-400 font-medium'
-                                              : ''
-                                          }
-                                        >
+                                      <div className="text-[11px] mt-0.5 @[560px]:hidden">
+                                        <span className={getWindowBentoClass(open24h)}>
                                           {open24h ? '24h Active' : 'Template Only'}
                                         </span>
                                       </div>
@@ -1926,17 +2644,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                           <span className="font-semibold text-slate-600 dark:text-zinc-300">
                                             Owner:
                                           </span>{' '}
-                                          {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
-                                            'Unassigned'}
-                                        </div>
-                                      )}
+                                      {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
+                                        'Unassigned'}
                                     </div>
+                                  )}
                                   </div>
                                 </td>
 
                                 {/* Phone */}
                                 <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle text-slate-700 dark:text-zinc-300 tabular-nums whitespace-nowrap">
-                                  {cust.phone}
+                                  <div className="inline-flex justify-center">
+                                    <SalonPhoneInline phone={cust.phone} />
+                                  </div>
                                 </td>
 
                                 {/* Labels */}
@@ -1948,12 +2667,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   )}
                                 </td>
 
-                                {/* Owner (Opt-in when Lead Assignment is active) */}
+                                {/* Owner */}
                                 {leadAssignmentEnabled && (
                                   <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle">
                                     {cust.assignedTo ? (
                                       <span className="text-xs font-medium text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-snug">
-                                        {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name || 'Assigned'}
+                                        {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
+                                          'Assigned'}
                                       </span>
                                     ) : (
                                       <span className="text-xs text-slate-400 dark:text-zinc-500">
@@ -1965,13 +2685,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                                 {/* 24h Window */}
                                 <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
-                                  <span
-                                    className={
-                                      open24h
-                                        ? 'text-teal-700 dark:text-teal-400 font-semibold'
-                                        : 'text-slate-500 dark:text-zinc-400 font-medium'
-                                    }
-                                  >
+                                  <span className={getWindowBentoClass(open24h)}>
                                     {open24h ? '24h Active' : 'Template Only'}
                                   </span>
                                 </td>
@@ -1983,23 +2697,17 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                                 {/* Single-Row Actions */}
                                 <td
-                                  className="py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap"
+                                  className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
-                                    <button
-                                      type="button"
+                                  <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
+                                    <SalonViewActionButton
+                                      isSelected={isInspected}
                                       onClick={() => handleInspectContact(cust)}
-                                      aria-label={`Inspect ${cust.name || cust.phone}`}
-                                      data-tahoe-tooltip="Inspect & Edit"
-                                      className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center transition cursor-pointer ${
-                                        isInspected
-                                          ? 'border-teal-600/40 dark:border-teal-400/40 bg-teal-600/10 dark:bg-teal-400/15 text-teal-700 dark:text-teal-300'
-                                          : 'border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white'
-                                      }`}
-                                    >
-                                      <ListChecks className="w-3.5 h-3.5" />
-                                    </button>
+                                      label={`View dossier for ${cust.name || cust.phone}`}
+                                      tooltip="View dossier"
+                                      variant="boxed"
+                                    />
 
                                     <button
                                       type="button"
@@ -2007,7 +2715,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                       data-tahoe-tooltip={`Open chat with ${
                                         cust.name || cust.phone
                                       }`}
-                                      className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white text-[11.5px] font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                                      className="tahoe-touch-target h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] hover:bg-sky-50/85 hover:border-sky-300/85 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 text-slate-700 dark:text-zinc-200 hover:text-sky-700 dark:hover:text-sky-300 text-[11.5px] font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0"
                                     >
                                       <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                                       <span className="hidden @[480px]:inline">Chat</span>
@@ -2015,13 +2723,47 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                                     <button
                                       type="button"
-                                      onClick={() => setSelectedTemplateCustomer(cust)}
+                                      onClick={() => handleOpenTemplateInspector(cust)}
                                       data-tahoe-tooltip="Send approved Meta template"
-                                      className="h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                                      className="h-7 px-2 rounded-lg border border-teal-700/20 dark:border-teal-400/25 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-2xs transition cursor-pointer"
                                     >
                                       <Send className="w-3 h-3 shrink-0" />
                                       <span className="hidden @[520px]:inline">Template</span>
                                     </button>
+
+                                    {canWrite && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedTemplateCustomer(null);
+                                          setInspectedContact(cust);
+                                          setInspectorMode('edit');
+                                        }}
+                                        aria-label={`Edit ${cust.name || cust.phone}`}
+                                        data-tahoe-tooltip="Edit Contact"
+                                        className={getSalonTableIconBtnClass('sky')}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+
+                                    {isAdmin && (
+                                      <button
+                                        type="button"
+                                        disabled={isDeletingGridContact}
+                                        onClick={(e) =>
+                                          setGridDeleteTarget({
+                                            contact: cust,
+                                            anchorEl: e.currentTarget,
+                                          })
+                                        }
+                                        aria-label={`Delete ${cust.name || cust.phone}`}
+                                        data-tahoe-tooltip="Delete Contact"
+                                        className={getSalonTableIconBtnClass('rose')}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -2030,215 +2772,639 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         </tbody>
                       </table>
                     </div>
+
+                    {/* Mobile Responsive Cards (< md) */}
+                    <div className="md:hidden px-2 pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition"
+                      >
+                        {allVisibleSelected ? (
+                          <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : `Select all (${contacts.length})`}
+                        </span>
+                      </button>
+                    </div>
+                    <div
+                      className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none ${
+                        isLoading ? 'opacity-60 transition-opacity' : ''
+                      }`}
+                    >
+                      {contacts.map((cust) => {
+                        const checked = selectedIds.has(cust._id);
+                        const isSelected =
+                          (inspectedContact?._id === cust._id &&
+                            (inspectorMode === 'detail' || inspectorMode === 'edit')) ||
+                          selectedTemplateCustomer?._id === cust._id;
+                        const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
+                        const tags = extractTags(cust.tags);
+
+                        return (
+                          <div
+                            key={cust._id}
+                            role="button"
+                            tabIndex={0}
+                            data-salon-selected={isSelected ? 'true' : undefined}
+                            onClick={() => handleInspectContact(cust)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleInspectContact(cust);
+                              }
+                            }}
+                            className={`p-3 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                              isSelected
+                                ? 'salon-card-selected'
+                                : checked
+                                ? 'border-slate-400/75 dark:border-white/30 bg-slate-900/[0.035] dark:bg-white/[0.06]'
+                                : ''
+                            }`}
+                          >
+                            <div className="space-y-2 min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleRowSelection(cust._id);
+                                    }}
+                                    aria-label={`Select ${cust.name || cust.phone}`}
+                                    className="relative w-7 h-7 -ml-1 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-teal-700 dark:text-zinc-500 dark:hover:text-teal-400 shrink-0 cursor-pointer after:content-[''] after:absolute after:-inset-1.5"
+                                  >
+                                    {checked ? (
+                                      <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                                    ) : (
+                                      <Square className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                  <div className="min-w-0">
+                                    <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                      {cust.name || 'Unnamed Contact'}
+                                    </h3>
+                                    <div className="text-[11px] text-slate-600 dark:text-zinc-300 mt-0.5">
+                                      <SalonPhoneInline phone={cust.phone} />
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className={getWindowBentoClass(open24h)}>
+                                  {open24h ? '24h Active' : 'Template Only'}
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className={getChatStatusBentoClass(cust.chatStatus)}>
+                                  {formatChatStatusLabel(cust.chatStatus)}
+                                </span>
+                                {cust.optOut && (
+                                  <span className={getOptOutBentoClass()}>Opted Out</span>
+                                )}
+                                {cust.slaBreached && (
+                                  <span className={getSlaBreachedBentoClass()}>SLA Breached</span>
+                                )}
+                              </div>
+
+                              {cust.email && (
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 min-w-0">
+                                  <SalonEmailInline email={cust.email} className="max-w-full" />
+                                </div>
+                              )}
+
+                              {tags.length > 0 && (
+                                <div className="px-2 py-1 rounded-lg salon-tahoe-inset-well text-[11px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
+                                  {tags.join(', ')}
+                                </div>
+                              )}
+
+                              {leadAssignmentEnabled && (
+                                <div className="text-[11px] text-slate-600 dark:text-zinc-300 flex items-center gap-1 whitespace-normal break-words">
+                                  <UserCheck className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
+                                  <span>
+                                    {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
+                                      'Unassigned'}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div
+                              className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                                {formatContactDate(cust.lastInteraction)}
+                              </span>
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                                <SalonViewActionButton
+                                  isSelected={isSelected}
+                                  onClick={() => handleInspectContact(cust)}
+                                  label={`View dossier for ${cust.name || cust.phone}`}
+                                  tooltip="View dossier"
+                                  variant="boxed"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenChat(cust)}
+                                  className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] hover:bg-sky-50/85 hover:border-sky-300/85 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 text-slate-700 dark:text-zinc-200 hover:text-sky-700 dark:hover:text-sky-300 text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+                                >
+                                  <MessageSquare className="w-3 h-3 shrink-0" />
+                                  <span>Chat</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenTemplateInspector(cust)}
+                                  className="h-7 px-2 rounded-lg border border-teal-700/20 dark:border-teal-400/25 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  <Send className="w-3 h-3 shrink-0" />
+                                  <span>Template</span>
+                                </button>
+                                {canWrite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTemplateCustomer(null);
+                                      setInspectedContact(cust);
+                                      setInspectorMode('edit');
+                                    }}
+                                    aria-label={`Edit ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Edit Contact"
+                                    className={getSalonTableIconBtnClass('sky')}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingGridContact}
+                                    onClick={(e) =>
+                                      setGridDeleteTarget({
+                                        contact: cust,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                    aria-label={`Delete ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Delete Contact"
+                                    className={getSalonTableIconBtnClass('rose')}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : (
                   /* ── GRID VIEW ── */
-                  <div
-                    className={`grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3 ${
-                      isLoading ? 'opacity-60 transition-opacity' : ''
-                    }`}
-                  >
-                    {contacts.map((cust) => {
-                      const checked = selectedIds.has(cust._id);
-                      const isInspected =
-                        inspectedContact?._id === cust._id &&
-                        (inspectorMode === 'detail' || inspectorMode === 'edit');
-                      const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
-                      const tags = extractTags(cust.tags);
-                      const initials = (cust.name || 'UC')
-                        .split(/\s+/)
-                        .map((part) => part[0] || '')
-                        .join('')
-                        .toUpperCase()
-                        .slice(0, 2);
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition"
+                      >
+                        {allVisibleSelected ? (
+                          <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : `Select page (${contacts.length})`}
+                        </span>
+                      </button>
+                    </div>
+                    <SalonZoomCanvas modeKey="contacts-grid">
+                      <div
+                        className={`${SALON_STANDARD_GRID_COLS_CLASS} ${
+                          isLoading ? 'opacity-60 transition-opacity' : ''
+                        }`}
+                      >
+                      {contacts.map((cust) => {
+                        const checked = selectedIds.has(cust._id);
+                        const isSelected =
+                          (inspectedContact?._id === cust._id &&
+                            (inspectorMode === 'detail' || inspectorMode === 'edit')) ||
+                          selectedTemplateCustomer?._id === cust._id;
+                        const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
+                        const tags = extractTags(cust.tags);
 
-                      return (
-                        <div
-                          key={cust._id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleInspectContact(cust)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleInspectContact(cust);
-                            }
-                          }}
-                          className={`rounded-2xl p-4 salon-tahoe-grid-card flex flex-col gap-3 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
-                            isInspected
-                              ? 'ring-1 ring-slate-900/25 dark:ring-white/30 border-slate-400/80 dark:border-white/30'
-                              : checked
-                              ? 'ring-1 ring-teal-700/35 dark:ring-teal-400/35'
-                              : ''
-                          }`}
-                        >
-                          {/* Card Top Row */}
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-start gap-2.5 min-w-0">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleRowSelection(cust._id);
-                                }}
-                                aria-label={`Select ${cust.name || cust.phone}`}
-                                className="relative w-7 h-7 -ml-1 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-teal-700 dark:text-zinc-500 dark:hover:text-teal-400 shrink-0 cursor-pointer after:content-[''] after:absolute after:-inset-1.5"
-                              >
-                                {checked ? (
-                                  <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                                ) : (
-                                  <Square className="w-4 h-4" />
-                                )}
-                              </button>
-                              <div className="w-7 h-7 rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
-                                {initials}
-                              </div>
-                              <div className="min-w-0">
-                                <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                  {cust.name || 'Unnamed Contact'}
-                                </h3>
-                                <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 whitespace-normal break-words">
-                                  {cust.phone}
+                        return (
+                          <div
+                            key={cust._id}
+                            role="button"
+                            tabIndex={0}
+                            data-salon-selected={isSelected ? 'true' : undefined}
+                            onClick={() => handleInspectContact(cust)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleInspectContact(cust);
+                              }
+                            }}
+                            className={`rounded-2xl p-3 salon-tahoe-grid-card flex flex-col gap-2 min-w-0 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                              isSelected
+                                ? 'salon-card-selected'
+                                : checked
+                                ? 'border-slate-400/75 dark:border-white/30 bg-slate-900/[0.035] dark:bg-white/[0.06]'
+                                : ''
+                            } ${
+                              highlightedContactId === cust._id
+                                ? 'salon-atlas-target-ring'
+                                : ''
+                            }`}
+                          >
+                            {/* Card Header: Checkbox + Name + Window Pill + Status Badges */}
+                            <div className="pb-2 border-b border-slate-200/70 dark:border-white/[0.08] space-y-1.5 min-w-0">
+                              <div className="flex items-start justify-between gap-2 min-w-0">
+                                <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleRowSelection(cust._id);
+                                    }}
+                                    aria-label={`Select ${cust.name || cust.phone}`}
+                                    className="relative w-6 h-6 -ml-0.5 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-teal-700 dark:text-zinc-500 dark:hover:text-teal-400 shrink-0 cursor-pointer after:content-[''] after:absolute after:-inset-1.5"
+                                  >
+                                    {checked ? (
+                                      <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                                    ) : (
+                                      <Square className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                  <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug min-w-0 pt-0.5">
+                                    {cust.name || 'Unnamed Contact'}
+                                  </h3>
                                 </div>
+
+                                <span className={`${getWindowBentoClass(open24h)} shrink-0 mt-0.5`}>
+                                  {open24h ? '24h Active' : 'Template Only'}
+                                </span>
                               </div>
-                            </div>
 
-                            <span
-                              className={`text-[11px] shrink-0 ${
-                                open24h
-                                  ? 'text-teal-700 dark:text-teal-400 font-semibold'
-                                  : 'text-slate-500 dark:text-zinc-400 font-medium'
-                              }`}
-                            >
-                              {open24h ? '24h Active' : 'Template'}
-                            </span>
-                          </div>
-
-                          {/* Secondary Metadata */}
-                          <div className="space-y-2">
-                            {(cust.email || cust.optOut || cust.slaBreached) && (
-                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-slate-500 dark:text-zinc-400">
-                                {cust.email && (
-                                  <span className="break-all">{cust.email}</span>
-                                )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={getChatStatusBentoClass(cust.chatStatus)}>
+                                  {formatChatStatusLabel(cust.chatStatus)}
+                                </span>
                                 {cust.optOut && (
-                                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                                    Opted Out
-                                  </span>
+                                  <span className={getOptOutBentoClass()}>Opted Out</span>
                                 )}
                                 {cust.slaBreached && (
-                                  <span className="text-amber-700 dark:text-amber-400 font-semibold">
-                                    SLA Breached
-                                  </span>
+                                  <span className={getSlaBreachedBentoClass()}>SLA Breached</span>
                                 )}
                               </div>
-                            )}
+                            </div>
 
-                            {tags.length > 0 && (
-                              <div className="px-2.5 py-1.5 rounded-xl salon-tahoe-inset-well text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
-                                <span className="font-medium text-slate-500 dark:text-zinc-400">
-                                  Labels:{' '}
-                                </span>
-                                {tags.join(', ')}
+                            {/* Body Details: Phone, Email, Labels, Owner (if enabled), Last Active */}
+                            <div className="space-y-1.5 min-w-0 flex-1">
+                              <div className="text-xs text-slate-800 dark:text-zinc-100 font-medium tabular-nums min-w-0">
+                                <SalonPhoneInline phone={cust.phone} />
                               </div>
-                            )}
 
-                            {leadAssignmentEnabled && (
-                              <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 flex items-center gap-1.5 whitespace-normal break-words leading-snug">
-                                <UserCheck className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
-                                <span className="font-medium text-slate-500 dark:text-zinc-400">
-                                  Owner:
-                                </span>
-                                <span>
-                                  {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name || 'Unassigned'}
-                                </span>
+                              {cust.email && (
+                                <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 min-w-0">
+                                  <SalonEmailInline email={cust.email} className="max-w-full" />
+                                </div>
+                              )}
+
+                              {tags.length > 0 && (
+                                <div className="text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
+                                  <span className="font-medium text-slate-500 dark:text-zinc-400">
+                                    Labels:{' '}
+                                  </span>
+                                  {tags.join(', ')}
+                                </div>
+                              )}
+
+                              {leadAssignmentEnabled && (
+                                <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 flex items-center gap-1.5 whitespace-normal break-words leading-snug">
+                                  <UserCheck className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                                  <span className="font-medium text-slate-500 dark:text-zinc-400">
+                                    Owner:
+                                  </span>
+                                  <span>
+                                    {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
+                                      'Unassigned'}
+                                  </span>
+                                </div>
+                              )}
+
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal leading-snug">
+                                <span className="font-medium">Last Active: </span>
+                                {formatContactDate(cust.lastInteraction)}
                               </div>
-                            )}
-                          </div>
+                            </div>
 
-                          {/* Pinned Bottom Footer */}
-                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
-                              {formatContactDate(cust.lastInteraction)}
-                            </span>
-
+                            {/* Pinned Bottom Footer: Aligned Curved-Corner Text Buttons */}
                             <div
-                              className="flex items-center gap-1 shrink-0"
+                              className="mt-auto pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <button
-                                type="button"
-                                onClick={() => handleInspectContact(cust)}
-                                aria-label={`Inspect ${cust.name || cust.phone}`}
-                                data-tahoe-tooltip="Inspect & Edit"
-                                className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center transition cursor-pointer"
-                              >
-                                <ListChecks className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenChat(cust)}
-                                aria-label={`Chat with ${cust.name || cust.phone}`}
-                                data-tahoe-tooltip="Open Chat"
-                                className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center transition cursor-pointer"
-                              >
-                                <MessageSquare className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTemplateCustomer(cust)}
-                                aria-label={`Send template to ${cust.name || cust.phone}`}
-                                data-tahoe-tooltip="Send Template"
-                                className="h-7 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                              >
-                                <Send className="w-3 h-3 shrink-0" />
-                                <span>Template</span>
-                              </button>
+                              <div className="flex items-center gap-1.5 w-full">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenChat(cust)}
+                                  aria-label={`Chat with ${cust.name || cust.phone}`}
+                                  data-tahoe-tooltip="Open Chat"
+                                  className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+                                >
+                                  <span>Chat</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenTemplateInspector(cust)}
+                                  aria-label={`Send template to ${cust.name || cust.phone}`}
+                                  data-tahoe-tooltip="Send Template"
+                                  className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-teal-50/85 hover:border-teal-300/85 hover:text-teal-700 dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+                                >
+                                  <span>Template</span>
+                                </button>
+                                {canWrite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTemplateCustomer(null);
+                                      setInspectedContact(cust);
+                                      setInspectorMode('edit');
+                                    }}
+                                    aria-label={`Edit ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Edit Contact"
+                                    className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-slate-100/90 hover:border-slate-300 dark:hover:bg-white/[0.11] text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+                                  >
+                                    <span>Edit</span>
+                                  </button>
+                                )}
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingGridContact}
+                                    onClick={(e) =>
+                                      setGridDeleteTarget({
+                                        contact: cust,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                    aria-label={`Delete ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Delete Contact"
+                                    className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-rose-600 dark:text-rose-400 hover:bg-rose-50/90 hover:border-rose-300/85 dark:hover:bg-rose-500/15 dark:hover:border-rose-500/40 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-45"
+                                  >
+                                    <span>Delete</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                      </div>
+                    </SalonZoomCanvas>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* 3. Adaptive Right Split Inspector (Slate for Details, Glass for Forms/Edit/Import/Labels) */}
+            {/* 3. Adaptive Right Split Inspector (Unified Slate across Details, Forms, Edit, Import, Labels, Attributes, Duplicates) */}
             <SalonSplitInspector
-              isOpen={isRightInspectorOpen}
+              isOpen={inspectorMode !== null}
               panelKey={inspectorPanelKey}
               onClose={closeInspector}
               ariaLabel={inspectorAriaLabel}
-              surface={inspectorMode === 'detail' ? 'slate' : 'glass'}
+              surface="slate"
               size="standard"
               workspaceId="contacts-workspace"
             >
               {renderInspectorContent()}
             </SalonSplitInspector>
+
+            {/* 4. Dispatch Template Inside Split Inspector */}
+            <DispatchTemplateModal
+              presentation="inspector"
+              workspaceId="contacts-workspace"
+              isOpen={Boolean(selectedTemplateCustomer)}
+              tenant={tenant}
+              templates={approvedTemplates}
+              defaultTemplate={approvedTemplates[0] || null}
+              activeCustomer={selectedTemplateCustomer}
+              onClose={() => setSelectedTemplateCustomer(null)}
+              onSuccess={() => {
+                if (selectedTemplateCustomer) {
+                  showNotice(
+                    `Template dispatched to ${
+                      selectedTemplateCustomer.name || selectedTemplateCustomer.phone
+                    }`,
+                    'success'
+                  );
+                }
+                void fetchContacts();
+                void fetchSummary();
+                window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
+              }}
+            />
           </div>
         </div>
 
-        {/* Preserved Dispatch Template Modal */}
-        {selectedTemplateCustomer && (
-          <DispatchTemplateModal
-            tenant={tenant}
-            templates={approvedTemplates}
-            defaultTemplate={approvedTemplates[0] || null}
-            activeCustomer={selectedTemplateCustomer}
-            onClose={() => setSelectedTemplateCustomer(null)}
-            onSuccess={() => {
-              showNotice(
-                `Template dispatched to ${
-                  selectedTemplateCustomer.name || selectedTemplateCustomer.phone
-                }`,
-                'success'
-              );
-              fetchContacts();
-              window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
-            }}
-          />
+        {/* Bulk Overflow Actions Menu Popover */}
+        <TahoeAnchoredPopover
+          open={isBulkMoreOpen}
+          onClose={() => setIsBulkMoreOpen(false)}
+          anchorEl={bulkMoreBtnEl}
+          preferredPlacement="bottom-end"
+          width={268}
+          mobileMode="sheet"
+          showArrow={false}
+          ariaLabel="Bulk contact actions"
+          className="p-2 space-y-1.5"
+        >
+          <div className="px-2 py-0.5 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+            <span>Bulk Operations</span>
+            <span className="inline-flex items-center gap-0.5 tabular-nums text-slate-700 dark:text-zinc-200">
+              <IndianRupee className="w-2.5 h-2.5 shrink-0" />
+              <span>{estimatedCost.replace(/^₹/, '')}</span>
+            </span>
+          </div>
+
+          <RoleGuard allowed={WRITE_ROLES}>
+            <div className="p-1.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04] space-y-1.5">
+              <input
+                type="text"
+                placeholder="Label to remove"
+                aria-label="Bulk remove label name"
+                value={bulkTagInput}
+                onChange={(e) => setBulkTagInput(e.target.value)}
+                className="w-full h-7 px-2 text-xs rounded-lg bg-white dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={isBulkWorking || !bulkTagInput.trim()}
+                onClick={() => void runBulkLabels('remove')}
+                className="w-full h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-45 text-left"
+              >
+                Remove Label
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBulkWorking}
+              onClick={() =>
+                void runBulkAction('set_status', { chatStatus: 'resolved' })
+              }
+              className="w-full min-h-[32px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2 transition cursor-pointer disabled:opacity-45 text-left"
+            >
+              <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Mark Resolved</span>
+            </button>
+
+            {leadAssignmentEnabled && (
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => {
+                  setIsBulkMoreOpen(false);
+                  setIsBulkAssignOpen(true);
+                }}
+                className="w-full min-h-[32px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2 transition cursor-pointer disabled:opacity-45 text-left"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Assign Owner</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={isBulkWorking}
+              onClick={() => void runBulkAction('set_opt_out', { optOut: true })}
+              className="w-full min-h-[32px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2 transition cursor-pointer disabled:opacity-45 text-left"
+            >
+              <Ban className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>Opt-Out</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isBulkWorking}
+              onClick={() => void runBulkAction('set_opt_out', { optOut: false })}
+              className="w-full min-h-[32px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-2 transition cursor-pointer disabled:opacity-45 text-left"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Re-Subscribe</span>
+            </button>
+
+            {availableWorkflows.length > 0 && (
+              <div className="p-1.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04] space-y-1.5">
+                <SalonSelect
+                  hoverHighlightTone="default"
+                  value={selectedWorkflowId}
+                  onValueChange={setSelectedWorkflowId}
+                  aria-label="Select workflow"
+                  className="w-full min-h-[30px] px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-800 dark:text-zinc-100"
+                >
+                  {availableWorkflows.map((wf) => (
+                    <option key={wf._id} value={wf._id}>
+                      {wf.name}
+                    </option>
+                  ))}
+                </SalonSelect>
+                <button
+                  type="button"
+                  disabled={isBulkWorking || !selectedWorkflowId}
+                  onClick={() => void runBulkEnrollWorkflow()}
+                  className="w-full h-7 px-2.5 text-xs font-semibold rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45"
+                >
+                  <Play className="w-3 h-3 shrink-0" />
+                  <span>Run Workflow</span>
+                </button>
+              </div>
+            )}
+          </RoleGuard>
+
+          <RoleGuard allowed={ADMIN_ROLES}>
+            <div className="pt-1 border-t border-slate-200/70 dark:border-white/10">
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => {
+                  setIsBulkMoreOpen(false);
+                  setIsBulkDeleteConfirmOpen(true);
+                }}
+                className="w-full min-h-[32px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2 transition cursor-pointer disabled:opacity-45 text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Delete</span>
+              </button>
+            </div>
+          </RoleGuard>
+        </TahoeAnchoredPopover>
+
+        {/* Bulk Assign Owner Popover */}
+        {leadAssignmentEnabled && (
+          <TahoeAnchoredPopover
+            open={isBulkAssignOpen}
+            onClose={() => setIsBulkAssignOpen(false)}
+            anchorEl={bulkMoreBtnEl}
+            preferredPlacement="bottom-end"
+            width={240}
+            mobileMode="sheet"
+            showArrow={false}
+            ariaLabel="Bulk assign owner"
+            className="p-2 space-y-1"
+          >
+            <div className="px-2 py-1 text-xs font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+              Assign {selectedIds.size} contact(s)
+            </div>
+            <button
+              type="button"
+              disabled={isBulkWorking}
+              onClick={() => void runBulkAssign(null)}
+              className="w-full min-h-[32px] text-left px-2.5 py-1.5 rounded-lg text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
+            >
+              Unassign Owner
+            </button>
+            <div className="max-h-48 overflow-y-auto space-y-0.5">
+              {teamAgents.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  disabled={isBulkWorking}
+                  onClick={() => void runBulkAssign(agent.id)}
+                  className="w-full min-h-[32px] text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 whitespace-normal break-words leading-snug cursor-pointer"
+                >
+                  {agent.name}
+                </button>
+              ))}
+            </div>
+          </TahoeAnchoredPopover>
         )}
+
+        {/* Anchored Admin Single Contact Delete Confirmation */}
+        <TahoeConfirmPopover
+          open={Boolean(gridDeleteTarget)}
+          title="Delete Contact"
+          description={
+            gridDeleteTarget
+              ? `Permanently delete "${gridDeleteTarget.contact.name || gridDeleteTarget.contact.phone}"? Linked conversations will be archived.`
+              : ''
+          }
+          confirmLabel="Delete Contact"
+          tone="danger"
+          accentTheme="teal"
+          isBusy={isDeletingGridContact}
+          anchorEl={gridDeleteTarget?.anchorEl || null}
+          onConfirm={handleConfirmGridDelete}
+          onCancel={() => setGridDeleteTarget(null)}
+        />
 
         {/* Anchored Admin Bulk Delete Confirmation */}
         <TahoeConfirmPopover
@@ -2249,7 +3415,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           tone="danger"
           accentTheme="teal"
           isBusy={isBulkWorking}
-          anchorEl={bulkDeleteBtnEl}
+          anchorEl={bulkMoreBtnEl}
           onConfirm={async () => {
             await runBulkAction('delete');
             setIsBulkDeleteConfirmOpen(false);

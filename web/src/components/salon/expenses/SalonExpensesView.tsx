@@ -1,9 +1,25 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import {
+  SalonDateFilterSection,
+  SalonDateFilterState,
+  createDefaultSalonDateFilterState,
+  matchesSalonDateWindow,
+  resolveActiveSalonDateWindow,
+} from '../shared/SalonDateFilterSection';
+import { getExpenseStatusMeta } from '../shared/SalonStatusTheme';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+  getSalonTableIconBtnClass,
+} from '../shared/SalonInspectorPrimitives';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -19,8 +35,10 @@ import {
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
@@ -38,34 +56,27 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
   Receipt,
   Download,
   Plus,
   RefreshCw,
-  TrendingUp,
-  Coins,
-  Clock,
   CheckCircle2,
-  AlertCircle,
   X,
-  CreditCard,
-  Building,
   Edit2,
   Trash2,
-  ExternalLink,
-  ChevronRight,
-  Tag,
-  Calendar,
-  Layers,
-  ArrowUpDown,
-  Sparkles,
-  ShieldCheck,
   Check,
   PanelLeftClose,
   List,
   LayoutGrid,
+  ExternalLink,
+  QrCode,
+  CreditCard,
+  Wallet,
+  IndianRupee,
+  Landmark,
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonExpense, SalonExpenseCategory, SalonExpenseStats } from '@/types/salon';
@@ -78,70 +89,32 @@ interface SalonExpensesViewProps {
   showKpiWidgets?: boolean;
 }
 
-const CATEGORY_COLORS: Record<SalonExpenseCategory, { bg: string; text: string; border: string; dot: string }> = {
-  'Rent & Lease': {
-    bg: 'bg-indigo-50 dark:bg-white/[0.05]',
-    text: 'text-indigo-700 dark:text-zinc-300',
-    border: 'border-indigo-200/80 dark:border-white/[0.1]',
-    dot: 'bg-indigo-500 dark:bg-indigo-400/80'
-  },
-  'Utilities & Electricity': {
-    bg: 'bg-amber-50 dark:bg-white/[0.05]',
-    text: 'text-amber-700 dark:text-zinc-300',
-    border: 'border-amber-200/80 dark:border-white/[0.1]',
-    dot: 'bg-amber-500 dark:bg-amber-400/80'
-  },
-  'Salon Supplies & Products': {
-    bg: 'bg-teal-50 dark:bg-white/[0.05]',
-    text: 'text-teal-700 dark:text-zinc-300',
-    border: 'border-teal-200/80 dark:border-white/[0.1]',
-    dot: 'bg-teal-500 dark:bg-teal-400/80'
-  },
-  'Staff Advance & Petty Cash': {
-    bg: 'bg-emerald-50 dark:bg-white/[0.05]',
-    text: 'text-emerald-700 dark:text-zinc-300',
-    border: 'border-emerald-200/80 dark:border-white/[0.1]',
-    dot: 'bg-emerald-500 dark:bg-emerald-400/80'
-  },
-  'Staff Payroll & Commissions': {
-    bg: 'bg-teal-50 dark:bg-white/[0.05]',
-    text: 'text-teal-700 dark:text-zinc-300',
-    border: 'border-teal-200/80 dark:border-white/[0.1]',
-    dot: 'bg-teal-600 dark:bg-teal-400/80'
-  },
-  'Marketing & Ads': {
-    bg: 'bg-rose-50 dark:bg-white/[0.05]',
-    text: 'text-rose-700 dark:text-zinc-300',
-    border: 'border-rose-200/80 dark:border-white/[0.1]',
-    dot: 'bg-rose-500 dark:bg-rose-400/80'
-  },
-  'Maintenance & Repairs': {
-    bg: 'bg-orange-50 dark:bg-white/[0.05]',
-    text: 'text-orange-700 dark:text-zinc-300',
-    border: 'border-orange-200/80 dark:border-white/[0.1]',
-    dot: 'bg-orange-500 dark:bg-orange-400/80'
-  },
-  'Laundry & Towel Service': {
-    bg: 'bg-cyan-50 dark:bg-white/[0.05]',
-    text: 'text-cyan-700 dark:text-zinc-300',
-    border: 'border-cyan-200/80 dark:border-white/[0.1]',
-    dot: 'bg-cyan-500 dark:bg-cyan-400/80'
-  },
-  'Miscellaneous': {
-    bg: 'bg-slate-50 dark:bg-white/[0.05]',
-    text: 'text-slate-700 dark:text-zinc-300',
-    border: 'border-slate-200/80 dark:border-white/[0.1]',
-    dot: 'bg-slate-500 dark:bg-zinc-400'
-  }
+const PAYMENT_METHOD_LABELS: Record<string, { label: string }> = {
+  bank_transfer: { label: 'Bank Transfer' },
+  upi: { label: 'UPI / QR' },
+  card: { label: 'Card Swipe' },
+  petty_cash: { label: 'Petty Cash' },
+  cash: { label: 'Cash' }
 };
 
-const PAYMENT_METHOD_LABELS: Record<string, { label: string; badge: string }> = {
-  bank_transfer: { label: 'Bank Transfer', badge: 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  upi: { label: 'UPI / QR', badge: 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  card: { label: 'Card Swipe', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  petty_cash: { label: 'Petty Cash', badge: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
-  cash: { label: 'Cash', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' }
-};
+function renderExpensePaymentIcon(
+  method: string | undefined,
+  className = 'w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0'
+): React.ReactNode {
+  switch (method) {
+    case 'upi':
+      return <QrCode className={className} />;
+    case 'card':
+      return <CreditCard className={className} />;
+    case 'petty_cash':
+      return <Wallet className={className} />;
+    case 'bank_transfer':
+      return <Landmark className={className} />;
+    case 'cash':
+    default:
+      return <IndianRupee className={className} />;
+  }
+}
 
 const EXPENSE_CATEGORIES: SalonExpenseCategory[] = [
   'Rent & Lease',
@@ -157,10 +130,24 @@ const EXPENSE_CATEGORIES: SalonExpenseCategory[] = [
 
 const EXPENSES_LEFT_RAIL_STORAGE_KEY = 'salon_expenses_left_rail_open';
 
+function getTodayLocalIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function parseSafeLocalIsoDate(raw?: string | Date | null): string {
+  if (!raw) return getTodayLocalIso();
+  const parsed = raw instanceof Date ? raw : new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return getTodayLocalIso();
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(
+    parsed.getDate()
+  ).padStart(2, '0')}`;
+}
+
 export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   tenant,
-  isDarkMode,
-  onBack,
   showKpiWidgets = true,
 }) => {
   // State
@@ -181,26 +168,32 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
-  const [expenseSort, setExpenseSort] = useState<'date_desc' | 'amount_desc' | 'amount_asc' | 'title_asc'>('date_desc');
-  const [dateFilterMode, setDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
-  const [specificDateIso, setSpecificDateIso] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
-  const [rangeStartIso, setRangeStartIso] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 29);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
-  const [rangeEndIso, setRangeEndIso] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
-  const [selectedFyStartYear, setSelectedFyStartYear] = useState<number>(() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  });
-  const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
+  const [expenseSort, setExpenseSort] = useState<
+    | 'date_desc'
+    | 'date_asc'
+    | 'amount_desc'
+    | 'amount_asc'
+    | 'title_asc'
+    | 'title_desc'
+    | 'category_asc'
+    | 'category_desc'
+    | 'status_asc'
+    | 'status_desc'
+  >('date_desc');
+
+  const toggleExpenseSort = (field: 'date' | 'amount' | 'title' | 'category' | 'status') => {
+    setCurrentPage(1);
+    setExpenseSort((prev) => {
+      if (field === 'date') return prev === 'date_desc' ? 'date_asc' : 'date_desc';
+      if (field === 'amount') return prev === 'amount_desc' ? 'amount_asc' : 'amount_desc';
+      if (field === 'title') return prev === 'title_asc' ? 'title_desc' : 'title_asc';
+      if (field === 'category') return prev === 'category_asc' ? 'category_desc' : 'category_asc';
+      return prev === 'status_asc' ? 'status_desc' : 'status_asc';
+    });
+  };
+  const [dateFilter, setDateFilter] = useState<SalonDateFilterState>(() =>
+    createDefaultSalonDateFilterState()
+  );
   const [openFilterSections, setOpenFilterSections] = useState({
     datePeriod: true,
     status: false,
@@ -209,16 +202,24 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     sort: true,
   });
 
-  // Modal State
+  // Modal & View Inspector State
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<SalonExpense | null>(null);
+  const [viewingExpense, setViewingExpense] = useState<SalonExpense | null>(null);
+
+  const liveViewingExpense = useMemo(() => {
+    if (!viewingExpense) return null;
+    return expenses.find((e) => e._id === viewingExpense._id) || viewingExpense;
+  }, [expenses, viewingExpense]);
+
+  const isAnyExpensePanelOpen = Boolean(isModalOpen || liveViewingExpense);
 
   const [highlightedExpenseId, triggerExpensePulse] = useSalonAtlasReturnPulse();
   const expensesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     EXPENSES_LEFT_RAIL_STORAGE_KEY,
-    true,
-    isModalOpen
+    false,
+    isAnyExpensePanelOpen
   );
   useSalonGridZoomGesture({
     containerRef: expensesCanvasRef,
@@ -228,17 +229,22 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     onZoomIn: () => setViewMode('grid'),
   });
   const dynamicPageSize = useSalonDynamicPageSize({
+    layoutKey: 'expenses',
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isModalOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
-    extraTopOffset: 54,
-    tableRowHeight: 60,
-    gridCardHeight: 136,
-    mobileCardHeight: 110,
+    extraTopOffset: 0,
+    tableRowHeight: 62,
+    gridCardHeight: 224,
+    mobileCardHeight: 118,
+    rowFillTolerance: 0.75,
+    tableFillTolerance: 0.85,
     maxGridCols: 4,
     containerRef: expensesCanvasRef,
     gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
+    deterministicTransition: true,
+    rightInspectorSize: 'standard',
   });
 
   const handleCloseExpenseDrawer = () => {
@@ -249,6 +255,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     }
   };
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form State
@@ -259,6 +266,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     paymentMethod: 'cash' | 'upi' | 'bank_transfer' | 'card' | 'petty_cash';
     paidTo: string;
     invoiceRefNumber: string;
+    receiptUrl: string;
     expenseDate: string;
     status: 'paid' | 'pending' | 'cancelled';
     notes: string;
@@ -269,7 +277,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     paymentMethod: 'upi',
     paidTo: '',
     invoiceRefNumber: '',
-    expenseDate: new Date().toISOString().slice(0, 10),
+    receiptUrl: '',
+    expenseDate: getTodayLocalIso(),
     status: 'paid',
     notes: ''
   });
@@ -294,122 +303,36 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       if (statRes && statRes.success) {
         setStats(statRes.stats);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[SalonExpensesView] Fetch error:', err);
-      showToast(err.message || 'Error loading salon operational expenses.');
+      showToast(err instanceof Error ? err.message : 'Error loading salon operational expenses.');
     } finally {
       setIsLoading(false);
     }
   };
 
+  const fetchDataRef = useRef(fetchData);
   useEffect(() => {
-    fetchData();
-    const handleInventorySync = () => fetchData();
-    window.addEventListener('salon-inventory-updated', handleInventorySync);
-    return () => window.removeEventListener('salon-inventory-updated', handleInventorySync);
+    fetchDataRef.current = fetchData;
+  });
+
+  useEffect(() => {
+    let active = true;
+    const triggerFetch = () => {
+      if (active) void fetchDataRef.current();
+    };
+    const timer = window.setTimeout(triggerFetch, 0);
+    window.addEventListener('salon-inventory-updated', triggerFetch);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('salon-inventory-updated', triggerFetch);
+    };
   }, [tenant]);
 
-  const currentFyBaseYear = useMemo(() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  }, []);
-
-  const financialYearOptions = useMemo(() => {
-    return [0, 1, 2, 3].map((offset) => {
-      const startYr = currentFyBaseYear - offset;
-      const endYrShort = String((startYr + 1) % 100).padStart(2, '0');
-      return {
-        startYear: startYr,
-        label: `FY ${startYr}–${endYrShort}`,
-        isCurrent: offset === 0,
-      };
-    });
-  }, [currentFyBaseYear]);
-
-  const toLocalIsoDateString = useCallback((raw?: string | Date | null): string | null => {
-    if (!raw) return null;
-    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
-      return raw.trim();
-    }
-    const parsed = raw instanceof Date ? raw : new Date(raw);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
-  }, []);
-
-  const resolveFyDateWindow = useCallback(
-    (fyStartYear: number, quarter: 'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'): { startIso: string; endIso: string; label: string } => {
-      const endYear = fyStartYear + 1;
-      const fyShort = `FY ${fyStartYear}–${String(endYear % 100).padStart(2, '0')}`;
-      if (quarter === 'Q1') {
-        return { startIso: `${fyStartYear}-04-01`, endIso: `${fyStartYear}-06-30`, label: `${fyShort} · Q1` };
-      }
-      if (quarter === 'Q2') {
-        return { startIso: `${fyStartYear}-07-01`, endIso: `${fyStartYear}-09-30`, label: `${fyShort} · Q2` };
-      }
-      if (quarter === 'Q3') {
-        return { startIso: `${fyStartYear}-10-01`, endIso: `${fyStartYear}-12-31`, label: `${fyShort} · Q3` };
-      }
-      if (quarter === 'Q4') {
-        return { startIso: `${endYear}-01-01`, endIso: `${endYear}-03-31`, label: `${fyShort} · Q4` };
-      }
-      return { startIso: `${fyStartYear}-04-01`, endIso: `${endYear}-03-31`, label: fyShort };
-    },
-    []
-  );
-
-  const activeDateWindow = useMemo((): { startIso: string; endIso: string; summaryLabel: string } | null => {
-    if (dateFilterMode === 'all') return null;
-    if (dateFilterMode === 'specific') {
-      const target = specificDateIso || toLocalIsoDateString(new Date()) || '';
-      const parsed = target ? new Date(`${target}T00:00:00`) : null;
-      const pretty =
-        parsed && !Number.isNaN(parsed.getTime())
-          ? parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-          : target;
-      return { startIso: target, endIso: target, summaryLabel: pretty };
-    }
-    if (dateFilterMode === 'range') {
-      const a = rangeStartIso || rangeEndIso;
-      const b = rangeEndIso || rangeStartIso;
-      const startIso = a <= b ? a : b;
-      const endIso = a <= b ? b : a;
-      const fmtShort = (iso: string) => {
-        const d = new Date(`${iso}T00:00:00`);
-        return Number.isNaN(d.getTime())
-          ? iso
-          : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-      };
-      return {
-        startIso,
-        endIso,
-        summaryLabel: startIso === endIso ? fmtShort(startIso) : `${fmtShort(startIso)} – ${fmtShort(endIso)}`,
-      };
-    }
-    const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
-    return {
-      startIso: fyWin.startIso,
-      endIso: fyWin.endIso,
-      summaryLabel: fyWin.label,
-    };
-  }, [
-    dateFilterMode,
-    specificDateIso,
-    rangeStartIso,
-    rangeEndIso,
-    selectedFyStartYear,
-    selectedFyQuarter,
-    resolveFyDateWindow,
-    toLocalIsoDateString,
-  ]);
-
-  const matchesExpenseDateWindow = useCallback(
-    (exp: SalonExpense, windowBounds: { startIso: string; endIso: string } | null): boolean => {
-      if (!windowBounds || !windowBounds.startIso || !windowBounds.endIso) return true;
-      const expIso = toLocalIsoDateString(exp.expenseDate || exp.createdAt);
-      if (!expIso) return false;
-      return expIso >= windowBounds.startIso && expIso <= windowBounds.endIso;
-    },
-    [toLocalIsoDateString]
+  const activeDateWindow = useMemo(
+    () => resolveActiveSalonDateWindow(dateFilter),
+    [dateFilter]
   );
 
   // Filtered & Sorted List
@@ -426,7 +349,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       }
 
       // Date & Financial Year
-      if (activeDateWindow && !matchesExpenseDateWindow(exp, activeDateWindow)) {
+      if (activeDateWindow && !matchesSalonDateWindow(exp.expenseDate || exp.createdAt, activeDateWindow)) {
         return false;
       }
 
@@ -455,6 +378,22 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       sorted.sort((a, b) => (a.amount || 0) - (b.amount || 0));
     } else if (expenseSort === 'title_asc') {
       sorted.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (expenseSort === 'title_desc') {
+      sorted.sort((a, b) => b.title.localeCompare(a.title));
+    } else if (expenseSort === 'category_asc') {
+      sorted.sort((a, b) => (a.category || '').localeCompare(b.category || ''));
+    } else if (expenseSort === 'category_desc') {
+      sorted.sort((a, b) => (b.category || '').localeCompare(a.category || ''));
+    } else if (expenseSort === 'status_asc') {
+      sorted.sort((a, b) => (a.status || '').localeCompare(b.status || ''));
+    } else if (expenseSort === 'status_desc') {
+      sorted.sort((a, b) => (b.status || '').localeCompare(a.status || ''));
+    } else if (expenseSort === 'date_asc') {
+      sorted.sort(
+        (a, b) =>
+          new Date(a.expenseDate || a.createdAt || 0).getTime() -
+          new Date(b.expenseDate || b.createdAt || 0).getTime()
+      );
     } else {
       sorted.sort(
         (a, b) =>
@@ -467,7 +406,6 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     expenses,
     effectiveSearchQuery,
     activeDateWindow,
-    matchesExpenseDateWindow,
     selectedCategory,
     selectedStatus,
     selectedPaymentMethod,
@@ -493,32 +431,50 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     return { categories, statuses, payments };
   }, [expenses]);
 
-  useEffect(() => {
+  const expenseFilterKey = `${searchQuery}|${selectedCategory}|${selectedStatus}|${selectedPaymentMethod}|${expenseSort}|${activeDateWindow?.startIso || ''}|${activeDateWindow?.endIso || ''}`;
+  const [prevExpenseFilterKey, setPrevExpenseFilterKey] = useState(expenseFilterKey);
+  if (prevExpenseFilterKey !== expenseFilterKey) {
+    setPrevExpenseFilterKey(expenseFilterKey);
     setCurrentPage(1);
-  }, [searchQuery, selectedCategory, selectedStatus, selectedPaymentMethod, expenseSort, activeDateWindow]);
+  }
 
+  const activeExpenseAnchorId = isModalOpen
+    ? editingExpense?._id || null
+    : liveViewingExpense?._id || null;
   useSalonAnchorPage({
     items: filteredExpenses,
     getItemId: (e) => e._id,
-    activeId: highlightedExpenseId || (isModalOpen ? editingExpense?._id : null),
+    activeId: activeExpenseAnchorId,
     pageSize: dynamicPageSize,
     currentPage,
     onPageChange: setCurrentPage,
     isActive: viewMode !== 'atlas',
   });
+  useSalonScrollSelectedIntoView(expensesCanvasRef, activeExpenseAnchorId, viewMode === 'grid');
 
-  const { pagedItems: paginatedExpenses } = useMemo(
+  const { pagedItems: paginatedExpenses, safePage: safeExpensePage } = useMemo(
     () => paginateSalonItems(filteredExpenses, currentPage, dynamicPageSize),
     [filteredExpenses, currentPage, dynamicPageSize]
   );
 
-  // Modal Open Handlers (toggle-to-close)
+  // Modal & View Inspector Open Handlers (toggle-to-close)
+  const handleOpenViewExpense = (expense: SalonExpense) => {
+    if (viewingExpense?._id === expense._id && !isModalOpen) {
+      setViewingExpense(null);
+      return;
+    }
+    setIsModalOpen(false);
+    setViewingExpense(expense);
+  };
+
   const handleOpenAddModal = () => {
     if (isModalOpen && !editingExpense) {
       setIsModalOpen(false);
       return;
     }
+    setViewingExpense(null);
     setEditingExpense(null);
+    setFormError('');
     setFormData({
       title: '',
       category: 'Salon Supplies & Products',
@@ -526,7 +482,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       paymentMethod: 'upi',
       paidTo: '',
       invoiceRefNumber: '',
-      expenseDate: new Date().toISOString().slice(0, 10),
+      receiptUrl: '',
+      expenseDate: getTodayLocalIso(),
       status: 'paid',
       notes: ''
     });
@@ -534,7 +491,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   };
 
   const handleOpenEditModal = (expense: SalonExpense) => {
+    setViewingExpense(null);
     setEditingExpense(expense);
+    setFormError('');
     setFormData({
       title: expense.title,
       category: expense.category,
@@ -542,7 +501,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       paymentMethod: expense.paymentMethod,
       paidTo: expense.paidTo || '',
       invoiceRefNumber: expense.invoiceRefNumber || '',
-      expenseDate: new Date(expense.expenseDate).toISOString().slice(0, 10),
+      receiptUrl: expense.receiptUrl || '',
+      expenseDate: parseSafeLocalIsoDate(expense.expenseDate),
       status: expense.status,
       notes: expense.notes || ''
     });
@@ -552,34 +512,36 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   // Form Submit
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (!formData.title.trim()) {
-      showToast('Please enter an expense title.');
+      setFormError('Please enter an expense title.');
       return;
     }
     if (!formData.amount || Number(formData.amount) <= 0) {
-      showToast('Please enter a valid amount.');
+      setFormError('Please enter a valid expense amount greater than 0.');
       return;
     }
 
     setIsSubmitting(true);
     try {
+      const payload = {
+        title: formData.title.trim(),
+        category: formData.category,
+        amount: Number(formData.amount),
+        paymentMethod: formData.paymentMethod,
+        paidTo: formData.paidTo.trim(),
+        invoiceRefNumber: formData.invoiceRefNumber.trim(),
+        receiptUrl: formData.receiptUrl.trim() || undefined,
+        expenseDate: formData.expenseDate || getTodayLocalIso(),
+        status: formData.status,
+        notes: formData.notes.trim(),
+      };
       if (editingExpense) {
-        // PUT update
         const res = await apiClient<{ success: boolean; expense: SalonExpense }>(
           `/api/salon/expenses/${editingExpense._id}`,
           {
             method: 'PUT',
-            body: JSON.stringify({
-              title: formData.title.trim(),
-              category: formData.category,
-              amount: Number(formData.amount),
-              paymentMethod: formData.paymentMethod,
-              paidTo: formData.paidTo.trim(),
-              invoiceRefNumber: formData.invoiceRefNumber.trim(),
-              expenseDate: formData.expenseDate,
-              status: formData.status,
-              notes: formData.notes.trim()
-            })
+            body: JSON.stringify(payload)
           }
         );
 
@@ -589,22 +551,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           fetchData();
         }
       } else {
-        // POST create
         const res = await apiClient<{ success: boolean; expense: SalonExpense }>(
           '/api/salon/expenses',
           {
             method: 'POST',
-            body: JSON.stringify({
-              title: formData.title.trim(),
-              category: formData.category,
-              amount: Number(formData.amount),
-              paymentMethod: formData.paymentMethod,
-              paidTo: formData.paidTo.trim(),
-              invoiceRefNumber: formData.invoiceRefNumber.trim(),
-              expenseDate: formData.expenseDate,
-              status: formData.status,
-              notes: formData.notes.trim()
-            })
+            body: JSON.stringify(payload)
           }
         );
 
@@ -614,8 +565,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           fetchData();
         }
       }
-    } catch (err: any) {
-      showToast(err.message || 'Failed to save expense.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.message ? err.message : 'Failed to save expense.';
+      setFormError(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -637,8 +589,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         setExpenses(prev => prev.map(e => (e._id === expense._id ? res.expense : e)));
         fetchData();
       }
-    } catch (err: any) {
-      showToast(err.message || 'Failed to toggle status.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to toggle status.');
     }
   };
 
@@ -665,11 +617,13 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       if (res && res.success) {
         showToast(`Expense #${targetExpense.expenseId} removed.`);
         setExpenses(prev => prev.filter(e => e._id !== targetExpense._id));
+        if (viewingExpense?._id === targetExpense._id) setViewingExpense(null);
+        if (editingExpense?._id === targetExpense._id) setIsModalOpen(false);
         setDeleteTargetExpense(null);
         fetchData();
       }
-    } catch (err: any) {
-      showToast(err.message || 'Failed to delete expense.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete expense.');
     } finally {
       setIsDeletingExpense(false);
     }
@@ -724,14 +678,14 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   };
 
   const activeExpenseFilterCount =
-    (dateFilterMode !== 'all' ? 1 : 0) +
+    (dateFilter.mode !== 'all' ? 1 : 0) +
     (selectedCategory !== 'all' ? 1 : 0) +
     (selectedStatus !== 'all' ? 1 : 0) +
-    (selectedPaymentMethod !== 'all' ? 1 : 0);
+    (selectedPaymentMethod !== 'all' ? 1 : 0) +
+    (expenseSort !== 'date_desc' ? 1 : 0);
 
   const handleResetExpenseFilters = () => {
-    setDateFilterMode('all');
-    setSelectedFyQuarter('full');
+    setDateFilter(createDefaultSalonDateFilterState());
     setSelectedCategory('all');
     setSelectedStatus('all');
     setSelectedPaymentMethod('all');
@@ -778,7 +732,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   }, [expenses, stats]);
 
   return (
-    <div className="space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container animate-in fade-in duration-200">
+    <MotionConfig reducedMotion="user">
+    <div className="space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       <SalonConfirmDialog
         open={Boolean(deleteTargetExpense)}
         title="Delete Expense Record"
@@ -883,7 +838,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + MAIN EXPENSE LEDGER ── */}
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -903,7 +858,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           <button
                             type="button"
                             onClick={handleResetExpenseFilters}
-                            className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                            className="text-[11px] font-medium text-[#0f766e] dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                           >
                             Reset
                           </button>
@@ -1046,338 +1001,54 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </div>
                     </SalonFilterDisclosureSection>
 
-                    <SalonFilterDisclosureSection
-                      title="Date & Financial Year"
-                      summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
+                    <SalonDateFilterSection
+                      state={dateFilter}
+                      onChange={(next) => {
+                        setDateFilter(next);
+                        setCurrentPage(1);
+                      }}
                       isOpen={openFilterSections.datePeriod}
                       onToggle={() => setOpenFilterSections(prev => ({ ...prev, datePeriod: !prev.datePeriod }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          {
-                            id: 'all' as const,
-                            label: 'All Dates',
-                            count: expenses.length,
-                          },
-                          {
-                            id: 'specific' as const,
-                            label: 'Specific Date',
-                            count: expenses.filter(exp =>
-                              matchesExpenseDateWindow(exp, {
-                                startIso: specificDateIso,
-                                endIso: specificDateIso,
-                              })
-                            ).length,
-                          },
-                          {
-                            id: 'range' as const,
-                            label: 'Date Range',
-                            count: expenses.filter(exp => {
-                              const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
-                              const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
-                              return matchesExpenseDateWindow(exp, { startIso: s, endIso: e });
-                            }).length,
-                          },
-                          {
-                            id: 'fy' as const,
-                            label: 'Financial Year',
-                            count: expenses.filter(exp => {
-                              const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
-                              return matchesExpenseDateWindow(exp, fyWin);
-                            }).length,
-                          },
-                        ].map(opt => {
-                          const active = dateFilterMode === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                setDateFilterMode(opt.id);
-                                setCurrentPage(1);
-                              }}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{opt.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
-                            </button>
-                          );
-                        })}
-
-                        {dateFilterMode === 'specific' && (
-                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                            <div className="grid grid-cols-2 gap-1">
-                              {[
-                                {
-                                  label: 'Today',
-                                  getIso: () => toLocalIsoDateString(new Date()) || specificDateIso,
-                                },
-                                {
-                                  label: 'Yesterday',
-                                  getIso: () => {
-                                    const d = new Date();
-                                    d.setDate(d.getDate() - 1);
-                                    return toLocalIsoDateString(d) || specificDateIso;
-                                  },
-                                },
-                              ].map(preset => {
-                                const targetIso = preset.getIso();
-                                const isSelected = specificDateIso === targetIso;
-                                return (
-                                  <button
-                                    key={preset.label}
-                                    type="button"
-                                    onClick={() => {
-                                      setSpecificDateIso(targetIso);
-                                      setCurrentPage(1);
-                                    }}
-                                    className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                    }`}
-                                  >
-                                    {preset.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div className="space-y-1">
-                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                Select Date
-                              </span>
-                              <SalonDatePicker
-                                value={specificDateIso}
-                                onValueChange={val => {
-                                  if (val) {
-                                    setSpecificDateIso(val);
-                                    setCurrentPage(1);
-                                  }
-                                }}
-                                aria-label="Filter specific expense date"
-                                className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {dateFilterMode === 'range' && (
-                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                            <div className="grid grid-cols-3 gap-1">
-                              {[
-                                { label: '7 Days', days: 7 },
-                                { label: '30 Days', days: 30 },
-                                { label: '90 Days', days: 90 },
-                              ].map(preset => {
-                                const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
-                                const startD = new Date();
-                                startD.setDate(startD.getDate() - (preset.days - 1));
-                                const startIso = toLocalIsoDateString(startD) || rangeStartIso;
-                                const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
-                                return (
-                                  <button
-                                    key={preset.label}
-                                    type="button"
-                                    onClick={() => {
-                                      setRangeStartIso(startIso);
-                                      setRangeEndIso(endIso);
-                                      setCurrentPage(1);
-                                    }}
-                                    className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                    }`}
-                                  >
-                                    {preset.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div className="space-y-1.5">
-                              <div className="space-y-1">
-                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                  From Date
-                                </span>
-                                <SalonDatePicker
-                                  value={rangeStartIso}
-                                  max={rangeEndIso || undefined}
-                                  onValueChange={val => {
-                                    if (val) {
-                                      setRangeStartIso(val);
-                                      if (rangeEndIso && val > rangeEndIso) {
-                                        setRangeEndIso(val);
-                                      }
-                                      setCurrentPage(1);
-                                    }
-                                  }}
-                                  aria-label="Filter expense range start date"
-                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                  To Date
-                                </span>
-                                <SalonDatePicker
-                                  value={rangeEndIso}
-                                  min={rangeStartIso || undefined}
-                                  onValueChange={val => {
-                                    if (val) {
-                                      setRangeEndIso(val);
-                                      if (rangeStartIso && val < rangeStartIso) {
-                                        setRangeStartIso(val);
-                                      }
-                                      setCurrentPage(1);
-                                    }
-                                  }}
-                                  aria-label="Filter expense range end date"
-                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {dateFilterMode === 'fy' && (
-                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                            <div className="space-y-1">
-                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                Fiscal Year (Apr – Mar)
-                              </span>
-                              <div className="space-y-1">
-                                {financialYearOptions.map(fy => {
-                                  const isSelected = selectedFyStartYear === fy.startYear;
-                                  const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
-                                  const fyCount = expenses.filter(exp =>
-                                    matchesExpenseDateWindow(exp, fyWin)
-                                  ).length;
-                                  return (
-                                    <button
-                                      key={fy.startYear}
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedFyStartYear(fy.startYear);
-                                        setCurrentPage(1);
-                                      }}
-                                      className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                                      }`}
-                                    >
-                                      <span className="truncate">
-                                        {fy.label}
-                                        {fy.isCurrent ? ' (Current)' : ''}
-                                      </span>
-                                      <span className="text-[11px] tabular-nums opacity-70">{fyCount}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <div className="space-y-1 pt-1">
-                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                                Quarter Scope
-                              </span>
-                              <div className="grid grid-cols-5 gap-1">
-                                {(
-                                  [
-                                    { id: 'full', label: 'Full' },
-                                    { id: 'Q1', label: 'Q1' },
-                                    { id: 'Q2', label: 'Q2' },
-                                    { id: 'Q3', label: 'Q3' },
-                                    { id: 'Q4', label: 'Q4' },
-                                  ] as const
-                                ).map(qOpt => {
-                                  const isSelected = selectedFyQuarter === qOpt.id;
-                                  return (
-                                    <button
-                                      key={qOpt.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedFyQuarter(qOpt.id);
-                                        setCurrentPage(1);
-                                      }}
-                                      className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                          : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                      }`}
-                                      title={
-                                        qOpt.id === 'full'
-                                          ? 'Full Financial Year (1 Apr – 31 Mar)'
-                                          : qOpt.id === 'Q1'
-                                          ? 'Q1 (Apr – Jun)'
-                                          : qOpt.id === 'Q2'
-                                          ? 'Q2 (Jul – Sep)'
-                                          : qOpt.id === 'Q3'
-                                          ? 'Q3 (Oct – Dec)'
-                                          : 'Q4 (Jan – Mar)'
-                                      }
-                                    >
-                                      {qOpt.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Sort"
-                      summary={
-                        !openFilterSections.sort
-                          ? expenseSort === 'amount_desc'
-                            ? 'Amount High to Low'
-                            : expenseSort === 'amount_asc'
-                            ? 'Amount Low to High'
-                            : expenseSort === 'title_asc'
-                            ? 'Title A to Z'
-                            : 'Newest First'
-                          : undefined
+                      getCountForWindow={(windowBounds) =>
+                        windowBounds === null
+                          ? expenses.length
+                          : expenses.filter(exp =>
+                              matchesSalonDateWindow(exp.expenseDate || exp.createdAt, windowBounds)
+                            ).length
                       }
+                      ariaLabelPrefix="expense"
+                    />
+
+                    <SalonFilterSortSection
                       isOpen={openFilterSections.sort}
                       onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
-                    >
-                      <div className="space-y-0.5">
-                        {([
-                          { value: 'date_desc', label: 'Newest First' },
-                          { value: 'amount_desc', label: 'Amount High to Low' },
-                          { value: 'amount_asc', label: 'Amount Low to High' },
-                          { value: 'title_asc', label: 'Title A to Z' },
-                        ] as const).map(opt => {
-                          const active = expenseSort === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => setExpenseSort(opt.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
+                      activeValue={
+                        expenseSort.startsWith('amount')
+                          ? 'amount'
+                          : expenseSort.startsWith('title')
+                          ? 'title'
+                          : expenseSort.startsWith('category')
+                          ? 'category'
+                          : expenseSort.startsWith('status')
+                          ? 'status'
+                          : 'date'
+                      }
+                      activeDirection={expenseSort.endsWith('_asc') ? 'asc' : 'desc'}
+                      defaultValue="date"
+                      onSelect={toggleExpenseSort}
+                      options={[
+                        { value: 'date', label: 'Expense Date' },
+                        { value: 'amount', label: 'Amount' },
+                        { value: 'title', label: 'Title' },
+                        { value: 'category', label: 'Category' },
+                        { value: 'status', label: 'Status' },
+                      ]}
+                    />
                   </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1405,7 +1076,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">
               <SalonListPagination
                 totalItems={filteredExpenses.length}
-                currentPage={currentPage}
+                currentPage={safeExpensePage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
                 onOpenAtlas={() => setViewMode('atlas')}
@@ -1447,7 +1118,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="Log Expense"
                   mobileLabel="Log"
-                  compact={filterController.isToolbarCompact}
+                  compact={filterController.isToolbarCompact || isAnyExpensePanelOpen}
                   onClick={handleOpenAddModal}
                   isActive={isModalOpen && !editingExpense}
                 />
@@ -1455,8 +1126,18 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </div>
           </SalonToolbarBar>
 
-      {/* ── EXPENSES DATA TABLE ── */}
-      <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || isLoading || filteredExpenses.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+      {/* ── EXPENSES DATA CANVAS (Single outer ref matching Clients pattern) ── */}
+      <div
+        ref={expensesCanvasRef}
+        data-salon-scroll-canvas="true"
+        className={`flex-1 min-w-0 lg:min-h-0 @container ${
+          viewMode === 'table' && !isLoading && paginatedExpenses.length > 0
+            ? 'lg:flex lg:flex-col lg:overflow-hidden'
+            : isLoading || filteredExpenses.length === 0
+            ? 'h-fit rounded-2xl salon-tahoe-table-shell'
+            : 'salon-grid-shadow-canvas lg:overflow-y-auto overscroll-contain scrollbar-none'
+        }`}
+      >
         {isLoading ? (
           <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
             <RefreshCw className="w-5 h-5 animate-spin text-teal-600" />
@@ -1471,31 +1152,56 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </p>
           </div>
         ) : viewMode === 'atlas' ? (
-          <div ref={expensesCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div className="pb-2">
             <SalonSemanticAtlas
               layoutId="salon-expenses-atlas"
               domainLabel="Category"
               gridPageSize={dynamicPageSize}
-              items={filteredExpenses.map((expense, index) => ({
-                id: expense._id,
-                index,
-                title: expense.title,
-                subtitle: [expense.paidTo, expense.invoiceRefNumber ? `Ref #${expense.invoiceRefNumber}` : ''].filter(Boolean).join(' · ') || expense.paymentMethod,
-                metric: `₹${Math.round(expense.amount || 0).toLocaleString('en-IN')}`,
-                statusLabel: expense.status || 'Paid',
-                secondaryBadge:
-                  PAYMENT_METHOD_LABELS[expense.paymentMethod]?.label || expense.paymentMethod,
-                statusTone: expense.status === 'pending' ? 'amber' : 'teal',
-                domainGroup: expense.category || 'Miscellaneous',
-                dateValue: expense.expenseDate || expense.createdAt,
-                isSelected: editingExpense?._id === expense._id && isModalOpen,
-              }))}
+              items={filteredExpenses.map((expense, index) => {
+                const statusMeta = getExpenseStatusMeta(expense.status);
+                const paymentLabel =
+                  PAYMENT_METHOD_LABELS[expense.paymentMethod]?.label || expense.paymentMethod;
+                const expenseDateLabel =
+                  expense.expenseDate || expense.createdAt
+                    ? new Date(expense.expenseDate || expense.createdAt || '').toLocaleDateString(
+                        'en-IN',
+                        { day: '2-digit', month: 'short' }
+                      )
+                    : undefined;
+                return {
+                  id: expense._id,
+                  index,
+                  title: expense.title,
+                  subtitle:
+                    [
+                      expense.paidTo,
+                      expense.invoiceRefNumber ? `Ref #${expense.invoiceRefNumber}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || expenseDateLabel,
+                  metric: `₹${Math.round(expense.amount || 0).toLocaleString('en-IN')}`,
+                  statusLabel: statusMeta.label,
+                  statusBadgeClass: statusMeta.badgeClass,
+                  secondaryBadge: paymentLabel,
+                  statusTone:
+                    expense.status === 'cancelled'
+                      ? 'rose'
+                      : expense.status === 'pending'
+                      ? 'amber'
+                      : 'teal',
+                  domainGroup: expense.category || 'Miscellaneous',
+                  dateValue: expense.expenseDate || expense.createdAt,
+                  isSelected:
+                    (isModalOpen && editingExpense?._id === expense._id) ||
+                    (!isModalOpen && liveViewingExpense?._id === expense._id),
+                };
+              })}
               onSelectItem={(item, targetPage) => {
                 const target = filteredExpenses[item.index];
                 setCurrentPage(targetPage);
                 setViewMode('grid');
                 triggerExpensePulse(item.id);
-                if (target) handleOpenEditModal(target);
+                if (target) handleOpenViewExpense(target);
               }}
               onFocusGroup={(groupKey) => {
                 setSelectedCategory(groupKey);
@@ -1506,100 +1212,124 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             />
           </div>
         ) : viewMode === 'grid' ? (
-          <div ref={expensesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div className="@container">
             <SalonZoomCanvas modeKey="expenses-grid">
-            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+            <div className={SALON_STANDARD_GRID_COLS_CLASS}>
             {paginatedExpenses.map(expense => {
-              const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
+              const isSelected =
+                (isModalOpen && editingExpense?._id === expense._id) ||
+                (!isModalOpen && liveViewingExpense?._id === expense._id);
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
-                badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
               };
+              const statusMeta = getExpenseStatusMeta(expense.status);
 
               return (
                 <div
                   key={`grid_exp_${expense._id}`}
-                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  data-salon-selected={isSelected ? 'true' : undefined}
+                  onClick={() => handleOpenViewExpense(expense)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenViewExpense(expense);
+                    }
+                  }}
+                  className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                    isSelected ? 'salon-card-selected' : ''
+                  } ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[10.5px] font-medium text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                          {expense.category}
-                        </div>
-                        <div className="font-bold text-xs text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug mt-0.5">
-                          {expense.title}
-                        </div>
-                        {expense.invoiceRefNumber && (
-                          <div className="text-[10px] tabular-nums text-slate-400 mt-0.5">
-                            Ref #{expense.invoiceRefNumber}
-                          </div>
-                        )}
-                      </div>
+                  <div className="space-y-1 min-w-0">
+                    <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-start justify-between gap-2 min-w-0">
+                      <h3
+                        className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug min-w-0 flex-1"
+                        title={expense.title}
+                      >
+                        {expense.title}
+                      </h3>
 
                       <button
                         type="button"
-                        onClick={() => handleToggleStatus(expense)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleStatus(expense);
+                        }}
                         title="Click to toggle Paid/Pending"
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer shrink-0 ${
-                          expense.status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                            : expense.status === 'pending'
-                            ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
-                        }`}
+                        className={`${statusMeta.badgeClass} shrink-0 transition hover:brightness-95 cursor-pointer`}
                       >
-                        {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
-                        {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
-                        <span className="capitalize">{expense.status}</span>
+                        {statusMeta.label}
                       </button>
                     </div>
 
-                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well flex items-center justify-between gap-2 text-[10.5px]">
-                      <div className="min-w-0">
-                        <span className="text-slate-400 text-[9.5px] block">Paid To</span>
-                        <span className="font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug block">
+                    <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                      <div className="text-slate-800 dark:text-zinc-200 truncate">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                        <span className="font-medium">{expense.category}</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200 truncate">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Vendor/Payee: </span>
+                        <span className="font-medium">
                           {expense.paidTo || 'Internal Store'}
+                          {expense.invoiceRefNumber ? ` · #${expense.invoiceRefNumber}` : ''}
                         </span>
                       </div>
-                      <span className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${methodStyle.badge}`}>
-                        {methodStyle.label}
-                      </span>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Amount: </span>
+                        <span className="font-bold text-slate-950 dark:text-zinc-100">
+                          ₹{expense.amount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200 truncate flex items-center gap-1 min-w-0">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal shrink-0">Payments Mode: </span>
+                        <span className="inline-flex items-center gap-1 font-medium truncate">
+                          {renderExpensePaymentIcon(expense.paymentMethod, 'w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0')}
+                          <span className="truncate">{methodStyle.label}</span>
+                        </span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Date: </span>
+                        <span className="font-medium">
+                          {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric'
+                          })}
+                        </span>
+                      </div>
+                      <div
+                        className="text-slate-700 dark:text-zinc-300 line-clamp-2 break-words"
+                        title={expense.notes || '—'}
+                      >
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Notes: </span>
+                        <span>{expense.notes?.trim() || '—'}</span>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-1.5">
-                    <div className="tabular-nums">
-                      <div className="text-[10px] text-slate-400">
-                        {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric'
-                        })}
-                      </div>
-                      <div className="text-[13px] font-bold text-slate-950 dark:text-white">
-                        ₹{expense.amount.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditModal(expense)}
-                        className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[10.5px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                      >
-                        <Edit2 className="w-3 h-3 text-teal-600" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteExpense(expense, e)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                        title="Delete expense"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                  <div
+                    className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 gap-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(expense)}
+                      className="tahoe-touch-target relative h-[30px] px-2 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+                    >
+                      <Edit2 className="w-3 h-3 shrink-0" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteExpense(expense, e)}
+                      className="tahoe-touch-target relative h-[30px] px-2 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-950/35 text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+                      title="Delete expense"
+                      aria-label={`Delete ${expense.title}`}
+                    >
+                      <Trash2 className="w-3 h-3 shrink-0" />
+                      <span>Delete</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -1608,37 +1338,70 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <div ref={expensesCanvasRef} className="@container flex-1 min-h-0 flex flex-col">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
             {/* Desktop / Tablet Table View */}
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-white/[0.09]">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Expense &amp; Ref</th>
-                  <th className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Expense & Ref"
+                      direction={expenseSort === 'title_asc' ? 'asc' : expenseSort === 'title_desc' ? 'desc' : null}
+                      onClick={() => toggleExpenseSort('title')}
+                    />
+                  </th>
+                  <th className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Category"
+                      direction={expenseSort === 'category_asc' ? 'asc' : expenseSort === 'category_desc' ? 'desc' : null}
+                      onClick={() => toggleExpenseSort('category')}
+                    />
+                  </th>
                   <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Vendor</th>
-                  <th className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payment</th>
-                  <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Date</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Amount</th>
-                  <th className="hidden @[580px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                  <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payments Mode</th>
+                  <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Date"
+                      direction={expenseSort === 'date_asc' ? 'asc' : expenseSort === 'date_desc' ? 'desc' : null}
+                      onClick={() => toggleExpenseSort('date')}
+                    />
+                  </th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Amount"
+                      direction={expenseSort === 'amount_asc' ? 'asc' : expenseSort === 'amount_desc' ? 'desc' : null}
+                      onClick={() => toggleExpenseSort('amount')}
+                    />
+                  </th>
+                  <th className="hidden @[580px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Status"
+                      direction={expenseSort === 'status_asc' ? 'asc' : expenseSort === 'status_desc' ? 'desc' : null}
+                      onClick={() => toggleExpenseSort('status')}
+                    />
+                  </th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {paginatedExpenses.map(expense => {
-                  const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
                   const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                     label: expense.paymentMethod,
-                    badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
                   };
 
+                  const isSelected =
+                    (editingExpense?._id === expense._id && isModalOpen) ||
+                    (liveViewingExpense?._id === expense._id && !isModalOpen);
                   return (
                     <tr
                       key={expense._id}
-                      className="hover:bg-slate-50/50 dark:hover:bg-white/[0.04] transition-colors"
+                      data-salon-selected={isSelected ? 'true' : undefined}
+                      onClick={() => handleOpenViewExpense(expense)}
+                      className={`cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                     >
                       {/* Expense & Ref */}
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-semibold text-slate-900 dark:text-white text-xs break-words leading-snug">
                           {expense.title}
                         </div>
@@ -1670,11 +1433,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       {/* Category */}
                       <td className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${catStyle.dot}`} />
-                          <span>{expense.category}</span>
+                        <span className="text-xs font-medium text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-snug">
+                          {expense.category}
                         </span>
                       </td>
 
@@ -1685,12 +1445,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         </span>
                       </td>
 
-                      {/* Payment Mode */}
-                      <td className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${methodStyle.badge}`}
-                        >
-                          {methodStyle.label}
+                      {/* Payments Mode */}
+                      <td className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                        <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 dark:text-zinc-300 whitespace-nowrap">
+                          {renderExpensePaymentIcon(expense.paymentMethod)}
+                          <span>{methodStyle.label}</span>
                         </span>
                       </td>
 
@@ -1708,8 +1467,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <span className="tabular-nums font-bold text-slate-900 dark:text-white text-sm">
                           ₹{expense.amount.toLocaleString('en-IN')}
                         </span>
-                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[920px]:hidden">
-                          <span className="font-semibold text-slate-600 dark:text-slate-300">Payment:</span> {methodStyle.label}
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[820px]:hidden flex flex-wrap items-center justify-center gap-1">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">Payments Mode:</span>
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                            {renderExpensePaymentIcon(expense.paymentMethod, 'w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0')}
+                            <span>{methodStyle.label}</span>
+                          </span>
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[840px]:hidden">
                           <span className="font-semibold text-slate-600 dark:text-slate-300">Date:</span>{' '}
@@ -1731,29 +1494,32 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       <td className="hidden @[580px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <button
                           type="button"
-                          onClick={() => handleToggleStatus(expense)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleStatus(expense);
+                          }}
                           title="Click to toggle Paid/Pending"
-                          className={`tahoe-touch-target inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
-                            expense.status === 'paid'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1] dark:hover:bg-white/[0.09]'
-                              : expense.status === 'pending'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200/80 hover:bg-amber-100 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1] dark:hover:bg-white/[0.09]'
-                              : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
-                          }`}
+                          className={`tahoe-touch-target ${getExpenseStatusMeta(expense.status).badgeClass} transition hover:brightness-95 cursor-pointer`}
                         >
-                          {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
-                          {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
-                          <span className="capitalize">{expense.status}</span>
+                          {getExpenseStatusMeta(expense.status).label}
                         </button>
                       </td>
 
                       {/* Actions */}
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                      <td
+                        className="py-2.5 px-3 text-center align-middle whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
+                          <SalonViewActionButton
+                            isSelected={liveViewingExpense?._id === expense._id && !isModalOpen}
+                            onClick={() => handleOpenViewExpense(expense)}
+                            label={`View expense ${expense.title}`}
+                          />
                           <button
                             type="button"
                             onClick={() => handleOpenEditModal(expense)}
-                            className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('sky')}
                             title="Edit expense details"
                             aria-label={`Edit expense ${expense.title}`}
                           >
@@ -1762,7 +1528,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           <button
                             type="button"
                             onClick={(e) => handleDeleteExpense(expense, e)}
-                            className="tahoe-touch-target w-7 h-7 sm:w-auto sm:h-auto inline-flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            className={getSalonTableIconBtnClass('rose')}
                             title="Delete expense"
                             aria-label={`Delete expense ${expense.title}`}
                           >
@@ -1780,29 +1546,43 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           {/* Mobile Touch-Friendly Card View */}
           <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
             {paginatedExpenses.map(expense => {
-              const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
-                badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
               };
 
+              const isSelected =
+                (isModalOpen && editingExpense?._id === expense._id) ||
+                (!isModalOpen && liveViewingExpense?._id === expense._id);
               return (
                 <div
                   key={`mob_exp_${expense._id}`}
-                  className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenViewExpense(expense)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenViewExpense(expense);
+                    }
+                  }}
+                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 transition cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                    isSelected ? 'salon-card-selected' : ''
+                  }`}
                 >
-                  <div className="space-y-1.5">
-                    {/* Header: Title, Category Badge & Status */}
+                  <div className="space-y-1">
+                    {/* Header: Title, ID/Category & Status */}
                     <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0 flex-1">
                         <div className="font-bold text-slate-900 dark:text-white text-xs whitespace-normal break-words leading-snug">
                           {expense.title}
                         </div>
-                        <div className="flex items-center flex-wrap gap-1.5 mt-0.5">
-                          <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
-                          >
-                            <span>{expense.category}</span>
+                        <div className="flex items-center flex-wrap gap-1.5 mt-0.5 text-[10.5px]">
+                          <span className="tabular-nums text-[10px] font-semibold text-teal-600 dark:text-teal-400">
+                            {expense.expenseId}
+                          </span>
+                          <span className="text-slate-300 dark:text-white/20">·</span>
+                          <span className="font-medium text-slate-600 dark:text-zinc-300">
+                            {expense.category}
                           </span>
 
                           {expense.invoiceRefNumber && (
@@ -1815,43 +1595,36 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleToggleStatus(expense)}
-                        className={`tahoe-touch-target inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer shrink-0 ${
-                          expense.status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                            : expense.status === 'pending'
-                            ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
-                        }`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleStatus(expense);
+                        }}
+                        className={`tahoe-touch-target ${getExpenseStatusMeta(expense.status).badgeClass} transition hover:brightness-95 cursor-pointer`}
                       >
-                        {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
-                        {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
-                        <span className="capitalize">{expense.status}</span>
+                        {getExpenseStatusMeta(expense.status).label}
                       </button>
                     </div>
 
                     {/* Middle Info Row */}
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex items-center flex-wrap justify-between gap-2 text-[10.5px]">
-                      <div className="min-w-0">
-                        <span className="text-slate-400 text-[9.5px] block">Vendor / Recipient</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 break-words">
-                          {expense.paidTo || 'Internal Store'}
-                        </span>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <span className="text-slate-400 text-[9.5px] block">Mode</span>
-                        <span
-                          className={`inline-block px-1.5 py-0.2 rounded text-[9.5px] font-semibold ${methodStyle.badge}`}
-                        >
-                          {methodStyle.label}
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300">
+                      <span className="font-medium truncate">{expense.paidTo || 'Internal Store'}</span>
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-600 dark:text-zinc-300 shrink-0">
+                        {renderExpensePaymentIcon(expense.paymentMethod, 'w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0')}
+                        <span>{methodStyle.label}</span>
+                      </span>
                     </div>
+                    {expense.notes && (
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
+                        {expense.notes}
+                      </div>
+                    )}
                   </div>
 
                   {/* Footer Row: Date, Amount & Actions */}
-                  <div className="flex items-center flex-wrap justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07] text-xs">
+                  <div
+                    className="flex items-center flex-wrap justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07] text-xs"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div>
                       <div className="text-[10px] text-slate-400 tabular-nums">
                         {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
@@ -1895,15 +1668,146 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       </div>
       </div>
 
-      {/* ── LOG / EDIT EXPENSE INSPECTOR / MOBILE SHEET (Opens Below KPIs) ── */}
+      {/* ── VIEW / LOG / EDIT EXPENSE INSPECTOR / MOBILE SHEET (Opens Below KPIs) ── */}
       <SalonSplitInspector
-        isOpen={isModalOpen}
-        panelKey={`expense-form-${editingExpense?._id || 'new'}`}
-        onClose={() => setIsModalOpen(false)}
-        surface="glass"
+        isOpen={isAnyExpensePanelOpen}
+        panelKey={
+          isModalOpen
+            ? `expense-form-${editingExpense?._id || 'new'}`
+            : liveViewingExpense
+            ? `expense-detail-${liveViewingExpense._id}`
+            : null
+        }
+        onClose={() => {
+          setIsModalOpen(false);
+          setViewingExpense(null);
+        }}
+        surface={liveViewingExpense && !isModalOpen ? 'slate' : 'glass'}
         size="standard"
-        ariaLabel="Expense Form Inspector"
+        ariaLabel="Expense Inspector"
       >
+        {!isModalOpen && liveViewingExpense ? (() => {
+          const exp = liveViewingExpense;
+          const statusMeta = getExpenseStatusMeta(exp.status);
+              const methodMeta = PAYMENT_METHOD_LABELS[exp.paymentMethod] || {
+            label: exp.paymentMethod,
+          };
+          const expDate = exp.expenseDate || exp.createdAt ? new Date(exp.expenseDate || exp.createdAt!) : null;
+          const formattedDate =
+            !expDate || Number.isNaN(expDate.getTime())
+              ? '—'
+              : expDate.toLocaleDateString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              });
+          const loggedAtDate = exp.createdAt ? new Date(exp.createdAt) : null;
+          const loggedAtStr =
+            loggedAtDate && !Number.isNaN(loggedAtDate.getTime())
+              ? loggedAtDate.toLocaleDateString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                })
+              : null;
+          const isCancelled = exp.status === 'cancelled';
+
+          return (
+            <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+              {/* Header: Expense Title + Status Pill + Close X */}
+              <div className="shrink-0 px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+                  <h2 className="text-[15px] font-bold tracking-tight leading-snug text-slate-900 dark:text-white whitespace-normal break-words">
+                    {exp.title}
+                  </h2>
+                  <span className={statusMeta.badgeClass}>{statusMeta.label}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingExpense(null)}
+                  aria-label="Close expense details"
+                  className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body: Sectioned Overview Cards (Image 1 Pattern) */}
+              <div
+                data-testid="expense-overview-body"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1 space-y-2.5"
+              >
+                <SalonInspectorOverviewCard title="Expense Overview">
+                  <SalonInspectorKvRow label="Expense #" value={exp.expenseId} tabular />
+                  <SalonInspectorKvRow label="Category" value={exp.category} />
+                  <SalonInspectorKvRow
+                    label="Amount"
+                    value={`₹${Number(exp.amount || 0).toLocaleString('en-IN')}`}
+                    emphasis
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Payments Mode"
+                    value={
+                      <span className="inline-flex items-center gap-1.5">
+                        {renderExpensePaymentIcon(exp.paymentMethod, 'w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0')}
+                        <span>{methodMeta.label}</span>
+                      </span>
+                    }
+                  />
+                  <SalonInspectorKvRow label="Expense Date" value={formattedDate} tabular />
+                  <SalonInspectorKvRow label="Status" value={statusMeta.label} />
+                </SalonInspectorOverviewCard>
+
+                <SalonInspectorOverviewCard title="Vendor & Audit Details">
+                  <SalonInspectorKvRow
+                    label="Vendor / Payee"
+                    value={exp.paidTo?.trim() || 'Internal Store'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Receipt Ref #"
+                    value={exp.invoiceRefNumber?.trim() || null}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Receipt Link"
+                    value={
+                      exp.receiptUrl?.trim() ? (
+                        <a
+                          href={exp.receiptUrl.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all"
+                        >
+                          <span>Open Document</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
+                      ) : null
+                    }
+                  />
+                  <SalonInspectorKvRow label="Logged On" value={loggedAtStr} tabular />
+                  <SalonInspectorKvRow label="Audit Notes" value={exp.notes?.trim() || null} />
+                </SalonInspectorOverviewCard>
+              </div>
+
+              {/* Single-Row Directly Visible Actions Footer */}
+              {!isCancelled && (
+                <div className="shrink-0 px-4 pt-2 pb-3 bg-transparent">
+                  <div className="grid grid-flow-col auto-cols-fr gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(exp)}
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{exp.status === 'paid' ? 'Mark Pending' : 'Mark Paid'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })() : (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Modal Header */}
             <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
@@ -1933,6 +1837,13 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               resetKey={`${isModalOpen}-${editingExpense?._id || 'new'}`}
               onSubmit={handleSaveExpense}
               onCancel={() => setIsModalOpen(false)}
+              topBanner={
+                formError ? (
+                  <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 font-medium leading-snug">
+                    {formError}
+                  </div>
+                ) : undefined
+              }
               submitLabel={editingExpense ? 'Update Expense' : 'Save Expense'}
               submittingLabel="Saving..."
               isSubmitting={isSubmitting}
@@ -1952,7 +1863,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         value={formData.title}
                         onChange={e => setFormData({ ...formData, title: e.target.value })}
                         placeholder="e.g. Commercial 3-Phase Electric, L'Oréal Restock"
-                        className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                       />
                     </div>
                   ),
@@ -1960,15 +1871,17 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 {
                   id: 'expense-category-amount',
                   content: (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="min-w-0">
                         <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Category *
                         </label>
                         <SalonSelect
+                          required
+                          aria-label="Category"
                           value={formData.category}
                           onChange={e => setFormData({ ...formData, category: e.target.value as SalonExpenseCategory })}
-                          className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           {EXPENSE_CATEGORIES.map(cat => (
                             <option key={cat} value={cat}>
@@ -1985,12 +1898,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <input
                           type="number"
                           required
-                          min="1"
-                          step="1"
+                          min="0.01"
+                          step="any"
                           value={formData.amount}
                           onChange={e => setFormData({ ...formData, amount: e.target.value })}
                           placeholder="e.g. 18500"
-                          className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
                     </div>
@@ -1999,7 +1912,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 {
                   id: 'expense-vendor-ref',
                   content: (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                       <div className="flex flex-col justify-end min-w-0">
                         <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Vendor / Payee
@@ -2009,7 +1922,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           value={formData.paidTo}
                           onChange={e => setFormData({ ...formData, paidTo: e.target.value })}
                           placeholder="e.g. L'Oréal Distributor, MSEDCL"
-                          className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
 
@@ -2022,7 +1935,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           value={formData.invoiceRefNumber}
                           onChange={e => setFormData({ ...formData, invoiceRefNumber: e.target.value })}
                           placeholder="e.g. LOR-DIST-7721"
-                          className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
                     </div>
@@ -2031,15 +1944,15 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 {
                   id: 'expense-payment-date-status',
                   content: (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div className="min-w-0">
                         <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Payment Mode
                         </label>
                         <SalonSelect
                           value={formData.paymentMethod}
-                          onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as any })}
-                          className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as SalonExpense['paymentMethod'] })}
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           <option value="upi">UPI / QR</option>
                           <option value="bank_transfer">Bank Transfer</option>
@@ -2051,12 +1964,14 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       <div className="min-w-0">
                         <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                          Expense Date
+                          Expense Date *
                         </label>
                         <SalonDatePicker
+                          required
+                          aria-label="Expense Date"
                           value={formData.expenseDate}
                           onChange={e => setFormData({ ...formData, expenseDate: e.target.value })}
-                          className="w-full min-w-0 px-2 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-2 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         />
                       </div>
 
@@ -2066,14 +1981,31 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         </label>
                         <SalonSelect
                           value={formData.status}
-                          onChange={e => setFormData({ ...formData, status: e.target.value as any })}
-                          className="w-full min-w-0 px-2.5 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          onChange={e => setFormData({ ...formData, status: e.target.value as SalonExpense['status'] })}
+                          className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           <option value="paid">Paid</option>
                           <option value="pending">Pending</option>
                           <option value="cancelled">Cancelled</option>
                         </SalonSelect>
                       </div>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'expense-receipt-url',
+                  content: (
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Receipt / Bill Link (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        value={formData.receiptUrl}
+                        onChange={e => setFormData({ ...formData, receiptUrl: e.target.value })}
+                        placeholder="https://..."
+                        className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      />
                     </div>
                   ),
                 },
@@ -2089,7 +2021,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         value={formData.notes}
                         onChange={e => setFormData({ ...formData, notes: e.target.value })}
                         placeholder="Optional details, terms, vendor agreement notes..."
-                        className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                        className="w-full min-w-0 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                       />
                     </div>
                   ),
@@ -2097,9 +2029,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               ] satisfies SalonPagedFormBlock[]}
             />
           </div>
+        )}
       </SalonSplitInspector>
       </div>
     </div>
+    </MotionConfig>
   );
 };
 

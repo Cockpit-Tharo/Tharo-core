@@ -88,12 +88,16 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
       setErrorMsg('Please select a consultation form template.');
       return;
     }
-    if (!clientName.trim() || !clientPhone.trim()) {
+    const cleanName = clientName.trim();
+    const cleanPhone = clientPhone.trim();
+    const digits = cleanPhone.replace(/\D/g, '');
+    const tenDigitCore = digits.startsWith('91') && digits.length >= 12 ? digits.slice(2) : digits;
+
+    if (!cleanName || !cleanPhone || cleanPhone === '+91') {
       setErrorMsg('Client Name and WhatsApp Phone are required.');
       return;
     }
-    const digits = clientPhone.replace(/\D/g, '');
-    if (digits.length < 10) {
+    if (tenDigitCore.length < 10) {
       setErrorMsg('Please enter a valid 10-digit WhatsApp phone number.');
       return;
     }
@@ -114,8 +118,8 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           templateId: activeTemplate._id,
           formTitle: activeTemplate.title,
           category: activeTemplate.category,
-          clientName: clientName.trim(),
-          clientPhone: clientPhone.trim(),
+          clientName: cleanName,
+          clientPhone: cleanPhone,
           stylistName: stylistName.trim(),
           notes: staffNote.trim() || undefined,
         }),
@@ -148,7 +152,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
   return (
     <div className="flex flex-col flex-initial min-h-0 w-full max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-var(--keyboard-inset,0px)-1rem)] lg:max-h-full overflow-hidden overscroll-contain pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] [[data-inspector-mode=sheet]_&]:pl-0 [[data-inspector-mode=sheet]_&]:pr-0">
       {/* Header */}
-      <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3 pb-1.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
             <ClipboardCheck className="w-4 h-4" />
@@ -158,7 +162,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
               New Consultation Form
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-              Client fills details &amp; signs in landscape on their phone
+              Client fills details &amp; signs in landscape on phone
             </p>
           </div>
         </div>
@@ -166,67 +170,74 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close WhatsApp form dispatch"
-          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+          className="tahoe-touch-target relative w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {dispatchedResult ? (
-        <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
-          <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800 text-center space-y-1.5">
-            <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-xs">
-              <Check className="w-4 h-4" />
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+          <div className="px-4 py-1.5 space-y-2.5 flex-initial min-h-0">
+            <div className="px-3 py-2 rounded-xl bg-emerald-50/85 dark:bg-emerald-950/45 border border-emerald-200/80 dark:border-emerald-800/70 flex items-center gap-2.5">
+              <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-100 truncate">
+                  Sent to {clientName}
+                </div>
+                <div className="text-[11px] text-emerald-700 dark:text-emerald-300 truncate tabular-nums">
+                  {clientPhone} · {activeTemplate?.title}
+                </div>
+              </div>
             </div>
-            <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-100">
-              Signing Link Sent to {clientName}
-            </h4>
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
-              Sent to <strong className="tabular-nums">{clientPhone}</strong> via WhatsApp. Client will review {activeTemplate?.title} and sign horizontally.
-            </p>
+
+            <div className="p-3 rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 flex flex-col items-center gap-2 text-center">
+              <SalonQrSvg
+                value={dispatchedResult.secureUrl}
+                size={120}
+                className="w-[120px] h-[120px] rounded-xl overflow-hidden block"
+              />
+              <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 inline-flex items-center gap-1">
+                <Smartphone className="w-3 h-3 shrink-0" />
+                <span>Scan with phone camera to open &amp; sign</span>
+              </span>
+
+              <div className="w-full pt-2 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 text-left">
+                <span className="text-[11px] tabular-nums text-slate-600 dark:text-zinc-300 truncate select-all min-w-0">
+                  {dispatchedResult.secureUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="shrink-0 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedLink ? (
+                    <Check className="w-3 h-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 flex flex-col items-center gap-2.5">
-            <div className="p-2 bg-white rounded-xl border border-slate-200 shadow-2xs max-w-full flex items-center justify-center">
-              <SalonQrSvg value={dispatchedResult.secureUrl} size={136} className="w-[min(136px,45vw)] h-auto aspect-square" />
-            </div>
-            <span className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <Smartphone className="w-3 h-3 shrink-0" />
-              <span>Or let client scan directly with phone camera</span>
-            </span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5">
-            <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-2">
-              <span>Phone Signing Link</span>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="tahoe-touch-target relative text-xs text-teal-700 dark:text-teal-400 hover:underline font-bold flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
-              </button>
-            </div>
-            <div className="text-[11px] tabular-nums text-slate-700 dark:text-slate-200 break-all select-all">
-              {dispatchedResult.secureUrl}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="shrink-0 px-4 pt-2 pb-3 flex items-center gap-2 bg-transparent">
             <a
               href={dispatchedResult.secureUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 flex-1 min-w-[110px] py-2 px-3 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 transition inline-flex items-center justify-center gap-1.5"
+              className="flex-1 h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               <span>Open Link</span>
             </a>
             <button
               type="button"
               onClick={onClose}
-              className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 flex-1 min-w-[110px] py-2 px-3 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white transition cursor-pointer shadow-2xs"
+              className="flex-1 h-9 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer shadow-2xs"
             >
               Done
             </button>
@@ -245,7 +256,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           footerClassName="!bg-transparent !border-t-0"
           topBanner={
             errorMsg ? (
-              <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                 {errorMsg}
               </div>
             ) : undefined
@@ -253,17 +264,20 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           blocks={[
             {
               id: 'nf-template',
-              pageGroup: 0,
               content: (
-                <div className="space-y-1.5 min-w-0">
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                <div className="space-y-1 min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                     Consultation Template *
                   </label>
                   <SalonSelect
                     required
+                    aria-label="Consultation Template"
                     value={activeTemplate?._id || ''}
-                    onChange={(e) => setSelectedTemplateId(e.target.value)}
-                    className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
+                    onChange={(e) => {
+                      setSelectedTemplateId(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
                   >
                     {availableTemplates.map((tpl) => (
                       <option key={tpl._id} value={tpl._id}>
@@ -273,7 +287,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
                   </SalonSelect>
                   {activeTemplate && (
                     <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2 px-0.5 tabular-nums">
-                      <span>{activeTemplate.fields?.length || 0} questions answered by client on phone</span>
+                      <span>{activeTemplate.fields?.length || 0} questions answered on phone</span>
                       <span>~{activeTemplate.estimatedMinutes || 3} mins</span>
                     </div>
                   )}
@@ -282,34 +296,41 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
             },
             {
               id: 'nf-client-identity',
-              pageGroup: 0,
               content: (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                   <div className="space-y-1 min-w-0">
-                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                       Client Full Name *
                     </label>
                     <input
                       type="text"
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      placeholder="e.g. Meenakshi Sundaram"
                       required
-                      className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      data-field-label="Client Full Name"
+                      value={clientName}
+                      onChange={(e) => {
+                        setClientName(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder="e.g. Meenakshi Sundaram"
+                      className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                     />
                   </div>
                   <div className="space-y-1 min-w-0">
-                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                       WhatsApp Phone *
                     </label>
                     <input
                       type="tel"
-                      value={clientPhone}
-                      onChange={(e) => setClientPhone(e.target.value)}
-                      placeholder="+91 98201 11223"
                       required
+                      data-field-label="WhatsApp Phone"
                       data-salon-phone="true"
-                      className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                      value={clientPhone}
+                      onChange={(e) => {
+                        setClientPhone(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder="+91 98201 11223"
+                      className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 tabular-nums"
                     />
                   </div>
                 </div>
@@ -317,16 +338,16 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
             },
             {
               id: 'nf-stylist',
-              pageGroup: 0,
               content: (
                 <div className="space-y-1 min-w-0">
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                     Attending Stylist / Station
                   </label>
                   <SalonSelect
+                    aria-label="Attending Stylist / Station"
                     value={stylistName}
                     onChange={(e) => setStylistName(e.target.value)}
-                    className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                    className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 cursor-pointer"
                   >
                     <option value="Floor Stylist">Floor Stylist</option>
                     {stylists.map((st) => (
@@ -344,18 +365,18 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
             },
             {
               id: 'nf-note',
-              pageGroup: 0,
               content: (
                 <div className="space-y-1 min-w-0">
-                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
                     Staff Note (Optional)
                   </label>
                   <input
                     type="text"
+                    data-field-label="Staff Note"
                     value={staffNote}
                     onChange={(e) => setStaffNote(e.target.value)}
                     placeholder={`Sent via ${tenantName || 'Salon'} desk`}
-                    className="w-full min-w-0 px-3 py-2 text-base sm:text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                   />
                 </div>
               ),

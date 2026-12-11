@@ -614,10 +614,11 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       <div className="relative w-full">
         <input
           tabIndex={-1}
-          aria-hidden="true"
+          data-salon-proxy-input="true"
+          data-field-label={ariaLabel || undefined}
           required
           value={activeValue}
-          onChange={() => { }}
+          onChange={() => {}}
           className="opacity-0 pointer-events-none absolute inset-0 w-full h-full -z-10"
         />
         {triggerButton}

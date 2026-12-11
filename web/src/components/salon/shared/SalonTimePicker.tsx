@@ -296,6 +296,7 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
       name={name}
       type="button"
       data-salon-select="true"
+      data-time-picker-trigger="true"
       disabled={disabled}
       title={title || (isEmpty ? undefined : displayText)}
       aria-label={ariaLabel || 'Choose time'}
@@ -431,11 +432,12 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
       <div className="relative w-full">
         <input
           tabIndex={-1}
-          aria-hidden="true"
+          data-salon-proxy-input="true"
+          data-field-label={ariaLabel || undefined}
           required
           value={activeValue}
           onChange={() => {}}
-          className="sr-only pointer-events-none"
+          className="opacity-0 pointer-events-none absolute inset-0 w-full h-full -z-10"
         />
         {triggerButton}
         {portalPopover}

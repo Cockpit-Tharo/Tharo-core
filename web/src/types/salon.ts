@@ -56,6 +56,7 @@ export interface SalonAppointment {
   clientId?: string;
   clientName: string;
   clientPhone: string;
+  membershipTier?: SalonClient['membershipTier'];
   serviceId: string;
   serviceName: string;
   serviceCategory?: string;
@@ -424,6 +425,77 @@ export interface SalonStockMovementRecord {
   createdAt: string;
 }
 
+export type SalonValuationMethod = 'fefo' | 'fifo' | 'wac';
+export type SalonCommissionBasis = 'net_ex_gst' | 'net_after_discount' | 'gross_selling';
+export type SalonContentUnit = 'ml' | 'g' | 'pcs';
+
+export interface SalonRetailEconomics {
+  mrp: number;
+  sellingPrice: number;
+  discountAmount: number;
+  discountPct: number;
+  realizedGrossPrice: number;
+  netExTaxSellingPrice: number;
+  outputGstAmount: number;
+  grossMargin: number;
+  grossMarginPct: number;
+  appliedCommissionRate: number;
+  commissionPerPiece: number;
+  netMarginAfterCommission: number;
+  netMarginPct: number;
+  isNegativeMargin: boolean;
+}
+
+export interface SalonProductStatistics {
+  avgDailyUsage30d: number;
+  consumption30dUnits: number;
+  consumption30dCost: number;
+  daysOfStockLeft: number | null;
+  statisticalReorderPoint: number;
+  suggestedOrderPieces: number;
+  suggestedOrderBatches: number;
+  abcClass: 'A' | 'B' | 'C';
+  velocityStatus: 'active' | 'slow_moving' | 'dead_stock';
+}
+
+export interface SalonInventoryBatch {
+  _id: string;
+  tenantId: string;
+  branchId: string;
+  productId: string;
+  sku: string;
+  batchNumber: string;
+  purchaseOrderId?: string;
+  grnReceiptId?: string;
+  supplierId?: string;
+  supplierName?: string;
+  receivedAt: string;
+  expiryDate?: string | null;
+  batchCount: number;
+  piecesPerBatch: number;
+  totalPieces: number;
+  remainingPieces: number;
+  unitOfMeasure: string;
+  netContentPerPiece: number;
+  contentUnit: SalonContentUnit;
+  totalContent: number;
+  remainingContent: number;
+  purchaseUnitCost: number;
+  discountPerPiece: number;
+  freightPerPiece: number;
+  gstRate: number;
+  taxInclusivePurchase: boolean;
+  itcApplied: boolean;
+  landedCostPerPiece: number;
+  costPerContentUnit: number;
+  batchTotalCost: number;
+  remainingValue: number;
+  status: 'active' | 'depleted' | 'expired' | 'quarantined';
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface SalonProduct {
   _id: string;
   tenantId: string;
@@ -437,13 +509,20 @@ export interface SalonProduct {
   volume?: string;
   unitOfMeasure?: 'pcs' | 'ml' | 'g' | 'bottle' | 'tube' | 'box' | 'pack';
   netContentValue?: number;
+  contentUnit?: SalonContentUnit;
+  defaultPiecesPerBatch?: number;
   supplierId?: string;
   supplierName?: string;
   stockLevel: number;
   lowStockThreshold: number;
   parLevel?: number;
+  mrp?: number;
+  sellingPrice?: number;
   price: number;
   costPrice: number;
+  costPerContentUnit?: number;
+  activeBatchCount?: number;
+  totalBatchValue?: number;
   hsnCode?: string;
   gstRate?: number;
   taxInclusive?: boolean;
@@ -458,17 +537,31 @@ export interface SalonProduct {
   autoRestockDate?: string | null;
   autoRestockInterval?: 'none' | 'weekly' | 'biweekly' | 'monthly';
   stockHistory?: SalonStockMovement[];
+  economics?: SalonRetailEconomics;
+  analytics?: SalonProductStatistics;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
 
 export interface SalonInventorySettings {
-  tenantId: string;
+  tenantId?: string;
   branchId?: string;
   retailLabel: string;
   backbarLabel: string;
   customCategories: string[];
+  valuationMethod: SalonValuationMethod;
+  gstInputCreditEligible: boolean;
+  availableGstRates: number[];
+  defaultGstRate: number;
+  defaultHsnCode: string;
+  commissionBasis: SalonCommissionBasis;
+  deductBackbarFromServiceCommission: boolean;
+  defaultLeadTimeDays: number;
+  defaultSafetyStockDays: number;
+  deadStockThresholdDays: number;
+  lowStockDefaultThreshold: number;
+  parDefaultQuantity: number;
   updatedAt?: string;
 }
 
@@ -480,7 +573,10 @@ export interface SalonInventoryStats {
   outOfStockCount: number;
   expiringSoonCount: number;
   expiredCount: number;
+  deadStockCount?: number;
+  activeBatchCount?: number;
   totalRetailValue: number;
+  totalRetailNetExTax?: number;
   retailCostValue: number;
   backbarCostValue: number;
   totalCostValue: number;
@@ -490,6 +586,8 @@ export interface SalonInventoryStats {
   onOrderUnitsTotal: number;
   onOrderUnitsMap: Record<string, number>;
   shrinkage30dValue: number;
+  cogs30dValue?: number;
+  backbarBurnCost30d?: number;
   lastAuditDate?: string | null;
 }
 
@@ -517,14 +615,32 @@ export interface SalonPurchaseOrderItem {
   sku: string;
   productName: string;
   category: 'Retail' | 'Professional_Supply';
+  batchCount?: number;
+  piecesPerBatch?: number;
   orderedQty: number;
   receivedQty: number;
   damagedQty: number;
   unitCost: number;
+  unitCostTaxInclusive?: boolean;
   gstRate: number;
   lineTotal: number;
   batchNumber?: string;
   expiryDate?: string | null;
+}
+
+export interface SalonGrnReceipt {
+  grnCode: string;
+  receivedAt: string;
+  vendorInvoiceNumber?: string;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  freightCharges: number;
+  totalAmount: number;
+  paymentMethod: 'upi' | 'bank_transfer' | 'cash' | 'card' | 'petty_cash';
+  paymentStatus: 'paid' | 'pending';
+  linkedExpenseId?: string;
+  notes?: string;
 }
 
 export type SalonPurchaseOrderStatus =
@@ -541,15 +657,21 @@ export interface SalonPurchaseOrder {
   poNumber: string;
   supplierId?: string;
   supplierName: string;
+  vendorInvoiceNumber?: string;
   status: SalonPurchaseOrderStatus;
   expectedDeliveryDate?: string | null;
   items: SalonPurchaseOrderItem[];
   subtotal: number;
+  discountType?: 'fixed' | 'percent';
+  discountValue?: number;
+  discountAmount?: number;
+  freightCharges?: number;
   taxAmount: number;
   totalAmount: number;
   paymentMethod: 'upi' | 'bank_transfer' | 'cash' | 'card' | 'petty_cash';
   paymentStatus: 'paid' | 'pending';
   linkedExpenseId?: string;
+  grnReceipts?: SalonGrnReceipt[];
   notes?: string;
   orderedAt?: string | null;
   receivedAt?: string | null;
@@ -603,6 +725,9 @@ export interface SalonServiceRecipeSummary {
   name: string;
   category: string;
   price: number;
+  costPrice?: number;
+  productLoadCost?: number;
+  commissionRate?: number;
   durationMinutes: number;
   consumables: SalonServiceConsumable[];
 }
@@ -615,14 +740,17 @@ export interface SalonCartItem {
   category: string;
   quantity: number;
   unitPrice: number;
+  mrp?: number;
   totalPrice: number;
+  gstRate?: number;
+  taxInclusive?: boolean;
+  hsnSac?: string;
   staffId?: string;
   staffName?: string;
   commissionRate?: number;
   sessionsCount?: number;
   validityDays?: number;
   packageDescription?: string;
-  hsnSac?: string;
 }
 
 export interface SalonInvoiceSalonSnapshot {
@@ -645,6 +773,7 @@ export interface SalonInvoice {
   clientPhone: string;
   clientEmail?: string;
   clientGstin?: string;
+  membershipTier?: SalonClient['membershipTier'];
   salonSnapshot?: SalonInvoiceSalonSnapshot;
   lineItems: SalonCartItem[];
   subtotal: number;
@@ -723,6 +852,7 @@ export interface SalonWaitlistEntry {
   clientName: string;
   clientPhone: string;
   clientId?: string;
+  membershipTier?: SalonClient['membershipTier'];
   serviceId?: string;
   serviceName: string;
   stylistId?: string;
@@ -892,6 +1022,7 @@ export interface SalonFormSubmission {
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
+  membershipTier?: SalonClient['membershipTier'];
   stylistName: string;
   status: 'signed' | 'pending' | 'flagged';
   submittedAt?: string;

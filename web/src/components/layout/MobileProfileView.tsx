@@ -377,7 +377,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               </div>
             </div>
             {isDarkMode ? (
-              <Moon className="w-4 h-4 text-amber-400 shrink-0" />
+              <Moon className="w-4 h-4 text-blue-400 shrink-0" />
             ) : (
               <Sun className="w-4 h-4 text-amber-500 shrink-0" />
             )}

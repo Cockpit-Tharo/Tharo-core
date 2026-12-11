@@ -4,6 +4,9 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -83,11 +86,12 @@ export function useSalonFilterController(
   isRightInspectorOpen: boolean = false,
   workspaceId: WorkspaceId = 'salon-os-workspace'
 ) {
+  const persistedKey = `${storageKey}_v2`;
   const isDockedOpen = useSyncExternalStore(
     subscribeSalonRailStorage,
     () => {
       try {
-        const saved = window.localStorage.getItem(storageKey);
+        const saved = window.localStorage.getItem(persistedKey);
         if (saved === 'true') return true;
         if (saved === 'false') return false;
       } catch {
@@ -133,12 +137,12 @@ export function useSalonFilterController(
   const toggleDocked = useCallback(() => {
     const next = !isDockedOpen;
     try {
-      window.localStorage.setItem(storageKey, String(next));
+      window.localStorage.setItem(persistedKey, String(next));
       window.dispatchEvent(new Event(SALON_RAIL_STORAGE_EVENT));
     } catch {
       // Ignore storage errors
     }
-  }, [storageKey, isDockedOpen]);
+  }, [persistedKey, isDockedOpen]);
 
   const closeOverlay = useCallback(() => setIsOverlayOpen(false), []);
 
@@ -245,7 +249,7 @@ export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> =
         />
       )}
       {!showIconOnly && <span className="whitespace-nowrap">Filters</span>}
-      {!disabled && !effectiveOpen && activeCount > 0 && (
+      {!effectiveOpen && activeCount > 0 && (
         <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 tabular-nums">
           {activeCount}
         </span>
@@ -1157,9 +1161,9 @@ export const SALON_STANDARD_GRID_BREAKPOINTS: readonly SalonGridBreakpointRule[]
   { minWidth: 1060, cols: 4 },
 ];
 
-/** Canonical Tailwind `@container` classes matching `SALON_STANDARD_GRID_BREAKPOINTS`. */
+/** Canonical Tailwind `@container` classes matching `SALON_STANDARD_GRID_BREAKPOINTS` with perimeter ring & hover shadow clearance. */
 export const SALON_STANDARD_GRID_COLS_CLASS =
-  'grid grid-cols-1 @[460px]:grid-cols-2 @[700px]:grid-cols-3 @[1060px]:grid-cols-4 gap-2.5';
+  'grid grid-cols-1 @[460px]:grid-cols-2 @[700px]:grid-cols-3 @[1060px]:grid-cols-4 gap-2.5 px-0.5 pt-1 pb-2.5';
 
 /** Compact `< md` mobile stack grid stepping from 1 column on phones to 2 columns at `>= 500px`. */
 export const SALON_MOBILE_CARD_GRID_CLASS =
@@ -1194,6 +1198,8 @@ export interface SalonDynamicPageSizeOptions {
   deterministicTransition?: boolean;
   /** Width tier of the docked right inspector (`compact` | `standard` | `wide`) for deterministic Frame-0 projection. */
   rightInspectorSize?: 'compact' | 'standard' | 'wide';
+  /** Enclosing workspace root DOM ID (defaults to `'salon-os-workspace'`). */
+  workspaceId?: WorkspaceId;
 }
 
 interface CanvasCalibration {
@@ -1201,6 +1207,13 @@ interface CanvasCalibration {
   chromeYKpiOpen: number | null;
   chromeYKpiClosed: number | null;
   kpiDelta: number;
+}
+
+interface RestingCanvasSnapshot {
+  containerWidth: number;
+  containerHeight: number | null;
+  itemHeight: number | null;
+  actualGridCols: number | null;
 }
 
 interface MeasuredCanvasMetrics {
@@ -1217,6 +1230,7 @@ interface MeasuredCanvasMetrics {
   padY: number;
   actualGridCols: number | null;
   itemHeightByMode?: Record<string, number>;
+  restingCache?: Record<string, RestingCanvasSnapshot>;
   calibration?: CanvasCalibration;
 }
 
@@ -1317,7 +1331,8 @@ function sampleCanvasDomMetrics(
   tableRowHeight: number,
   gridCardHeight: number,
   mobileCardHeight: number,
-  layoutSig: string
+  layoutSig: string,
+  workspaceId: WorkspaceId = 'salon-os-workspace'
 ): MeasuredCanvasMetrics {
   const viewport = document.getElementById('tharo-bento-viewport');
   const vpRect = viewport?.getBoundingClientRect();
@@ -1370,7 +1385,10 @@ function sampleCanvasDomMetrics(
 
   // Derive available vertical height from viewport/workspace top-to-bottom bounds so < lg natural
   // flow never oscillates with child scrollHeight, while respecting >= lg bounded flex containers.
-  const workspaceEl = document.getElementById('salon-os-workspace');
+  const workspaceEl =
+    container.closest<HTMLElement>('[id$="-workspace"]') ||
+    document.getElementById(workspaceId) ||
+    document.getElementById('salon-os-workspace');
   const wsRect = workspaceEl?.getBoundingClientRect();
   const vpTop = vpRect ? vpRect.top : 0;
   const vpBottom = vpRect && vpRect.height > 0 ? Math.min(vpRect.bottom, window.innerHeight) : window.innerHeight;
@@ -1508,16 +1526,6 @@ function sampleCanvasDomMetrics(
             Math.max(40, medianRowH)
           );
         }
-      } else {
-        tableHeaderHeight = 0;
-        const divRows = Array.from(container.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && node.offsetHeight > 0)
-          .map((node) => Math.round(node.getBoundingClientRect().height))
-          .filter((h) => h >= 44 && h <= 180);
-        const medianDivH = getMedianNumber(divRows);
-        if (medianDivH !== null) {
-          itemHeight = Math.min(180, Math.max(44, medianDivH));
-        }
       }
     }
   }
@@ -1556,17 +1564,23 @@ export function useSalonDynamicPageSize({
   gridBreakpoints,
   mobileCardHeight = 128,
   minRows = 2,
-  rowFillTolerance = 0.16,
-  tableFillTolerance = 0.06,
-  footerReservePx = 56,
+  rowFillTolerance = 0.75,
+  tableFillTolerance = 0.85,
+  footerReservePx = 12,
   layoutKey,
   deterministicTransition = false,
   rightInspectorSize = 'standard',
+  workspaceId = 'salon-os-workspace',
 }: SalonDynamicPageSizeOptions = {}): number {
   const isGridView = viewMode === 'grid' || viewMode === 'atlas';
   const breakpointKey = gridBreakpoints
     ? gridBreakpoints.map((rule) => `${rule.minWidth}:${rule.cols}`).join(',')
     : '';
+
+  const isRightInspectorOpenRef = useRef(isRightInspectorOpen);
+  useEffect(() => {
+    isRightInspectorOpenRef.current = isRightInspectorOpen;
+  }, [isRightInspectorOpen]);
 
   const [shellState, setShellState] = useState<{ navExpanded: boolean; pipoOpen: boolean }>({
     navExpanded: true,
@@ -1617,9 +1631,10 @@ export function useSalonDynamicPageSize({
     };
   }, [deterministicTransition]);
 
+  // Exclude transient Right Inspector state so opening/closing a card drawer NEVER alters pageSize or shuffles cards
   const layoutSig = deterministicTransition
-    ? `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${isFilterRailDocked ? 1 : 0}|${isRightInspectorOpen ? 1 : 0}|${hasKpiRow ? 1 : 0}|n${shellState.navExpanded ? 1 : 0}|p${shellState.pipoOpen ? 1 : 0}`
-    : `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${isFilterRailDocked ? 1 : 0}|${isRightInspectorOpen ? 1 : 0}|${hasKpiRow ? 1 : 0}`;
+    ? `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${isFilterRailDocked ? 1 : 0}|n${shellState.navExpanded ? 1 : 0}|p${shellState.pipoOpen ? 1 : 0}|${hasKpiRow ? 1 : 0}`
+    : `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${isFilterRailDocked ? 1 : 0}|${hasKpiRow ? 1 : 0}`;
 
   const [metrics, setMetrics] = useState<MeasuredCanvasMetrics>({
     layoutSig,
@@ -1635,6 +1650,7 @@ export function useSalonDynamicPageSize({
     padY: 0,
     actualGridCols: null,
     itemHeightByMode: {},
+    restingCache: {},
     calibration: {
       chromeX: null,
       chromeYKpiOpen: null,
@@ -1645,42 +1661,122 @@ export function useSalonDynamicPageSize({
 
   const prevLayoutSigRef = useRef<string | null>(null);
   const prevIsGridRef = useRef<boolean>(isGridView);
+  const prevLayoutKeyRef = useRef<string | number | undefined>(layoutKey);
   const freezeUntilRef = useRef<number>(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const viewport = document.getElementById('tharo-bento-viewport');
-    const container = containerRef?.current ?? null;
+    let observedContainer: HTMLElement | null = containerRef?.current ?? null;
+    let observedTable: HTMLElement | null = null;
     let rafId: number | null = null;
     let debounceTimer: number | null = null;
     let settleTimer: number | null = null;
     let hasSampledCurrentMode = false;
+    let lastSampledTotalItems: number | null = null;
+    let adjustedForTotalItems: number | null = null;
+
+    const readPaginationMeta = (root: HTMLElement | null) => {
+      const scope =
+        root?.closest<HTMLElement>('[id$="-workspace"]') ||
+        document.getElementById(workspaceId) ||
+        document.getElementById('salon-os-workspace');
+      const el = scope?.querySelector<HTMLElement>('[data-salon-current-page]');
+      if (!el) return { currentPage: null as number | null, totalItems: null as number | null };
+      const pg = Number(el.getAttribute('data-salon-current-page'));
+      const tot = Number(el.getAttribute('data-salon-total-items'));
+      return {
+        currentPage: Number.isFinite(pg) && pg > 0 ? pg : null,
+        totalItems: Number.isFinite(tot) && tot >= 0 ? tot : null,
+      };
+    };
 
     const commitMeasurement = () => {
       rafId = null;
+      const liveContainer = containerRef?.current ?? null;
+      if (liveContainer && liveContainer !== observedContainer && observer) {
+        observer.observe(liveContainer);
+        observedContainer = liveContainer;
+      }
+      const liveTable = !isGridView
+        ? Array.from(liveContainer?.querySelectorAll<HTMLElement>('table') ?? []).find(
+            (t) => t.offsetHeight > 0
+          ) ?? null
+        : null;
+      if (liveTable !== observedTable && observer) {
+        if (observedTable) observer.unobserve(observedTable);
+        if (liveTable) observer.observe(liveTable);
+        observedTable = liveTable;
+      }
+      const { currentPage: activeDomPage, totalItems: activeDomTotal } =
+        readPaginationMeta(liveContainer);
+      const rightOpenNow = isRightInspectorOpenRef.current;
       const nextRaw = sampleCanvasDomMetrics(
-        containerRef?.current ?? null,
+        liveContainer,
         isGridView,
         tableRowHeight,
         gridCardHeight,
         mobileCardHeight,
-        layoutSig
+        layoutSig,
+        workspaceId
       );
-      const itemCacheKey = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${nextRaw.viewportWidth < 768 ? 'm' : 'd'}`;
-      const colCacheKey =
-        deterministicTransition && isGridView && nextRaw.actualGridCols !== null
-          ? `${itemCacheKey}|c${nextRaw.actualGridCols}`
-          : itemCacheKey;
+      const restingKey = `${layoutSig}|w${nextRaw.windowWidth}x${nextRaw.windowHeight}`;
 
       setMetrics((prev) => {
+        const cachedResting = prev.restingCache?.[restingKey];
         const prevCache = prev.itemHeightByMode ?? {};
+
+        // While the Right Inspector drawer is open, preserve the settled resting closed-drawer geometry
+        // so column reflow (e.g. 4 -> 3 cols) never shrinks pageSize or shifts card indices.
+        if (rightOpenNow && cachedResting && prev.layoutSig === layoutSig) {
+          return prev;
+        }
+
+        let resolvedContainerW = nextRaw.containerWidth;
+        let resolvedContainerH = nextRaw.containerHeight;
+        let resolvedCols = nextRaw.actualGridCols;
+        let resolvedItemH = nextRaw.itemHeight;
+
+        if (rightOpenNow) {
+          if (cachedResting) {
+            resolvedContainerW = cachedResting.containerWidth;
+            resolvedCols = cachedResting.actualGridCols;
+            resolvedContainerH = cachedResting.containerHeight ?? resolvedContainerH;
+            resolvedItemH = cachedResting.itemHeight ?? resolvedItemH;
+          } else if (nextRaw.containerWidth !== null && nextRaw.windowWidth >= 1024) {
+            const wsRoot =
+              containerRef?.current?.closest<HTMLElement>('[id$="-workspace"]') ||
+              document.getElementById(workspaceId) ||
+              document.getElementById('salon-os-workspace');
+            const dockedAside = wsRoot?.querySelector<HTMLElement>(
+              '[data-paged-form-root="true"]'
+            );
+            const dockedW = dockedAside ? Math.round(dockedAside.getBoundingClientRect().width) : 0;
+            if (dockedW > 0 && dockedAside && window.getComputedStyle(dockedAside).position !== 'fixed' && window.getComputedStyle(dockedAside).position !== 'absolute') {
+              resolvedContainerW = nextRaw.containerWidth + dockedW + 12;
+              resolvedCols = null;
+            }
+          }
+        }
+
+        const itemCacheKey = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${nextRaw.viewportWidth < 768 ? 'm' : 'd'}`;
+        const colCacheKey =
+          deterministicTransition && isGridView && resolvedCols !== null
+            ? `${itemCacheKey}|c${resolvedCols}`
+            : itemCacheKey;
+
         const cached = prevCache[colCacheKey] ?? prevCache[itemCacheKey];
-        let stabilizedItemH = nextRaw.itemHeight;
+        let stabilizedItemH = resolvedItemH;
         let nextCache = prevCache;
+        const driftTolerance = nextRaw.viewportWidth >= 768 ? 8 : 6;
 
         if (stabilizedItemH !== null) {
           hasSampledCurrentMode = true;
           const quantized = Math.round(stabilizedItemH / 4) * 4;
+          const isPageOne = activeDomPage === null || activeDomPage === 1;
+          const canAdjustForDataset =
+            isPageOne &&
+            (activeDomTotal === null || adjustedForTotalItems !== activeDomTotal);
           if (cached === undefined) {
             stabilizedItemH = quantized;
             nextCache = {
@@ -1688,8 +1784,12 @@ export function useSalonDynamicPageSize({
               [itemCacheKey]: prevCache[itemCacheKey] ?? quantized,
               [colCacheKey]: quantized,
             };
-          } else if (Math.abs(quantized - cached) <= 8) {
-            // Keep locked baseline across page turns so minor content differences never flip row count
+            if (activeDomTotal !== null) lastSampledTotalItems = activeDomTotal;
+          } else if (
+            Math.abs(quantized - cached) <= driftTolerance ||
+            !canAdjustForDataset
+          ) {
+            // Lock sampled baseline across page turns so multi-line card content never flips pageSize
             stabilizedItemH = cached;
             if (prevCache[colCacheKey] === undefined) {
               nextCache = { ...prevCache, [colCacheKey]: cached };
@@ -1701,9 +1801,35 @@ export function useSalonDynamicPageSize({
               [itemCacheKey]: quantized,
               [colCacheKey]: quantized,
             };
+            if (activeDomTotal !== null) {
+              adjustedForTotalItems = activeDomTotal;
+              lastSampledTotalItems = activeDomTotal;
+            }
           }
         } else if (cached !== undefined) {
           stabilizedItemH = cached;
+        }
+
+        let nextRestingCache = prev.restingCache ?? {};
+        if (!rightOpenNow && resolvedContainerW !== null && resolvedContainerW > 0) {
+          const prevSnap = nextRestingCache[restingKey];
+          if (
+            !prevSnap ||
+            Math.abs(prevSnap.containerWidth - resolvedContainerW) > 2 ||
+            Math.abs((prevSnap.containerHeight ?? -1) - (resolvedContainerH ?? -1)) > 4 ||
+            prevSnap.actualGridCols !== resolvedCols ||
+            prevSnap.itemHeight !== stabilizedItemH
+          ) {
+            nextRestingCache = {
+              ...nextRestingCache,
+              [restingKey]: {
+                containerWidth: resolvedContainerW,
+                containerHeight: resolvedContainerH,
+                itemHeight: stabilizedItemH,
+                actualGridCols: resolvedCols,
+              },
+            };
+          }
         }
 
         let nextCal = prev.calibration ?? {
@@ -1714,25 +1840,26 @@ export function useSalonDynamicPageSize({
         };
         if (
           deterministicTransition &&
-          nextRaw.containerWidth !== null &&
-          nextRaw.containerWidth > 0 &&
+          !rightOpenNow &&
+          resolvedContainerW !== null &&
+          resolvedContainerW > 0 &&
           nextRaw.windowWidth >= 1024
         ) {
-          const { navW, pipoW, filterW, rightW } = resolveTargetDrawerWidths(
+          const { navW, pipoW, filterW } = resolveTargetDrawerWidths(
             nextRaw.windowWidth,
             shellState.navExpanded,
             shellState.pipoOpen,
             isFilterRailDocked,
-            isRightInspectorOpen,
+            false,
             rightInspectorSize
           );
           const rawChromeX =
-            nextRaw.windowWidth - navW - pipoW - filterW - rightW - nextRaw.containerWidth;
+            nextRaw.windowWidth - navW - pipoW - filterW - resolvedContainerW;
           const validChromeX =
             rawChromeX >= 12 && rawChromeX <= 200 ? Math.round(rawChromeX) : nextCal.chromeX;
           const rawChromeY =
-            nextRaw.containerHeight !== null && nextRaw.containerHeight > 120
-              ? Math.round(nextRaw.windowHeight - nextRaw.containerHeight)
+            resolvedContainerH !== null && resolvedContainerH > 120
+              ? Math.round(nextRaw.windowHeight - resolvedContainerH)
               : null;
           const nextKpiOpen =
             hasKpiRow && rawChromeY !== null ? rawChromeY : nextCal.chromeYKpiOpen;
@@ -1762,8 +1889,12 @@ export function useSalonDynamicPageSize({
 
         const next: MeasuredCanvasMetrics = {
           ...nextRaw,
+          containerWidth: resolvedContainerW,
+          containerHeight: resolvedContainerH,
+          actualGridCols: resolvedCols,
           itemHeight: stabilizedItemH,
           itemHeightByMode: nextCache,
+          restingCache: nextRestingCache,
           calibration: nextCal,
         };
 
@@ -1781,6 +1912,7 @@ export function useSalonDynamicPageSize({
           prev.gapY === next.gapY &&
           prev.padY === next.padY &&
           prev.itemHeightByMode === next.itemHeightByMode &&
+          prev.restingCache === next.restingCache &&
           prev.calibration === next.calibration;
         return unchanged ? prev : next;
       });
@@ -1798,37 +1930,55 @@ export function useSalonDynamicPageSize({
       debounceTimer = window.setTimeout(scheduleImmediate, delay);
     };
 
-    const isAnimatedDrawerOrKpiTransition =
+    const isAnimatedFilterOrKpiTransition =
       deterministicTransition &&
       prevLayoutSigRef.current !== null &&
       prevLayoutSigRef.current !== layoutSig &&
+      prevLayoutKeyRef.current === layoutKey &&
       prevIsGridRef.current === isGridView;
 
     prevLayoutSigRef.current = layoutSig;
+    prevLayoutKeyRef.current = layoutKey;
     prevIsGridRef.current = isGridView;
 
-    if (isAnimatedDrawerOrKpiTransition) {
-      // Freeze mid-slide DOM sampling during 200-220ms drawer/KPI/Pipo/Nav animations so Frame-0 projection holds smoothly
-      freezeUntilRef.current = Date.now() + 290;
-      settleTimer = window.setTimeout(scheduleImmediate, 290);
+    if (isAnimatedFilterOrKpiTransition) {
+      freezeUntilRef.current = Date.now() + 260;
+      settleTimer = window.setTimeout(scheduleImmediate, 260);
     } else {
-      // Initial mount or viewMode swap: sample immediately AND after mount animation settles
       scheduleImmediate();
-      settleTimer = window.setTimeout(scheduleImmediate, 240);
+      settleTimer = window.setTimeout(scheduleImmediate, 220);
     }
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(scheduleDebounced);
       if (viewport) observer.observe(viewport);
-      if (container) observer.observe(container);
-      const workspaceShell = document.getElementById('salon-os-workspace');
+      if (observedContainer) {
+        observer.observe(observedContainer);
+        if (!isGridView) {
+          const initialTable =
+            Array.from(observedContainer.querySelectorAll<HTMLElement>('table')).find(
+              (t) => t.offsetHeight > 0
+            ) ?? null;
+          if (initialTable) {
+            observer.observe(initialTable);
+            observedTable = initialTable;
+          }
+        }
+      }
+      const workspaceShell =
+        observedContainer?.closest<HTMLElement>('[id$="-workspace"]') ||
+        document.getElementById(workspaceId) ||
+        document.getElementById('salon-os-workspace');
       if (workspaceShell && workspaceShell !== viewport) observer.observe(workspaceShell);
     }
 
-    // Also run once when async API data first populates cards/rows after mount
     let mutationObs: MutationObserver | null = null;
-    if (container && typeof MutationObserver !== 'undefined') {
+    const mutationTarget =
+      observedContainer ||
+      document.getElementById(workspaceId) ||
+      document.getElementById('salon-os-workspace');
+    if (mutationTarget && typeof MutationObserver !== 'undefined') {
       mutationObs = new MutationObserver(() => {
         if (!hasSampledCurrentMode) {
           scheduleDebounced();
@@ -1836,7 +1986,7 @@ export function useSalonDynamicPageSize({
           mutationObs?.disconnect();
         }
       });
-      mutationObs.observe(container, { childList: true, subtree: true });
+      mutationObs.observe(mutationTarget, { childList: true, subtree: true });
     }
 
     window.addEventListener('resize', scheduleDebounced);
@@ -1852,7 +2002,6 @@ export function useSalonDynamicPageSize({
     containerRef,
     isGridView,
     isFilterRailDocked,
-    isRightInspectorOpen,
     hasKpiRow,
     extraTopOffset,
     tableRowHeight,
@@ -1864,6 +2013,7 @@ export function useSalonDynamicPageSize({
     layoutSig,
     deterministicTransition,
     rightInspectorSize,
+    workspaceId,
     shellState.navExpanded,
     shellState.pipoOpen,
   ]);
@@ -1888,11 +2038,10 @@ export function useSalonDynamicPageSize({
   const cachedItemHeight = itemHeightByMode?.[itemCacheKey] ?? null;
   const isSameVerticalContext = deterministicTransition
     ? metrics.layoutSig.startsWith(`${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|`) &&
-      metrics.layoutSig.includes(`|${hasKpiRow ? 1 : 0}|n`)
+      metrics.layoutSig.endsWith(`|${hasKpiRow ? 1 : 0}`)
     : metrics.layoutSig.startsWith(`${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|`) &&
       metrics.layoutSig.endsWith(`|${hasKpiRow ? 1 : 0}`);
 
-  // Gate container dimensions & grid cols on layoutSig so drawer toggles jump cleanly in 1 frame
   const containerWidth = isSameLayoutSig ? rawContainerWidth : null;
   const containerHeight = isSameVerticalContext ? rawContainerHeight : null;
   const actualGridCols = isSameLayoutSig ? rawActualGridCols : null;
@@ -1902,27 +2051,23 @@ export function useSalonDynamicPageSize({
 
   let fallbackWidth: number;
   if (deterministicTransition && windowWidth >= 1024) {
-    const { navW, pipoW, filterW, rightW } = resolveTargetDrawerWidths(
+    const { navW, pipoW, filterW } = resolveTargetDrawerWidths(
       windowWidth,
       shellState.navExpanded,
       shellState.pipoOpen,
       isFilterRailDocked,
-      isRightInspectorOpen,
+      false,
       rightInspectorSize
     );
     fallbackWidth = Math.max(
       300,
-      windowWidth - navW - pipoW - filterW - rightW - (calibration?.chromeX ?? 76)
+      windowWidth - navW - pipoW - filterW - (calibration?.chromeX ?? 76)
     );
   } else {
     const navRailReserve = viewportWidth >= 1024 ? 224 : 0;
     fallbackWidth = Math.max(
       320,
-      viewportWidth -
-        navRailReserve -
-        (isFilterRailDocked ? 264 : 0) -
-        (isRightInspectorOpen ? Math.min(360, Math.round(viewportWidth * 0.35)) : 0) -
-        48
+      viewportWidth - navRailReserve - (isFilterRailDocked ? 264 : 0) - 48
     );
   }
   const effectiveWidth =
@@ -2069,8 +2214,28 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
     top: 0,
     isDark: false,
   });
+  const paginationRootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  const scrollWorkspaceCanvasToTop = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const host =
+      paginationRootRef.current?.closest<HTMLElement>('[id$="-workspace"]') ||
+      document.getElementById('salon-os-workspace');
+    const canvas = host?.querySelector<HTMLElement>('[data-salon-scroll-canvas="true"]');
+    if (!canvas) return;
+    if (canvas.scrollTop > 0) {
+      canvas.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const nestedScrollers = canvas.querySelectorAll<HTMLElement>('[class*="overflow-y-auto"]');
+    nestedScrollers.forEach((el) => {
+      if (el.scrollTop > 0) {
+        el.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -2151,6 +2316,13 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
     const clamped = Math.min(Math.max(1, Math.round(target)), totalPages);
     onPageChange(clamped);
     setJumpOpen(false);
+    scrollWorkspaceCanvasToTop();
+  };
+
+  const handleStepPage = (target: number) => {
+    const clamped = Math.min(Math.max(1, Math.round(target)), totalPages);
+    onPageChange(clamped);
+    scrollWorkspaceCanvasToTop();
   };
 
   // Show up to 24 page chips centered cleanly around safePage
@@ -2172,6 +2344,9 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
 
   return (
     <div
+      ref={paginationRootRef}
+      data-salon-current-page={safePage}
+      data-salon-total-items={totalItems}
       className={`inline-flex items-center gap-0.5 text-xs text-slate-600 dark:text-zinc-300 tabular-nums shrink-0 ${className}`}
     >
       {totalPages > 1 ? (
@@ -2196,7 +2371,7 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
       <button
         type="button"
         disabled={safePage <= 1}
-        onClick={() => onPageChange(safePage - 1)}
+        onClick={() => handleStepPage(safePage - 1)}
         aria-label="Previous page"
         title="Previous page"
         className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
@@ -2206,7 +2381,7 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
       <button
         type="button"
         disabled={safePage >= totalPages}
-        onClick={() => onPageChange(safePage + 1)}
+        onClick={() => handleStepPage(safePage + 1)}
         aria-label="Next page"
         title="Next page"
         className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
@@ -2480,4 +2655,181 @@ export const SalonFilterDisclosureSection: React.FC<SalonFilterDisclosureSection
     </AnimatePresence>
   </div>
 );
+
+export type SalonSortDirection = 'asc' | 'desc';
+
+export interface SalonSortState<F extends string = string> {
+  field: F;
+  direction: SalonSortDirection;
+}
+
+/**
+ * Toggles direction on the active sort field, or switches to a new field with its initial direction.
+ */
+export function toggleSalonSortState<F extends string>(
+  prev: SalonSortState<F>,
+  field: F,
+  initialDirection: SalonSortDirection = 'asc'
+): SalonSortState<F> {
+  if (prev.field === field) {
+    return { field, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+  }
+  return { field, direction: initialDirection };
+}
+
+interface SalonSortIndicatorProps {
+  direction?: SalonSortDirection | null;
+  active?: boolean;
+  className?: string;
+}
+
+/**
+ * Unified 3-state sort indicator arrow used across Salon OS table headers.
+ */
+export const SalonSortIndicator: React.FC<SalonSortIndicatorProps> = ({
+  direction = null,
+  active = false,
+  className = '',
+}) => {
+  if (direction === 'asc') {
+    return (
+      <ArrowUp
+        aria-hidden="true"
+        className={`w-3 h-3 shrink-0 text-[#0f766e] dark:text-teal-300 ${className}`}
+      />
+    );
+  }
+  if (direction === 'desc') {
+    return (
+      <ArrowDown
+        aria-hidden="true"
+        className={`w-3 h-3 shrink-0 text-[#0f766e] dark:text-teal-300 ${className}`}
+      />
+    );
+  }
+  return (
+    <ArrowUpDown
+      aria-hidden="true"
+      className={`w-3 h-3 shrink-0 transition-opacity ${
+        active
+          ? 'text-[#0f766e] dark:text-teal-300 opacity-100'
+          : 'text-slate-400 dark:text-slate-500 opacity-75'
+      } ${className}`}
+    />
+  );
+};
+
+interface SalonSortableHeaderProps {
+  label: React.ReactNode;
+  direction?: SalonSortDirection | null;
+  active?: boolean;
+  onClick: () => void;
+  title?: string;
+  className?: string;
+}
+
+/**
+ * Centered accessible sortable table header button with unified hover and active state.
+ */
+export const SalonSortableHeader: React.FC<SalonSortableHeaderProps> = ({
+  label,
+  direction = null,
+  active = false,
+  onClick,
+  title,
+  className = '',
+}) => {
+  const isSorted = Boolean(direction || active);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={`inline-flex items-center justify-center gap-1 mx-auto hover:text-slate-900 dark:hover:text-white transition cursor-pointer whitespace-nowrap select-none ${
+        isSorted ? 'text-[#0f766e] dark:text-teal-300 font-semibold' : ''
+      } ${className}`}
+    >
+      <span>{label}</span>
+      <SalonSortIndicator direction={direction} active={active} />
+    </button>
+  );
+};
+
+export interface SalonFilterSortOption<T extends string = string> {
+  value: T;
+  label: string;
+  direction?: SalonSortDirection | null;
+}
+
+interface SalonFilterSortSectionProps<T extends string = string> {
+  title?: string;
+  options: readonly SalonFilterSortOption<T>[];
+  activeValue: T;
+  activeDirection?: SalonSortDirection | null;
+  defaultValue?: T;
+  isOpen: boolean;
+  onToggle: () => void;
+  onSelect: (value: T) => void;
+}
+
+/**
+ * Canonical Filter Drawer disclosure section for sorting List, Grid, and Mobile views consistently.
+ */
+export function SalonFilterSortSection<T extends string = string>({
+  title = 'Sort',
+  options,
+  activeValue,
+  activeDirection = null,
+  defaultValue,
+  isOpen,
+  onToggle,
+  onSelect,
+}: SalonFilterSortSectionProps<T>) {
+  const activeOption = options.find((opt) => opt.value === activeValue);
+  const resolvedActiveDir = activeOption?.direction ?? activeDirection;
+  const dirGlyph = resolvedActiveDir === 'asc' ? ' ↑' : resolvedActiveDir === 'desc' ? ' ↓' : '';
+  const summary =
+    activeOption && (defaultValue === undefined || activeValue !== defaultValue || resolvedActiveDir)
+      ? `${activeOption.label}${dirGlyph}`
+      : undefined;
+
+  return (
+    <SalonFilterDisclosureSection
+      title={title}
+      isOpen={isOpen}
+      onToggle={onToggle}
+      summary={summary}
+    >
+      {options.map((opt) => {
+        const isActive = opt.value === activeValue;
+        const optDirection = isActive ? (opt.direction ?? activeDirection) : opt.direction ?? null;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onSelect(opt.value)}
+            aria-pressed={isActive}
+            className={`w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+              isActive
+                ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-sm border border-slate-200/70 dark:border-white/[0.08]'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/[0.05] border border-transparent'
+            }`}
+          >
+            <span className="truncate pr-2">{opt.label}</span>
+            <span className="inline-flex items-center gap-1 shrink-0">
+              {isActive && optDirection === 'asc' && (
+                <ArrowUp aria-hidden="true" className="w-3 h-3 text-[#0f766e] dark:text-teal-300" />
+              )}
+              {isActive && optDirection === 'desc' && (
+                <ArrowDown aria-hidden="true" className="w-3 h-3 text-[#0f766e] dark:text-teal-300" />
+              )}
+              {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+            </span>
+          </button>
+        );
+      })}
+    </SalonFilterDisclosureSection>
+  );
+}
+
 

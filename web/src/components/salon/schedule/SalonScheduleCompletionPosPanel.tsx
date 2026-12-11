@@ -8,7 +8,6 @@ import {
   Plus,
   Printer,
   QrCode,
-  RefreshCw,
   Scissors,
   Send,
   Star,
@@ -32,9 +31,14 @@ import { SalonTimePicker } from '../shared/SalonTimePicker';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonQrSvg } from '../shared/SalonQrSvg';
 import {
+  SalonClientTierName,
+  resolveClientMembershipTier,
+} from '../shared/SalonClientTierBadge';
+import {
   resolveProductRetailCommissionRate,
   resolveStaffServiceCommissionRate,
 } from '../staff/salonStaffHelpers';
+import { computeCartTaxBreakdown } from '../inventory/inventoryHelpers';
 
 export type CompletionActionChoice =
   | 'complete_only'
@@ -146,6 +150,16 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
     );
   }, [clientsList, appointment]);
 
+  const clientTier = useMemo(
+    () =>
+      resolveClientMembershipTier(clientsList, {
+        clientId: appointment.clientId,
+        clientPhone: appointment.clientPhone,
+        fallbackTier: appointment.membershipTier,
+      }),
+    [clientsList, appointment.clientId, appointment.clientPhone, appointment.membershipTier]
+  );
+
   const matchedStaff = useMemo(() => {
     const normName = (appointment.stylistName || '').trim().toLowerCase();
     return (
@@ -195,6 +209,8 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
   const [isPaying, setIsPaying] = useState<boolean>(false);
 
   const [phase, setPhase] = useState<'pos' | 'review'>('pos');
+  const [posError, setPosError] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [generatedInvoice, setGeneratedInvoice] = useState<SalonInvoice | null>(null);
   const [isSendingReceiptWa, setIsSendingReceiptWa] = useState<boolean>(false);
 
@@ -240,21 +256,28 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         : discountValue;
     return Math.min(subtotal, Math.round(raw * 100) / 100);
   }, [subtotal, discountType, discountValue]);
-  const taxable = Math.max(0, subtotal - discountAmount);
-  const cgstAmount = Math.round(taxable * 0.09 * 100) / 100;
-  const sgstAmount = Math.round(taxable * 0.09 * 100) / 100;
-  const grandTotal = Math.round((taxable + cgstAmount + sgstAmount) * 100) / 100;
+  const schTax = useMemo(
+    () =>
+      computeCartTaxBreakdown({
+        items: cartItems,
+        discountAmount,
+        applyGst: true,
+      }),
+    [cartItems, discountAmount]
+  );
+  const { cgstAmount, sgstAmount, taxPercentage, totalAmount: grandTotal } = schTax;
 
+  const { upiVpa } = salonMeta;
   const dynamicUpiUri = useMemo(() => {
-    if (!salonMeta.upiVpa?.trim()) return '';
+    if (!upiVpa?.trim()) return '';
     return generateUpiUri({
-      pa: salonMeta.upiVpa.trim(),
+      pa: upiVpa.trim(),
       pn: salonMeta.branchName || salonName,
       am: grandTotal > 0 ? grandTotal : undefined,
       tn: `${appointment.clientName} Salon Bill`,
       cu: 'INR',
     });
-  }, [salonMeta, salonName, grandTotal, appointment.clientName]);
+  }, [upiVpa, salonMeta.branchName, salonName, grandTotal, appointment.clientName]);
 
   const handleAddCatalogSelection = useCallback((encoded: string) => {
     if (!encoded) return;
@@ -319,6 +342,8 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
           return copy;
         }
         const prodRate = resolveProductRetailCommissionRate(prod);
+        const sellPrice = Number(prod.sellingPrice || prod.price || 0);
+        const mrpVal = Math.max(sellPrice, Number(prod.mrp || sellPrice));
         return [
           ...prev,
           {
@@ -328,8 +353,12 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             name: prod.name,
             category: prod.category,
             quantity: 1,
-            unitPrice: prod.price,
-            totalPrice: prod.price,
+            unitPrice: sellPrice,
+            mrp: mrpVal,
+            totalPrice: sellPrice,
+            gstRate: Number(prod.gstRate ?? 18),
+            taxInclusive: prod.taxInclusive !== false,
+            hsnSac: prod.hsnCode || '3305',
             staffId: matchedStaff?._id || appointment.stylistId,
             staffName: matchedStaff?.name || appointment.stylistName,
             commissionRate: prodRate,
@@ -389,7 +418,9 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
     );
   }, [retailProducts, staffList]);
 
-  const enterReviewPhase = (invoice: SalonInvoice | null) => {
+  const enterReviewPhase = useCallback((invoice: SalonInvoice | null) => {
+    setPosError(null);
+    setReviewError(null);
     setGeneratedInvoice(invoice);
     setCustomMessage(
       buildPostVisitMessage({
@@ -404,14 +435,17 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
       })
     );
     setPhase('review');
-  };
+  }, [appointment, completionAction, followUpDate, followUpService, followUpTime, reviewUrlDraft, salonName]);
 
   const handleCompletePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cartItems.length === 0) {
-      onToast('Add at least one service or product to checkout', 'error');
+      const msg = 'Add at least one service or product to checkout';
+      setPosError(msg);
+      onToast(msg, 'error');
       return;
     }
+    setPosError(null);
     setIsPaying(true);
     try {
       const payload = {
@@ -425,7 +459,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         discountType,
         discountValue,
         discountAmount,
-        taxPercentage: 18,
+        taxPercentage,
         cgstAmount,
         sgstAmount,
         totalAmount: grandTotal,
@@ -448,13 +482,15 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         enterReviewPhase(res.invoice);
       }
     } catch (err: unknown) {
-      onToast(err instanceof Error ? err.message : 'Payment failed. Check wallet or details.', 'error');
+      const msg = err instanceof Error ? err.message : 'Payment failed. Check wallet or details.';
+      setPosError(msg);
+      onToast(msg, 'error');
     } finally {
       setIsPaying(false);
     }
   };
 
-  const handlePrintReceipt = (inv: SalonInvoice) => {
+  const handlePrintReceipt = useCallback((inv: SalonInvoice) => {
     if (typeof window === 'undefined') return;
     const win = window.open('', '_blank', 'width=380,height=640');
     if (!win) {
@@ -479,16 +515,16 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
       <div style="border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 8px;">
         <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>₹${Number(inv.subtotal || 0).toLocaleString('en-IN')}</span></div>
         ${inv.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-₹${Number(inv.discountAmount).toLocaleString('en-IN')}</span></div>` : ''}
-        <div style="display:flex;justify-content:space-between;"><span>CGST + SGST (18%)</span><span>₹${(Number(inv.cgstAmount || 0) + Number(inv.sgstAmount || 0)).toFixed(2)}</span></div>
+        <div style="display:flex;justify-content:space-between;"><span>CGST + SGST (${Number(inv.taxPercentage ?? (Number(inv.cgstAmount || 0) + Number(inv.sgstAmount || 0) > 0 ? 18 : 0))}%)</span><span>₹${(Number(inv.cgstAmount || 0) + Number(inv.sgstAmount || 0)).toFixed(2)}</span></div>
         <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px;"><span>Grand Total</span><span>₹${Number(inv.totalAmount || 0).toLocaleString('en-IN')}</span></div>
         <div style="font-size:10px;color:#64748b;margin-top:8px;text-align:center;">Settled via ${String(inv.paymentMethod || 'upi').toUpperCase()}</div>
       </div>
       <script>window.onload = function(){ window.print(); };</script>
     </body></html>`);
     win.document.close();
-  };
+  }, [salonMeta.address, salonMeta.branchName, salonMeta.gstin, salonName]);
 
-  const handleSendReceiptWhatsApp = async () => {
+  const handleSendReceiptWhatsApp = useCallback(async () => {
     if (!generatedInvoice) return;
     setIsSendingReceiptWa(true);
     try {
@@ -504,9 +540,9 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
     } finally {
       setIsSendingReceiptWa(false);
     }
-  };
+  }, [generatedInvoice, onToast]);
 
-  const handleSaveDefaultReviewUrl = async () => {
+  const handleSaveDefaultReviewUrl = useCallback(async () => {
     const clean = reviewUrlDraft.trim();
     if (!clean) {
       onToast('Enter a valid Google Review link first', 'error');
@@ -525,10 +561,11 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
     } finally {
       setIsSavingReviewUrl(false);
     }
-  };
+  }, [onReviewUrlSaved, onToast, reviewUrlDraft]);
 
   const handleFinalizeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setReviewError(null);
     setIsFinalizing(true);
     const hasFollowUp = ['schedule_followup', 'followup_and_review', 'complete_all_three'].includes(
       completionAction
@@ -559,41 +596,28 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
               }
             : undefined,
       });
+    } catch (err: unknown) {
+      setReviewError(err instanceof Error ? err.message : 'Could not complete visit. Please try again.');
     } finally {
       setIsFinalizing(false);
     }
   };
 
-  const posFormBlocks = useMemo<SalonPagedFormBlock[]>(
-    () => [
-      // Page 1: Pre-filled Context, Bill Items + Inline Stylist & Commission % + Add Extra Service/Product
-      {
-        id: 'sch-pos-context',
-        pageGroup: 0,
-        pageTitle: 'Bill & Extras',
-        content: (
-          <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="min-w-0 flex-1">
-              <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                {appointment.clientName}
-              </div>
-              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-normal break-words">
-                {appointment.clientPhone} · {appointment.chairNumber}
-              </div>
-            </div>
-            {matchedClient && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60 tabular-nums shrink-0">
-                Wallet ₹{(matchedClient.walletBalance || 0).toLocaleString('en-IN')}
-              </span>
-            )}
-          </div>
-        ),
-      },
-      {
-        id: 'sch-pos-items',
-        pageGroup: 0,
-        content: (
-          <div className="space-y-1.5">
+  const posFormBlocks = useMemo<SalonPagedFormBlock[]>(() => {
+    const chunkSize = 2;
+    const itemChunks: SalonCartItem[][] = [];
+    for (let i = 0; i < cartItems.length; i += chunkSize) {
+      itemChunks.push(cartItems.slice(i, i + chunkSize));
+    }
+    if (itemChunks.length === 0) {
+      itemChunks.push([]);
+    }
+
+    const itemBlocks: SalonPagedFormBlock[] = itemChunks.map((chunk, chunkIdx) => ({
+      id: `sch-pos-items-${chunkIdx}-n${chunk.length}`,
+      content: (
+        <div className="space-y-1.5">
+          {chunkIdx === 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="font-bold text-slate-700 dark:text-slate-300">
                 Services &amp; Retail Items ({cartItems.length})
@@ -602,8 +626,14 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 Subtotal ₹{subtotal.toLocaleString('en-IN')}
               </span>
             </div>
-            <div className="lg:max-h-[164px] lg:overflow-y-auto lg:overscroll-contain lg:scrollbar-none space-y-1.5">
-              {cartItems.map((item) => (
+          )}
+          {chunk.length === 0 ? (
+            <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 text-center">
+              Add a service or retail product below
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {chunk.map((item) => (
                 <div
                   key={item.id}
                   className="p-2 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-1.5"
@@ -676,12 +706,42 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 </div>
               ))}
             </div>
+          )}
+        </div>
+      ),
+    }));
+
+    return [
+      {
+        id: 'sch-pos-context',
+        content: (
+          <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="whitespace-normal break-words leading-snug">
+                <SalonClientTierName name={appointment.clientName} tier={clientTier} variant="card" />
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-normal break-words">
+                {appointment.clientPhone} · {appointment.chairNumber}
+              </div>
+            </div>
+            {matchedClient && (
+              <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                {(matchedClient.loyaltyPoints || 0) > 0 && (
+                  <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
+                    {matchedClient.loyaltyPoints.toLocaleString('en-IN')} pts
+                  </span>
+                )}
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60">
+                  Wallet ₹{(matchedClient.walletBalance || 0).toLocaleString('en-IN')}
+                </span>
+              </div>
+            )}
           </div>
         ),
       },
+      ...itemBlocks,
       {
         id: 'sch-pos-add-extra',
-        pageGroup: 0,
         content: (
           <div>
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -708,7 +768,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 <optgroup label="Retail Products">
                   {retailProducts.map((p) => (
                     <option key={`add_prod_${p._id}`} value={`prod::${p._id}`}>
-                      {p.name} — ₹{p.price.toLocaleString('en-IN')} ({p.stockLevel} left
+                      {p.name} — ₹{Number(p.sellingPrice || p.price || 0).toLocaleString('en-IN')} ({p.stockLevel} {p.unitOfMeasure || 'pcs'} left
                       {p.commissionRate ? ` · ${p.commissionRate}%` : ''})
                     </option>
                   ))}
@@ -718,12 +778,8 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
           </div>
         ),
       },
-
-      // Page 2: Discount, GST Summary, Payment Method & Pay
       {
         id: 'sch-pos-summary',
-        pageGroup: 1,
-        pageTitle: 'Payment',
         content: (
           <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2 text-[11px] tabular-nums">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -770,7 +826,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 </div>
               )}
               <div className="flex flex-wrap justify-between gap-x-2 text-slate-500 dark:text-slate-400">
-                <span>CGST + SGST (18%)</span>
+                <span>CGST + SGST ({taxPercentage}% eff.)</span>
                 <span>₹{(cgstAmount + sgstAmount).toFixed(2)}</span>
               </div>
               <div className="flex flex-wrap justify-between gap-x-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 text-xs font-bold text-slate-900 dark:text-white">
@@ -784,8 +840,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         ),
       },
       {
-        id: 'sch-pos-method',
-        pageGroup: 1,
+        id: `sch-pos-method-${paymentMethod}-${showQr ? 'qr' : 'noqr'}`,
         content: (
           <div className="space-y-2">
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
@@ -819,7 +874,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
                     <QrCode className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                    <span className="whitespace-normal break-words">{salonMeta.upiVpa}</span>
+                    <span className="whitespace-normal break-words">{upiVpa}</span>
                   </span>
                   <button
                     type="button"
@@ -880,33 +935,453 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
           </div>
         ),
       },
-    ],
-    [
-      appointment,
-      cartItems,
-      cgstAmount,
-      discountAmount,
-      discountType,
-      discountValue,
-      dynamicUpiUri,
-      grandTotal,
-      handleAddCatalogSelection,
-      handleChangeLineStylist,
-      handleQtyDelta,
-      matchedClient,
-      matchedStaff,
-      paymentMethod,
-      retailProducts,
-      salonMeta.upiVpa,
-      servicesCatalog,
-      sgstAmount,
-      showQr,
-      splitCash,
-      splitOnline,
-      staffList,
-      subtotal,
-    ]
+    ];
+  }, [
+    appointment.chairNumber,
+    appointment.clientName,
+    appointment.clientPhone,
+    cartItems,
+    cgstAmount,
+    clientTier,
+    discountAmount,
+    discountType,
+    discountValue,
+    dynamicUpiUri,
+    grandTotal,
+    taxPercentage,
+    handleAddCatalogSelection,
+    handleChangeLineStylist,
+    handleQtyDelta,
+    matchedClient,
+    paymentMethod,
+    retailProducts,
+    upiVpa,
+    servicesCatalog,
+    sgstAmount,
+    showQr,
+    splitCash,
+    splitOnline,
+    staffList,
+    subtotal,
+  ]);
+
+  const hasFollowUp = ['schedule_followup', 'followup_and_review', 'complete_all_three'].includes(
+    completionAction
   );
+  const hasReview = ['review_and_thank_you', 'followup_and_review', 'complete_all_three'].includes(
+    completionAction
+  );
+
+  const reviewFormBlocks = useMemo<SalonPagedFormBlock[]>(() => {
+    const blocks: SalonPagedFormBlock[] = [];
+
+    if (generatedInvoice) {
+      const lineItems = generatedInvoice.lineItems || [];
+      if (lineItems.length <= 3) {
+        blocks.push({
+          id: `sch-rev-receipt-${generatedInvoice._id}-${generatedInvoice.whatsappReceiptSent ? 'sent' : 'unsent'}`,
+          content: (
+            <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-emerald-200/85 dark:border-emerald-800/60 space-y-2 tabular-nums text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 min-w-0">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="break-words">Receipt · {generatedInvoice.invoiceId}</span>
+                </span>
+                <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70 shrink-0">
+                  {generatedInvoice.paymentMethod}
+                </span>
+              </div>
+
+              <div className="space-y-1 text-[11px] border-t border-dashed border-slate-200 dark:border-white/10 pt-1.5">
+                {lineItems.map((li, idx) => (
+                  <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-700 dark:text-slate-300 whitespace-normal break-words min-w-0">
+                      {li.quantity}x {li.name}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white shrink-0">
+                      ₹{Number(li.totalPrice || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 font-bold text-slate-900 dark:text-white">
+                <span>Grand Total (incl. {Number(generatedInvoice.taxPercentage ?? taxPercentage)}% GST)</span>
+                <span className="text-teal-700 dark:text-teal-300">
+                  ₹{Number(generatedInvoice.totalAmount || 0).toLocaleString('en-IN')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSendReceiptWhatsApp}
+                  disabled={isSendingReceiptWa}
+                  className={`min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition ${
+                    generatedInvoice.whatsappReceiptSent
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  <Send className="w-3 h-3" />
+                  <span>{generatedInvoice.whatsappReceiptSent ? 'Bill Sent' : 'WhatsApp Bill'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintReceipt(generatedInvoice)}
+                  className="min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer hover:bg-slate-50"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>Print</span>
+                </button>
+              </div>
+            </div>
+          ),
+        });
+      } else {
+        blocks.push({
+          id: `sch-rev-receipt-summary-${generatedInvoice._id}-${generatedInvoice.whatsappReceiptSent ? 'sent' : 'unsent'}`,
+          content: (
+            <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-emerald-200/85 dark:border-emerald-800/60 space-y-2 tabular-nums text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 min-w-0">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="break-words">Receipt · {generatedInvoice.invoiceId}</span>
+                </span>
+                <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70 shrink-0">
+                  {generatedInvoice.paymentMethod}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 font-bold text-slate-900 dark:text-white">
+                <span>Grand Total ({lineItems.length} items · {Number(generatedInvoice.taxPercentage ?? taxPercentage)}% GST)</span>
+                <span className="text-teal-700 dark:text-teal-300">
+                  ₹{Number(generatedInvoice.totalAmount || 0).toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSendReceiptWhatsApp}
+                  disabled={isSendingReceiptWa}
+                  className={`min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition ${
+                    generatedInvoice.whatsappReceiptSent
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  <Send className="w-3 h-3" />
+                  <span>{generatedInvoice.whatsappReceiptSent ? 'Bill Sent' : 'WhatsApp Bill'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintReceipt(generatedInvoice)}
+                  className="min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer hover:bg-slate-50"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>Print</span>
+                </button>
+              </div>
+            </div>
+          ),
+        });
+        for (let i = 0; i < lineItems.length; i += 3) {
+          const chunk = lineItems.slice(i, i + 3);
+          const chunkIdx = i / 3;
+          blocks.push({
+            id: `sch-rev-receipt-lines-${chunkIdx}-n${chunk.length}`,
+            content: (
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 space-y-1 text-[11px] tabular-nums">
+                {chunkIdx === 0 && (
+                  <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 pb-0.5">
+                    Billed Line Items ({lineItems.length})
+                  </div>
+                )}
+                {chunk.map((li, idx) => (
+                  <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-700 dark:text-slate-300 whitespace-normal break-words min-w-0">
+                      {li.quantity}x {li.name}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white shrink-0">
+                      ₹{Number(li.totalPrice || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ),
+          });
+        }
+      }
+    }
+
+    blocks.push({
+      id: 'sch-rev-dispatch',
+      content: (
+        <div className="space-y-1.5">
+          <label className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+            <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <span>Thank You &amp; Review Dispatch *</span>
+          </label>
+          <SalonSelect
+            required
+            aria-label="Thank You & Review Dispatch"
+            value={completionAction}
+            onChange={(e) => {
+              const nextAct = e.target.value as CompletionActionChoice;
+              setCompletionAction(nextAct);
+              setCustomMessage(
+                buildPostVisitMessage({
+                  appt: appointment,
+                  salonName,
+                  action: nextAct,
+                  followUpDate,
+                  followUpTime,
+                  followUpService,
+                  reviewUrl: reviewUrlDraft,
+                  invoice: generatedInvoice,
+                })
+              );
+            }}
+            className="w-full h-10 lg:h-9 px-2.5 rounded-xl text-base lg:text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
+          >
+            <option value="review_and_thank_you">Send Thank You &amp; Google Review Link</option>
+            <option value="thank_you_only">Send Thank You Message Only</option>
+            <option value="followup_and_review">Schedule Follow-Up &amp; Review Link</option>
+            <option value="schedule_followup">Schedule Follow-Up Only</option>
+            <option value="complete_all_three">Thank You, Review Link &amp; Follow-Up</option>
+            <option value="complete_only">No Message (Complete Only)</option>
+          </SalonSelect>
+        </div>
+      ),
+    });
+
+    if (hasFollowUp) {
+      blocks.push({
+        id: `sch-rev-followup-${completionAction}`,
+        content: (
+          <div className="p-2.5 rounded-xl bg-teal-500/8 dark:bg-teal-500/10 border border-teal-200/60 dark:border-teal-800/40 space-y-2">
+            <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06]">
+              {(['2w', '1m', '3m'] as const).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setFollowUpPreset(preset);
+                    const d = getFollowUpPresetDate(preset);
+                    setFollowUpDate(d);
+                    setCustomMessage(
+                      buildPostVisitMessage({
+                        appt: appointment,
+                        salonName,
+                        action: completionAction,
+                        followUpDate: d,
+                        followUpTime,
+                        followUpService,
+                        reviewUrl: reviewUrlDraft,
+                        invoice: generatedInvoice,
+                      })
+                    );
+                  }}
+                  className={`min-h-[36px] lg:min-h-0 py-1.5 lg:py-1 rounded-md text-[10.5px] font-semibold cursor-pointer ${
+                    followUpPreset === preset
+                      ? 'bg-white dark:bg-[#22242c] text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {preset === '2w' ? '2 Weeks' : preset === '1m' ? '1 Month' : '3 Months'}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <div>
+                <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Follow-Up Date *
+                </label>
+                <SalonDatePicker
+                  required
+                  aria-label="Follow-Up Date"
+                  min={minBookingDate}
+                  disableClosedDates
+                  value={followUpDate}
+                  onValueChange={(val) => {
+                    if (!val) return;
+                    setFollowUpPreset('custom');
+                    setFollowUpDate(val);
+                    setCustomMessage(
+                      buildPostVisitMessage({
+                        appt: appointment,
+                        salonName,
+                        action: completionAction,
+                        followUpDate: val,
+                        followUpTime,
+                        followUpService,
+                        reviewUrl: reviewUrlDraft,
+                        invoice: generatedInvoice,
+                      })
+                    );
+                  }}
+                  getDateStatus={getDateStatus}
+                  className="w-full h-10 lg:h-8 px-2 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Time *
+                </label>
+                <SalonTimePicker
+                  required
+                  aria-label="Follow-Up Time"
+                  step={300}
+                  value={followUpTime}
+                  onValueChange={(val) => {
+                    setFollowUpTime(val);
+                    setCustomMessage(
+                      buildPostVisitMessage({
+                        appt: appointment,
+                        salonName,
+                        action: completionAction,
+                        followUpDate,
+                        followUpTime: val,
+                        followUpService,
+                        reviewUrl: reviewUrlDraft,
+                        invoice: generatedInvoice,
+                      })
+                    );
+                  }}
+                  align="right"
+                  className="w-full h-10 lg:h-8 px-2 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                Follow-Up Service *
+              </label>
+              <input
+                type="text"
+                required
+                aria-label="Follow-Up Service"
+                value={followUpService}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setFollowUpService(v);
+                  setCustomMessage(
+                    buildPostVisitMessage({
+                      appt: appointment,
+                      salonName,
+                      action: completionAction,
+                      followUpDate,
+                      followUpTime,
+                      followUpService: v,
+                      reviewUrl: reviewUrlDraft,
+                      invoice: generatedInvoice,
+                    })
+                  );
+                }}
+                placeholder="Follow-up service"
+                className="w-full h-10 lg:h-8 px-2.5 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+        ),
+      });
+    }
+
+    if (hasReview) {
+      blocks.push({
+        id: `sch-rev-url-${completionAction}`,
+        content: (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="sch-rev-url-input"
+                className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-400"
+              >
+                Google Review Link
+              </label>
+              <button
+                type="button"
+                disabled={isSavingReviewUrl || !reviewUrlDraft.trim()}
+                onClick={handleSaveDefaultReviewUrl}
+                className="tahoe-touch-target relative min-h-[28px] lg:min-h-0 inline-flex items-center text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline disabled:opacity-45 cursor-pointer"
+              >
+                {isSavingReviewUrl ? 'Saving' : 'Save default'}
+              </button>
+            </div>
+            <input
+              id="sch-rev-url-input"
+              type="url"
+              placeholder="https://g.page/r/your-salon/review"
+              value={reviewUrlDraft}
+              onChange={(e) => {
+                const nextUrl = e.target.value;
+                setReviewUrlDraft(nextUrl);
+                setCustomMessage(
+                  buildPostVisitMessage({
+                    appt: appointment,
+                    salonName,
+                    action: completionAction,
+                    followUpDate,
+                    followUpTime,
+                    followUpService,
+                    reviewUrl: nextUrl,
+                    invoice: generatedInvoice,
+                  })
+                );
+              }}
+              className="w-full h-10 lg:h-8 px-2.5 rounded-xl text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
+            />
+          </div>
+        ),
+      });
+    }
+
+    if (completionAction !== 'complete_only') {
+      blocks.push({
+        id: `sch-rev-note-${completionAction}`,
+        content: (
+          <div>
+            <label
+              htmlFor="sch-rev-message-input"
+              className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+            >
+              Thank You &amp; Review Message *
+            </label>
+            <textarea
+              id="sch-rev-message-input"
+              required
+              rows={3}
+              value={customMessage}
+              onChange={(e) => setCustomMessage(e.target.value)}
+              className="w-full p-2.5 rounded-xl text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+            />
+          </div>
+        ),
+      });
+    }
+
+    return blocks;
+  }, [
+    appointment,
+    completionAction,
+    customMessage,
+    followUpDate,
+    followUpPreset,
+    followUpService,
+    followUpTime,
+    generatedInvoice,
+    getDateStatus,
+    handlePrintReceipt,
+    handleSaveDefaultReviewUrl,
+    handleSendReceiptWhatsApp,
+    hasFollowUp,
+    taxPercentage,
+    hasReview,
+    isSavingReviewUrl,
+    isSendingReceiptWa,
+    minBookingDate,
+    reviewUrlDraft,
+    salonName,
+  ]);
 
   if (phase === 'pos') {
     return (
@@ -917,8 +1392,9 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             <h3 className="text-[14px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
               Complete &amp; Checkout
             </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
-              {appointment.clientName} · {appointment.stylistName}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug flex flex-wrap items-center gap-1 mt-0.5">
+              <SalonClientTierName name={appointment.clientName} tier={clientTier} variant="compact" />
+              <span>· {appointment.stylistName}</span>
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -949,6 +1425,13 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
           submittingLabel="Processing"
           isSubmitting={isPaying}
           submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+          topBanner={
+            posError ? (
+              <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 font-medium">
+                {posError}
+              </div>
+            ) : undefined
+          }
           footerClassName="!bg-transparent !border-t-0"
         />
       </div>
@@ -956,25 +1439,19 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
   }
 
   // =========================================================================
-  // PHASE 2 — Receipt (directly above) + Review & Thank You Screen
+  // PHASE 2 — Receipt + Review & Thank You (Zero-Scroll SalonPagedForm)
   // =========================================================================
-  const hasFollowUp = ['schedule_followup', 'followup_and_review', 'complete_all_three'].includes(
-    completionAction
-  );
-  const hasReview = ['review_and_thank_you', 'followup_and_review', 'complete_all_three'].includes(
-    completionAction
-  );
-
   return (
-    <form onSubmit={handleFinalizeSubmit} className="flex flex-col flex-1 min-h-0 max-h-full overflow-hidden">
+    <div className="flex flex-col flex-1 min-h-0 max-h-full overflow-hidden">
       {/* Borderless Slate Header */}
       <div className="px-4 pt-3.5 pb-1.5 flex items-start justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <h3 className="text-[14px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
             Receipt &amp; Review
           </h3>
-          <p className="text-[11px] text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug">
-            {appointment.clientName} · {generatedInvoice ? `Paid (${generatedInvoice.invoiceId})` : 'Ready to Complete'}
+          <p className="text-[11px] text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug flex flex-wrap items-center gap-1 mt-0.5">
+            <SalonClientTierName name={appointment.clientName} tier={clientTier} variant="compact" />
+            <span>· {generatedInvoice ? `Paid (${generatedInvoice.invoiceId})` : 'Ready to Complete'}</span>
           </p>
         </div>
         <button
@@ -987,293 +1464,25 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         </button>
       </div>
 
-      {/* Scrollable Continuous Body: Receipt JUST ABOVE Review & Thank You */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-2 pb-[calc(0.5rem+var(--keyboard-inset,0px))] scroll-pb-4 space-y-2.5 text-xs">
-        {generatedInvoice && (
-          <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-emerald-200/85 dark:border-emerald-800/60 space-y-2 tabular-nums">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 min-w-0">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="break-words">Receipt · {generatedInvoice.invoiceId}</span>
-              </span>
-              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70 shrink-0">
-                {generatedInvoice.paymentMethod}
-              </span>
+      <SalonPagedForm
+        resetKey={`sch-rev-${appointment._id}-${generatedInvoice?._id || 'skip'}`}
+        blocks={reviewFormBlocks}
+        onSubmit={handleFinalizeSubmit}
+        onCancel={onClose}
+        cancelLabel={generatedInvoice ? 'Done' : 'Cancel'}
+        submitLabel={completionAction === 'complete_only' ? 'Finish Visit' : 'Send & Finish'}
+        submittingLabel="Sending"
+        isSubmitting={isFinalizing}
+        submitIcon={<Send className="w-3.5 h-3.5" />}
+        topBanner={
+          reviewError ? (
+            <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 font-medium">
+              {reviewError}
             </div>
-
-            <div className="space-y-1 text-[11px] border-t border-dashed border-slate-200 dark:border-white/10 pt-1.5">
-              {generatedInvoice.lineItems.map((li, idx) => (
-                <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-700 dark:text-slate-300 whitespace-normal break-words min-w-0">
-                    {li.quantity}x {li.name}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-white shrink-0">
-                    ₹{Number(li.totalPrice || 0).toLocaleString('en-IN')}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 font-bold text-slate-900 dark:text-white">
-              <span>Grand Total (incl. 18% GST)</span>
-              <span className="text-teal-700 dark:text-teal-300">
-                ₹{Number(generatedInvoice.totalAmount || 0).toLocaleString('en-IN')}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-1.5 pt-1">
-              <button
-                type="button"
-                onClick={handleSendReceiptWhatsApp}
-                disabled={isSendingReceiptWa}
-                className={`min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition ${
-                  generatedInvoice.whatsappReceiptSent
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
-              >
-                <Send className="w-3 h-3" />
-                <span>{generatedInvoice.whatsappReceiptSent ? 'Bill Sent' : 'WhatsApp Bill'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrintReceipt(generatedInvoice)}
-                className="min-h-[44px] lg:min-h-0 lg:h-7 px-2 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer hover:bg-slate-50"
-              >
-                <Printer className="w-3 h-3" />
-                <span>Print</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Review & Thank You Section directly below Receipt */}
-        <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <Star className="w-3.5 h-3.5 text-amber-500" />
-              <span>Thank You &amp; Review</span>
-            </span>
-          </div>
-
-          <SalonSelect
-            value={completionAction}
-            onChange={(e) => {
-              const nextAct = e.target.value as CompletionActionChoice;
-              setCompletionAction(nextAct);
-              setCustomMessage(
-                buildPostVisitMessage({
-                  appt: appointment,
-                  salonName,
-                  action: nextAct,
-                  followUpDate,
-                  followUpTime,
-                  followUpService,
-                  reviewUrl: reviewUrlDraft,
-                  invoice: generatedInvoice,
-                })
-              );
-            }}
-            className="w-full h-10 lg:h-9 px-2.5 rounded-xl text-base lg:text-xs bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
-          >
-            <option value="review_and_thank_you">Send Thank You &amp; Google Review Link</option>
-            <option value="thank_you_only">Send Thank You Message Only</option>
-            <option value="followup_and_review">Schedule Follow-Up &amp; Review Link</option>
-            <option value="schedule_followup">Schedule Follow-Up Only</option>
-            <option value="complete_all_three">Thank You, Review Link &amp; Follow-Up</option>
-            <option value="complete_only">No Message (Complete Only)</option>
-          </SalonSelect>
-
-          {hasFollowUp && (
-            <div className="p-2.5 rounded-xl bg-teal-500/8 dark:bg-teal-500/10 space-y-2">
-              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06]">
-                {(['2w', '1m', '3m'] as const).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setFollowUpPreset(preset);
-                      const d = getFollowUpPresetDate(preset);
-                      setFollowUpDate(d);
-                      setCustomMessage(
-                        buildPostVisitMessage({
-                          appt: appointment,
-                          salonName,
-                          action: completionAction,
-                          followUpDate: d,
-                          followUpTime,
-                          followUpService,
-                          reviewUrl: reviewUrlDraft,
-                          invoice: generatedInvoice,
-                        })
-                      );
-                    }}
-                    className={`min-h-[36px] lg:min-h-0 py-1.5 lg:py-1 rounded-md text-[10.5px] font-semibold cursor-pointer ${
-                      followUpPreset === preset
-                        ? 'bg-white dark:bg-[#22242c] text-slate-900 dark:text-white shadow-2xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {preset === '2w' ? '2 Weeks' : preset === '1m' ? '1 Month' : '3 Months'}
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <SalonDatePicker
-                  min={minBookingDate}
-                  disableClosedDates
-                  value={followUpDate}
-                  onValueChange={(val) => {
-                    if (!val) return;
-                    setFollowUpPreset('custom');
-                    setFollowUpDate(val);
-                    setCustomMessage(
-                      buildPostVisitMessage({
-                        appt: appointment,
-                        salonName,
-                        action: completionAction,
-                        followUpDate: val,
-                        followUpTime,
-                        followUpService,
-                        reviewUrl: reviewUrlDraft,
-                        invoice: generatedInvoice,
-                      })
-                    );
-                  }}
-                  getDateStatus={getDateStatus}
-                  className="w-full h-10 lg:h-8 px-2 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
-                />
-                <SalonTimePicker
-                  step={300}
-                  value={followUpTime}
-                  onValueChange={(val) => {
-                    setFollowUpTime(val);
-                    setCustomMessage(
-                      buildPostVisitMessage({
-                        appt: appointment,
-                        salonName,
-                        action: completionAction,
-                        followUpDate,
-                        followUpTime: val,
-                        followUpService,
-                        reviewUrl: reviewUrlDraft,
-                        invoice: generatedInvoice,
-                      })
-                    );
-                  }}
-                  align="right"
-                  className="w-full h-10 lg:h-8 px-2 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10"
-                />
-              </div>
-              <input
-                type="text"
-                value={followUpService}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setFollowUpService(v);
-                  setCustomMessage(
-                    buildPostVisitMessage({
-                      appt: appointment,
-                      salonName,
-                      action: completionAction,
-                      followUpDate,
-                      followUpTime,
-                      followUpService: v,
-                      reviewUrl: reviewUrlDraft,
-                      invoice: generatedInvoice,
-                    })
-                  );
-                }}
-                placeholder="Follow-up service"
-                className="w-full h-10 lg:h-8 px-2.5 rounded-lg text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
-              />
-            </div>
-          )}
-
-          {hasReview && (
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-400">
-                  Google Review Link
-                </label>
-                <button
-                  type="button"
-                  disabled={isSavingReviewUrl || !reviewUrlDraft.trim()}
-                  onClick={handleSaveDefaultReviewUrl}
-                  className="tahoe-touch-target relative min-h-[28px] lg:min-h-0 inline-flex items-center text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 hover:underline disabled:opacity-45 cursor-pointer"
-                >
-                  {isSavingReviewUrl ? 'Saving' : 'Save default'}
-                </button>
-              </div>
-              <input
-                type="url"
-                placeholder="https://g.page/r/your-salon/review"
-                value={reviewUrlDraft}
-                onChange={(e) => {
-                  const nextUrl = e.target.value;
-                  setReviewUrlDraft(nextUrl);
-                  setCustomMessage(
-                    buildPostVisitMessage({
-                      appt: appointment,
-                      salonName,
-                      action: completionAction,
-                      followUpDate,
-                      followUpTime,
-                      followUpService,
-                      reviewUrl: nextUrl,
-                      invoice: generatedInvoice,
-                    })
-                  );
-                }}
-                className="w-full h-10 lg:h-8 px-2.5 rounded-xl text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
-              />
-            </div>
-          )}
-
-          {completionAction !== 'complete_only' && (
-            <div>
-              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Thank You &amp; Review Message
-              </label>
-              <textarea
-                rows={3}
-                value={customMessage}
-                onChange={(e) => setCustomMessage(e.target.value)}
-                className="w-full p-2.5 rounded-xl text-base lg:text-[11px] bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Seamless Borderless Footer */}
-      <div className="px-4 py-3 flex flex-wrap items-center justify-end gap-2 shrink-0 !bg-transparent !border-t-0">
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-[44px] lg:min-h-0 lg:h-9 px-3.5 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
-        >
-          {generatedInvoice ? 'Done' : 'Cancel'}
-        </button>
-        <button
-          type="submit"
-          disabled={isFinalizing}
-          className="min-h-[44px] lg:min-h-0 lg:h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-55"
-        >
-          {isFinalizing ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Send className="w-3.5 h-3.5" />
-          )}
-          <span>
-            {isFinalizing
-              ? 'Sending'
-              : completionAction === 'complete_only'
-              ? 'Finish Visit'
-              : 'Send & Finish'}
-          </span>
-        </button>
-      </div>
-    </form>
+          ) : undefined
+        }
+        footerClassName="!bg-transparent !border-t-0"
+      />
+    </div>
   );
 };

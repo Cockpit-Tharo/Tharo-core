@@ -595,6 +595,7 @@ export const Header: React.FC<HeaderProps> = ({
           aria-expanded={isWalletOpen}
           aria-haspopup="dialog"
           aria-label="Wallet and Credits"
+          data-no-tahoe-pill="true"
           data-testid="topbar-wallet-btn"
           className={`${actionPillClass(isWalletOpen)} hidden sm:flex px-2 group`}
         >
@@ -788,6 +789,7 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={() => onTabChange('suggestions')}
           aria-label="Suggestions"
+          data-no-tahoe-pill="true"
           data-testid="topbar-suggestions-btn"
           className={`${actionPillClass(activeTab === 'suggestions')} hidden lg:flex px-2 group`}
         >
@@ -849,6 +851,7 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               aria-label="Search workspace (⌘K)"
               aria-expanded={isSearchOpen}
+              data-no-tahoe-pill="true"
               data-testid="topbar-search-btn"
               className={`${actionPillClass(isSearchOpen)} w-9 h-9 sm:w-auto sm:h-8 px-0 sm:px-2 justify-center group`}
             >

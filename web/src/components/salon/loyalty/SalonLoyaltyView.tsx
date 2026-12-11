@@ -3,6 +3,17 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+  getLoyaltyPassStatusMeta,
+} from '../shared/SalonStatusTheme';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '../shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -10,14 +21,18 @@ import {
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
+  SalonFilterSortSection,
   SalonFiltersToggleButton,
   SalonListPagination,
+  SalonSortState,
+  SalonSortableHeader,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
   paginateSalonItems,
+  toggleSalonSortState,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
@@ -29,6 +44,7 @@ import {
   useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
   Sparkles,
@@ -40,12 +56,20 @@ import {
   Phone,
   Layers,
   X,
-  DollarSign,
+  Trash2,
   PanelLeftClose,
   Edit2,
   List,
   LayoutGrid,
 } from 'lucide-react';
+import {
+  SalonClientTierName,
+  getClientTierLabel,
+  getClientTierNameClass,
+  getClientTierTooltip,
+  resolveClientMembershipTier,
+} from '../shared/SalonClientTierBadge';
+import { SalonPhoneInline, formatSalonPhone } from '../shared/salonPhone';
 import { Tenant } from '@/types';
 import {
   SalonClient,
@@ -90,10 +114,7 @@ type LoyaltyTab = 'members' | 'templates' | 'active_packages' | 'coupons';
 const LOYALTY_LEFT_RAIL_STORAGE_KEY = 'salon_loyalty_left_rail_open';
 
 export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
-  tenant,
-  isDarkMode,
   onNavigateToPOS,
-  onNavigateToChats,
   showKpiWidgets = true,
 }) => {
   const [activeTab, setActiveTab] = useState<LoyaltyTab>(() => {
@@ -165,7 +186,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedTier, setSelectedTier] = useState<string>('all');
-  const [selectedPassStatus, setSelectedPassStatus] = useState<'all' | 'active' | 'expired' | 'exhausted'>('all');
+  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState<string>('all');
+  const [selectedPassStatus, setSelectedPassStatus] = useState<
+    'all' | 'active' | 'expiring_soon' | 'expired' | 'exhausted' | 'expired_or_exhausted'
+  >('all');
   const [selectedCouponStatus, setSelectedCouponStatus] = useState<'all' | SalonCouponLifecycleStatus>('all');
   const [selectedCouponScope, setSelectedCouponScope] = useState<'all_scopes' | SalonCouponScope>('all_scopes');
   const [allClientsForEnroll, setAllClientsForEnroll] = useState<SalonClient[]>([]);
@@ -174,26 +198,36 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [passesPage, setPassesPage] = useState<number>(1);
   const [couponsPage, setCouponsPage] = useState<number>(1);
   const [membersViewMode, setMembersViewMode] = useState<SalonViewMode>('table');
-  const [templatesViewMode, setTemplatesViewMode] = useState<SalonViewMode>('grid');
+  const [templatesViewMode, setTemplatesViewMode] = useState<SalonViewMode>('table');
   const [passesViewMode, setPassesViewMode] = useState<SalonViewMode>('table');
   const [couponsViewMode, setCouponsViewMode] = useState<SalonViewMode>('table');
+  const [memberSort, setMemberSort] = useState<SalonSortState<'name' | 'tier' | 'points' | 'wallet' | 'spent'>>({
+    field: 'points',
+    direction: 'desc',
+  });
+  const [templateSort, setTemplateSort] = useState<
+    SalonSortState<'name' | 'sessions' | 'validity' | 'fee'>
+  >({ field: 'name', direction: 'asc' });
+  const [passSort, setPassSort] = useState<
+    SalonSortState<'client' | 'package' | 'remaining' | 'expiry' | 'status'>
+  >({ field: 'expiry', direction: 'asc' });
+  const [couponSort, setCouponSort] = useState<
+    SalonSortState<'code' | 'discount' | 'validity' | 'usage' | 'status'>
+  >({ field: 'code', direction: 'asc' });
   const [openFilterSections, setOpenFilterSections] = useState({
     tier: true,
+    templateCategory: true,
     passStatus: true,
     couponStatus: true,
     couponScope: true,
-    operations: true,
+    sort: true,
   });
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (!trimmed) {
-      setDebouncedSearchQuery('');
-      return;
-    }
     const timer = window.setTimeout(() => {
       setDebouncedSearchQuery(trimmed);
-    }, 350);
+    }, trimmed ? 350 : 0);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
@@ -209,7 +243,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     handleResetPageOnFilter();
   };
 
-  const handlePassStatusChange = (nextStatus: 'all' | 'active' | 'expired' | 'exhausted') => {
+  const handlePassStatusChange = (
+    nextStatus: 'all' | 'active' | 'expiring_soon' | 'expired' | 'exhausted' | 'expired_or_exhausted'
+  ) => {
     setSelectedPassStatus(nextStatus);
     handleResetPageOnFilter();
   };
@@ -219,18 +255,61 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     handleResetPageOnFilter();
   };
 
+  const sortedMembers = useMemo(() => {
+    const tierOrder: Record<string, number> = { Platinum: 3, Gold: 2, Silver: 1, None: 0 };
+    const dir = memberSort.direction === 'asc' ? 1 : -1;
+    return [...members].sort((a, b) => {
+      if (memberSort.field === 'tier') {
+        return ((tierOrder[a.membershipTier || 'None'] || 0) - (tierOrder[b.membershipTier || 'None'] || 0)) * dir || a.name.localeCompare(b.name);
+      }
+      if (memberSort.field === 'points') {
+        return ((a.loyaltyPoints || 0) - (b.loyaltyPoints || 0)) * dir || a.name.localeCompare(b.name);
+      }
+      if (memberSort.field === 'wallet') {
+        return ((a.walletBalance || 0) - (b.walletBalance || 0)) * dir || a.name.localeCompare(b.name);
+      }
+      if (memberSort.field === 'spent') {
+        return ((a.totalSpent || 0) - (b.totalSpent || 0)) * dir || a.name.localeCompare(b.name);
+      }
+      return a.name.localeCompare(b.name) * dir;
+    });
+  }, [members, memberSort]);
+
+  const templateCategoryOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tmpl of templates) {
+      const cat = (tmpl.category || 'Packages').trim() || 'Packages';
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([value, count]) => ({ value, label: value, count }));
+  }, [templates]);
+
   const filteredTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return templates;
-    return templates.filter(
-      tmpl =>
+    const dir = templateSort.direction === 'asc' ? 1 : -1;
+    const base = templates.filter((tmpl) => {
+      const tmplCat = (tmpl.category || 'Packages').trim() || 'Packages';
+      if (selectedTemplateCategory !== 'all' && tmplCat !== selectedTemplateCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         tmpl.name.toLowerCase().includes(q) ||
         (tmpl.description || '').toLowerCase().includes(q) ||
         (tmpl.category || '').toLowerCase().includes(q) ||
         (tmpl.badgeText || '').toLowerCase().includes(q) ||
         (tmpl.servicesIncluded || []).some(srv => srv.serviceName.toLowerCase().includes(q))
-    );
-  }, [templates, searchQuery]);
+      );
+    });
+    return [...base].sort((a, b) => {
+      if (templateSort.field === 'sessions') return ((a.sessionsCount || 0) - (b.sessionsCount || 0)) * dir;
+      if (templateSort.field === 'validity') return ((a.validityDays || 0) - (b.validityDays || 0)) * dir;
+      if (templateSort.field === 'fee') return ((a.price || 0) - (b.price || 0)) * dir;
+      return a.name.localeCompare(b.name) * dir;
+    });
+  }, [templates, selectedTemplateCategory, searchQuery, templateSort]);
 
   const [nowRefMs, setNowRefMs] = useState<number>(() => Date.now());
 
@@ -245,21 +324,71 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   const filteredActivePackages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return activePackages.filter(pkg => {
-      const expired = isPassExpired(pkg);
-      const exhausted = (pkg.remainingSessions || 0) <= 0;
-      const active = !expired && !exhausted && pkg.isActive !== false;
-      if (selectedPassStatus === 'active' && !active) return false;
-      if (selectedPassStatus === 'expired' && !(expired && !exhausted)) return false;
-      if (selectedPassStatus === 'exhausted' && !exhausted) return false;
-      if (!q) return true;
-      return (
-        pkg.clientName.toLowerCase().includes(q) ||
-        pkg.clientPhone.toLowerCase().includes(q) ||
-        pkg.packageName.toLowerCase().includes(q)
-      );
+    const dir = passSort.direction === 'asc' ? 1 : -1;
+    return activePackages
+      .filter(pkg => {
+        const expired = isPassExpired(pkg);
+        const exhausted = (pkg.remainingSessions || 0) <= 0;
+        const active = !expired && !exhausted && pkg.isActive !== false;
+        const daysLeft = pkg.expiryDate
+          ? Math.ceil((new Date(pkg.expiryDate).getTime() - nowRefMs) / 86400000)
+          : Number.POSITIVE_INFINITY;
+        const expiringSoon = !expired && !exhausted && Boolean(pkg.expiryDate) && daysLeft <= 15;
+        if (selectedPassStatus === 'active' && !active) return false;
+        if (selectedPassStatus === 'expiring_soon' && !expiringSoon) return false;
+        if (selectedPassStatus === 'expired' && !(expired && !exhausted)) return false;
+        if (selectedPassStatus === 'exhausted' && !exhausted) return false;
+        if (selectedPassStatus === 'expired_or_exhausted' && !(expired || exhausted)) return false;
+        if (!q) return true;
+        return (
+          pkg.clientName.toLowerCase().includes(q) ||
+          pkg.clientPhone.toLowerCase().includes(q) ||
+          pkg.packageName.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (passSort.field === 'client') return (a.clientName || '').localeCompare(b.clientName || '') * dir;
+        if (passSort.field === 'package') return (a.packageName || '').localeCompare(b.packageName || '') * dir;
+        if (passSort.field === 'remaining') return ((a.remainingSessions || 0) - (b.remainingSessions || 0)) * dir;
+        if (passSort.field === 'status') {
+          const getRank = (p: SalonActiveClientPackage) => {
+            if ((p.remainingSessions || 0) <= 0) return 2;
+            if (isPassExpired(p)) return 1;
+            return 0;
+          };
+          return (getRank(a) - getRank(b)) * dir;
+        }
+        const aMs = a.expiryDate ? new Date(a.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const bMs = b.expiryDate ? new Date(b.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
+        return (aMs - bMs) * dir;
+      });
+  }, [activePackages, searchQuery, selectedPassStatus, isPassExpired, passSort, nowRefMs]);
+
+  const sortedCoupons = useMemo(() => {
+    const dir = couponSort.direction === 'asc' ? 1 : -1;
+    const statusRank: Record<string, number> = {
+      active: 0,
+      scheduled: 1,
+      expired: 2,
+      exhausted: 3,
+      inactive: 4,
+    };
+    return [...coupons].sort((a, b) => {
+      if (couponSort.field === 'discount') return ((a.value || 0) - (b.value || 0)) * dir;
+      if (couponSort.field === 'validity') {
+        const aMs = a.validUntil ? new Date(a.validUntil).getTime() : Number.MAX_SAFE_INTEGER;
+        const bMs = b.validUntil ? new Date(b.validUntil).getTime() : Number.MAX_SAFE_INTEGER;
+        return (aMs - bMs) * dir;
+      }
+      if (couponSort.field === 'usage') return ((a.usedCount || 0) - (b.usedCount || 0)) * dir;
+      if (couponSort.field === 'status') {
+        const aRank = statusRank[a.lifecycleStatus || (a.active ? 'active' : 'inactive')] ?? 5;
+        const bRank = statusRank[b.lifecycleStatus || (b.active ? 'active' : 'inactive')] ?? 5;
+        return (aRank - bRank) * dir || (a.code || '').localeCompare(b.code || '');
+      }
+      return (a.code || '').localeCompare(b.code || '') * dir;
     });
-  }, [activePackages, searchQuery, selectedPassStatus, isPassExpired]);
+  }, [coupons, couponSort]);
 
   // Modals
   const [isAdjustPointsModalOpen, setIsAdjustPointsModalOpen] = useState(false);
@@ -273,6 +402,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   const [isCreateTemplateModalOpen, setIsCreateTemplateModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<SalonPackageTemplate | null>(null);
+  const [viewingTemplate, setViewingTemplate] = useState<SalonPackageTemplate | null>(null);
   const [serviceOptions, setServiceOptions] = useState<SalonService[]>([]);
   const [templateForm, setTemplateForm] = useState({
     name: '',
@@ -307,7 +437,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [couponForm, setCouponForm] = useState<CouponFormState>(INITIAL_COUPON_FORM);
 
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
+
+  const clientDirectory = useMemo(
+    () => [...allClientsForEnroll, ...members],
+    [allClientsForEnroll, members]
+  );
   const [confirmAction, setConfirmAction] = useState<{
     kind: 'redeem' | 'delete-template' | 'delete-coupon';
     clientId?: string;
@@ -458,14 +594,20 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   useEffect(() => {
     if (!hasInitialLoadedRef.current) return;
     if (activeTab === 'members') {
-      void fetchMembersOnly(selectedTier, debouncedSearchQuery);
+      const timer = window.setTimeout(() => {
+        void fetchMembersOnly(selectedTier, debouncedSearchQuery);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
   }, [activeTab, selectedTier, debouncedSearchQuery, fetchMembersOnly]);
 
   useEffect(() => {
     if (!hasInitialLoadedRef.current) return;
     if (activeTab === 'coupons') {
-      void fetchCouponsOnly(selectedCouponStatus, selectedCouponScope, debouncedSearchQuery);
+      const timer = window.setTimeout(() => {
+        void fetchCouponsOnly(selectedCouponStatus, selectedCouponScope, debouncedSearchQuery);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
   }, [activeTab, selectedCouponStatus, selectedCouponScope, debouncedSearchQuery, fetchCouponsOnly]);
 
@@ -473,15 +615,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const handleAdjustPoints = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClient) return;
+    setFormError(null);
     const numericPts = Math.round(Number(pointsAmount));
     if (!Number.isFinite(numericPts) || numericPts <= 0) {
-      showNotice('Enter a valid positive points amount.', 'error');
+      setFormError('Enter a valid positive points amount.');
       return;
     }
     if (pointsAction === 'debit' && numericPts > (selectedClient.loyaltyPoints || 0)) {
-      showNotice(
-        `Cannot redeem ${numericPts} pts — ${selectedClient.name} only has ${selectedClient.loyaltyPoints || 0} pts available.`,
-        'error'
+      setFormError(
+        `Cannot redeem ${numericPts} pts — ${selectedClient.name} only has ${selectedClient.loyaltyPoints || 0} pts available.`
       );
       return;
     }
@@ -502,9 +644,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       );
       setIsAdjustPointsModalOpen(false);
       setSelectedClient(null);
+      setFormError(null);
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
-      showNotice(err instanceof Error ? err.message : 'Could not adjust points', 'error');
+      setFormError(err instanceof Error ? err.message : 'Could not adjust points');
     } finally {
       setSubmitting(false);
     }
@@ -514,6 +657,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const handleUpdateTier = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClient) return;
+    setFormError(null);
     try {
       setSubmitting(true);
       await apiClient('/api/salon/loyalty/update-tier', {
@@ -523,12 +667,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           membershipTier: newTier
         })
       });
-      showNotice(`Updated ${selectedClient.name} to ${newTier} tier`, 'success');
+      showNotice(`Updated ${selectedClient.name} to ${getClientTierLabel(newTier)} tier`, 'success');
       setIsTierModalOpen(false);
       setSelectedClient(null);
+      setFormError(null);
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
-      showNotice(err instanceof Error ? err.message : 'Could not update tier', 'error');
+      setFormError(err instanceof Error ? err.message : 'Could not update tier');
     } finally {
       setSubmitting(false);
     }
@@ -537,13 +682,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   // Handle Create / Update Package Template
   const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!templateForm.name.trim()) {
-      showNotice('Package name is required.', 'error');
+      setFormError('Package name is required.');
       return;
     }
     const safePrice = Math.max(0, Number(templateForm.price) || 0);
     if (safePrice <= 0) {
-      showNotice('Package offer price must be greater than ₹0.', 'error');
+      setFormError('Package offer price must be greater than ₹0.');
       return;
     }
     const safeSessions = Math.max(1, Math.round(Number(templateForm.sessionsCount) || 1));
@@ -576,6 +722,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       }
       setIsCreateTemplateModalOpen(false);
       setEditingTemplate(null);
+      setFormError(null);
       setTemplateForm({
         name: '',
         category: 'Hair Therapy',
@@ -589,7 +736,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       });
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
-      showNotice(err instanceof Error ? err.message : 'Failed to save template', 'error');
+      setFormError(err instanceof Error ? err.message : 'Failed to save template');
     } finally {
       setSubmitting(false);
     }
@@ -643,6 +790,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           setIsCreateTemplateModalOpen(false);
           setEditingTemplate(null);
         }
+        if (viewingTemplate?._id === confirmAction.templateId) {
+          setViewingTemplate(null);
+        }
         showNotice(`Deleted package template${confirmAction.templateName ? ` "${confirmAction.templateName}"` : ''}`, 'info');
       } else if (confirmAction.kind === 'delete-coupon' && confirmAction.couponId) {
         await apiClient(`/api/salon/coupons/${confirmAction.couponId}`, {
@@ -666,13 +816,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   // Coupon CRUD handlers
   const handleSaveCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     const cleanCode = couponForm.code.trim().toUpperCase().replace(/\s+/g, '');
     if (cleanCode.length < 3) {
-      showNotice('Coupon code must be at least 3 characters.', 'error');
+      setFormError('Coupon code must be at least 3 characters.');
       return;
     }
     if (couponForm.value <= 0) {
-      showNotice('Discount value must be greater than zero.', 'error');
+      setFormError('Discount value must be greater than zero.');
       return;
     }
     try {
@@ -693,10 +844,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       }
       setIsCouponModalOpen(false);
       setEditingCoupon(null);
+      setFormError(null);
       setCouponForm(INITIAL_COUPON_FORM);
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
-      showNotice(err instanceof Error ? err.message : 'Could not save coupon', 'error');
+      setFormError(err instanceof Error ? err.message : 'Could not save coupon');
     } finally {
       setSubmitting(false);
     }
@@ -861,8 +1013,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   // Handle Sell Package
   const handleSellPackage = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!sellForm.clientId || !sellForm.templateId) {
-      showNotice('Select both a client and a package template.', 'error');
+      setFormError('Select both a client and a package template.');
       return;
     }
     try {
@@ -878,29 +1031,48 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       const invSuffix = invId ? ` · Invoice ${invId}` : '';
       showNotice(`Assigned package pass and recorded revenue${invSuffix}`, 'success');
       setIsSellPackageModalOpen(false);
+      setFormError(null);
       setSellForm({ clientId: '', templateId: '', paymentMethod: 'UPI' });
       setAppliedSellCoupon(null);
       setSellCouponInput('');
       setSellCouponError(null);
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
-      showNotice(err instanceof Error ? err.message : 'Could not assign package', 'error');
+      setFormError(err instanceof Error ? err.message : 'Could not assign package');
     } finally {
       setSubmitting(false);
     }
   };
 
   const closeAllLoyaltyInspectors = () => {
+    setFormError(null);
     setIsAdjustPointsModalOpen(false);
     setIsTierModalOpen(false);
     setIsCreateTemplateModalOpen(false);
     setEditingTemplate(null);
+    setViewingTemplate(null);
     setIsSellPackageModalOpen(false);
     setIsCouponModalOpen(false);
     setEditingCoupon(null);
     setAppliedSellCoupon(null);
     setSellCouponInput('');
     setSellCouponError(null);
+  };
+
+  const handleToggleViewTemplate = (tmpl: SalonPackageTemplate) => {
+    if (
+      viewingTemplate?._id === tmpl._id &&
+      !isCreateTemplateModalOpen &&
+      !isSellPackageModalOpen &&
+      !isAdjustPointsModalOpen &&
+      !isTierModalOpen &&
+      !isCouponModalOpen
+    ) {
+      setViewingTemplate(null);
+      return;
+    }
+    closeAllLoyaltyInspectors();
+    setViewingTemplate(tmpl);
   };
 
   const handleOpenSellPackageForTemplate = (templateId: string) => {
@@ -992,19 +1164,79 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     setIsCreateTemplateModalOpen(true);
   };
 
+  const renderTemplateActionBar = (tmpl: SalonPackageTemplate, layout: 'card' | 'table') => {
+    const isCard = layout === 'card';
+    const baseBtnCls = isCard
+      ? 'tahoe-touch-target relative w-full h-[30px] px-1.5 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 min-w-0 whitespace-nowrap transition cursor-pointer'
+      : 'tahoe-touch-target relative h-7 px-2.5 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer';
+    return (
+        <div
+          className={
+            isCard
+              ? 'mt-auto grid grid-cols-[1.35fr_0.8fr_0.85fr] gap-2 pt-2.5 border-t border-slate-100 dark:border-white/[0.06]'
+              : SALON_TABLE_ACTION_GROUP_CLASS
+          }
+          onClick={(e) => e.stopPropagation()}
+        >
+          {!isCard && (
+            <SalonViewActionButton
+              variant="boxed"
+              isSelected={viewingTemplate?._id === tmpl._id && !isCreateTemplateModalOpen && !isSellPackageModalOpen}
+              onClick={() => handleToggleViewTemplate(tmpl)}
+              label={`View package template ${tmpl.name}`}
+            />
+          )}
+          <button
+            type="button"
+          onClick={() => handleOpenSellPackageForTemplate(tmpl._id)}
+          className={`${baseBtnCls} bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100`}
+        >
+          {!isCard && <Gift className="w-3 h-3 shrink-0" />}
+          <span className="truncate">{isCard ? 'Sell Package' : 'Sell'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleOpenEditTemplate(tmpl)}
+          className={`${baseBtnCls} bg-white/90 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:bg-white/[0.05] dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200`}
+          title="Edit package template"
+          aria-label={`Edit ${tmpl.name}`}
+        >
+          {!isCard && <Edit2 className="w-3 h-3 shrink-0" />}
+          <span className="truncate">Edit</span>
+        </button>
+        <button
+          type="button"
+          onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
+          className={`${baseBtnCls} bg-white/90 hover:bg-rose-50/90 hover:border-rose-300/85 dark:bg-white/[0.05] dark:hover:bg-rose-500/15 dark:hover:border-rose-500/40 border border-slate-200/85 dark:border-white/[0.12] text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300`}
+          title="Delete package template"
+          aria-label={`Delete ${tmpl.name}`}
+        >
+          {!isCard && <Trash2 className="w-3 h-3 shrink-0" />}
+          <span className="truncate">Delete</span>
+        </button>
+      </div>
+    );
+  };
+
+  const liveViewingTemplate = useMemo(() => {
+    if (!viewingTemplate) return null;
+    return templates.find((t) => t._id === viewingTemplate._id) || viewingTemplate;
+  }, [templates, viewingTemplate]);
+
   const loyaltyPanelKey = isAdjustPointsModalOpen && selectedClient
     ? `loyalty-points-${selectedClient._id}`
     : isTierModalOpen && selectedClient
     ? `loyalty-tier-${selectedClient._id}`
     : isCreateTemplateModalOpen
     ? `loyalty-template-${editingTemplate?._id || 'new'}`
+    : liveViewingTemplate
+    ? `loyalty-template-detail-${liveViewingTemplate._id}`
     : isSellPackageModalOpen
     ? 'loyalty-sell-package'
     : isCouponModalOpen
     ? `loyalty-coupon-${editingCoupon?._id || 'new'}`
     : null;
 
-  const isTemplatesNoFilters = activeTab === 'templates' && templatesViewMode !== 'atlas';
   const isLoyaltyInspectorOpen = Boolean(loyaltyPanelKey);
   const [highlightedLoyaltyId, triggerLoyaltyPulse] = useSalonAtlasReturnPulse();
   const loyaltyCanvasRef = useRef<HTMLDivElement>(null);
@@ -1034,34 +1266,74 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   });
   const activeLoyaltyFilterCount =
     activeTab === 'members'
-      ? (selectedTier !== 'all' ? 1 : 0)
+      ? (selectedTier !== 'all' ? 1 : 0) +
+        (memberSort.field !== 'points' || memberSort.direction !== 'desc' ? 1 : 0)
+      : activeTab === 'templates'
+      ? (selectedTemplateCategory !== 'all' ? 1 : 0) +
+        (templateSort.field !== 'name' || templateSort.direction !== 'asc' ? 1 : 0)
       : activeTab === 'active_packages'
-      ? (selectedPassStatus !== 'all' ? 1 : 0)
+      ? (selectedPassStatus !== 'all' ? 1 : 0) +
+        (passSort.field !== 'expiry' || passSort.direction !== 'asc' ? 1 : 0)
       : activeTab === 'coupons'
-      ? (selectedCouponStatus !== 'all' ? 1 : 0) + (selectedCouponScope !== 'all_scopes' ? 1 : 0)
+      ? (selectedCouponStatus !== 'all' ? 1 : 0) +
+        (selectedCouponScope !== 'all_scopes' ? 1 : 0) +
+        (couponSort.field !== 'code' || couponSort.direction !== 'asc' ? 1 : 0)
       : 0;
   const filterController = useSalonFilterController(
     LOYALTY_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isLoyaltyInspectorOpen
   );
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: activeLoyaltyViewMode,
-    isFilterRailDocked: !isTemplatesNoFilters && filterController.isInlineDocked,
-    isRightInspectorOpen: isLoyaltyInspectorOpen,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: isLoyaltyInspectorOpen || filterController.isRightDocked,
+    rightInspectorSize: 'standard',
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
-    gridCardHeight: activeTab === 'templates' ? 178 : activeTab === 'coupons' ? 162 : 136,
+    gridCardHeight: activeTab === 'templates' ? 236 : activeTab === 'members' ? 168 : activeTab === 'coupons' ? 206 : 196,
     mobileCardHeight: 110,
     maxGridCols: 4,
+    rowFillTolerance: 0.85,
+    tableFillTolerance: 0.85,
+    deterministicTransition: true,
     containerRef: loyaltyCanvasRef,
     gridBreakpoints: SALON_STANDARD_GRID_BREAKPOINTS,
-    layoutKey: activeTab,
+    layoutKey: `${activeTab}-${activeLoyaltyViewMode}`,
   });
+  const activeMemberId =
+    (isAdjustPointsModalOpen || isTierModalOpen) && selectedClient
+      ? selectedClient._id
+      : null;
+  const activeTemplateId = isCreateTemplateModalOpen
+    ? editingTemplate?._id || null
+    : liveViewingTemplate?._id || null;
+  const activePassId =
+    confirmAction?.kind === 'redeem' && confirmAction.packageId
+      ? confirmAction.packageId
+      : null;
+  const activeCouponId = isCouponModalOpen && editingCoupon ? editingCoupon._id : null;
+  const activeLoyaltySelectedKey =
+    activeTab === 'members'
+      ? activeMemberId
+        ? `member-${activeMemberId}`
+        : null
+      : activeTab === 'templates'
+      ? activeTemplateId
+        ? `tpl-${activeTemplateId}`
+        : null
+      : activeTab === 'coupons'
+      ? activeCouponId
+        ? `coupon-${activeCouponId}`
+        : null
+      : activePassId
+      ? `pass-${activePassId}`
+      : null;
+
   useSalonAnchorPage({
-    items: members,
+    items: sortedMembers,
     getItemId: (c) => `member-${c._id}`,
-    activeId: highlightedLoyaltyId?.startsWith('member-') ? highlightedLoyaltyId : null,
+    activeId: activeMemberId ? `member-${activeMemberId}` : null,
     pageSize: dynamicPageSize,
     currentPage,
     onPageChange: setCurrentPage,
@@ -1070,7 +1342,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   useSalonAnchorPage({
     items: filteredTemplates,
     getItemId: (t) => `tpl-${t._id}`,
-    activeId: highlightedLoyaltyId?.startsWith('tpl-') ? highlightedLoyaltyId : null,
+    activeId: activeTemplateId ? `tpl-${activeTemplateId}` : null,
     pageSize: dynamicPageSize,
     currentPage: templatesPage,
     onPageChange: setTemplatesPage,
@@ -1078,41 +1350,46 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   });
   useSalonAnchorPage({
     items: filteredActivePackages,
-    getItemId: (_, idx) => `pass-${idx}`,
-    activeId: highlightedLoyaltyId?.startsWith('pass-') ? highlightedLoyaltyId : null,
+    getItemId: (pkg, idx) => pkg.packageId || `pass-${idx}`,
+    activeId: activePassId,
     pageSize: dynamicPageSize,
     currentPage: passesPage,
     onPageChange: setPassesPage,
     isActive: activeTab === 'active_packages' && passesViewMode !== 'atlas',
   });
   useSalonAnchorPage({
-    items: coupons,
+    items: sortedCoupons,
     getItemId: (c) => `coupon-${c._id}`,
-    activeId: highlightedLoyaltyId?.startsWith('coupon-') ? highlightedLoyaltyId : null,
+    activeId: activeCouponId ? `coupon-${activeCouponId}` : null,
     pageSize: dynamicPageSize,
     currentPage: couponsPage,
     onPageChange: setCouponsPage,
     isActive: activeTab === 'coupons' && couponsViewMode !== 'atlas',
   });
-
-  const { pagedItems: paginatedMembers } = useMemo(
-    () => paginateSalonItems(members, currentPage, dynamicPageSize),
-    [members, currentPage, dynamicPageSize]
+  useSalonScrollSelectedIntoView(
+    loyaltyCanvasRef,
+    activeLoyaltySelectedKey,
+    activeLoyaltyViewMode === 'grid'
   );
 
-  const { pagedItems: paginatedTemplates } = useMemo(
+  const { pagedItems: paginatedMembers, safePage: safeMembersPage } = useMemo(
+    () => paginateSalonItems(sortedMembers, currentPage, dynamicPageSize),
+    [sortedMembers, currentPage, dynamicPageSize]
+  );
+
+  const { pagedItems: paginatedTemplates, safePage: safeTemplatesPage } = useMemo(
     () => paginateSalonItems(filteredTemplates, templatesPage, dynamicPageSize),
     [filteredTemplates, templatesPage, dynamicPageSize]
   );
 
-  const { pagedItems: paginatedActivePackages } = useMemo(
+  const { pagedItems: paginatedActivePackages, safePage: safePassesPage } = useMemo(
     () => paginateSalonItems(filteredActivePackages, passesPage, dynamicPageSize),
     [filteredActivePackages, passesPage, dynamicPageSize]
   );
 
-  const { pagedItems: paginatedCoupons } = useMemo(
-    () => paginateSalonItems(coupons, couponsPage, dynamicPageSize),
-    [coupons, couponsPage, dynamicPageSize]
+  const { pagedItems: paginatedCoupons, safePage: safeCouponsPage } = useMemo(
+    () => paginateSalonItems(sortedCoupons, couponsPage, dynamicPageSize),
+    [sortedCoupons, couponsPage, dynamicPageSize]
   );
 
   const handleCloseLoyaltyDrawer = () => {
@@ -1125,9 +1402,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   const handleResetLoyaltyFilters = () => {
     handleTierChange('all');
+    setSelectedTemplateCategory('all');
     handlePassStatusChange('all');
     setSelectedCouponStatus('all');
     setSelectedCouponScope('all_scopes');
+    setMemberSort({ field: 'points', direction: 'desc' });
+    setTemplateSort({ field: 'name', direction: 'asc' });
+    setPassSort({ field: 'expiry', direction: 'asc' });
+    setCouponSort({ field: 'code', direction: 'asc' });
     handleSearchChange('');
   };
 
@@ -1207,7 +1489,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   }, [activePackages, templates, summary.tierCounts, isPassExpired, nowRefMs]);
 
   return (
-    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       {/* ── Context-Aware Loyalty Bento KPI Strip (Adapts to Templates vs Members/Passes) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         {activeTab === 'templates' ? (
@@ -1289,6 +1571,103 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               }}
             />
           </>
+        ) : activeTab === 'coupons' ? (
+          <>
+            <SalonKpiCard
+              label="All Promo Coupons"
+              value={couponStats.total}
+              tone="purple"
+              badge={`${couponStats.totalRedemptions} used`}
+              subtext={`${couponStats.active} active · ${couponStats.inactive} paused`}
+              tooltip={`Total promo coupons: ${couponStats.total} (${couponStats.active} active, ${couponStats.scheduled} scheduled, ${couponStats.expired} expired, ${couponStats.inactive} paused)`}
+              microVisual={
+                <MicroCapsuleBars
+                  tone="purple"
+                  labels={['Active', 'Sched', 'Exp', 'Paused']}
+                  values={[
+                    Math.max(1, couponStats.active),
+                    Math.max(1, couponStats.scheduled),
+                    Math.max(1, couponStats.expired),
+                    Math.max(1, couponStats.inactive),
+                  ]}
+                />
+              }
+              onClick={() => {
+                setSelectedCouponStatus('all');
+                setSelectedCouponScope('all_scopes');
+                handleResetPageOnFilter();
+              }}
+              isActive={selectedCouponStatus === 'all' && selectedCouponScope === 'all_scopes'}
+            />
+            <SalonKpiCard
+              label="Active Coupons"
+              value={couponStats.active}
+              tone="pink"
+              badge={`${couponStats.totalRedemptions} redemptions`}
+              subtext="Live promo codes · Tap to filter"
+              tooltip={`${couponStats.active} currently active promo coupons out of ${couponStats.total}`}
+              microVisual={
+                <MicroGradientRing
+                  pct={couponStats.total > 0 ? Math.round((couponStats.active / couponStats.total) * 100) : 0}
+                  tone="pink"
+                />
+              }
+              onClick={() => {
+                setSelectedCouponStatus((prev) => (prev === 'active' ? 'all' : 'active'));
+                handleResetPageOnFilter();
+              }}
+              isActive={selectedCouponStatus === 'active'}
+            />
+            <SalonKpiCard
+              label="Scheduled Campaigns"
+              value={couponStats.scheduled}
+              tone="blue"
+              badge={couponStats.scheduled > 0 ? 'Upcoming' : 'None queued'}
+              subtext="Future start date · Tap to filter"
+              tooltip={`${couponStats.scheduled} scheduled coupons awaiting their start date`}
+              microVisual={
+                <MicroStepDots
+                  filled={Math.min(5, Math.max(couponStats.scheduled > 0 ? 1 : 0, couponStats.scheduled))}
+                  total={5}
+                  tone="blue"
+                />
+              }
+              onClick={() => {
+                setSelectedCouponStatus((prev) => (prev === 'scheduled' ? 'all' : 'scheduled'));
+                handleResetPageOnFilter();
+              }}
+              isActive={selectedCouponStatus === 'scheduled'}
+            />
+            <SalonKpiCard
+              label="Expired & Exhausted"
+              value={couponStats.expired}
+              tone={couponStats.expired > 0 ? 'amber' : 'teal'}
+              badge={couponStats.exhausted > 0 ? `${couponStats.exhausted} limit hit` : 'Clean'}
+              subtext="Past validity date · Tap to filter"
+              tooltip={`${couponStats.expired} expired coupons · ${couponStats.exhausted} coupons at redemption limit`}
+              bottomVisual={
+                <MicroProportionalTrack
+                  segments={[
+                    {
+                      pct: couponStats.total > 0 ? (couponStats.active / couponStats.total) * 100 : 100,
+                      tone: 'pink',
+                      label: 'Active',
+                    },
+                    {
+                      pct: couponStats.total > 0 ? (couponStats.expired / couponStats.total) * 100 : 0,
+                      tone: 'amber',
+                      label: 'Expired',
+                    },
+                  ]}
+                />
+              }
+              onClick={() => {
+                setSelectedCouponStatus((prev) => (prev === 'expired' ? 'all' : 'expired'));
+                handleResetPageOnFilter();
+              }}
+              isActive={selectedCouponStatus === 'expired'}
+            />
+          </>
         ) : (
           <>
             <SalonKpiCard
@@ -1311,9 +1690,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               }
               onClick={() => {
                 setActiveTab('active_packages');
-                handlePassStatusChange('active');
+                handlePassStatusChange(
+                  activeTab === 'active_packages' && selectedPassStatus === 'expiring_soon'
+                    ? 'all'
+                    : 'expiring_soon'
+                );
               }}
-              isActive={activeTab === 'active_packages' && selectedPassStatus === 'active'}
+              isActive={activeTab === 'active_packages' && selectedPassStatus === 'expiring_soon'}
             />
             <SalonKpiCard
               label="Deferred Wallet & Pts"
@@ -1345,9 +1728,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               microVisual={<MicroGradientRing pct={loyaltyPulse.redemptionPct} tone="pink" />}
               onClick={() => {
                 setActiveTab('active_packages');
-                handlePassStatusChange(selectedPassStatus === 'exhausted' ? 'all' : 'exhausted');
+                handlePassStatusChange(
+                  activeTab === 'active_packages' && selectedPassStatus === 'expired_or_exhausted'
+                    ? 'all'
+                    : 'expired_or_exhausted'
+                );
               }}
-              isActive={activeTab === 'active_packages' && selectedPassStatus === 'exhausted'}
+              isActive={activeTab === 'active_packages' && selectedPassStatus === 'expired_or_exhausted'}
             />
             <SalonKpiCard
               label="Membership Pyramid"
@@ -1379,11 +1766,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + LOYALTY WORKSPACE ── */}
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
-            isDockedOpen={!isTemplatesNoFilters && filterController.isDockedOpen}
-            isOverlayOpen={!isTemplatesNoFilters && filterController.isOverlayOpen}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
             onCloseOverlay={filterController.closeOverlay}
             ariaLabel="Loyalty Filters and Operations"
           >
@@ -1449,94 +1836,158 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     />
 
                     {activeTab === 'members' && (
-                      <SalonFilterDisclosureSection
-                        title="Membership Tier"
-                        summary={!openFilterSections.tier && selectedTier !== 'all' ? selectedTier : undefined}
-                        isOpen={openFilterSections.tier}
-                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, tier: !prev.tier }))}
-                      >
-                        <div className="space-y-0.5">
-                          {[
-                            { value: 'all', label: 'All Tiers', count: summary.totalClients },
-                            { value: 'Platinum', label: 'Platinum', count: summary.tierCounts.Platinum },
-                            { value: 'Gold', label: 'Gold', count: summary.tierCounts.Gold },
-                            { value: 'Silver', label: 'Silver', count: summary.tierCounts.Silver },
-                            { value: 'None', label: 'None', count: summary.tierCounts.None },
-                          ].map(item => {
-                            const active = selectedTier === item.value;
-                            return (
-                              <button
-                                key={item.value}
-                                type="button"
-                                onClick={() => handleTierChange(item.value)}
-                                className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                  active
-                                    ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                <span className="truncate">{item.label}</span>
-                                <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                              </button>
+                      <>
+                        <SalonFilterDisclosureSection
+                          title="Membership Tier"
+                          summary={!openFilterSections.tier && selectedTier !== 'all' ? selectedTier : undefined}
+                          isOpen={openFilterSections.tier}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, tier: !prev.tier }))}
+                        >
+                          <div className="space-y-0.5">
+                            {[
+                              { value: 'all', label: 'All Tiers', count: summary.totalClients },
+                              { value: 'Platinum', label: 'Platinum', count: summary.tierCounts.Platinum },
+                              { value: 'Gold', label: 'Gold', count: summary.tierCounts.Gold },
+                              { value: 'Silver', label: 'Silver', count: summary.tierCounts.Silver },
+                              { value: 'None', label: 'None', count: summary.tierCounts.None },
+                            ].map(item => {
+                              const active = selectedTier === item.value;
+                              return (
+                                <button
+                                  key={item.value}
+                                  type="button"
+                                  onClick={() => handleTierChange(item.value)}
+                                  className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                    active
+                                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="truncate">{item.label}</span>
+                                  <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </SalonFilterDisclosureSection>
+
+                        <SalonFilterSortSection
+                          isOpen={openFilterSections.sort}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                          activeValue={memberSort.field}
+                          activeDirection={memberSort.direction}
+                          defaultValue="points"
+                          onSelect={(field) => {
+                            setCurrentPage(1);
+                            setMemberSort((prev) =>
+                              toggleSalonSortState(
+                                prev,
+                                field,
+                                field === 'name' ? 'asc' : 'desc'
+                              )
                             );
-                          })}
-                        </div>
-                      </SalonFilterDisclosureSection>
+                          }}
+                          options={[
+                            { value: 'points', label: 'Loyalty Points' },
+                            { value: 'name', label: 'Client Name' },
+                            { value: 'tier', label: 'Membership Tier' },
+                            { value: 'wallet', label: 'Prepaid Wallet' },
+                            { value: 'spent', label: 'Lifetime Spend' },
+                          ]}
+                        />
+                      </>
                     )}
 
                     {activeTab === 'active_packages' && (
-                      <SalonFilterDisclosureSection
-                        title="Pass Status"
-                        summary={
-                          !openFilterSections.passStatus && selectedPassStatus !== 'all'
-                            ? selectedPassStatus === 'active'
-                              ? 'Active'
-                              : selectedPassStatus === 'expired'
-                              ? 'Expired'
-                              : 'Exhausted'
-                            : undefined
-                        }
-                        isOpen={openFilterSections.passStatus}
-                        onToggle={() => setOpenFilterSections(prev => ({ ...prev, passStatus: !prev.passStatus }))}
-                      >
-                        <div className="space-y-0.5">
-                          {[
-                            { value: 'all' as const, label: 'All Passes', count: activePackages.length },
-                            {
-                              value: 'active' as const,
-                              label: 'Active Passes',
-                              count: activePackages.filter(
-                                p => p.remainingSessions > 0 && !isPassExpired(p)
-                              ).length
-                            },
-                            {
-                              value: 'expired' as const,
-                              label: 'Expired Passes',
-                              count: activePackages.filter(
-                                p => p.remainingSessions > 0 && isPassExpired(p)
-                              ).length
-                            },
-                            { value: 'exhausted' as const, label: 'Exhausted', count: activePackages.filter(p => p.remainingSessions <= 0).length },
-                          ].map(item => {
-                            const active = selectedPassStatus === item.value;
-                            return (
-                              <button
-                                key={item.value}
-                                type="button"
-                                onClick={() => handlePassStatusChange(item.value)}
-                                className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                  active
-                                    ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                <span className="truncate">{item.label}</span>
-                                <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                              </button>
+                      <>
+                        <SalonFilterDisclosureSection
+                          title="Pass Status"
+                          summary={
+                            !openFilterSections.passStatus && selectedPassStatus !== 'all'
+                              ? selectedPassStatus === 'active'
+                                ? 'Active'
+                                : selectedPassStatus === 'expiring_soon'
+                                ? 'Expiring ≤15d'
+                                : selectedPassStatus === 'expired'
+                                ? 'Expired'
+                                : selectedPassStatus === 'exhausted'
+                                ? 'Exhausted'
+                                : 'Renewal Queue'
+                              : undefined
+                          }
+                          isOpen={openFilterSections.passStatus}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, passStatus: !prev.passStatus }))}
+                        >
+                          <div className="space-y-0.5">
+                            {[
+                              { value: 'all' as const, label: 'All Passes', count: activePackages.length },
+                              {
+                                value: 'active' as const,
+                                label: 'Active Passes',
+                                count: activePackages.filter(
+                                  p => (p.remainingSessions || 0) > 0 && !isPassExpired(p) && p.isActive !== false
+                                ).length
+                              },
+                              {
+                                value: 'expiring_soon' as const,
+                                label: 'Expiring ≤15d',
+                                count: loyaltyPulse.expiringSoon,
+                              },
+                              {
+                                value: 'expired' as const,
+                                label: 'Expired Passes',
+                                count: activePackages.filter(
+                                  p => (p.remainingSessions || 0) > 0 && isPassExpired(p)
+                                ).length
+                              },
+                              { value: 'exhausted' as const, label: 'Exhausted', count: activePackages.filter(p => (p.remainingSessions || 0) <= 0).length },
+                              {
+                                value: 'expired_or_exhausted' as const,
+                                label: 'Renewal Queue',
+                                count: loyaltyPulse.renewalQueue,
+                              },
+                            ].map(item => {
+                              const active = selectedPassStatus === item.value;
+                              return (
+                                <button
+                                  key={item.value}
+                                  type="button"
+                                  onClick={() => handlePassStatusChange(item.value)}
+                                  className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                    active
+                                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="truncate">{item.label}</span>
+                                  <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </SalonFilterDisclosureSection>
+
+                        <SalonFilterSortSection
+                          isOpen={openFilterSections.sort}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                          activeValue={passSort.field}
+                          activeDirection={passSort.direction}
+                          defaultValue="expiry"
+                          onSelect={(field) => {
+                            setPassesPage(1);
+                            setPassSort((prev) =>
+                              toggleSalonSortState(prev, field, field === 'remaining' ? 'desc' : 'asc')
                             );
-                          })}
-                        </div>
-                      </SalonFilterDisclosureSection>
+                          }}
+                          options={[
+                            { value: 'expiry', label: 'Expiry Date' },
+                            { value: 'client', label: 'Client Name' },
+                            { value: 'package', label: 'Enrolled Package' },
+                            { value: 'remaining', label: 'Sessions Remaining' },
+                            { value: 'status', label: 'Status' },
+                          ]}
+                        />
+                      </>
                     )}
 
                     {activeTab === 'coupons' && (
@@ -1581,14 +2032,20 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
                         <SalonFilterDisclosureSection
                           title="Applies To"
-                          summary={!openFilterSections.couponScope && selectedCouponScope !== 'all_scopes' ? selectedCouponScope : undefined}
+                          summary={
+                            !openFilterSections.couponScope && selectedCouponScope !== 'all_scopes'
+                              ? selectedCouponScope === 'all'
+                                ? 'Storewide (All Items)'
+                                : selectedCouponScope
+                              : undefined
+                          }
                           isOpen={openFilterSections.couponScope}
                           onToggle={() => setOpenFilterSections(prev => ({ ...prev, couponScope: !prev.couponScope }))}
                         >
                           <div className="space-y-0.5">
                             {[
                               { value: 'all_scopes' as const, label: 'All Scopes' },
-                              { value: 'all' as const, label: 'All Bills & Packages' },
+                              { value: 'all' as const, label: 'Storewide (All Items)' },
                               { value: 'packages' as const, label: 'Packages Only' },
                               { value: 'services' as const, label: 'Services Only' },
                               { value: 'retail' as const, label: 'Retail Products Only' },
@@ -1614,31 +2071,117 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                             })}
                           </div>
                         </SalonFilterDisclosureSection>
+
+                        <SalonFilterSortSection
+                          isOpen={openFilterSections.sort}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                          activeValue={couponSort.field}
+                          activeDirection={couponSort.direction}
+                          defaultValue="code"
+                          onSelect={(field) => {
+                            setCouponsPage(1);
+                            setCouponSort((prev) =>
+                              toggleSalonSortState(
+                                prev,
+                                field,
+                                field === 'discount' || field === 'usage' ? 'desc' : 'asc'
+                              )
+                            );
+                          }}
+                          options={[
+                            { value: 'code', label: 'Coupon Code' },
+                            { value: 'discount', label: 'Discount Value' },
+                            { value: 'validity', label: 'Expiry Date' },
+                            { value: 'usage', label: 'Usage Count' },
+                            { value: 'status', label: 'Status' },
+                          ]}
+                        />
                       </>
                     )}
 
-                    {isTemplatesNoFilters && (
-                      <div className="py-8 px-3 text-center text-xs text-slate-500 dark:text-slate-400 select-none">
-                        No filters
-                      </div>
+                    {activeTab === 'templates' && (
+                      <>
+                        <SalonFilterDisclosureSection
+                          title="Category"
+                          summary={
+                            !openFilterSections.templateCategory && selectedTemplateCategory !== 'all'
+                              ? selectedTemplateCategory
+                              : undefined
+                          }
+                          isOpen={openFilterSections.templateCategory}
+                          onToggle={() =>
+                            setOpenFilterSections((prev) => ({
+                              ...prev,
+                              templateCategory: !prev.templateCategory,
+                            }))
+                          }
+                        >
+                          <div className="space-y-0.5">
+                            {[
+                              { value: 'all', label: 'All Categories', count: templates.length },
+                              ...templateCategoryOptions,
+                            ].map((item) => {
+                              const active = selectedTemplateCategory === item.value;
+                              return (
+                                <button
+                                  key={item.value}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedTemplateCategory(item.value);
+                                    setTemplatesPage(1);
+                                  }}
+                                  className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                    active
+                                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="truncate">{item.label}</span>
+                                  <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </SalonFilterDisclosureSection>
+
+                        <SalonFilterSortSection
+                          isOpen={openFilterSections.sort}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                          activeValue={templateSort.field}
+                          activeDirection={templateSort.direction}
+                          defaultValue="name"
+                          onSelect={(field) => {
+                            setTemplatesPage(1);
+                            setTemplateSort((prev) =>
+                              toggleSalonSortState(
+                                prev,
+                                field,
+                                field === 'name' ? 'asc' : 'desc'
+                              )
+                            );
+                          }}
+                          options={[
+                            { value: 'name', label: 'Package Name' },
+                            { value: 'sessions', label: 'Sessions Count' },
+                            { value: 'validity', label: 'Validity Days' },
+                            { value: 'fee', label: 'Package Fee' },
+                          ]}
+                        />
+                      </>
                     )}
                   </div>
                 </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             {/* Unified Responsive Loyalty Toolbar */}
             <SalonToolbarBar compactThreshold={980} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                {(!filterController.isInlineDocked || isTemplatesNoFilters) && (
+                {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
-                    isOpen={!isTemplatesNoFilters && filterController.isFilterVisible}
-                    disabled={isTemplatesNoFilters}
+                    isOpen={filterController.isFilterVisible}
                     compact={filterController.isToolbarCompact}
-                    title={isTemplatesNoFilters ? 'No filters available on Templates' : undefined}
-                    onClick={() => {
-                      if (!isTemplatesNoFilters) filterController.toggleFilters();
-                    }}
+                    onClick={filterController.toggleFilters}
                     activeCount={activeLoyaltyFilterCount}
                   />
                 )}
@@ -1659,7 +2202,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ]}
                 />
 
-                {(filterController.showToolbarSearch || isTemplatesNoFilters) && (
+                {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={handleSearchChange}
@@ -1683,21 +2226,21 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 <SalonListPagination
                   totalItems={
                     activeTab === 'members'
-                      ? members.length
+                      ? sortedMembers.length
                       : activeTab === 'templates'
                       ? filteredTemplates.length
                       : activeTab === 'coupons'
-                      ? coupons.length
+                      ? sortedCoupons.length
                       : filteredActivePackages.length
                   }
                   currentPage={
                     activeTab === 'members'
-                      ? currentPage
+                      ? safeMembersPage
                       : activeTab === 'templates'
-                      ? templatesPage
+                      ? safeTemplatesPage
                       : activeTab === 'coupons'
-                      ? couponsPage
-                      : passesPage
+                      ? safeCouponsPage
+                      : safePassesPage
                   }
                   pageSize={dynamicPageSize}
                   onPageChange={(next) => {
@@ -1747,7 +2290,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Coupon"
                       mobileLabel="New"
-                      compact={filterController.isToolbarCompact}
+                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
                       onClick={handleToggleCreateCoupon}
                       isActive={isCouponModalOpen}
                     />
@@ -1758,7 +2301,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Package"
                       mobileLabel="New"
-                      compact={filterController.isToolbarCompact}
+                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
                       onClick={handleToggleCreateTemplate}
                       isActive={isCreateTemplateModalOpen}
                     />
@@ -1769,35 +2312,50 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 1: MEMBERS & LOYALTY TIERS ── */}
       {activeTab === 'members' && (
-        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
           {/* Members Table / Grid */}
-          <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${membersViewMode === 'table' || members.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
-            {membersViewMode === 'atlas' && members.length > 0 ? (
-              <div ref={loyaltyCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div className={`${sortedMembers.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
+            {membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
+              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
                 <SalonSemanticAtlas
                   layoutId="salon-loyalty-members-atlas"
                   domainLabel="Tier"
                   gridPageSize={dynamicPageSize}
-                  items={members.map((client, index) => ({
-                    id: client._id,
-                    index,
-                    title: client.name,
-                    subtitle: client.phone,
-                    metric: `${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`,
-                    statusLabel: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
-                    secondaryBadge:
-                      client.walletBalance > 0
-                        ? `₹${Math.round(client.walletBalance).toLocaleString('en-IN')}`
-                        : `${client.totalVisits || 0} visits`,
-                    statusTone:
-                      client.membershipTier === 'Platinum' || client.membershipTier === 'Gold'
-                        ? 'teal'
-                        : 'neutral',
-                    domainGroup: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
-                    dateValue: client.lastVisit || client.createdAt,
-                  }))}
+                  items={sortedMembers.map((client, index) => {
+                    const tierLabel =
+                      client.membershipTier === 'None' ? 'Standard' : client.membershipTier;
+                    const tierSurface =
+                      client.membershipTier === 'Platinum'
+                        ? SALON_BENTO_STATUS_SURFACES.obsidian
+                        : client.membershipTier === 'Gold'
+                        ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+                        : SALON_BENTO_STATUS_SURFACES.slate;
+                    return {
+                      id: client._id,
+                      index,
+                      title: client.name,
+                      titleClassName: getClientTierNameClass(client.membershipTier) || undefined,
+                      titleTooltip: getClientTierTooltip(client.membershipTier),
+                      subtitle: formatSalonPhone(client.phone, ''),
+                      metric: `${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`,
+                      statusLabel: tierLabel,
+                      statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${tierSurface}`,
+                      secondaryBadge:
+                        client.walletBalance > 0
+                          ? `Wallet ₹${Math.round(client.walletBalance).toLocaleString('en-IN')}`
+                          : `${client.totalVisits || 0} ${(client.totalVisits || 0) === 1 ? 'visit' : 'visits'}`,
+                      secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
+                      statusTone:
+                        client.membershipTier === 'Platinum' || client.membershipTier === 'Gold'
+                          ? 'teal'
+                          : 'neutral',
+                      domainGroup: tierLabel,
+                      dateValue: client.lastVisit || client.createdAt,
+                      isSelected: activeMemberId === client._id,
+                    };
+                  })}
                   onSelectItem={(item, targetPage) => {
-                    const target = members[item.index];
+                    const target = sortedMembers[item.index];
                     setCurrentPage(targetPage);
                     setMembersViewMode('grid');
                     triggerLoyaltyPulse(`member-${item.id}`);
@@ -1810,116 +2368,148 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   onExitAtlas={() => setMembersViewMode('grid')}
                 />
               </div>
-            ) : membersViewMode === 'grid' && members.length > 0 ? (
-              <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+            ) : membersViewMode === 'grid' && sortedMembers.length > 0 ? (
+              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container">
                 <SalonZoomCanvas modeKey="loyalty-members-grid">
-                <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
-                {paginatedMembers.map(client => (
+                <div className={SALON_STANDARD_GRID_COLS_CLASS}>
+                {paginatedMembers.map(client => {
+                  const isMemberSelected = activeMemberId === client._id;
+                  return (
                   <div
                     key={`grid_${client._id}`}
-                    className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
+                    data-salon-selected={isMemberSelected ? 'true' : undefined}
+                    className={`@container h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                      isMemberSelected ? 'salon-card-selected' : ''
+                    } ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
                   >
-                    <div className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="min-w-0">
-                          <div className="font-bold text-xs text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-1">
-                            <span className="whitespace-normal break-words leading-snug">{client.name}</span>
-                            {client.segment === 'VIP' && (
-                              <span className="text-[9.5px] px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 dark:bg-white/[0.07] dark:text-zinc-300 border border-amber-200/70 dark:border-white/[0.12] font-semibold shrink-0">
-                                VIP
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums flex items-center gap-1 mt-0.5">
-                            <Phone className="w-3 h-3 shrink-0" />
-                            <span>{client.phone}</span>
-                          </div>
-                        </div>
-                        <span
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
-                            client.membershipTier === 'Platinum'
-                              ? 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.06] dark:text-zinc-200 dark:border-white/[0.12]'
-                              : client.membershipTier === 'Gold'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.06] dark:text-zinc-200 dark:border-white/[0.12]'
-                              : client.membershipTier === 'Silver'
-                              ? 'bg-slate-100 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-300 border-slate-200/80 dark:border-white/[0.1]'
-                              : 'bg-slate-50 dark:bg-[#181920] text-slate-500 dark:text-zinc-500 border-slate-200 dark:border-white/[0.09]'
-                          }`}
-                        >
-                          <Crown
-                            className={`w-2.5 h-2.5 ${
-                              client.membershipTier === 'Platinum'
-                                ? 'dark:text-purple-300/80'
-                                : client.membershipTier === 'Gold'
-                                ? 'dark:text-amber-300/80'
-                                : ''
-                            }`}
-                          />
-                          <span>{client.membershipTier}</span>
-                        </span>
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <SalonClientTierName
+                          name={client.name}
+                          tier={client.membershipTier}
+                          variant="card"
+                          className="max-w-[58%] truncate shrink-0"
+                        />
+                        <span aria-hidden="true" className="text-slate-300 dark:text-white/25 shrink-0">|</span>
+                        <SalonPhoneInline
+                          phone={client.phone}
+                          className="text-[11.5px] text-slate-600 dark:text-zinc-300"
+                          iconClassName="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0"
+                        />
                       </div>
 
-                      <div className="grid grid-cols-2 min-[340px]:grid-cols-3 gap-1.5 p-1.5 rounded-xl salon-tahoe-inset-well text-[10.5px] tabular-nums">
-                        <div className="min-w-0">
-                          <span className="text-[9.5px] text-slate-400 dark:text-zinc-500 block">Points</span>
-                          <span className="font-bold text-slate-900 dark:text-zinc-200">
-                            {client.loyaltyPoints || 0} <span className="text-[9.5px] font-normal text-slate-400 dark:text-zinc-500">pts</span>
+                      <div className="space-y-0.5 text-[11.5px] leading-snug tabular-nums min-w-0">
+                        <div className="truncate text-slate-600 dark:text-zinc-400">
+                          Points:{' '}
+                          <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                            {(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts
                           </span>
                         </div>
-                        <div className="min-w-0">
-                          <span className="text-[9.5px] text-slate-400 dark:text-zinc-500 block">Wallet</span>
-                          <span className="font-bold text-slate-900 dark:text-zinc-200">
+                        <div className="truncate text-slate-600 dark:text-zinc-400">
+                          Wallet:{' '}
+                          <span className="font-semibold text-slate-900 dark:text-zinc-100">
                             ₹{(client.walletBalance || 0).toLocaleString('en-IN')}
                           </span>
                         </div>
-                        <div className="col-span-2 min-[340px]:col-span-1 min-[340px]:text-right min-w-0">
-                          <span className="text-[9.5px] text-slate-400 dark:text-zinc-500 block">
-                            {client.totalVisits || 0} visits
+                        <div className="truncate text-slate-600 dark:text-zinc-400">
+                          Total Visits:{' '}
+                          <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                            {client.totalVisits || 0}
                           </span>
-                          <span className="font-semibold text-slate-800 dark:text-zinc-300">
+                        </div>
+                        <div className="truncate text-slate-600 dark:text-zinc-400">
+                          Lifetime Spend:{' '}
+                          <span className="font-semibold text-slate-900 dark:text-zinc-100">
                             ₹{(client.totalSpent || 0).toLocaleString('en-IN')}
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] flex flex-wrap items-center gap-1">
+                    <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => handleToggleAdjustPoints(client)}
-                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 flex-1 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[10.5px] transition cursor-pointer"
+                        className="tahoe-touch-target relative w-full h-[30px] px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                       >
                         Adjust Points
                       </button>
                       <button
                         type="button"
                         onClick={() => handleToggleTier(client)}
-                        className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[10.5px] transition cursor-pointer"
+                        className="tahoe-touch-target relative w-full h-[30px] px-2 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
                       >
                         Tier
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
                 </div>
                 </SalonZoomCanvas>
               </div>
             ) : (
-            <div ref={loyaltyCanvasRef} className="@container flex-1 min-h-0 flex flex-col">
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client Member</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Membership Tier</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Loyalty Points</th>
-                    <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Prepaid Wallet</th>
-                    <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Visits / Spent</th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Client Member"
+                        direction={memberSort.field === 'name' ? memberSort.direction : null}
+                        onClick={() => {
+                          setCurrentPage(1);
+                          setMemberSort((prev) => toggleSalonSortState(prev, 'name', 'asc'));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Membership Tier"
+                        direction={memberSort.field === 'tier' ? memberSort.direction : null}
+                        onClick={() => {
+                          setCurrentPage(1);
+                          setMemberSort((prev) => toggleSalonSortState(prev, 'tier', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Loyalty Points"
+                        direction={memberSort.field === 'points' ? memberSort.direction : null}
+                        onClick={() => {
+                          setCurrentPage(1);
+                          setMemberSort((prev) => toggleSalonSortState(prev, 'points', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Prepaid Wallet"
+                        direction={memberSort.field === 'wallet' ? memberSort.direction : null}
+                        onClick={() => {
+                          setCurrentPage(1);
+                          setMemberSort((prev) => toggleSalonSortState(prev, 'wallet', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Visits / Spent"
+                        direction={memberSort.field === 'spent' ? memberSort.direction : null}
+                        onClick={() => {
+                          setCurrentPage(1);
+                          setMemberSort((prev) => toggleSalonSortState(prev, 'spent', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                  {members.length === 0 ? (
+                  {sortedMembers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-slate-400">
                         <Award className="w-8 h-8 mx-auto mb-2 opacity-30" />
@@ -1927,16 +2517,20 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    paginatedMembers.map(client => (
-                      <tr key={client._id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
-                        <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                          <div className="font-bold text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="break-words leading-snug">{client.name}</span>
-                            {client.segment === 'VIP' && (
-                              <span className="text-[9.5px] px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 dark:bg-white/[0.07] dark:text-zinc-300 border border-amber-200/70 dark:border-white/[0.12] font-semibold shrink-0">
-                                VIP
-                              </span>
-                            )}
+                    paginatedMembers.map(client => {
+                      const isMemberSelected = activeMemberId === client._id;
+                      const tierBadgeCls =
+                        getClientTierNameClass(client.membershipTier) ||
+                        'inline-block px-2 py-0.5 rounded-md bg-[linear-gradient(125deg,#f8fafc_0%,#edf2f7_52%,#e2e8f0_100%)] text-slate-700 border border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-[linear-gradient(125deg,rgba(255,255,255,0.14)_0%,rgba(255,255,255,0.06)_55%,rgba(148,163,184,0.12)_100%)] dark:text-zinc-200 dark:border-white/15';
+                      return (
+                      <tr
+                        key={client._id}
+                        data-salon-selected={isMemberSelected ? 'true' : undefined}
+                        className={isMemberSelected ? 'salon-row-selected' : undefined}
+                      >
+                        <td className="py-2.5 px-3 text-left align-middle">
+                          <div className="text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-white whitespace-normal break-words">
+                            {client.name}
                           </div>
                           <div className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums flex items-center gap-1 mt-0.5">
                             <Phone className="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0" />
@@ -1945,27 +2539,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         </td>
 
                         <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                          <span
-                            className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${
-                              client.membershipTier === 'Platinum'
-                                ? 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.12]'
-                                : client.membershipTier === 'Gold'
-                                ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.12]'
-                                : client.membershipTier === 'Silver'
-                                ? 'bg-slate-100 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-300 border-slate-200/80 dark:border-white/[0.1]'
-                                : 'bg-slate-50 dark:bg-[#181920] text-slate-400 dark:text-zinc-500 border-transparent dark:border-white/[0.07]'
-                            }`}
-                          >
-                            <Crown
-                              className={`w-3 h-3 shrink-0 ${
-                                client.membershipTier === 'Platinum'
-                                  ? 'dark:text-purple-300/80'
-                                  : client.membershipTier === 'Gold'
-                                  ? 'dark:text-amber-300/80'
-                                  : ''
-                              }`}
-                            />
-                            <span>{client.membershipTier}</span>
+                          <span className={`text-[11px] font-semibold leading-snug ${tierBadgeCls}`}>
+                            {getClientTierLabel(client.membershipTier)}
                           </span>
                         </td>
 
@@ -1991,12 +2566,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           <div className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">₹{(client.totalSpent || 0).toLocaleString()} spent</div>
                         </td>
 
-                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                          <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                          <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
                             <button
                               type="button"
                               onClick={() => handleToggleAdjustPoints(client)}
-                              className="tahoe-touch-target relative px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-teal-50/85 hover:border-teal-300/85 hover:text-teal-700 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 dark:hover:text-teal-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer shrink-0"
                             >
                               Adjust
                             </button>
@@ -2004,14 +2579,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleTier(client)}
-                              className="tahoe-touch-target relative px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/90 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:bg-white/[0.05] dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-[11px] transition cursor-pointer shrink-0"
                             >
                               Tier
                             </button>
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -2025,28 +2601,42 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </div>
             ) : (
               <div className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}>
-                {paginatedMembers.map(client => (
-                <div key={client._id} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
+                {paginatedMembers.map(client => {
+                  const isMemberSelected = activeMemberId === client._id;
+                  return (
+                <div
+                  key={client._id}
+                  data-salon-selected={isMemberSelected ? 'true' : undefined}
+                  className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${
+                    isMemberSelected ? 'salon-card-selected' : ''
+                  }`}
+                >
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0">
-                        <div className="font-bold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug">{client.name}</div>
-                        <div className="text-[11px] text-slate-400 tabular-nums">{client.phone}</div>
+                        <SalonClientTierName
+                          name={client.name}
+                          tier={client.membershipTier}
+                          variant="card"
+                        />
+                        <SalonPhoneInline
+                          phone={client.phone}
+                          className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5"
+                          iconClassName="w-3 h-3 text-slate-400 dark:text-zinc-500 shrink-0"
+                        />
                       </div>
-                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
-                        client.membershipTier === 'Platinum'
-                          ? 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.06] dark:text-zinc-200 dark:border-white/[0.12]'
-                          : client.membershipTier === 'Gold'
-                          ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.06] dark:text-zinc-200 dark:border-white/[0.12]'
-                          : client.membershipTier === 'Silver'
-                          ? 'bg-slate-100 text-slate-700 dark:bg-white/[0.05] dark:text-zinc-300 border-slate-200/80 dark:border-white/[0.1]'
-                          : 'bg-slate-50 text-slate-500 dark:bg-[#181920] dark:text-zinc-500 border-slate-200/80 dark:border-white/[0.08]'
-                      }`}>
-                        {client.membershipTier}
+                      <span
+                        className={`text-[10.5px] font-semibold shrink-0 ${
+                          client.membershipTier && client.membershipTier !== 'None'
+                            ? 'text-slate-700 dark:text-zinc-200'
+                            : 'text-slate-400 dark:text-zinc-500'
+                        }`}
+                      >
+                        {getClientTierLabel(client.membershipTier)}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5 bg-slate-50 dark:bg-[#181920]/70 p-1.5 rounded-lg text-[11px] tabular-nums">
+                    <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] text-[11px] tabular-nums">
                       <div className="min-w-0">
                         <span className="text-[9.5px] text-slate-400 dark:text-zinc-500 block font-sans">Points</span>
                         <span className="font-bold text-slate-900 dark:text-zinc-200">{client.loyaltyPoints || 0} pts</span>
@@ -2058,7 +2648,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07]">
                     <button
                       type="button"
                       onClick={() => handleToggleAdjustPoints(client)}
@@ -2075,9 +2665,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </button>
                   </div>
                 </div>
-                ))}
+                  );
+                })}
               </div>
             )}
+            </div>
             </div>
             )}
           </div>
@@ -2087,22 +2679,42 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {/* ── TAB 2: PACKAGE TEMPLATES ── */}
       {activeTab === 'templates' && (
         templatesViewMode === 'atlas' ? (
-          <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
             <SalonSemanticAtlas
               layoutId="salon-loyalty-templates-atlas"
               domainLabel="Category"
               gridPageSize={dynamicPageSize}
-              items={filteredTemplates.map((tmpl, index) => ({
-                id: tmpl._id,
-                index,
-                title: tmpl.name,
-                subtitle: `${tmpl.sessionsCount} sessions · ${tmpl.validityDays} days`,
-                metric: `₹${Math.round(tmpl.price || 0).toLocaleString('en-IN')}`,
-                statusLabel: tmpl.badgeText || tmpl.category,
-                secondaryBadge: `${tmpl.sessionsCount} sessions`,
-                statusTone: 'teal',
-                domainGroup: tmpl.category || 'Packages',
-              }))}
+              items={filteredTemplates.map((tmpl, index) => {
+                const isInactive = tmpl.isActive === false;
+                const badgeLabel = tmpl.badgeText?.trim();
+                const statusSurface = isInactive
+                  ? SALON_BENTO_STATUS_SURFACES.cancelled
+                  : badgeLabel
+                  ? SALON_BENTO_STATUS_SURFACES.sage
+                  : SALON_BENTO_STATUS_SURFACES.slate;
+                return {
+                  id: tmpl._id,
+                  index,
+                  title: tmpl.name,
+                  subtitle: `${tmpl.validityDays}d validity${
+                    tmpl.servicesIncluded?.length
+                      ? ` · ${tmpl.servicesIncluded.length} ${
+                          tmpl.servicesIncluded.length === 1 ? 'service' : 'services'
+                        }`
+                      : ''
+                  }`,
+                  metric: `₹${Math.round(tmpl.price || 0).toLocaleString('en-IN')}`,
+                  statusLabel: badgeLabel || (isInactive ? 'Inactive' : tmpl.category || 'Packages'),
+                  statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+                  secondaryBadge: `${tmpl.sessionsCount} ${
+                    tmpl.sessionsCount === 1 ? 'session' : 'sessions'
+                  }`,
+                  secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
+                  statusTone: isInactive ? 'rose' : 'teal',
+                  domainGroup: tmpl.category || 'Packages',
+                  isSelected: activeTemplateId === tmpl._id,
+                };
+              })}
               onSelectItem={(item, targetPage) => {
                 const target = filteredTemplates[item.index];
                 setTemplatesPage(targetPage);
@@ -2110,27 +2722,82 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 triggerLoyaltyPulse(`tpl-${item.id}`);
                 if (target) handleOpenEditTemplate(target);
               }}
+              onFocusGroup={(groupKey) => {
+                setSelectedTemplateCategory(groupKey);
+                setTemplatesPage(1);
+                setTemplatesViewMode('grid');
+              }}
               onExitAtlas={() => setTemplatesViewMode('grid')}
             />
           </div>
         ) : templatesViewMode === 'table' ? (
-          <div ref={loyaltyCanvasRef} className="@container h-fit max-h-full lg:flex-1 lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Package</th>
-                    <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
-                    <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Sessions</th>
-                    <th className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Validity</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Fee</th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Package"
+                        direction={templateSort.field === 'name' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'name', 'asc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      Category
+                    </th>
+                    <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Sessions"
+                        direction={templateSort.field === 'sessions' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'sessions', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Validity"
+                        direction={templateSort.field === 'validity' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'validity', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <SalonSortableHeader
+                        label="Fee"
+                        direction={templateSort.field === 'fee' ? templateSort.direction : null}
+                        onClick={() => {
+                          setTemplatesPage(1);
+                          setTemplateSort((prev) => toggleSalonSortState(prev, 'fee', 'desc'));
+                        }}
+                      />
+                    </th>
+                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                  {paginatedTemplates.map(tmpl => (
-                    <tr key={`tbl_${tmpl._id}`} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                  {paginatedTemplates.map(tmpl => {
+                    const isTplSelected =
+                      (liveViewingTemplate?._id === tmpl._id && !isCreateTemplateModalOpen) ||
+                      (isCreateTemplateModalOpen && editingTemplate?._id === tmpl._id);
+                    return (
+                    <tr
+                      key={`tbl_${tmpl._id}`}
+                      data-salon-selected={isTplSelected ? 'true' : undefined}
+                      onClick={() => handleToggleViewTemplate(tmpl)}
+                      className={`cursor-pointer ${
+                        isTplSelected ? 'salon-row-selected' : ''
+                      }`}
+                    >
+                      <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{tmpl.name}</div>
                         <div
                           className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
@@ -2167,38 +2834,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenSellPackageForTemplate(tmpl._id)}
-                            className="tahoe-touch-target relative px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
-                          >
-                            <Gift className="w-3 h-3" />
-                            <span>Sell</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditTemplate(tmpl)}
-                            className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                            title="Edit package template"
-                            aria-label={`Edit ${tmpl.name}`}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
-                            className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                            title="Delete package template"
-                            aria-label={`Delete ${tmpl.name}`}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                      <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                        {renderTemplateActionBar(tmpl, 'table')}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2211,167 +2852,145 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   <p className="font-semibold text-xs">No package templates match your filter.</p>
                 </div>
               ) : (
-                paginatedTemplates.map(tmpl => (
-                  <div key={`mob_tpl_${tmpl._id}`} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
-                    <div className="space-y-1">
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="min-w-0 flex-1">
-                          <span className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-900/[0.05] dark:bg-white/[0.07] text-teal-700 dark:text-teal-300">
-                            {tmpl.badgeText || tmpl.category}
-                          </span>
-                          <div className="font-bold text-[13px] text-slate-900 dark:text-white mt-1 break-words leading-snug">
-                            {tmpl.name}
-                          </div>
-                          {tmpl.description && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
-                              {tmpl.description}
-                            </p>
-                          )}
+                paginatedTemplates.map(tmpl => {
+                  const isTplSelected =
+                    (liveViewingTemplate?._id === tmpl._id && !isCreateTemplateModalOpen) ||
+                    (isCreateTemplateModalOpen && editingTemplate?._id === tmpl._id);
+                  return (
+                  <div
+                    key={`mob_tpl_${tmpl._id}`}
+                    data-salon-selected={isTplSelected ? 'true' : undefined}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleToggleViewTemplate(tmpl)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleToggleViewTemplate(tmpl);
+                      }
+                    }}
+                    className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                      isTplSelected ? 'salon-card-selected' : ''
+                    }`}
+                  >
+                    <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                      <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Package: </span>
+                        <span className="font-bold text-slate-900 dark:text-white">{tmpl.name}</span>
+                      </div>
+                      {tmpl.description && (
+                        <div className="text-slate-700 dark:text-zinc-300 line-clamp-2 break-words" title={tmpl.description}>
+                          <span className="text-slate-500 dark:text-zinc-400 font-normal">Description: </span>
+                          <span>{tmpl.description}</span>
                         </div>
-                        <div className="text-right shrink-0 tabular-nums">
-                          <div className="text-[13px] font-extrabold text-slate-950 dark:text-white">
-                            ₹{tmpl.price.toLocaleString('en-IN')}
-                          </div>
-                        {tmpl.savingsAmount > 0 && (
-                          <div className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-                            Save ₹{tmpl.savingsAmount.toLocaleString('en-IN')}
-                          </div>
+                      )}
+                      <div className="text-slate-800 dark:text-zinc-200 truncate">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                        <span className="font-medium text-teal-700 dark:text-teal-300">{tmpl.badgeText || tmpl.category}</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Sessions: </span>
+                        <span className="font-semibold text-slate-900 dark:text-zinc-100">{tmpl.sessionsCount} Treatments</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Validity: </span>
+                        <span className="font-medium">{tmpl.validityDays} days</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Package Fee: </span>
+                        <span className="font-black text-slate-950 dark:text-white">₹{tmpl.price.toLocaleString('en-IN')}</span>
+                        {tmpl.originalValue > tmpl.price && (
+                          <span className="text-[10px] text-slate-400 line-through ml-1.5">
+                            ₹{tmpl.originalValue.toLocaleString('en-IN')}
+                          </span>
                         )}
                       </div>
+                      {tmpl.savingsAmount > 0 && (
+                        <div className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          Client Saves ₹{tmpl.savingsAmount.toLocaleString('en-IN')}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5 bg-slate-50 dark:bg-[#181920]/70 p-1.5 rounded-lg text-[11px] tabular-nums">
-                      <div className="min-w-0">
-                        <span className="text-[9.5px] text-slate-400 dark:text-zinc-500 block font-sans">Sessions</span>
-                        <span className="font-bold text-slate-900 dark:text-zinc-200">{tmpl.sessionsCount} Treatments</span>
-                      </div>
-                      <div className="min-w-0 text-right">
-                        <span className="text-[9.5px] text-slate-400 dark:text-zinc-500 block font-sans">Validity</span>
-                        <span className="font-bold text-slate-900 dark:text-zinc-200">{tmpl.validityDays} Days</span>
-                      </div>
-                    </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSellPackageForTemplate(tmpl._id)}
-                        className="tahoe-touch-target relative flex-1 min-w-[96px] min-h-[36px] py-1.5 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] inline-flex items-center justify-center gap-1 transition cursor-pointer"
-                      >
-                        <Gift className="w-3 h-3 shrink-0" />
-                        <span>Sell</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditTemplate(tmpl)}
-                        className="tahoe-touch-target relative min-h-[36px] min-w-[36px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
-                        title="Edit package template"
-                        aria-label={`Edit ${tmpl.name}`}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
-                        className="tahoe-touch-target relative min-h-[36px] min-w-[36px] p-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] text-slate-500 hover:text-rose-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
-                        title="Delete package template"
-                        aria-label={`Delete ${tmpl.name}`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {renderTemplateActionBar(tmpl, 'card')}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
+          </div>
         ) : (
-        <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+        <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
         <SalonZoomCanvas modeKey="loyalty-templates-grid">
         <div className={SALON_STANDARD_GRID_COLS_CLASS}>
-          {paginatedTemplates.map(tmpl => (
+          {paginatedTemplates.map(tmpl => {
+            const isTplSelected =
+              (liveViewingTemplate?._id === tmpl._id && !isCreateTemplateModalOpen) ||
+              (isCreateTemplateModalOpen && editingTemplate?._id === tmpl._id);
+            return (
             <div
               key={tmpl._id}
-              className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 relative group ${highlightedLoyaltyId === `tpl-${tmpl._id}` ? 'salon-atlas-target-ring' : ''}`}
+              data-salon-selected={isTplSelected ? 'true' : undefined}
+              role="button"
+              tabIndex={0}
+              onClick={() => handleToggleViewTemplate(tmpl)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleToggleViewTemplate(tmpl);
+                }
+              }}
+              className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 relative group cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                isTplSelected ? 'salon-card-selected' : ''
+              } ${highlightedLoyaltyId === `tpl-${tmpl._id}` ? 'salon-atlas-target-ring' : ''}`}
             >
-              <div>
-                <div className="flex items-start justify-between gap-1.5">
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-900/[0.05] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200">
-                    {tmpl.badgeText || tmpl.category}
-                  </span>
-                  <div className="flex items-center gap-0.5 opacity-85 group-hover:opacity-100 transition">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditTemplate(tmpl)}
-                      className="tahoe-touch-target relative p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
-                      title="Edit package template"
-                      aria-label={`Edit ${tmpl.name}`}
-                    >
-                      <Edit2 className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
-                      className="tahoe-touch-target relative p-1 rounded-lg text-slate-400 hover:text-rose-500 transition cursor-pointer"
-                      title="Delete package template"
-                      aria-label={`Delete ${tmpl.name}`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
+              <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                  <span className="text-slate-500 dark:text-zinc-400 font-normal">Package: </span>
+                  <span className="font-bold text-slate-900 dark:text-white">{tmpl.name}</span>
                 </div>
-
-                <h3 className="font-bold text-[13px] text-slate-900 dark:text-white mt-1 leading-snug whitespace-normal break-words">
-                  {tmpl.name}
-                </h3>
-                <p
-                  className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none"
+                <div
+                  className="text-slate-700 dark:text-zinc-300 line-clamp-2 break-words"
                   title={tmpl.description}
                 >
-                  {tmpl.description}
-                </p>
-              </div>
-
-              {/* Sessions & Pricing Details */}
-              <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well space-y-0.5 text-[11px]">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Sessions:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{tmpl.sessionsCount} Treatments</span>
+                  <span className="text-slate-500 dark:text-zinc-400 font-normal">Description: </span>
+                  <span>{tmpl.description?.trim() || 'Bundled salon sessions'}</span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Validity:</span>
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">{tmpl.validityDays} Days</span>
+                <div className="text-slate-800 dark:text-zinc-200 truncate">
+                  <span className="text-slate-500 dark:text-zinc-400 font-normal">Category: </span>
+                  <span className="font-medium text-teal-700 dark:text-teal-300">{tmpl.badgeText || tmpl.category}</span>
                 </div>
-                <div className="flex justify-between items-baseline pt-1 border-t border-slate-200/60 dark:border-white/[0.09]">
-                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-zinc-400">Package Fee:</span>
-                  <div className="text-right">
-                    <span className="text-sm font-black tabular-nums text-slate-900 dark:text-zinc-100">
-                      ₹{tmpl.price.toLocaleString()}
+                <div className="text-slate-800 dark:text-zinc-200">
+                  <span className="text-slate-500 dark:text-zinc-400 font-normal">Sessions: </span>
+                  <span className="font-semibold text-slate-900 dark:text-zinc-100">{tmpl.sessionsCount} Treatments</span>
+                </div>
+                <div className="text-slate-800 dark:text-zinc-200">
+                  <span className="text-slate-500 dark:text-zinc-400 font-normal">Validity: </span>
+                  <span className="font-medium">{tmpl.validityDays} days</span>
+                </div>
+                <div className="text-slate-800 dark:text-zinc-200 pt-0.5">
+                  <span className="text-slate-500 dark:text-zinc-400 font-normal">Package Fee: </span>
+                  <span className="font-black text-slate-950 dark:text-white">
+                    ₹{tmpl.price.toLocaleString('en-IN')}
+                  </span>
+                  {tmpl.originalValue > tmpl.price && (
+                    <span className="text-[10px] text-slate-400 line-through ml-1.5">
+                      ₹{tmpl.originalValue.toLocaleString('en-IN')}
                     </span>
-                    {tmpl.originalValue > tmpl.price && (
-                      <span className="text-[10px] text-slate-400 line-through ml-1 tabular-nums">
-                        ₹{tmpl.originalValue.toLocaleString()}
-                      </span>
-                    )}
-                  </div>
+                  )}
                 </div>
                 {tmpl.savingsAmount > 0 && (
-                  <div className="text-[10px] font-semibold text-slate-700 dark:text-zinc-300 text-center bg-slate-900/[0.045] dark:bg-white/[0.06] py-0.5 rounded-md">
-                    Client saves ₹{tmpl.savingsAmount.toLocaleString()}
+                  <div className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    Client Saves ₹{tmpl.savingsAmount.toLocaleString('en-IN')}
                   </div>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleOpenSellPackageForTemplate(tmpl._id)}
-                className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.09] dark:hover:bg-white/[0.15] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] shadow-2xs flex items-center justify-center gap-1 transition cursor-pointer"
-              >
-                <Gift className="w-3 h-3" />
-                <span>Sell Package</span>
-              </button>
+              {renderTemplateActionBar(tmpl, 'card')}
             </div>
-          ))}
+            );
+          })}
         </div>
         </SalonZoomCanvas>
         </div>
@@ -2380,9 +2999,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 3: ACTIVE CLIENT PACKAGES & PASSES ── */}
       {activeTab === 'active_packages' && (
-        <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${passesViewMode === 'table' || filteredActivePackages.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
+        <div className={`${filteredActivePackages.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
           {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
-            <div ref={loyaltyCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
               <SalonSemanticAtlas
                 layoutId="salon-loyalty-passes-atlas"
                 domainLabel="Status"
@@ -2391,22 +3011,32 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   const expired = isPassExpired(pkg);
                   const exhausted = pkg.remainingSessions <= 0;
                   const active = !expired && !exhausted;
+                  const passMeta = getLoyaltyPassStatusMeta(active, expired, exhausted);
+                  const tier = resolveClientMembershipTier(clientDirectory, {
+                    clientId: pkg.clientId,
+                    clientPhone: pkg.clientPhone,
+                  });
                   return {
                     id: `${pkg.clientId}-${pkg.packageId}-${index}`,
                     index,
                     title: pkg.clientName,
-                    subtitle: [pkg.packageName, pkg.clientPhone].filter(Boolean).join(' · '),
+                    titleClassName: getClientTierNameClass(tier) || undefined,
+                    titleTooltip: getClientTierTooltip(tier),
+                    subtitle: [pkg.packageName, formatSalonPhone(pkg.clientPhone, '')].filter(Boolean).join(' · '),
                     metric: `${pkg.remainingSessions}/${pkg.totalSessions} left`,
-                    statusLabel: exhausted ? 'Exhausted' : expired ? 'Expired' : 'Active Pass',
+                    statusLabel: passMeta.label,
+                    statusBadgeClass: passMeta.badgeClass,
                     secondaryBadge: pkg.expiryDate
                       ? `${expired ? 'Expired ' : 'Exp '}${new Date(pkg.expiryDate).toLocaleDateString('en-IN', {
                           day: '2-digit',
                           month: 'short',
                         })}`
                       : undefined,
+                    secondaryBadgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
                     statusTone: active ? 'teal' : expired ? 'amber' : 'neutral',
-                    domainGroup: exhausted ? 'Exhausted' : expired ? 'Expired' : 'Active Pass',
+                    domainGroup: passMeta.label,
                     dateValue: pkg.expiryDate,
+                    isSelected: Boolean(activePassId && pkg.packageId === activePassId),
                   };
                 })}
                 onSelectItem={(item, targetPage) => {
@@ -2425,86 +3055,86 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               />
             </div>
           ) : passesViewMode === 'grid' && filteredActivePackages.length > 0 ? (
-            <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container">
               <SalonZoomCanvas modeKey="loyalty-passes-grid">
-              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} p-2.5 sm:p-3`}>
+              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
               {paginatedActivePackages.map((pkg, idx) => {
                 const expired = isPassExpired(pkg);
                 const exhausted = pkg.remainingSessions <= 0;
                 const active = !expired && !exhausted;
+                const isPassSelected = Boolean(activePassId && pkg.packageId === activePassId);
+                const tier = resolveClientMembershipTier(clientDirectory, {
+                  clientId: pkg.clientId,
+                  clientPhone: pkg.clientPhone,
+                });
+                const passMeta = getLoyaltyPassStatusMeta(active, expired, exhausted);
+                const expiryDisplay = pkg.expiryDate
+                  ? new Date(pkg.expiryDate).toLocaleDateString('en-GB')
+                  : 'No expiry';
                 return (
                 <div
                   key={`grid_pass_${pkg.packageId || idx}`}
-                  className={`p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 ${highlightedLoyaltyId === `pass-${(passesPage - 1) * dynamicPageSize + idx}` ? 'salon-atlas-target-ring' : ''}`}
+                  data-salon-selected={isPassSelected ? 'true' : undefined}
+                  className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                    isPassSelected ? 'salon-card-selected' : ''
+                  } ${highlightedLoyaltyId === `pass-${(safePassesPage - 1) * dynamicPageSize + idx}` ? 'salon-atlas-target-ring' : ''}`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="min-w-0">
-                        <div className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                          {pkg.clientName}
-                        </div>
-                        <div className="text-[10.5px] text-slate-400 tabular-nums mt-0.5">
-                          {pkg.clientPhone}
-                        </div>
-                      </div>
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
-                          active
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                            : expired && !exhausted
-                            ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                            : 'bg-slate-100 dark:bg-white/[0.04] text-slate-500 dark:text-zinc-500 border-slate-200 dark:border-white/[0.09]'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            active
-                              ? 'bg-emerald-500 dark:bg-emerald-400'
-                              : expired && !exhausted
-                              ? 'bg-amber-500 dark:bg-amber-400'
-                              : 'bg-slate-400 dark:bg-zinc-500'
-                          }`}
-                        />
-                        {active ? (
-                          'Active'
-                        ) : expired && !exhausted ? (
-                          'Expired'
-                        ) : (
-                          'Exhausted'
-                        )}
+                  <div className="space-y-1 min-w-0">
+                    <div className="pb-1.5 mb-0.5 border-b border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2 min-w-0">
+                      <SalonClientTierName
+                        name={pkg.clientName}
+                        tier={tier}
+                        variant="card"
+                        className="min-w-0 truncate"
+                      />
+                      <span className={`${passMeta.badgeClass} shrink-0`}>
+                        {passMeta.label}
                       </span>
                     </div>
 
-                    <div className="px-2 py-1.5 rounded-xl salon-tahoe-inset-well space-y-0.5 text-[10.5px]">
-                      <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-start gap-1">
-                        <Gift className="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0 mt-0.5" />
-                        <span className="whitespace-normal break-words leading-snug">{pkg.packageName}</span>
+                    <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                      <SalonPhoneInline
+                        phone={pkg.clientPhone}
+                        className="text-slate-700 dark:text-zinc-200 font-medium"
+                        iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
+                      />
+                      <div
+                        className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words"
+                        title={`Enrolled Package: ${pkg.packageName}`}
+                      >
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Enrolled Package: </span>
+                        <span className="font-medium">{pkg.packageName}</span>
                       </div>
-                      <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 tabular-nums pt-0.5">
-                        <span>
-                          <strong className="text-slate-900 dark:text-zinc-200">{pkg.remainingSessions}</strong> /{' '}
-                          {pkg.totalSessions} left
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Sessions Remaining: </span>
+                        <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                          {pkg.remainingSessions}/{pkg.totalSessions} left
                         </span>
-                        <span className={expired && !exhausted ? 'text-amber-600 dark:text-zinc-300 font-semibold' : ''}>
-                          {pkg.expiryDate ? new Date(pkg.expiryDate).toLocaleDateString('en-IN') : 'No expiry'}
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Expiry Date: </span>
+                        <span className={`font-medium ${expired && !exhausted ? 'text-amber-600 dark:text-amber-400' : ''}`}>
+                          {expiryDisplay}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  {active ? (
-                    <button
-                      type="button"
-                      onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
-                      className="tahoe-touch-target relative min-h-[34px] sm:min-h-0 w-full py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[10.5px] transition cursor-pointer"
-                    >
-                      Redeem Session
-                    </button>
-                  ) : (
-                    <div className="text-center text-[11px] font-medium text-slate-400 py-1">
-                      {expired && !exhausted ? 'Validity Expired' : 'All Sessions Used'}
-                    </div>
-                  )}
+                  <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06]">
+                    {active ? (
+                      <button
+                        type="button"
+                        onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
+                        className="tahoe-touch-target relative h-[30px] w-full px-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center transition cursor-pointer"
+                      >
+                        Redeem Session
+                      </button>
+                    ) : (
+                      <div className="h-[30px] flex items-center justify-center text-[11px] font-medium text-slate-400 dark:text-zinc-500">
+                        {expired && !exhausted ? 'Validity Expired' : 'All Sessions Used'}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 );
               })}
@@ -2512,17 +3142,63 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </SalonZoomCanvas>
             </div>
           ) : (
-          <div ref={loyaltyCanvasRef} className="@container flex-1 min-h-0 flex flex-col">
-          <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+          <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Enrolled Package</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Sessions Remaining</th>
-                  <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Expiry Date</th>
-                  <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Action</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Client"
+                      direction={passSort.field === 'client' ? passSort.direction : null}
+                      onClick={() => {
+                        setPassesPage(1);
+                        setPassSort((prev) => toggleSalonSortState(prev, 'client', 'asc'));
+                      }}
+                    />
+                  </th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Enrolled Package"
+                      direction={passSort.field === 'package' ? passSort.direction : null}
+                      onClick={() => {
+                        setPassesPage(1);
+                        setPassSort((prev) => toggleSalonSortState(prev, 'package', 'asc'));
+                      }}
+                    />
+                  </th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Sessions Remaining"
+                      direction={passSort.field === 'remaining' ? passSort.direction : null}
+                      onClick={() => {
+                        setPassesPage(1);
+                        setPassSort((prev) => toggleSalonSortState(prev, 'remaining', 'desc'));
+                      }}
+                    />
+                  </th>
+                  <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Expiry Date"
+                      direction={passSort.field === 'expiry' ? passSort.direction : null}
+                      onClick={() => {
+                        setPassesPage(1);
+                        setPassSort((prev) => toggleSalonSortState(prev, 'expiry', 'asc'));
+                      }}
+                    />
+                  </th>
+                  <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Status"
+                      direction={passSort.field === 'status' ? passSort.direction : null}
+                      onClick={() => {
+                        setPassesPage(1);
+                        setPassSort((prev) => toggleSalonSortState(prev, 'status', 'asc'));
+                      }}
+                    />
+                  </th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -2539,10 +3215,19 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     const expired = isPassExpired(pkg);
                     const exhausted = pkg.remainingSessions <= 0;
                     const active = !expired && !exhausted;
+                    const isPassSelected = Boolean(activePassId && pkg.packageId === activePassId);
+                    const tier = resolveClientMembershipTier(clientDirectory, {
+                      clientId: pkg.clientId,
+                      clientPhone: pkg.clientPhone,
+                    });
                     return (
-                    <tr key={pkg.packageId || idx} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
-                        <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{pkg.clientName}</div>
+                    <tr
+                      key={pkg.packageId || idx}
+                      data-salon-selected={isPassSelected ? 'true' : undefined}
+                      className={isPassSelected ? 'salon-row-selected' : undefined}
+                    >
+                      <td className="py-2.5 px-3 text-left align-middle">
+                        <SalonClientTierName name={pkg.clientName} tier={tier} variant="table" />
                         <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">{pkg.clientPhone}</div>
                       </td>
 
@@ -2575,35 +3260,17 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </td>
 
                       <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
-                        <span
-                          className={`inline-flex items-center justify-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${
-                            active
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
-                              : expired && !exhausted
-                              ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
-                              : 'bg-slate-100 dark:bg-white/[0.04] text-slate-400 dark:text-zinc-500 border-transparent dark:border-white/[0.08]'
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              active
-                                ? 'bg-emerald-500 dark:bg-emerald-400'
-                                : expired && !exhausted
-                                ? 'bg-amber-500 dark:bg-amber-400'
-                                : 'bg-slate-400 dark:bg-zinc-500'
-                            }`}
-                          />
-                          {active ? (
-                            'Active Pass'
-                          ) : expired && !exhausted ? (
-                            'Expired'
-                          ) : (
-                            'Exhausted'
-                          )}
-                        </span>
+                        {(() => {
+                          const passMeta = getLoyaltyPassStatusMeta(active, expired, exhausted);
+                          return (
+                            <span className={passMeta.badgeClass}>
+                              {passMeta.label}
+                            </span>
+                          );
+                        })()}
                       </td>
 
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                         {active ? (
                           <button
                             type="button"
@@ -2636,30 +3303,65 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 const expired = isPassExpired(pkg);
                 const exhausted = pkg.remainingSessions <= 0;
                 const active = !expired && !exhausted;
+                const tier = resolveClientMembershipTier(clientDirectory, {
+                  clientId: pkg.clientId,
+                  clientPhone: pkg.clientPhone,
+                });
+                const passMeta = getLoyaltyPassStatusMeta(active, expired, exhausted);
+                const expiryDisplay = pkg.expiryDate
+                  ? new Date(pkg.expiryDate).toLocaleDateString('en-GB')
+                  : 'No expiry';
                 return (
-                <div key={pkg.packageId || idx} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5">
-                  <div className="space-y-1">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="font-bold text-[13px] text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug min-w-0 flex-1">{pkg.clientName}</div>
-                      <span className="font-bold tabular-nums text-slate-900 dark:text-zinc-200 text-[11px] shrink-0">
-                        {pkg.remainingSessions}/{pkg.totalSessions} left
+                <div key={pkg.packageId || idx} className="p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2">
+                  <div className="space-y-1 min-w-0">
+                    <div className="pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2 min-w-0">
+                      <SalonClientTierName
+                        name={pkg.clientName}
+                        tier={tier}
+                        variant="card"
+                        className="min-w-0 flex-1 truncate"
+                      />
+                      <span className={`${passMeta.badgeClass} shrink-0`}>
+                        {passMeta.label}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words leading-snug">{pkg.packageName}</div>
+                    <div className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+                      <SalonPhoneInline
+                        phone={pkg.clientPhone}
+                        className="text-slate-700 dark:text-zinc-200 font-medium"
+                        iconClassName="w-3 h-3 text-slate-500 dark:text-zinc-400 shrink-0"
+                      />
+                      <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Enrolled Package: </span>
+                        <span className="font-medium">{pkg.packageName}</span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Sessions Remaining: </span>
+                        <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                          {pkg.remainingSessions}/{pkg.totalSessions} left
+                        </span>
+                      </div>
+                      <div className="text-slate-800 dark:text-zinc-200">
+                        <span className="text-slate-500 dark:text-zinc-400 font-normal">Expiry Date: </span>
+                        <span className={`font-medium ${expired && !exhausted ? 'text-amber-600 dark:text-amber-400' : ''}`}>
+                          {expiryDisplay}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.07]">
-                    <span className={`text-[10.5px] tabular-nums ${expired && !exhausted ? 'text-amber-600 dark:text-zinc-300 font-semibold' : 'text-slate-400 dark:text-zinc-500'}`}>
-                      {expired && !exhausted ? 'Expired ' : 'Exp '}
-                      {pkg.expiryDate ? new Date(pkg.expiryDate).toLocaleDateString('en-IN') : 'N/A'}
-                    </span>
-                    {active && (
+                  <div className="pt-1.5 border-t border-slate-100 dark:border-white/[0.07]">
+                    {active ? (
                       <button
                         type="button"
                         onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
-                        className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white/[0.08] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] cursor-pointer"
+                        className="tahoe-touch-target relative min-h-[34px] w-full px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-white/[0.08] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] cursor-pointer"
                       >
-                        Redeem
+                        Redeem Session
                       </button>
+                    ) : (
+                      <div className="text-center text-[11px] font-medium text-slate-400 dark:text-zinc-500 py-1">
+                        {expired && !exhausted ? 'Validity Expired' : 'All Sessions Used'}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2668,19 +3370,33 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             </div>
           )}
           </div>
+          </div>
           )}
+        </div>
         </div>
       )}
 
       {/* ── TAB 4: PROMO COUPONS & VALIDITY GOVERNANCE ── */}
       {activeTab === 'coupons' && (
         <SalonCouponsContent
-          coupons={coupons}
+          coupons={sortedCoupons}
           paginatedCoupons={paginatedCoupons}
           viewMode={couponsViewMode}
           dynamicPageSize={dynamicPageSize}
           highlightedId={highlightedLoyaltyId}
+          selectedCouponId={activeCouponId}
           canvasRef={loyaltyCanvasRef}
+          couponSort={couponSort}
+          onSortCoupon={(field) => {
+            setCouponsPage(1);
+            setCouponSort((prev) =>
+              toggleSalonSortState(
+                prev,
+                field,
+                field === 'discount' || field === 'usage' ? 'desc' : 'asc'
+              )
+            );
+          }}
           onPageChange={setCouponsPage}
           onViewModeChange={setCouponsViewMode}
           onPulse={triggerLoyaltyPulse}
@@ -2699,10 +3415,127 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         isOpen={isLoyaltyInspectorOpen}
         panelKey={loyaltyPanelKey}
         onClose={closeAllLoyaltyInspectors}
-        surface="glass"
-        size={isCreateTemplateModalOpen || isCouponModalOpen || isSellPackageModalOpen ? 'standard' : 'compact'}
+        surface={loyaltyPanelKey?.startsWith('loyalty-template-detail-') ? 'slate' : 'glass'}
+        size={
+          isCreateTemplateModalOpen ||
+          isCouponModalOpen ||
+          isSellPackageModalOpen ||
+          Boolean(liveViewingTemplate)
+            ? 'standard'
+            : 'compact'
+        }
         ariaLabel="Loyalty Inspector"
       >
+      {/* ── View Drawer: Package Template (Image 1 Pattern) ── */}
+      {loyaltyPanelKey?.startsWith('loyalty-template-detail-') && liveViewingTemplate && (() => {
+        const tmpl = liveViewingTemplate;
+        const priceNum = Number(tmpl.price || 0);
+        const savingsNum = Number(tmpl.savingsAmount || 0);
+        const originalNum = priceNum + savingsNum;
+        const savingsPct = originalNum > 0 && savingsNum > 0 ? Math.round((savingsNum / originalNum) * 100) : 0;
+        const sessionsCount = Math.max(1, Number(tmpl.sessionsCount || 1));
+        const perSessionRate = Math.round(priceNum / sessionsCount);
+        const isActiveTpl = tmpl.isActive !== false;
+        const includedServicesText =
+          tmpl.servicesIncluded && tmpl.servicesIncluded.length > 0
+            ? tmpl.servicesIncluded
+                .map((s) => `${s.quantity || sessionsCount}× ${s.serviceName}`)
+                .join(', ')
+            : null;
+
+        return (
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+            {/* Header: Package Name + Status Pill + Close X */}
+            <div className="shrink-0 px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-[15px] font-bold tracking-tight leading-snug text-slate-900 dark:text-white whitespace-normal break-words">
+                  {tmpl.name}
+                </h2>
+                <span
+                  className={`${SALON_STATUS_BADGE_BASE} ${
+                    isActiveTpl
+                      ? SALON_BENTO_STATUS_SURFACES.sage
+                      : SALON_BENTO_STATUS_SURFACES.pastelYellow
+                  }`}
+                >
+                  {isActiveTpl ? 'Active' : 'Inactive'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={closeAllLoyaltyInspectors}
+                aria-label="Close package template details"
+                className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body: Sectioned Overview Cards */}
+            <div
+              data-testid="loyalty-template-overview-body"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-3 space-y-2.5"
+            >
+              <SalonInspectorOverviewCard title="Package Overview">
+                <SalonInspectorKvRow label="Package Name" value={tmpl.name} emphasis />
+                <SalonInspectorKvRow label="Category" value={tmpl.category || 'Hair Therapy'} />
+                <SalonInspectorKvRow label="Callout Label" value={tmpl.badgeText || null} />
+                <SalonInspectorKvRow
+                  label="Sessions"
+                  value={`${sessionsCount} Treatments`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Validity"
+                  value={`${tmpl.validityDays || 90} Days`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Primary Service"
+                  value={includedServicesText}
+                />
+                <SalonInspectorKvRow
+                  label="Description"
+                  value={tmpl.description?.trim() || null}
+                />
+              </SalonInspectorOverviewCard>
+
+              <SalonInspectorOverviewCard title="Pricing & Value">
+                <SalonInspectorKvRow
+                  label="Offer Price"
+                  value={`₹${priceNum.toLocaleString('en-IN')}`}
+                  emphasis
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Retail Value"
+                  value={`₹${originalNum.toLocaleString('en-IN')}`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Client Savings"
+                  value={
+                    savingsNum > 0 ? (
+                      <span className="font-semibold text-teal-700 dark:text-teal-400">
+                        ₹{savingsNum.toLocaleString('en-IN')}{savingsPct > 0 ? ` (${savingsPct}% Off)` : ''}
+                      </span>
+                    ) : (
+                      '₹0'
+                    )
+                  }
+                  emphasis={savingsNum > 0}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Rate / Session"
+                  value={`₹${perSessionRate.toLocaleString('en-IN')}`}
+                  tabular
+                />
+              </SalonInspectorOverviewCard>
+            </div>
+          </div>
+        );
+      })()}
       {/* ── Modal: Adjust Points ── */}
       {isAdjustPointsModalOpen && selectedClient && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
@@ -2728,6 +3561,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             submitLabel="Update Balance"
             submittingLabel="Updating..."
             isSubmitting={submitting}
+            topBanner={
+              formError ? (
+                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                  {formError}
+                </div>
+              ) : undefined
+            }
             footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
@@ -2833,6 +3673,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             submitLabel="Save Tier"
             submittingLabel="Saving..."
             isSubmitting={submitting}
+            topBanner={
+              formError ? (
+                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                  {formError}
+                </div>
+              ) : undefined
+            }
             submitButtonClassName="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             footerClassName="!bg-transparent !border-t-0"
             blocks={[
@@ -2897,6 +3744,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             submitLabel={editingTemplate ? 'Save Changes' : 'Create Package'}
             submittingLabel={editingTemplate ? 'Saving...' : 'Creating...'}
             isSubmitting={submitting}
+            topBanner={
+              formError ? (
+                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                  {formError}
+                </div>
+              ) : undefined
+            }
             footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
@@ -2962,6 +3816,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       <input
                         type="number"
                         min="1"
+                        required
                         value={templateForm.sessionsCount}
                         onChange={e => setTemplateForm({ ...templateForm, sessionsCount: Number(e.target.value) })}
                         className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 tabular-nums text-base sm:text-xs text-slate-900 dark:text-white"
@@ -2973,7 +3828,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </label>
                       <input
                         type="number"
-                        min="15"
+                        min="1"
+                        required
                         value={templateForm.validityDays}
                         onChange={e => setTemplateForm({ ...templateForm, validityDays: Number(e.target.value) })}
                         className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 tabular-nums text-base sm:text-xs text-slate-900 dark:text-white"
@@ -2992,6 +3848,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </label>
                       <input
                         type="number"
+                        min="1"
                         required
                         value={templateForm.price}
                         onChange={e => setTemplateForm({ ...templateForm, price: Number(e.target.value) })}
@@ -3084,6 +3941,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             submitLabel="Confirm Enrollment"
             submittingLabel="Enrolling..."
             isSubmitting={submitting}
+            topBanner={
+              formError ? (
+                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                  {formError}
+                </div>
+              ) : undefined
+            }
             footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
@@ -3106,7 +3970,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       <option value="">Choose Client</option>
                       {(allClientsForEnroll.length > 0 ? allClientsForEnroll : members).map(m => (
                         <option key={m._id} value={m._id}>
-                          {m.name} ({m.phone}) · {m.membershipTier} Tier
+                          {m.name} ({m.phone}) · {getClientTierLabel(m.membershipTier)}
                         </option>
                       ))}
                     </SalonSelect>
@@ -3244,6 +4108,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           couponForm={couponForm}
           setCouponForm={setCouponForm}
           submitting={submitting}
+          formError={formError}
           onSubmit={handleSaveCoupon}
           onClose={closeAllLoyaltyInspectors}
         />

@@ -446,21 +446,20 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           data-tahoe-tooltip={isLockedOverview ? tooltipText : undefined}
           aria-label={!isExpanded ? tooltipText : undefined}
           aria-current={isActive ? 'page' : undefined}
-          className={`w-full flex items-center ${
-            isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
-          } rounded-xl border transition-colors duration-150 relative text-left ${
+          data-no-tahoe-pill={isLockedOverview ? undefined : 'true'}
+          className={`${
             isLockedOverview
-              ? 'border-transparent opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500'
-              : isActive
-              ? 'cursor-pointer bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
-              : 'cursor-pointer border-transparent hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
-          }`}
+              ? 'opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500 border-transparent'
+              : `salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer`
+          } group w-full flex items-center ${
+            isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
+          } rounded-xl border relative text-left`}
         >
           <span
             className={`w-5 h-5 flex items-center justify-center shrink-0 transition-colors ${
               isActive
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-slate-500 dark:text-zinc-400'
+                ? 'text-slate-950'
+                : 'text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-zinc-100'
             }`}
           >
             {page.icon}
@@ -476,7 +475,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   <div
                     className={`text-[0.6875rem] leading-tight whitespace-normal break-words ${
                       isActive
-                        ? 'text-emerald-800/80 dark:text-emerald-200/75'
+                        ? 'text-slate-900/80'
                         : 'text-slate-500 dark:text-zinc-400'
                     }`}
                   >
@@ -489,6 +488,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   className={`text-[0.6875rem] font-medium shrink-0 tabular-nums ${
                     page.badge === 'Active'
                       ? 'salon-active-shimmer'
+                      : isActive
+                      ? 'text-slate-900/80'
                       : 'text-slate-500 dark:text-zinc-400'
                   }`}
                 >
@@ -520,16 +521,20 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           handlePageClick(page.id);
           onCloseMobile();
         }}
-        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border transition-colors text-left relative ${
+        className={`${
           isLockedOverview
-            ? 'border-transparent opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500'
-            : isActive
-            ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
-            : 'border-transparent hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-zinc-400'
-        }`}
+            ? 'opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500 border-transparent'
+            : `salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer`
+        } group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className={isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-zinc-400'}>
+          <span
+            className={
+              isActive
+                ? 'text-slate-950'
+                : 'text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-zinc-100'
+            }
+          >
             {page.icon}
           </span>
           <span className="text-[13px] truncate">{page.label}</span>
@@ -539,6 +544,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             className={`text-[11px] font-medium shrink-0 ${
               page.badge === 'Active'
                 ? 'salon-active-shimmer'
+                : isActive
+                ? 'text-slate-900/80'
                 : 'text-slate-500 dark:text-zinc-400'
             }`}
           >
@@ -588,6 +595,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 }}
                 onBlur={handleHideTooltip}
                 aria-label="Toggle Sidebar"
+                data-no-tahoe-pill="true"
                 data-testid="features-collapse-toggle"
                 className={`w-9 h-9 rounded-xl ${activeOSMeta.accentBg} ${activeOSMeta.accentText} flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 group`}
               >
@@ -999,7 +1007,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             onClick={onToggleDarkMode}
             className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 dark:bg-white/8 text-slate-800 dark:text-zinc-100 text-xs font-medium cursor-pointer"
           >
-            {isDarkMode ? <Moon className="w-3.5 h-3.5 text-amber-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
+            {isDarkMode ? <Moon className="w-3.5 h-3.5 text-blue-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
             <span>{isDarkMode ? 'Dark' : 'Light'}</span>
           </button>
         </div>

@@ -3,18 +3,30 @@
 import React from 'react';
 import {
   AlertTriangle,
-  Edit2,
-  ListChecks,
   Package,
   Plus,
-  RotateCcw,
-  ShoppingBag,
-  Trash2,
 } from 'lucide-react';
 import { SalonProduct } from '@/types/salon';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
-import { SALON_STANDARD_GRID_COLS_CLASS } from '../shared/SalonToolbarPrimitives';
-import { formatInr, getExpiryMeta, getStockVisualMeta } from './inventoryHelpers';
+import {
+  SALON_TABLE_ACTION_GROUP_CLASS,
+  SalonViewActionButton,
+} from '../shared/SalonInspectorPrimitives';
+import {
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
+  SalonSortState,
+  SalonSortableHeader,
+} from '../shared/SalonToolbarPrimitives';
+import {
+  CatalogSortField,
+  computeProductEconomics,
+  formatInr,
+  formatProductUnitSummary,
+  getExpiryMeta,
+  getStockVisualMeta,
+  round2,
+} from './inventoryHelpers';
 
 interface InventoryCatalogViewProps {
   loading: boolean;
@@ -27,13 +39,16 @@ interface InventoryCatalogViewProps {
   activeProductId: string | null;
   highlightedProductId: string | null;
   onOrderUnitsMap: Record<string, number>;
-  canvasRef: React.RefObject<HTMLDivElement | null>;
+  sortState: SalonSortState<CatalogSortField>;
+  onSortField: (field: CatalogSortField) => void;
+  canvasRef?: React.RefObject<HTMLDivElement | null>;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: () => void;
+  onToggleSelectAllFiltered?: () => void;
   onInspectProduct: (product: SalonProduct) => void;
   onEditProduct: (product: SalonProduct) => void;
   onAdjustStock: (product: SalonProduct) => void;
-  onDeleteProduct: (product: SalonProduct, anchorEl: HTMLElement) => void;
+  onDeleteProduct?: (product: SalonProduct, anchorEl: HTMLElement) => void;
   onCreateProduct: () => void;
   onResetFilters: () => void;
   onNavigateToPOS?: (productId: string) => void;
@@ -41,6 +56,164 @@ interface InventoryCatalogViewProps {
   onAtlasFocusGroup: (groupKey: string) => void;
   onExitAtlas: () => void;
 }
+
+interface InventoryCatalogCardProps {
+  product: SalonProduct;
+  variant: 'desktop' | 'mobile';
+  isChecked: boolean;
+  isActive: boolean;
+  isHighlighted?: boolean;
+  onOrderUnits: number;
+  onToggleSelect: (id: string) => void;
+  onInspectProduct: (product: SalonProduct) => void;
+}
+
+/**
+ * Shared Inventory Catalog stack card for Desktop Grid and Mobile Card grids.
+ */
+const InventoryCatalogCard: React.FC<InventoryCatalogCardProps> = ({
+  product: p,
+  variant,
+  isChecked,
+  isActive,
+  isHighlighted = false,
+  onOrderUnits,
+  onToggleSelect,
+  onInspectProduct,
+}) => {
+  const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
+  const expiry = getExpiryMeta(p.expiryDate);
+  const isRetail = p.category === 'Retail';
+  const unitSummary = formatProductUnitSummary(p);
+  const activeBatches = Number(p.activeBatchCount ?? (p.stockLevel > 0 ? 1 : 0));
+  const unitDisplay =
+    activeBatches > 0
+      ? `${unitSummary} (${activeBatches} ${activeBatches === 1 ? 'batch' : 'batches'})`
+      : unitSummary;
+
+  const econ = p.economics || computeProductEconomics(p);
+  const piecesPerBatch = Math.max(1, Number(p.defaultPiecesPerBatch || 1));
+  const costPerPack = round2(piecesPerBatch * Number(p.costPrice || 0));
+  const totalStockValue = round2(
+    Number(p.totalBatchValue ?? Number(p.stockLevel || 0) * Number(p.costPrice || 0))
+  );
+  const packLabel =
+    piecesPerBatch > 1
+      ? isRetail
+        ? `${formatInr(costPerPack)} (${formatInr(p.costPrice)}/pc · Sell ${formatInr(econ.sellingPrice)})`
+        : `${formatInr(costPerPack)} (${formatInr(p.costPrice)}/pc · Total ${formatInr(totalStockValue)})`
+      : isRetail
+      ? `${formatInr(p.costPrice)} · Sell ${formatInr(econ.sellingPrice)}`
+      : totalStockValue > 0
+      ? `${formatInr(p.costPrice)} · Total ${formatInr(totalStockValue)}`
+      : formatInr(p.costPrice);
+
+  const isCardSelected = isActive || isChecked;
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      data-salon-selected={isCardSelected ? 'true' : undefined}
+      onClick={() => onInspectProduct(p)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onInspectProduct(p);
+        }
+      }}
+      className={`${
+        variant === 'mobile'
+          ? 'p-2.5 rounded-xl'
+          : 'h-full p-2.5 sm:p-3 rounded-2xl'
+      } salon-tahoe-grid-card flex flex-col justify-between gap-2 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 dark:focus-visible:ring-white/25 ${
+        isCardSelected ? 'salon-card-selected' : ''
+      } ${isHighlighted ? 'salon-atlas-target-ring' : ''}`}
+    >
+      <div className="min-w-0 flex flex-col gap-2">
+        {/* Top Row: Checkbox + Product Name (left) | Bento Status Badge (right) */}
+        <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100 dark:border-white/[0.08]">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="pt-[2px] shrink-0"
+            >
+              <input
+                type="checkbox"
+                checked={isChecked}
+                onChange={() => onToggleSelect(p._id)}
+                aria-label={`Select ${p.name}`}
+                className={`${
+                  variant === 'mobile' ? 'w-4 h-4' : 'w-3.5 h-3.5'
+                } rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer block`}
+              />
+            </div>
+            <h4 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug min-w-0 flex-1">
+              {p.name}
+            </h4>
+          </div>
+          <span className={st.badgeCls}>{st.label}</span>
+        </div>
+
+        {/* Middle Key-Value Lines */}
+        <dl className="space-y-0.5 text-[11px] leading-snug tabular-nums min-w-0">
+          <div className="text-slate-800 dark:text-zinc-200 truncate">
+            <dt className="inline text-slate-500 dark:text-zinc-400 font-normal">Brand: </dt>
+            <dd className="inline font-medium">{p.brand?.trim() || '—'}</dd>
+          </div>
+          <div className="text-slate-800 dark:text-zinc-200 truncate">
+            <dt className="inline text-slate-500 dark:text-zinc-400 font-normal">Channel: </dt>
+            <dd className="inline font-medium">{isRetail ? 'Retail' : 'Backbar'}</dd>
+          </div>
+          <div className="text-slate-800 dark:text-zinc-200 truncate">
+            <dt className="inline text-slate-500 dark:text-zinc-400 font-normal">SKU: </dt>
+            <dd className="inline font-medium">{p.sku}</dd>
+          </div>
+          <div className="text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+            <dt className="inline text-slate-500 dark:text-zinc-400 font-normal">Unit: </dt>
+            <dd className="inline font-medium">{unitDisplay}</dd>
+          </div>
+          <div className="text-slate-900 dark:text-white whitespace-normal break-words">
+            <dt className="inline text-slate-500 dark:text-zinc-400 font-normal">Cost per pack: </dt>
+            <dd className="inline font-semibold">{packLabel}</dd>
+          </div>
+        </dl>
+
+        {expiry && expiry.status !== 'ok' && (
+          <div className="flex flex-wrap items-center gap-1">
+            <span
+              className={`inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}
+            >
+              <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+              <span>{expiry.label}</span>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Stock Meter Row */}
+      <div className="mt-auto pt-2 border-t border-slate-100 dark:border-white/[0.08]">
+        <div className="w-full space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <span className={`font-semibold ${st.textCls}`}>
+              {p.stockLevel} {p.unitOfMeasure || 'pcs'}
+            </span>
+            <span className="text-[10.5px] text-slate-400 dark:text-zinc-500 whitespace-nowrap">
+              Min {p.lowStockThreshold} · Par {st.par}
+              {onOrderUnits > 0 ? ` · +${onOrderUnits} PO` : ''}
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${st.barCls}`}
+              style={{ width: `${st.fillPct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   loading,
@@ -53,22 +226,24 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   activeProductId,
   highlightedProductId,
   onOrderUnitsMap,
-  canvasRef,
+  sortState,
+  onSortField,
   onToggleSelect,
   onToggleSelectAll,
+  onToggleSelectAllFiltered,
   onInspectProduct,
-  onEditProduct,
-  onAdjustStock,
-  onDeleteProduct,
   onCreateProduct,
   onResetFilters,
-  onNavigateToPOS,
   onAtlasSelect,
   onAtlasFocusGroup,
   onExitAtlas,
 }) => {
+  const allPageSelected =
+    paginatedProducts.length > 0 &&
+    paginatedProducts.every((p) => selectedProductIds.includes(p._id));
   const allFilteredSelected =
-    filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length;
+    filteredProducts.length > 0 &&
+    filteredProducts.every((p) => selectedProductIds.includes(p._id));
 
   if (loading) {
     return (
@@ -118,33 +293,49 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   }
 
   if (viewMode === 'atlas') {
+    const toggleAtlasAll = onToggleSelectAllFiltered || onToggleSelectAll;
     return (
-      <div
-        ref={canvasRef}
-        className="@container lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2"
-      >
-        <SalonSemanticAtlas
+      <div className="@container lg:flex-1 lg:min-h-0 flex flex-col gap-2">
+        <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+          <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 select-none">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              onChange={toggleAtlasAll}
+              className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
+            />
+            <span>
+              {selectedProductIds.length > 0
+                ? `${selectedProductIds.length} of ${filteredProducts.length} selected`
+                : `Select all (${filteredProducts.length})`}
+            </span>
+          </label>
+        </div>
+        <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+          <SalonSemanticAtlas
           layoutId="salon-inventory-atlas"
           domainLabel="Category"
           gridPageSize={dynamicPageSize}
           items={filteredProducts.map((p, index) => {
             const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
             const chLabel = p.category === 'Retail' ? 'Retail' : 'Backbar';
+            const retailPrice = Number(p.sellingPrice || p.price || 0);
             return {
               id: p._id,
               index,
               title: p.name,
-              subtitle: [p.sku, p.brand, chLabel].filter(Boolean).join(' · '),
+              subtitle: [p.sku, p.brand].filter(Boolean).join(' · '),
               metric:
                 p.category === 'Retail'
-                  ? formatInr(p.price)
+                  ? formatInr(retailPrice)
                   : `${p.stockLevel} ${p.unitOfMeasure || 'pcs'}`,
               statusLabel: st.label,
+              statusBadgeClass: st.badgeCls,
               secondaryBadge: `${p.stockLevel} left`,
               statusTone: st.tier === 'out' ? 'rose' : st.tier === 'low' ? 'amber' : 'teal',
-              domainGroup: `${chLabel} · ${p.subCategory || 'General'}`,
+              domainGroup: `${chLabel} · ${(p.subCategory || '').trim() || 'General'}`,
               dateValue: p.updatedAt || p.createdAt,
-              isSelected: activeProductId === p._id,
+              isSelected: activeProductId === p._id || selectedProductIds.includes(p._id),
             };
           })}
           onSelectItem={(item, targetPage) => {
@@ -154,216 +345,131 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           onFocusGroup={onAtlasFocusGroup}
           onExitAtlas={onExitAtlas}
         />
+        </div>
       </div>
     );
   }
 
   return (
-    <div ref={canvasRef} className="@container lg:flex-1 lg:min-h-0 flex flex-col">
+    <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
       {/* ── MOBILE CARDS (< md) ── */}
       <div className="md:hidden space-y-2 pb-2">
         <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400">
           <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 select-none">
             <input
               type="checkbox"
-              checked={allFilteredSelected}
+              checked={allPageSelected}
               onChange={onToggleSelectAll}
               className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
             />
             <span>
               {selectedProductIds.length > 0
                 ? `${selectedProductIds.length} selected`
-                : `Select all (${filteredProducts.length})`}
+                : `Select all (${paginatedProducts.length})`}
             </span>
           </label>
         </div>
 
-        <div className="grid grid-cols-1 min-[500px]:grid-cols-2 gap-2">
-        {paginatedProducts.map((p) => {
-          const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
-          const expiry = getExpiryMeta(p.expiryDate);
-          const onOrder = onOrderUnitsMap[p._id] || 0;
-          const isSelected = selectedProductIds.includes(p._id);
-
-          return (
-            <div
+        <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas`}>
+          {paginatedProducts.map((p) => (
+            <InventoryCatalogCard
               key={`mob_${p._id}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => onInspectProduct(p)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onInspectProduct(p);
-                }
-              }}
-              className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left ${
-                isSelected ? 'ring-1 ring-slate-900/20 dark:ring-white/28' : ''
-              }`}
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-start gap-2">
-                  <div onClick={(e) => e.stopPropagation()} className="pt-0.5 shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => onToggleSelect(p._id)}
-                      aria-label={`Select ${p.name}`}
-                      className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                        {p.name}
-                      </h4>
-                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${st.badgeCls}`}>
-                        {st.label}
-                      </span>
-                    </div>
-                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug tabular-nums">
-                      {p.sku}
-                      {p.brand ? ` · ${p.brand}` : ''}
-                      {p.volume ? ` · ${p.volume}` : ''}
-                      {` · ${p.category === 'Retail' ? 'Retail' : 'Backbar'}`}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] tabular-nums">
-                    <span className={`font-semibold ${st.textCls}`}>
-                      {p.stockLevel} {p.unitOfMeasure || 'pcs'}
-                      <span className="text-slate-400 dark:text-zinc-500 font-normal">
-                        {' '}
-                        / Par {st.par} (Min {p.lowStockThreshold})
-                      </span>
-                    </span>
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      {p.category === 'Retail' ? formatInr(p.price) : `Cost ${formatInr(p.costPrice)}`}
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${st.barCls}`}
-                      style={{ width: `${st.fillPct}%` }}
-                    />
-                  </div>
-                  {(onOrder > 0 || (expiry && expiry.status !== 'ok')) && (
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                      {onOrder > 0 && (
-                        <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10 tabular-nums">
-                          +{onOrder} on order
-                        </span>
-                      )}
-                      {expiry && expiry.status !== 'ok' && (
-                        <span className={`inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}>
-                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                          <span>{expiry.label}</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="pt-1.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
-              >
-                <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words min-w-0">
-                  {p.category === 'Retail' && p.costPrice > 0
-                    ? `Cost ${formatInr(p.costPrice)} · ${Math.max(0, Math.round(((p.price - p.costPrice) / Math.max(1, p.price)) * 100))}%`
-                    : p.supplierName || p.subCategory || 'General'}
-                </span>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onAdjustStock(p)}
-                    aria-label={`Adjust stock for ${p.name}`}
-                    className="tahoe-touch-target h-7 px-2 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Adjust</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onInspectProduct(p)}
-                    aria-label={`Inspect ${p.name}`}
-                    className="tahoe-touch-target w-7 h-7 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <ListChecks className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+              product={p}
+              variant="mobile"
+              isChecked={selectedProductIds.includes(p._id)}
+              isActive={activeProductId === p._id}
+              onOrderUnits={onOrderUnitsMap[p._id] || 0}
+              onToggleSelect={onToggleSelect}
+              onInspectProduct={onInspectProduct}
+            />
+          ))}
         </div>
       </div>
 
       {/* ── DESKTOP TABLE VIEW (md+) ── */}
       {viewMode === 'table' ? (
         <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                  <th className="w-10 py-2.5 px-2 text-center align-middle">
+                  <th className="w-12 py-2.5 px-3 text-center align-middle">
                     <input
                       type="checkbox"
-                      checked={allFilteredSelected}
+                      checked={allPageSelected}
                       onChange={onToggleSelectAll}
                       aria-label="Select all visible products"
                       className="w-4 h-4 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer align-middle"
                     />
                   </th>
-                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
-                    Product &amp; Brand
+                  <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
+                    <SalonSortableHeader
+                      label="Product & Brand"
+                      direction={sortState.field === 'name' ? sortState.direction : null}
+                      onClick={() => onSortField('name')}
+                    />
                   </th>
                   <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
-                    Channel
+                    <SalonSortableHeader
+                      label="Channel"
+                      direction={sortState.field === 'channel' ? sortState.direction : null}
+                      onClick={() => onSortField('channel')}
+                    />
                   </th>
                   <th className="hidden @[780px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
-                    SKU / Unit
+                    <SalonSortableHeader
+                      label="SKU / Unit"
+                      direction={sortState.field === 'sku' ? sortState.direction : null}
+                      onClick={() => onSortField('sku')}
+                    />
                   </th>
                   <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
-                    Stock &amp; Par
+                    <SalonSortableHeader
+                      label="Stock & Par"
+                      direction={sortState.field === 'stock' ? sortState.direction : null}
+                      onClick={() => onSortField('stock')}
+                    />
                   </th>
                   <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
-                    Price / Cost
+                    <SalonSortableHeader
+                      label="Price / Cost"
+                      direction={sortState.field === 'price' ? sortState.direction : null}
+                      onClick={() => onSortField('price')}
+                    />
                   </th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                  <th className="w-[60px] py-2.5 px-3 text-center align-middle whitespace-nowrap">
                     Actions
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                {paginatedProducts.map((p) => {
+              {paginatedProducts.map((p) => {
                   const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
                   const expiry = getExpiryMeta(p.expiryDate);
                   const onOrder = onOrderUnitsMap[p._id] || 0;
                   const isChecked = selectedProductIds.includes(p._id);
                   const isActive = activeProductId === p._id;
-                  const marginPct =
-                    p.category === 'Retail' && p.price > 0
-                      ? Math.max(0, Math.round(((p.price - (p.costPrice || 0)) / p.price) * 100))
-                      : null;
+                  const econ = p.economics || computeProductEconomics(p);
+                  const batchCount = Number(p.activeBatchCount ?? (p.stockLevel > 0 ? 1 : 0));
+                  const totalBatchVal = round2(
+                    Number(p.totalBatchValue ?? Number(p.stockLevel || 0) * Number(p.costPrice || 0))
+                  );
 
                   return (
                     <tr
                       key={p._id}
+                      data-salon-selected={isActive ? 'true' : undefined}
                       onClick={() => onInspectProduct(p)}
-                      className={`cursor-pointer transition ${
+                      className={`cursor-pointer ${
                         isActive
-                          ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                          ? 'salon-row-selected'
                           : isChecked
-                          ? 'bg-slate-50/80 dark:bg-white/[0.05]'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                          ? 'bg-slate-900/[0.035] dark:bg-white/[0.05]'
+                          : ''
                       }`}
                     >
                       <td
-                        className="w-10 py-2.5 px-2 text-center align-middle"
+                        className="w-12 py-2.5 px-3 text-center align-middle"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -376,7 +482,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                       </td>
 
                       {/* Primary Descriptive Cell (Left Aligned + Zero-Data-Loss @container Merge) */}
-                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                      <td className="py-2.5 px-2.5 @[960px]:px-3 text-left align-middle">
                         <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {p.name}
                         </div>
@@ -422,9 +528,8 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                           {p.sku}
                         </div>
                         <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                          {[p.volume, p.barcode ? `#${p.barcode}` : ''].filter(Boolean).join(' · ') ||
-                            p.unitOfMeasure ||
-                            'pcs'}
+                          {formatProductUnitSummary(p)}
+                          {batchCount > 0 ? ` · ${batchCount}b` : ''}
                         </div>
                       </td>
 
@@ -436,9 +541,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                               {p.stockLevel} {p.unitOfMeasure || 'pcs'}
                             </span>
                             {st.tier !== 'healthy' && (
-                              <span
-                                className={`px-1.5 py-0.2 rounded text-[10px] font-semibold border ${st.badgeCls}`}
-                              >
+                              <span className={st.badgeCls}>
                                 {st.tier === 'out' ? 'Out' : 'Low'}
                               </span>
                             )}
@@ -461,78 +564,44 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                         {p.category === 'Retail' ? (
                           <>
                             <div className="font-bold text-slate-900 dark:text-white">
-                              {formatInr(p.price)}
+                              {econ.discountAmount > 0 && (
+                                <span className="text-[10.5px] font-normal line-through text-slate-400 dark:text-zinc-500 mr-1">
+                                  {formatInr(econ.mrp)}
+                                </span>
+                              )}
+                              {formatInr(econ.sellingPrice)}
                             </div>
                             <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                              Cost {formatInr(p.costPrice)}
-                              {marginPct !== null ? ` · ${marginPct}%` : ''}
+                              Cost {formatInr(p.costPrice)} ·{' '}
+                              <span className={econ.isNegativeMargin ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}>
+                                {econ.grossMarginPct}% net
+                              </span>
                             </div>
                           </>
                         ) : (
                           <>
                             <div className="font-bold text-slate-900 dark:text-white">
                               {formatInr(p.costPrice)}
+                              <span className="text-[10px] font-normal text-slate-400 dark:text-zinc-500">/pc</span>
                             </div>
                             <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                              Unit Cost · GST {p.gstRate ?? 18}%
+                              Total {formatInr(totalBatchVal)} · GST {p.gstRate ?? 18}%
                             </div>
                           </>
                         )}
                       </td>
 
-                      {/* Actions (<ListChecks /> canonical trigger) */}
+                      {/* Quick Actions (Inspect on row click or Eye icon; stock/edit/POS actions inside drawer) */}
                       <td
-                        className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                        className="w-[60px] py-2.5 px-3 text-center align-middle whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex flex-nowrap items-center justify-center gap-1">
-                          <button
-                            type="button"
+                        <div className={SALON_TABLE_ACTION_GROUP_CLASS}>
+                          <SalonViewActionButton
+                            isSelected={isActive}
                             onClick={() => onInspectProduct(p)}
-                            data-tahoe-tooltip="Inspect SKU & Ledger"
-                            aria-label={`Inspect ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <ListChecks className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onAdjustStock(p)}
-                            data-tahoe-tooltip="Adjust Stock"
-                            aria-label={`Adjust stock for ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEditProduct(p)}
-                            data-tahoe-tooltip="Edit SKU"
-                            aria-label={`Edit ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          {p.category === 'Retail' && onNavigateToPOS && (
-                            <button
-                              type="button"
-                              onClick={() => onNavigateToPOS(p._id)}
-                              data-tahoe-tooltip="Sell in POS"
-                              aria-label={`Sell ${p.name} in POS`}
-                              className="hidden @[700px]:inline-flex tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] items-center justify-center transition cursor-pointer"
-                            >
-                              <ShoppingBag className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => onDeleteProduct(p, e.currentTarget)}
-                            data-tahoe-tooltip="Remove SKU"
-                            aria-label={`Remove ${p.name}`}
-                            className="hidden @[700px]:inline-flex tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/12 items-center justify-center transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            label={`View ${p.name}`}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -544,158 +613,54 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
         </div>
       ) : (
         /* ── DESKTOP GRID VIEW (md+) ── */
-        <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
-          <SalonZoomCanvas modeKey="inventory-catalog-grid">
-            <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-1`}>
-              {paginatedProducts.map((p) => {
-                const st = getStockVisualMeta(p.stockLevel, p.lowStockThreshold, p.parLevel);
-                const expiry = getExpiryMeta(p.expiryDate);
-                const onOrder = onOrderUnitsMap[p._id] || 0;
-                const isChecked = selectedProductIds.includes(p._id);
-                const isActive = activeProductId === p._id;
-                const marginPct =
-                  p.category === 'Retail' && p.price > 0
-                    ? Math.max(0, Math.round(((p.price - (p.costPrice || 0)) / p.price) * 100))
-                    : null;
-
-                return (
-                  <div
-                    key={p._id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onInspectProduct(p)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onInspectProduct(p);
-                      }
-                    }}
-                    className={`h-full p-2.5 sm:p-3 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 dark:focus-visible:ring-white/25 ${
-                      isActive || isChecked
-                        ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
-                        : ''
-                    } ${highlightedProductId === p._id ? 'salon-atlas-target-ring' : ''}`}
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div
-                          className="flex items-center gap-1.5 min-w-0"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => onToggleSelect(p._id)}
-                            aria-label={`Select ${p.name}`}
-                            className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer shrink-0"
-                          />
-                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
-                            {p.sku}
-                          </span>
-                        </div>
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${st.badgeCls}`}
-                        >
-                          {st.label}
-                        </span>
-                      </div>
-
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                        {p.name}
-                      </h4>
-                      <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                        {[
-                          p.category === 'Retail' ? 'Retail' : 'Backbar',
-                          p.brand,
-                          p.volume,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-
-                      <div className="flex items-baseline justify-between gap-1.5 pt-0.5 tabular-nums">
-                        <span className="text-[13px] font-bold text-slate-900 dark:text-white">
-                          {p.category === 'Retail' ? formatInr(p.price) : `Cost ${formatInr(p.costPrice)}`}
-                        </span>
-                        {p.category === 'Retail' && (
-                          <span className="text-[10px] text-slate-500 dark:text-zinc-400">
-                            Cost {formatInr(p.costPrice)}
-                            {marginPct !== null ? ` · ${marginPct}%` : ''}
-                          </span>
-                        )}
-                      </div>
-
-                      {(onOrder > 0 || (expiry && expiry.status !== 'ok')) && (
-                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                          {onOrder > 0 && (
-                            <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10 tabular-nums">
-                              +{onOrder} on order
-                            </span>
-                          )}
-                          {expiry && expiry.status !== 'ok' && (
-                            <span
-                              className={`inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md border tabular-nums ${expiry.cls}`}
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                              <span>{expiry.label}</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-auto pt-1.5 border-t border-slate-100 dark:border-white/[0.08] space-y-1.5">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] tabular-nums">
-                          <span className={`font-semibold ${st.textCls}`}>
-                            {p.stockLevel} {p.unitOfMeasure || 'pcs'}
-                          </span>
-                          <span className="text-[10px] text-slate-400 dark:text-zinc-500">
-                            Min {p.lowStockThreshold} · Par {st.par}
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${st.barCls}`}
-                            style={{ width: `${st.fillPct}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex items-center justify-between gap-1.5"
-                      >
-                        <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words min-w-0">
-                          {p.supplierName || p.subCategory || 'General'}
-                        </span>
-                        <div className="inline-flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onAdjustStock(p)}
-                            data-tahoe-tooltip="Adjust Stock"
-                            aria-label={`Adjust stock for ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onInspectProduct(p)}
-                            data-tahoe-tooltip="Inspect SKU"
-                            aria-label={`Inspect ${p.name}`}
-                            className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <ListChecks className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+        <div className="hidden md:flex md:flex-col lg:flex-1 lg:min-h-0 gap-2">
+          <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
+            <div className="flex items-center gap-3">
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 select-none">
+                <input
+                  type="checkbox"
+                  checked={allPageSelected}
+                  onChange={onToggleSelectAll}
+                  className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 accent-slate-900 dark:accent-white cursor-pointer"
+                />
+                <span>
+                  {selectedProductIds.length > 0
+                    ? `${selectedProductIds.length} selected`
+                    : `Select page (${paginatedProducts.length})`}
+                </span>
+              </label>
+              {onToggleSelectAllFiltered && filteredProducts.length > paginatedProducts.length && (
+                <button
+                  type="button"
+                  onClick={onToggleSelectAllFiltered}
+                  className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                >
+                  {allFilteredSelected
+                    ? `Clear all (${filteredProducts.length})`
+                    : `Select all ${filteredProducts.length}`}
+                </button>
+              )}
             </div>
-          </SalonZoomCanvas>
+          </div>
+          <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <SalonZoomCanvas modeKey="inventory-catalog-grid">
+              <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-1`}>
+                {paginatedProducts.map((p) => (
+                  <InventoryCatalogCard
+                    key={p._id}
+                    product={p}
+                    variant="desktop"
+                    isChecked={selectedProductIds.includes(p._id)}
+                    isActive={activeProductId === p._id}
+                    isHighlighted={highlightedProductId === p._id}
+                    onOrderUnits={onOrderUnitsMap[p._id] || 0}
+                    onToggleSelect={onToggleSelect}
+                    onInspectProduct={onInspectProduct}
+                  />
+                ))}
+              </div>
+            </SalonZoomCanvas>
+          </div>
         </div>
       )}
     </div>
