@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import SalonSettings from '../../models/salon/SalonSettings';
-import { requireAuth, enforceTenantScope, requireTenantEntitlement } from '../auth/authMiddleware';
+import { requireAuth, requireRole, enforceTenantScope, requireTenantEntitlement } from '../auth/authMiddleware';
 import { appendPublicLinkToken, enforcePublicLinkAccess, signPublicLinkToken } from '../security/publicLinkToken';
 import { SalonAdapter } from '../../adapters/salon/SalonAdapter';
 import {
@@ -17,6 +17,7 @@ import {
   getOrCreateSalonSettings,
   isPrimarySalonBranchId,
   normalizeHolidaysInput,
+  normalizeSalonBranchId,
   checkSalonDateClosure,
   dispatchSalonWhatsApp,
 } from './salonHelpers';
@@ -436,9 +437,17 @@ const DEFAULT_SALON_CLIENTS = [
   }
 ];
 
-// Helper to extract tenantId from request
+// Helper to extract tenantId from request.
+// Authenticated non-SUPER_ADMIN requests NEVER fall back to client-supplied x-tenant-id headers.
 function getTenantId(req: Request): string {
-  return (req as any).user?.tenantId || (req.headers['x-tenant-id'] as string) || (req as any).tenantId || '';
+  const user = (req as any).user;
+  if (user) {
+    if (user.role === 'SUPER_ADMIN') {
+      return (req.headers['x-tenant-id'] as string) || user.tenantId || (req as any).tenantId || '';
+    }
+    return user.tenantId || '';
+  }
+  return (req.headers['x-tenant-id'] as string) || (req as any).tenantId || '';
 }
 
 const escapeRegex = (val: string): string =>
@@ -1822,11 +1831,78 @@ router.use(requireAuth);
 router.use(enforceTenantScope);
 router.use(requireTenantEntitlement('hasCustomDomainAdapter'));
 
+const salonBranchAccessCache = new Map<string, { branchId: string | null; expiresAt: number }>();
+const SALON_BRANCH_CACHE_TTL_MS = 45_000;
+
+export function invalidateSalonBranchCache(tenantId?: string | null, email?: string | null) {
+  if (!tenantId && !email) {
+    salonBranchAccessCache.clear();
+    return;
+  }
+  const cleanEmail = email ? String(email).trim().toLowerCase() : '';
+  const tidStr = tenantId ? String(tenantId) : '';
+  for (const key of Array.from(salonBranchAccessCache.keys())) {
+    if ((tidStr && key.startsWith(`${tidStr}:`)) || (cleanEmail && key.endsWith(`:${cleanEmail}`))) {
+      salonBranchAccessCache.delete(key);
+    }
+  }
+}
+
 router.use(async (req: Request, res: Response, next: NextFunction) => {
-  if (req.method !== 'GET' && req.method !== 'HEAD' && (req as any).user?.role === 'VIEWER') {
+  const user = (req as any).user;
+  if (req.method !== 'GET' && req.method !== 'HEAD' && user?.role === 'VIEWER') {
     res.status(403).json({ success: false, error: 'Read-only role cannot perform mutations.' });
     return;
   }
+
+  // Enforce staff branch binding for non-admin roles when x-branch-id / branchId is specified
+  if (user && !['SUPER_ADMIN', 'TENANT_ADMIN'].includes(String(user.role || '').toUpperCase()) && user.email) {
+    try {
+      const tenantId = getTenantId(req);
+      const emailLower = String(user.email).trim().toLowerCase();
+      const cacheKey = `${tenantId}:${emailLower}`;
+      let cached = salonBranchAccessCache.get(cacheKey);
+      if (!cached || Date.now() > cached.expiresAt) {
+        const tenantScope = await getTenantQueryValue(tenantId);
+        const sStaff: any = await SalonStaff.findOne({
+          tenantId: tenantScope,
+          email: emailLower,
+          isActive: true,
+        })
+          .select('branchId')
+          .lean();
+        const resolved = sStaff?.branchId && sStaff.branchId !== 'all' ? normalizeSalonBranchId(String(sStaff.branchId)) : null;
+        if (salonBranchAccessCache.size >= 1000) {
+          const oldest = salonBranchAccessCache.keys().next().value;
+          if (oldest !== undefined) salonBranchAccessCache.delete(oldest);
+        }
+        cached = { branchId: resolved, expiresAt: Date.now() + SALON_BRANCH_CACHE_TTL_MS };
+        salonBranchAccessCache.set(cacheKey, cached);
+      }
+      if (cached.branchId) {
+        const rawRequested = req.query.branchId ?? req.body?.branchId ?? req.headers['x-branch-id'];
+        if (typeof rawRequested === 'string' && rawRequested.trim() && rawRequested !== 'undefined' && rawRequested !== 'null') {
+          const normalizedReq = normalizeSalonBranchId(rawRequested);
+          const sameBranch =
+            normalizedReq === cached.branchId ||
+            (isPrimarySalonBranchId(normalizedReq) && isPrimarySalonBranchId(cached.branchId));
+          if (!sameBranch) {
+            res.status(403).json({
+              success: false,
+              error: `Access denied for branch "${rawRequested}". Your account is scoped to "${cached.branchId}".`,
+              code: 'BRANCH_ACCESS_DENIED',
+            });
+            return;
+          }
+        } else {
+          req.headers['x-branch-id'] = cached.branchId;
+        }
+      }
+    } catch {
+      // Non-fatal fallback if branch cache lookup encounters transient error
+    }
+  }
+
   if (req.method === 'GET' && !req.path.startsWith('/seed-mock')) {
     const branchId = extractBranchId(req);
     if (branchId === 'branch_sal_kochi' || branchId === 'branch_sal_bangalore') {
@@ -1952,7 +2028,9 @@ router.put('/services/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/services/:id', async (req: Request, res: Response) => {
+const requireSalonAdmin = requireRole('TENANT_ADMIN', 'SUPER_ADMIN');
+
+router.delete('/services/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
@@ -2265,7 +2343,7 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
  * DELETE /api/salon/clients/:id
  * Delete client record.
  */
-router.delete('/clients/:id', async (req: Request, res: Response) => {
+router.delete('/clients/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -5425,7 +5503,7 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
  * PUT /api/salon/schedule/settings
  * Persist holidays, weekly offs, holiday work overrides & branch GSTIN/address.
  */
-router.put('/schedule/settings', async (req: Request, res: Response) => {
+router.put('/schedule/settings', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -5895,19 +5973,20 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       // Cancel scheduled reminders on cancelled/completed & notify client on cancellation
       if (status === 'cancelled' || status === 'completed') {
         try {
-          await ScheduledMessage.updateMany(
-            {
-              'payload.appointmentId': appointment._id.toString(),
-              jobType: 'appointment_reminder',
-              status: 'pending'
-            },
-            { $set: { status: 'cancelled' } }
-          );
           if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+            await ScheduledMessage.updateMany(
+              {
+                tenantId: mongoTenantId,
+                'payload.appointmentId': appointment._id.toString(),
+                jobType: 'appointment_reminder',
+                status: 'pending',
+              },
+              { $set: { status: 'cancelled' } }
+            );
             const custDoc = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone }).select('_id');
             if (custDoc) {
               await ScheduledMessage.updateMany(
-                { customerId: custDoc._id, jobType: 'appointment_reminder', status: 'pending' },
+                { tenantId: mongoTenantId, customerId: custDoc._id, jobType: 'appointment_reminder', status: 'pending' },
                 { $set: { status: 'cancelled' } }
               );
             }
@@ -6060,7 +6139,7 @@ router.put('/appointments/:id', handleUpdateSalonAppointment);
  * DELETE /api/salon/appointments/:id
  * Remove or cancel appointment.
  */
-router.delete('/appointments/:id', async (req: Request, res: Response) => {
+router.delete('/appointments/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -6176,7 +6255,8 @@ router.get('/staff', async (req: Request, res: Response) => {
  * POST /api/salon/staff
  * Create a new staff member with Indian Statutory, KYC, Shift, and Payroll fields.
  */
-router.post('/staff', async (req: Request, res: Response) => {
+router.post('/staff', requireSalonAdmin, async (req: Request, res: Response) => {
+  invalidateSalonBranchCache(getTenantId(req), req.body?.email);
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -6344,7 +6424,8 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
  * PUT /api/salon/staff/:id
  * Update an existing staff member including statutory, KYC, education, shift & payroll structure.
  */
-router.put('/staff/:id', async (req: Request, res: Response) => {
+router.put('/staff/:id', requireSalonAdmin, async (req: Request, res: Response) => {
+  invalidateSalonBranchCache(getTenantId(req), req.body?.email);
   try {
     const tenantId = getTenantId(req);
     const tenantScope = await getTenantQueryValue(tenantId);
@@ -6440,7 +6521,8 @@ router.put('/staff/:id', async (req: Request, res: Response) => {
  * DELETE /api/salon/staff/:id
  * Deactivate a staff member.
  */
-router.delete('/staff/:id', async (req: Request, res: Response) => {
+router.delete('/staff/:id', requireSalonAdmin, async (req: Request, res: Response) => {
+  invalidateSalonBranchCache(getTenantId(req));
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -6509,7 +6591,7 @@ router.get('/payroll', async (req: Request, res: Response) => {
  * POST /api/salon/payroll/approve-all
  * Batch approves all draft payroll slips for a selected month (or all months) & branch.
  */
-router.post('/payroll/approve-all', async (req: Request, res: Response) => {
+router.post('/payroll/approve-all', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -6591,7 +6673,7 @@ function applyPayrollAdjustmentsAndTotals(
  * PUT /api/salon/payroll/:id
  * Adjust bonus, advance deduction, overtime pay, TDS rate, payment mode or status before settlement.
  */
-router.put('/payroll/:id', async (req: Request, res: Response) => {
+router.put('/payroll/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -6623,7 +6705,7 @@ router.put('/payroll/:id', async (req: Request, res: Response) => {
  * POST /api/salon/payroll/:id/pay
  * Disburse a payslip with optional inline adjustments, UTR/Ref, and atomic linked SalonExpense sync.
  */
-router.post('/payroll/:id/pay', async (req: Request, res: Response) => {
+router.post('/payroll/:id/pay', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -7627,7 +7709,7 @@ router.get('/inventory/settings', async (req: Request, res: Response) => {
  * PUT /api/salon/inventory/settings
  * Full CRUD for inventory categories, accounting valuation, tax slabs, commission basis & statistical defaults.
  */
-router.put('/inventory/settings', async (req: Request, res: Response) => {
+router.put('/inventory/settings', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -7764,7 +7846,7 @@ router.get('/channel-settings', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/channel-settings', async (req: Request, res: Response) => {
+router.put('/channel-settings', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -8555,7 +8637,7 @@ router.patch('/products/:id/stock', async (req: Request, res: Response) => {
  * DELETE /api/salon/products/:id
  * Soft delete / deactivate product.
  */
-router.delete('/products/:id', async (req: Request, res: Response) => {
+router.delete('/products/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { id } = req.params;
@@ -9838,7 +9920,7 @@ router.patch('/expenses/:id/status', async (req: Request, res: Response) => {
  * DELETE /api/salon/expenses/:id
  * Delete a salon expense record.
  */
-router.delete('/expenses/:id', async (req: Request, res: Response) => {
+router.delete('/expenses/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -10227,7 +10309,7 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
  * DELETE /api/salon/waitlist/:id
  * Remove an entry from the waitlist.
  */
-router.delete('/waitlist/:id', async (req: Request, res: Response) => {
+router.delete('/waitlist/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -10683,7 +10765,7 @@ router.put('/packages/templates/:id', async (req: Request, res: Response) => {
  * DELETE /api/salon/packages/templates/:id
  * Delete a package template.
  */
-router.delete('/packages/templates/:id', async (req: Request, res: Response) => {
+router.delete('/packages/templates/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -11333,7 +11415,7 @@ router.put('/coupons/:id', async (req: Request, res: Response) => {
  * DELETE /api/salon/coupons/:id
  * Delete a promo coupon.
  */
-router.delete('/coupons/:id', async (req: Request, res: Response) => {
+router.delete('/coupons/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -11356,7 +11438,7 @@ router.delete('/coupons/:id', async (req: Request, res: Response) => {
  * Isolated demo seeder for Salon & Spa OS.
  * Supports ?reset=true to wipe only salon collections and repopulate fresh mock dataset.
  */
-router.post('/seed-mock', async (req: Request, res: Response) => {
+router.post('/seed-mock', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const demo = await isDemoTenantId(tenantId);
@@ -11439,7 +11521,7 @@ router.get('/reputation', async (req: Request, res: Response) => {
  * PUT /api/salon/reputation
  * Save Google Business Profile link, Place ID, rating, and review URL to SalonSettings.
  */
-router.put('/reputation', async (req: Request, res: Response) => {
+router.put('/reputation', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -11961,7 +12043,7 @@ router.put('/forms/templates/:id', async (req: Request, res: Response) => {
  * DELETE /api/salon/forms/templates/:id
  * Delete a consultation/consent form template.
  */
-router.delete('/forms/templates/:id', async (req: Request, res: Response) => {
+router.delete('/forms/templates/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -12325,7 +12407,7 @@ router.patch('/forms/submissions/:id/status', async (req: Request, res: Response
 /**
  * DELETE /api/salon/forms/submissions/:id
  */
-router.delete('/forms/submissions/:id', async (req: Request, res: Response) => {
+router.delete('/forms/submissions/:id', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {

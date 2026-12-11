@@ -1524,7 +1524,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             />
             <SalonKpiCard
               label="Avg Bundle Discount"
-              value={`${loyaltyPulse.avgDiscountPct}%`}
+              value={`${templates.length} Bundles`}
               tone="purple"
               badge="Menu Savings"
               subtext="Avg savings vs à-la-carte value"
@@ -1679,7 +1679,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ? `${loyaltyPulse.urgent7d} ≤7d urgent`
                   : `${summary.activePackagesCount} active`
               }
-              subtext={`${loyaltyPulse.remainingSessions} unused sessions · Tap to audit`}
+              subtext={`${loyaltyPulse.remainingSessions} unused sessions`}
               tooltip={`Urgent (≤7d): ${loyaltyPulse.urgent7d} · Soon (8–15d): ${loyaltyPulse.soon15d} · Healthy: ${loyaltyPulse.healthyPasses}`}
               microVisual={
                 <MicroStepDots
@@ -1722,9 +1722,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               label="Renewal Queue"
               value={loyaltyPulse.renewalQueue}
               tone={loyaltyPulse.renewalQueue > 0 ? 'pink' : 'teal'}
-              badge={`${loyaltyPulse.redemptionPct}% redeemed`}
+              badge={loyaltyPulse.renewalQueue > 0 ? 'Outreach due' : 'Up to date'}
               subtext={`${loyaltyPulse.expiredCount} expired · ${loyaltyPulse.exhaustedCount} exhausted`}
-              tooltip={`Ready for renewal outreach: ${loyaltyPulse.expiredCount} expired + ${loyaltyPulse.exhaustedCount} exhausted passes`}
+              tooltip={`Ready for renewal outreach: ${loyaltyPulse.expiredCount} expired + ${loyaltyPulse.exhaustedCount} exhausted passes (${loyaltyPulse.redemptionPct}% redeemed)`}
               microVisual={<MicroGradientRing pct={loyaltyPulse.redemptionPct} tone="pink" />}
               onClick={() => {
                 setActiveTab('active_packages');

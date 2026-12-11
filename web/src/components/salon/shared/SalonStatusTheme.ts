@@ -10,11 +10,52 @@ export type SalonBentoStatusTheme = {
 const TRANSLUCENT_INNER_CHIP =
   'bg-white/55 text-current border-current/20 dark:bg-white/[0.10] dark:text-current dark:border-white/20';
 
+const TRANSLUCENT_GLASS_SURFACE_LIGHT =
+  'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)]';
+
+const TRANSLUCENT_GLASS_SURFACE_DARK =
+  'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)]';
+
 const TRANSLUCENT_GLASS_SURFACE_BASE =
   'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)]';
 
 export const SALON_STATUS_BADGE_BASE =
   'inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 whitespace-nowrap backdrop-blur-xs';
+
+export const SALON_BENTO_STATUS_SURFACES_LIGHT = {
+  cancelled: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(255,163,163,0.18)_0%,rgba(255,102,102,0.22)_60%,rgba(242,82,82,0.16)_100%)] text-[#991b1b] border-[#ef4444]/35`,
+  obsidian: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(63,63,70,0.08)_0%,rgba(24,24,27,0.15)_60%,rgba(9,9,11,0.11)_100%)] text-zinc-900 border-zinc-900/22`,
+  pastelYellow: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(253,253,150,0.28)_0%,rgba(247,232,100,0.24)_58%,rgba(234,204,64,0.18)_100%)] text-[#785305] border-[#d4b029]/45`,
+  cerulean: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(56,189,248,0.12)_0%,rgba(0,123,167,0.18)_58%,rgba(0,102,140,0.13)_100%)] text-[#005473] border-[#007BA7]/32`,
+  sage: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(163,222,199,0.22)_0%,rgba(124,193,167,0.24)_55%,rgba(87,154,130,0.16)_100%)] text-[#165b44] border-[#4d8e77]/35`,
+  mint: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(212,238,214,0.28)_0%,rgba(200,230,202,0.24)_58%,rgba(175,215,179,0.18)_100%)] text-[#1d5e2a] border-[#6fb176]/35`,
+  teal: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(45,212,191,0.14)_0%,rgba(15,118,110,0.18)_58%,rgba(17,94,89,0.13)_100%)] text-[#0f5b55] border-[#0f766e]/32`,
+  slate: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(241,245,249,0.55)_0%,rgba(226,232,240,0.48)_58%,rgba(203,213,225,0.38)_100%)] text-slate-700 border-slate-300/80`,
+  lavender: `${TRANSLUCENT_GLASS_SURFACE_LIGHT} bg-[linear-gradient(125deg,rgba(233,227,255,0.28)_0%,rgba(183,162,250,0.22)_58%,rgba(159,133,247,0.16)_100%)] text-[#5232a8] border-[#8b6ff0]/32`,
+} as const;
+
+export const SALON_BENTO_STATUS_SURFACES_DARK = {
+  cancelled: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(255,130,130,0.18)_0%,rgba(255,102,102,0.24)_60%,rgba(220,38,38,0.16)_100%)] text-[#fecaca] border-[#ff8a8a]/35`,
+  obsidian: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(244,244,245,0.14)_0%,rgba(161,161,170,0.18)_60%,rgba(113,113,122,0.12)_100%)] text-zinc-100 border-white/28`,
+  pastelYellow: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(253,253,150,0.16)_0%,rgba(250,224,90,0.20)_58%,rgba(234,179,8,0.14)_100%)] text-[#fef08a] border-[#fde047]/35`,
+  cerulean: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(56,189,248,0.16)_0%,rgba(0,123,167,0.24)_58%,rgba(14,116,144,0.18)_100%)] text-[#bae6fd] border-[#38bdf8]/35`,
+  sage: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(124,193,167,0.18)_0%,rgba(87,154,130,0.22)_55%,rgba(52,211,153,0.14)_100%)] text-[#a7f3d0] border-[#6ee7b7]/32`,
+  mint: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(134,239,172,0.15)_0%,rgba(74,222,128,0.18)_58%,rgba(34,197,94,0.12)_100%)] text-[#bbf7d0] border-[#86efac]/30`,
+  teal: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(45,212,191,0.16)_0%,rgba(15,118,110,0.24)_58%,rgba(13,148,136,0.16)_100%)] text-[#99f6e4] border-[#2dd4bf]/35`,
+  slate: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(148,163,184,0.15)_0%,rgba(100,116,139,0.18)_58%,rgba(71,85,105,0.14)_100%)] text-slate-200 border-white/20`,
+  lavender: `${TRANSLUCENT_GLASS_SURFACE_DARK} bg-[linear-gradient(125deg,rgba(196,181,253,0.18)_0%,rgba(167,139,250,0.22)_58%,rgba(139,92,246,0.15)_100%)] text-[#ddd6fe] border-[#c4b5fd]/32`,
+} as const;
+
+export type SalonBentoStatusToneKey = keyof typeof SALON_BENTO_STATUS_SURFACES_LIGHT;
+
+export function getSalonBentoStatusSurface(
+  key: SalonBentoStatusToneKey,
+  isDarkSurface = false
+): string {
+  return isDarkSurface
+    ? SALON_BENTO_STATUS_SURFACES_DARK[key]
+    : SALON_BENTO_STATUS_SURFACES_LIGHT[key];
+}
 
 export const SALON_BENTO_STATUS_SURFACES = {
   cancelled: `${TRANSLUCENT_GLASS_SURFACE_BASE} bg-[linear-gradient(125deg,rgba(255,163,163,0.18)_0%,rgba(255,102,102,0.22)_60%,rgba(242,82,82,0.16)_100%)] text-[#991b1b] border-[#ef4444]/35 dark:bg-[linear-gradient(125deg,rgba(255,130,130,0.18)_0%,rgba(255,102,102,0.24)_60%,rgba(220,38,38,0.16)_100%)] dark:text-[#fecaca] dark:border-[#ff8a8a]/35`,

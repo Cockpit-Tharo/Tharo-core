@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
+import { requireRole } from '../auth/authMiddleware';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonStockMovement, { SalonStockMovementType } from '../../models/salon/SalonStockMovement';
 import SalonSupplier from '../../models/salon/SalonSupplier';
@@ -979,7 +980,7 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.delete('/inventory/suppliers/:id', async (req: Request, res: Response) => {
+  router.delete('/inventory/suppliers/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const { id } = req.params;
@@ -1519,7 +1520,7 @@ export function registerSalonInventorySubRoutes(
   });
 
   // Delete draft or cancelled Purchase Order
-  router.delete('/inventory/purchase-orders/:id', async (req: Request, res: Response) => {
+  router.delete('/inventory/purchase-orders/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const { id } = req.params;

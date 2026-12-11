@@ -2,13 +2,16 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import mongoose from 'mongoose';
 import User from './User';
+import Membership, { mapMembershipRoleToLegacyRole } from './Membership';
 import { requireAuth, requireRole } from './authMiddleware';
+import { enforceTenantScope } from './enforceTenantScope';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
 
 const router = Router();
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 async function resolveAssignedBranchForUser(params: {
   userId?: string;
@@ -71,14 +74,45 @@ router.get('/', async (req: Request, res: Response) => {
   if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
 
   try {
-    const agents = await User.find({
-      tenantId,
-      isActive: true,
-      role: { $in: ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT', 'VIEWER'] }
-    })
-      .select('name email role assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus avatarBadge lastLogin createdAt')
-      .sort({ name: 1 })
-      .lean();
+    const [legacyUsers, memberships] = await Promise.all([
+      User.find({
+        tenantId,
+        isActive: true,
+        role: { $in: ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT', 'VIEWER'] },
+      })
+        .select('name email role assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus avatarBadge lastLogin createdAt')
+        .sort({ name: 1 })
+        .lean(),
+      Membership.find({ tenantId, status: 'active' })
+        .populate(
+          'userId',
+          'name email role isActive assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus avatarBadge lastLogin createdAt'
+        )
+        .lean(),
+    ]);
+
+    const merged = new Map<string, any>();
+    for (const u of legacyUsers as any[]) {
+      merged.set(String(u._id), u);
+    }
+    for (const m of memberships as any[]) {
+      const u = m.userId;
+      if (!u || !u._id || u.isActive === false) continue;
+      const uid = String(u._id);
+      const effectiveRole =
+        u.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : mapMembershipRoleToLegacyRole(m.role);
+      const prev = merged.get(uid) || u;
+      merged.set(uid, {
+        ...prev,
+        role: effectiveRole,
+        membershipRole: m.role,
+        assignedChannelIds: Array.isArray(m.assignedChannelIds) ? m.assignedChannelIds : [],
+      });
+    }
+
+    const agents = Array.from(merged.values()).sort((a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''))
+    );
 
     return res.status(200).json({ agents, count: agents.length });
   } catch (err: any) {
@@ -139,15 +173,28 @@ router.get('/me', async (req: Request, res: Response) => {
       .select('name email role tenantId assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin createdAt')
       .lean();
     if (!user) return res.status(404).json({ error: 'User not found.' });
-    const branchBinding = await resolveAssignedBranchForUser({
-      userId: String(user._id),
-      tenantId: user.tenantId ? String(user.tenantId) : req.user?.tenantId,
-      email: user.email,
-      role: user.role,
-    });
+    const scopedTenantId = req.user?.tenantId || (user.tenantId ? String(user.tenantId) : undefined);
+    const [branchBinding, membership] = await Promise.all([
+      resolveAssignedBranchForUser({
+        userId: String(user._id),
+        tenantId: scopedTenantId,
+        email: user.email,
+        role: user.role,
+      }),
+      scopedTenantId
+        ? Membership.findOne({ userId: user._id, tenantId: scopedTenantId, status: 'active' })
+            .select('role assignedChannelIds')
+            .lean()
+        : Promise.resolve(null),
+    ]);
     return res.status(200).json({
       user: {
         ...user,
+        role: req.user!.role || user.role,
+        membershipRole: (membership as any)?.role || null,
+        assignedChannelIds: Array.isArray((membership as any)?.assignedChannelIds)
+          ? (membership as any).assignedChannelIds
+          : [],
         assignedBranchId: branchBinding.assignedBranchId,
         assignedBranchName: branchBinding.assignedBranchName,
       },

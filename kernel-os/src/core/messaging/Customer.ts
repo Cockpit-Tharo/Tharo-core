@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface ICustomer extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -165,5 +166,6 @@ CustomerSchema.index({ tenantId: 1, assignedTo: 1, chatStatus: 1 });
 CustomerSchema.index({ tenantId: 1, instagramScopedId: 1 }, { sparse: true });
 CustomerSchema.index({ tenantId: 1, snoozedUntil: 1 }, { sparse: true });
 CustomerSchema.index({ chatStatus: 1, lastMessageReceivedAt: 1 });
+CustomerSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<ICustomer>('Customer', CustomerSchema);

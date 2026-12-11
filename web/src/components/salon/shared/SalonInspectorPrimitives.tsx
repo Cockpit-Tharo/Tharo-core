@@ -115,6 +115,20 @@ export const SalonViewActionButton: React.FC<SalonViewActionButtonProps> = ({
   );
 };
 
+/**
+ * Standardized light translucent action button (e.g. `Chat`) with a soft frosted surface
+ * and deeper neutral hover wash across cards and tables.
+ */
+export const SALON_TRANSLUCENT_ACTION_BTN_CLASS =
+  'border border-slate-200/85 hover:border-slate-300/90 dark:border-white/[0.12] dark:hover:border-white/[0.2] bg-white/75 hover:bg-slate-900/[0.06] dark:bg-white/[0.06] dark:hover:bg-white/[0.14] text-slate-800 hover:text-slate-950 dark:text-zinc-100 dark:hover:text-white backdrop-blur-xs transition';
+
+/**
+ * Translucent mint-green CTA pill matching the Tahoe `#80ef80` mint highlight,
+ * deepening smoothly on hover for `Book` actions across cards and tables.
+ */
+export const SALON_MINT_BOOK_BTN_CLASS =
+  'border border-[#80ef80]/70 hover:border-[#5cd65c] dark:border-[#80ef80]/30 dark:hover:border-[#80ef80]/55 bg-[#80ef80]/35 hover:bg-[#80ef80]/70 dark:bg-[#80ef80]/15 dark:hover:bg-[#80ef80]/28 text-slate-950 dark:text-[#b4f8b4] dark:hover:text-white backdrop-blur-xs transition';
+
 export interface SalonDrawerMenuAction {
   id: string;
   label: string;

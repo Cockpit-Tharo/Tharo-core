@@ -1603,7 +1603,7 @@ async function advanceWorkflowRun(
         case 'send_interactive_cta': {
           const bodyText = interpolateText(String(currentNode.config?.bodyText || currentNode.config?.message || 'Click below'), customer, run.variables);
           const ctaText = interpolateText(String(currentNode.config?.buttonTitle || 'Open Link'), customer, run.variables).slice(0, 20);
-          const ctaUrl = interpolateText(String(currentNode.config?.url || 'https://tharo.in'), customer, run.variables);
+          const ctaUrl = interpolateText(String(currentNode.config?.url || 'https://app.tharo.tech'), customer, run.variables);
           await sendWhatsAppSmartMessage({
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
@@ -1772,7 +1772,7 @@ async function advanceWorkflowRun(
           let paymentLink =
             process.env.NODE_ENV === 'production'
               ? ''
-              : `https://tharo.in/pay/sim_${Date.now()}`;
+              : `https://app.tharo.tech/pay/sim_${Date.now()}`;
 
           try {
             if (provider === 'razorpay') {
@@ -1991,10 +1991,13 @@ async function advanceWorkflowRun(
     run.completedAt = new Date();
     await run.save();
 
-    await Workflow.findByIdAndUpdate(workflow._id, {
-      $inc: { 'executionStats.totalRuns': 1, 'executionStats.successfulRuns': 1 },
-      $set: { 'executionStats.lastRunAt': new Date() }
-    });
+    await Workflow.findOneAndUpdate(
+      { _id: workflow._id, tenantId: workflow.tenantId },
+      {
+        $inc: { 'executionStats.totalRuns': 1, 'executionStats.successfulRuns': 1 },
+        $set: { 'executionStats.lastRunAt': new Date() }
+      }
+    );
   } catch (err: any) {
     run.steps.push({
       nodeId: currentNode?.id || 'unknown',
@@ -2013,10 +2016,13 @@ async function advanceWorkflowRun(
     run.completedAt = new Date();
     await run.save();
 
-    await Workflow.findByIdAndUpdate(workflow._id, {
-      $inc: { 'executionStats.totalRuns': 1, 'executionStats.failedRuns': 1 },
-      $set: { 'executionStats.lastRunAt': new Date() }
-    });
+    await Workflow.findOneAndUpdate(
+      { _id: workflow._id, tenantId: workflow.tenantId },
+      {
+        $inc: { 'executionStats.totalRuns': 1, 'executionStats.failedRuns': 1 },
+        $set: { 'executionStats.lastRunAt': new Date() }
+      }
+    );
 
     await broadcastRealtimeEvent(tenant._id.toString(), 'workflow:run_failed', {
       runId: run._id.toString(),
@@ -2207,7 +2213,7 @@ export async function resumeWaitingWorkflows(
     );
     if (!run) continue;
 
-    const wf = await Workflow.findById(run.workflowId);
+    const wf = await Workflow.findOne({ _id: run.workflowId, tenantId: run.tenantId });
     if (!wf || !wf.enabled || !run.currentNodeId) {
       run.status = 'cancelled';
       run.activeLockKey = undefined;
@@ -2221,7 +2227,7 @@ export async function resumeWaitingWorkflows(
 
     // Cancel any timeout timer scheduled for this waiting run
     await ScheduledMessage.updateMany(
-      { 'payload.workflowRunId': run._id.toString(), status: 'pending' },
+      { tenantId: run.tenantId, 'payload.workflowRunId': run._id.toString(), status: 'pending' },
       { $set: { status: 'cancelled' } }
     );
 
@@ -2287,9 +2293,9 @@ export async function resumeDelayedWorkflowStep(
   if (!run) return;
 
   const [wf, tenant, customer] = await Promise.all([
-    Workflow.findById(run.workflowId),
+    Workflow.findOne({ _id: run.workflowId, tenantId: run.tenantId }),
     Tenant.findById(run.tenantId),
-    Customer.findById(run.customerId)
+    Customer.findOne({ _id: run.customerId, tenantId: run.tenantId })
   ]);
 
   if (!wf || !tenant || !customer) {
@@ -2481,7 +2487,7 @@ export async function sweepInactiveCustomerWorkflows(): Promise<number> {
   const activeWorkflows = await Workflow.find({
     enabled: true,
     'nodes.type': 'trigger_inactive'
-  });
+  }).setOptions({ controlPlaneBypass: true } as any);
 
   if (activeWorkflows.length === 0) return 0;
 

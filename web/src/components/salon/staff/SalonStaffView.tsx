@@ -1008,10 +1008,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             />
             <SalonKpiCard
               label="Statutory KYC Gaps"
-              value={staffPulse.kycPendingCount > 0 ? `${staffPulse.kycPendingCount} Pending` : '100% Clear'}
+              value={staffPulse.kycPendingCount > 0 ? `${staffPulse.kycPendingCount} Pending` : 'All Clear'}
               tone={staffPulse.kycPendingCount > 0 ? 'amber' : 'teal'}
-              badge={`${staffPulse.kycPct}% verified`}
-              subtext={`${kycVerifiedCount} of ${totalStaffCount} Aadhaar/PAN verified`}
+              badge={`${kycVerifiedCount}/${totalStaffCount} verified`}
+              subtext="Aadhaar & PAN compliance"
               tooltip={`Statutory KYC status: ${kycVerifiedCount} verified, ${staffPulse.kycPendingCount} pending document verification`}
               microVisual={
                 <MicroGradientRing
@@ -1051,7 +1051,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               value={`${compliantStaffCount} / ${totalStaffCount}`}
               tone={attendanceSummary.totalOvertimeHours > 0 ? 'coral' : 'teal'}
               badge={`${attendanceSummary.totalOvertimeHours}h OT`}
-              subtext="Tap to inspect overtime & attendance"
+              subtext="Within 9h/day & 48h/week cap"
               tooltip={`Compliance within Indian statutory 9h/day & 48h/week cap: ${compliantStaffCount}/${totalStaffCount} · Total overtime logged: ${attendanceSummary.totalOvertimeHours}h`}
               microVisual={
                 <MicroGradientRing
@@ -1091,7 +1091,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               value={`${attendanceSummary.totalOvertimeHours}h OT`}
               tone={attendanceSummary.totalOvertimeHours > 0 ? 'coral' : 'teal'}
               badge={`${compliantStaffCount}/${totalStaffCount} compliant`}
-              subtext="2× wage liability · Tap to isolate OT"
+              subtext="2× statutory overtime wage"
               tooltip={`Overtime hours logged beyond 9h/day statutory cap: ${attendanceSummary.totalOvertimeHours}h`}
               microVisual={
                 <MicroGradientRing

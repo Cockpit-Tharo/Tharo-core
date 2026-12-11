@@ -5,6 +5,9 @@ import Redis from 'ioredis';
 import { verifyAccessToken } from '../auth/authService';
 import { requireAuth } from '../auth/authMiddleware';
 import UserSession from '../auth/UserSession';
+import User from '../auth/User';
+import Membership from '../auth/Membership';
+import Tenant from '../tenant/Tenant';
 import { getRedisClient } from '../resilience/redisClient';
 
 export interface TenantRealtimePayload {
@@ -26,17 +29,204 @@ const SSE_BACKPRESSURE_HIGH_WATER_BYTES = 64 * 1024;
 let pubSubSubscriber: Redis | null = null;
 let pubSubInitialized = false;
 
+interface ISseVisibilityScope {
+  isAdmin: boolean;
+  mode: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
+  boundPhoneIds: string[];
+  allowedUserIds: string[];
+  assignedQueues: string[];
+}
+
 interface ISseTicketRecord {
   tenantId: string;
   userId: string;
   sid?: string;
   role: string;
+  sseScope?: ISseVisibilityScope;
   expiresAt: number;
+}
+
+async function resolveSseVisibilityScope(
+  userId: string,
+  tenantId: string,
+  jwtRole?: string
+): Promise<ISseVisibilityScope> {
+  const effectiveRole = String(jwtRole || '').toUpperCase();
+  if (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'TENANT_ADMIN') {
+    return { isAdmin: true, mode: 'all_team', boundPhoneIds: [], allowedUserIds: [], assignedQueues: [] };
+  }
+  if (!userId || !tenantId) {
+    return { isAdmin: false, mode: 'assigned_and_collaborating', boundPhoneIds: [], allowedUserIds: [], assignedQueues: [] };
+  }
+  try {
+    const [tenant, dbUser, membership] = await Promise.all([
+      Tenant.findById(tenantId).select('channels settings').lean(),
+      User.findById(userId)
+        .select('_id role assignedChannelId chatVisibilityOverride assignedQueues')
+        .lean(),
+      Membership.findOne({ userId, tenantId, status: 'active' })
+        .select('role assignedChannelIds')
+        .lean(),
+    ]);
+    const finalRole = String(jwtRole || dbUser?.role || '').toUpperCase();
+    if (finalRole === 'SUPER_ADMIN' || finalRole === 'TENANT_ADMIN') {
+      return { isAdmin: true, mode: 'all_team', boundPhoneIds: [], allowedUserIds: [], assignedQueues: [] };
+    }
+
+    const explicitIds = new Set<string>(
+      [
+        dbUser?.assignedChannelId,
+        ...(Array.isArray((membership as any)?.assignedChannelIds) ? (membership as any).assignedChannelIds : []),
+      ].filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+    );
+    const boundPhoneIds: string[] = [];
+    for (const ch of (tenant?.channels || []) as any[]) {
+      if (!ch?.phoneNumberId) continue;
+      if (
+        explicitIds.has(ch.channelId) ||
+        explicitIds.has(ch.phoneNumberId) ||
+        (ch.assignedAgentId && String(ch.assignedAgentId) === String(userId))
+      ) {
+        boundPhoneIds.push(String(ch.phoneNumberId));
+      }
+    }
+
+    const override = dbUser?.chatVisibilityOverride;
+    const mRole = (membership as any)?.role;
+    const baseMode = tenant?.settings?.chatVisibilityMode || 'all_team';
+    let mode: ISseVisibilityScope['mode'] = baseMode;
+    if (override && override !== 'inherit') {
+      mode = override;
+    } else if (mRole === 'sales_rep' || mRole === 'event_host' || (baseMode === 'all_team' && boundPhoneIds.length > 0)) {
+      mode = baseMode === 'assigned_and_collaborating' ? 'assigned_and_collaborating' : 'channel_only';
+    }
+
+    // Collect self + any direct reports inside tenantId
+    const allowedUserIds = new Set<string>([String(userId)]);
+    const visited = new Set<string>([String(userId)]);
+    let frontier: string[] = [String(userId)];
+    for (let depth = 0; depth < 10 && frontier.length > 0; depth++) {
+      const reports = await User.find({ tenantId, managerId: { $in: frontier }, isActive: true })
+        .select('_id')
+        .lean();
+      const next: string[] = [];
+      for (const r of reports) {
+        const rid = String(r._id);
+        if (!visited.has(rid)) {
+          visited.add(rid);
+          allowedUserIds.add(rid);
+          next.push(rid);
+        }
+      }
+      frontier = next;
+    }
+
+    return {
+      isAdmin: false,
+      mode,
+      boundPhoneIds: Array.from(new Set(boundPhoneIds)),
+      allowedUserIds: Array.from(allowedUserIds),
+      assignedQueues: Array.isArray(dbUser?.assignedQueues) ? dbUser!.assignedQueues : [],
+    };
+  } catch {
+    return {
+      isAdmin: false,
+      mode: 'assigned_and_collaborating',
+      boundPhoneIds: [],
+      allowedUserIds: userId ? [String(userId)] : [],
+      assignedQueues: [],
+    };
+  }
+}
+
+function shouldDeliverRealtimeEvent(scope: ISseVisibilityScope | undefined, payload: TenantRealtimePayload): boolean {
+  if (!scope || scope.isAdmin || scope.mode === 'all_team') return true;
+  if (!['message:new', 'customer:updated', 'customer:assigned', 'cx:risk_flagged'].includes(payload.eventName)) {
+    return true;
+  }
+  const c = payload.data?.customer || payload.data;
+  if (!c) return false;
+  const assignedRaw = typeof c.assignedTo === 'object' ? c.assignedTo?._id || c.assignedTo?.id : c.assignedTo;
+  const assignedId = assignedRaw ? String(assignedRaw) : '';
+  const isAssigned = Boolean(assignedId && scope.allowedUserIds.includes(assignedId));
+  const isCollab =
+    Array.isArray(c.collaborators) &&
+    c.collaborators.some((x: any) => scope.allowedUserIds.includes(String(x?._id || x?.id || x)));
+
+  if (scope.assignedQueues.length > 0 && !isAssigned && !isCollab) {
+    if (!scope.assignedQueues.includes(String(c.chatQueue || 'General'))) {
+      return false;
+    }
+  }
+
+  if (isAssigned || isCollab) return true;
+  if (scope.mode === 'assigned_and_unassigned') return !assignedId;
+  if (scope.mode === 'channel_only') {
+    const phoneId = String(c.lastChannelPhoneNumberId || payload.data?.message?.phoneNumberId || '').trim();
+    return Boolean(phoneId && scope.boundPhoneIds.includes(phoneId));
+  }
+  return false;
 }
 
 const memorySseTickets = new Map<string, ISseTicketRecord>();
 const activeConnectionsByTenant = new Map<string, number>();
+const activeUserStreams = new Map<string, Set<() => void>>();
 let activeConnectionsTotal = 0;
+
+function registerUserStream(tenantId: string, userId: string | undefined, closeFn: () => void): void {
+  if (!tenantId || !userId) return;
+  const key = `${tenantId}:${userId}`;
+  let set = activeUserStreams.get(key);
+  if (!set) {
+    set = new Set();
+    activeUserStreams.set(key, set);
+  }
+  set.add(closeFn);
+}
+
+function unregisterUserStream(tenantId: string, userId: string | undefined, closeFn: () => void): void {
+  if (!tenantId || !userId) return;
+  const key = `${tenantId}:${userId}`;
+  const set = activeUserStreams.get(key);
+  if (!set) return;
+  set.delete(closeFn);
+  if (set.size === 0) activeUserStreams.delete(key);
+}
+
+/**
+ * Immediately terminates all active SSE streams for a revoked/offboarded `(tenantId, userId)`
+ * and pushes a Redis pub/sub force-disconnect signal for multi-instance compatibility.
+ */
+export function terminateUserTenantStreams(tenantId: string, userId: string): number {
+  const key = `${tenantId}:${userId}`;
+  const set = activeUserStreams.get(key);
+  let closed = 0;
+  if (set) {
+    for (const closeFn of Array.from(set)) {
+      closed += 1;
+      try {
+        closeFn();
+      } catch {
+        // ignore stream close errors
+      }
+    }
+    activeUserStreams.delete(key);
+  }
+  const client = getRedisClient();
+  if (client) {
+    void client
+      .publish(
+        `${SSE_CHANNEL_PREFIX}${tenantId}`,
+        JSON.stringify({
+          eventName: 'session:revoked',
+          data: { userId, tenantId, reason: 'membership_revoked' },
+          timestamp: new Date().toISOString(),
+        })
+      )
+      .catch(() => {});
+  }
+  return closed;
+}
 
 const CONSUME_TICKET_LUA = `
 local val = redis.call('GET', KEYS[1])
@@ -212,12 +402,14 @@ router.post('/ticket', requireAuth, async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Tenant context required to issue realtime ticket.' });
   }
 
+  const sseScope = await resolveSseVisibilityScope(user.userId, tenantId, user.role);
   const ticket = randomBytes(24).toString('hex');
   await storeSseTicket(ticket, {
     tenantId,
     userId: user.userId,
     sid: user.sid,
     role: user.role,
+    sseScope,
     expiresAt: Date.now() + SSE_TICKET_TTL_SECONDS * 1000,
   });
 
@@ -244,16 +436,22 @@ router.get('/stream', async (req: Request, res: Response) => {
   const ticketParam = typeof req.query.ticket === 'string' ? req.query.ticket.trim() : '';
 
   let tenantId = '';
+  let userId = '';
   let sessionId: string | undefined;
+  let sseScope: ISseVisibilityScope | undefined;
 
   if (bearerToken) {
     try {
       const user = verifyAccessToken(bearerToken);
+      userId = user.userId || '';
       sessionId = user.sid;
       if (user.role === 'SUPER_ADMIN' && typeof req.query.tenantId === 'string' && req.query.tenantId) {
         tenantId = req.query.tenantId;
       } else {
         tenantId = user.tenantId || '';
+      }
+      if (tenantId) {
+        sseScope = await resolveSseVisibilityScope(userId, tenantId, user.role);
       }
     } catch {
       return res.status(401).json({ error: 'Invalid or expired access token.' });
@@ -264,7 +462,9 @@ router.get('/stream', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid or expired realtime stream ticket.' });
     }
     tenantId = record.tenantId;
+    userId = record.userId || '';
     sessionId = record.sid;
+    sseScope = record.sseScope;
   } else {
     return res.status(401).json({ error: 'Authentication required for realtime stream.' });
   }
@@ -320,6 +520,7 @@ router.get('/stream', async (req: Request, res: Response) => {
     cleaned = true;
     clearInterval(heartbeat);
     emitter.off(channelKey, onEvent);
+    unregisterUserStream(tenantId, userId, forceDisconnect);
     activeConnectionsTotal = Math.max(0, activeConnectionsTotal - 1);
     const prev = activeConnectionsByTenant.get(tenantId) || 0;
     if (prev <= 1) {
@@ -329,7 +530,32 @@ router.get('/stream', async (req: Request, res: Response) => {
     }
   };
 
+  const forceDisconnect = () => {
+    try {
+      if (!res.destroyed && !res.writableEnded) {
+        res.write(`event: session_revoked\ndata: ${JSON.stringify({ reason: 'membership_revoked', tenantId })}\n\n`);
+      }
+    } catch {
+      // ignore write errors
+    }
+    cleanup();
+    try {
+      res.end();
+    } catch {
+      // ignore end errors
+    }
+  };
+
   const onEvent = (payload: TenantRealtimePayload) => {
+    if (
+      payload.eventName === 'session:revoked' &&
+      payload.data?.userId &&
+      userId &&
+      String(payload.data.userId) === String(userId)
+    ) {
+      forceDisconnect();
+      return;
+    }
     if (
       res.destroyed ||
       res.writableEnded ||
@@ -344,6 +570,9 @@ router.get('/stream', async (req: Request, res: Response) => {
       return;
     }
     try {
+      if (!shouldDeliverRealtimeEvent(sseScope, payload)) {
+        return;
+      }
       res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
     } catch {
       cleanup();
@@ -351,6 +580,7 @@ router.get('/stream', async (req: Request, res: Response) => {
   };
 
   emitter.on(channelKey, onEvent);
+  registerUserStream(tenantId, userId, forceDisconnect);
 
   heartbeat = setInterval(() => {
     if (

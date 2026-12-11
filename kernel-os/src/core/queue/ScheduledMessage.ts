@@ -1,14 +1,15 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface IScheduledMessage extends Document {
   tenantId: mongoose.Types.ObjectId;
-  customerId: mongoose.Types.ObjectId;
+  customerId?: mongoose.Types.ObjectId;
   channelPhoneNumberId?: string; // Specific branch number to send from
   recipientPhone: string;
 
   campaignId?: mongoose.Types.ObjectId; // Optional link to broadcast campaign
 
-  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'one_to_one' | 'reminder' | 'ai_auto_reply' | 'custom';
+  jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'one_to_one' | 'reminder' | 'ai_auto_reply' | 'coex_history_sync' | 'custom';
   priority: number; // 1 = Highest (Transactional / OTP / Reminders), 10 = Lowest (Bulk Broadcast)
   scheduledAt: Date;
   status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
@@ -38,6 +39,7 @@ export interface IScheduledMessage extends Document {
     channelMode?: 'whatsapp' | 'ai_voice_broadcast';
     voiceScript?: string;
     aiReplyContext?: any;
+    channelId?: string;
   };
 
   lockedAt?: Date;       // Timestamp when a ticker node claims the job
@@ -52,14 +54,14 @@ export interface IScheduledMessage extends Document {
 
 const ScheduledMessageSchema = new Schema<IScheduledMessage>({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
-  customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
+  customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: false, index: true },
   channelPhoneNumberId: { type: String },
   recipientPhone: { type: String, required: true },
   campaignId: { type: Schema.Types.ObjectId, ref: 'BroadcastCampaign', index: true },
 
   jobType: {
     type: String,
-    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'one_to_one', 'reminder', 'ai_auto_reply', 'custom'],
+    enum: ['appointment_reminder', 'review_followup', 'drip_nurture', 'broadcast', 'one_to_one', 'reminder', 'ai_auto_reply', 'coex_history_sync', 'custom'],
     required: true,
     index: true
   },
@@ -126,5 +128,6 @@ ScheduledMessageSchema.index({ tenantId: 1, customerId: 1, jobType: 1, status: 1
 
 // Automated TTL index: Completed/Failed/Cancelled jobs are purged after 30 days to keep DB under 512MB
 ScheduledMessageSchema.index({ executedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+ScheduledMessageSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IScheduledMessage>('ScheduledMessage', ScheduledMessageSchema);

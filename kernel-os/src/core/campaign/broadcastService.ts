@@ -1419,10 +1419,13 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     // Async: Hydrate ScheduledMessage records in batches (non-blocking, uses the ticker)
     hydrateCampaignQueue(campaign._id.toString(), options.tenantId, audience, options).catch(err => {
       console.error(`[Campaign] Failed to hydrate queue for campaign ${campaign._id}:`, err.message);
-      BroadcastCampaign.findByIdAndUpdate(campaign._id, {
-        status: 'failed',
-        failureReason: `Queue hydration failed: ${err.message}`
-      }).exec();
+      BroadcastCampaign.findOneAndUpdate(
+        { _id: campaign._id, tenantId: campaign.tenantId },
+        {
+          status: 'failed',
+          failureReason: `Queue hydration failed: ${err.message}`
+        }
+      ).exec();
     });
   }
 
@@ -1731,7 +1734,9 @@ async function hydrateCampaignQueue(
 
   for (let i = 0; i < audience.length; i += BATCH_HYDRATE_SIZE) {
     // Re-check campaign status before every chunk so pause/cancel stops hydration immediately
-    const liveCampaign = await BroadcastCampaign.findById(campaignObjId).select('status').lean();
+    const liveCampaign = await BroadcastCampaign.findOne({ _id: campaignObjId, tenantId: tenantObjId })
+      .select('status')
+      .lean();
     if (!liveCampaign || liveCampaign.status === 'cancelled' || liveCampaign.status === 'paused') {
       console.log(`[Campaign] Stopping hydration for ${campaignId} (status=${liveCampaign?.status || 'deleted'}) at ${queuedCount}/${audience.length}`);
       break;
@@ -1780,7 +1785,7 @@ async function hydrateCampaignQueue(
     queuedCount += inserted.length;
 
     // Checkpoint hydration progress in DB per chunk
-    await BroadcastCampaign.updateOne({ _id: campaignObjId }, { $set: { queuedCount } });
+    await BroadcastCampaign.updateOne({ _id: campaignObjId, tenantId: tenantObjId }, { $set: { queuedCount } });
     console.log(`[Campaign] Queued ${queuedCount}/${audience.length} messages for campaign ${campaignId}`);
   }
 }
@@ -1796,9 +1801,9 @@ export async function getCampaignProgress(campaignId: string, tenantId?: string)
   // If running, count live ScheduledMessage statuses
   if (campaign.status === 'running' || campaign.status === 'scheduled') {
     const [sentCount, failedCount, pendingCount] = await Promise.all([
-      ScheduledMessage.countDocuments({ campaignId, status: 'sent' }),
-      ScheduledMessage.countDocuments({ campaignId, status: 'failed' }),
-      ScheduledMessage.countDocuments({ campaignId, status: 'pending' })
+      ScheduledMessage.countDocuments({ tenantId: campaign.tenantId, campaignId, status: 'sent' }),
+      ScheduledMessage.countDocuments({ tenantId: campaign.tenantId, campaignId, status: 'failed' }),
+      ScheduledMessage.countDocuments({ tenantId: campaign.tenantId, campaignId, status: 'pending' })
     ]);
 
     return {
@@ -1822,11 +1827,11 @@ export async function cancelCampaign(campaignId: string, tenantId?: string): Pro
   }
 
   const pendingJobs = isBullMqActive()
-    ? await ScheduledMessage.find({ campaignId, status: 'pending' }).select('_id').limit(5000).lean()
+    ? await ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' }).select('_id').limit(5000).lean()
     : [];
 
   await ScheduledMessage.updateMany(
-    { campaignId, status: 'pending' },
+    { tenantId: campaign.tenantId, campaignId, status: 'pending' },
     { $set: { status: 'cancelled', executedAt: new Date() } }
   );
 
@@ -1854,7 +1859,7 @@ export async function pauseCampaign(campaignId: string, tenantId?: string): Prom
   await campaign.save();
 
   if (isBullMqActive()) {
-    const pendingJobs = await ScheduledMessage.find({ campaignId, status: 'pending' })
+    const pendingJobs = await ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' })
       .select('_id')
       .limit(5000)
       .lean();
@@ -1879,7 +1884,7 @@ export async function resumeCampaign(campaignId: string, tenantId?: string): Pro
   await campaign.save();
 
   if (isBullMqActive()) {
-    const cursor = ScheduledMessage.find({ campaignId, status: 'pending' })
+    const cursor = ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' })
       .select('_id scheduledAt')
       .lean()
       .cursor({ batchSize: 500 });
@@ -1905,7 +1910,7 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
   const campaign = await BroadcastCampaign.findOne(buildCampaignFilter(campaignId, tenantId)).lean();
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
-  const messages = await ScheduledMessage.find({ campaignId })
+  const messages = await ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId })
     .select('recipientPhone status deliveryStatus whatsappMessageId deliveredAt readAt repliedAt clickedAt buttonClickedAt clickedButtonText executedAt lastError createdAt')
     .sort({ createdAt: -1 })
     .limit(500)
@@ -2069,10 +2074,11 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
   const [jobs, clickedJobs] = await Promise.all([
-    ScheduledMessage.find({ campaignId: campaign._id })
+    ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId: campaign._id })
       .select('customerId recipientPhone status deliveryStatus repliedAt clickedAt buttonClickedAt whatsappMessageId executedAt')
       .lean(),
     ScheduledMessage.find({
+      tenantId: campaign.tenantId,
       campaignId: campaign._id,
       $or: [
         { clickedAt: { $exists: true, $ne: null } },
@@ -2267,6 +2273,7 @@ export async function getCampaignRetargetSegments(campaignId: string, tenantId?:
 
   const activeCustomers = allCandidateIds.length
     ? await Customer.find({
+        tenantId: campaign.tenantId,
         _id: { $in: allCandidateIds },
         optOut: { $ne: true },
         isDeleted: { $ne: true },

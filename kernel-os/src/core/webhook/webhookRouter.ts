@@ -51,7 +51,8 @@ import {
 import { processEndedCall } from '../../connectors/telephony/callProcessor';
 import { fetchMetaCallTranscript } from '../../connectors/telephony/whatsAppCallingService';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
-import { invalidateTenantCache } from '../tenant/Tenant';
+import { invalidateTenantCache, isCoexConnectionMode } from '../tenant/Tenant';
+import { updateChannelHealthState } from '../messaging/coexOnboardingHelper';
 
 const VALID_MESSAGE_TYPES = new Set([
   'text',
@@ -142,12 +143,11 @@ export const verifyWebhook = (req: Request, res: Response) => {
 export const verifyMetaSignature = (req: Request, res: Response, next: Function) => {
   const appSecret = getMetaAppSecret();
   if (!appSecret) {
-    if (process.env.NODE_ENV === 'production') {
-      return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
+    if (process.env.NODE_ENV === 'test' && process.env.ALLOW_UNSIGNED_TEST_WEBHOOKS === 'true') {
+      return next();
     }
-    // In development without app secret configured, pass through with warning
-    console.warn('[Security Warning] META_APP_SECRET not configured. Skipping HMAC check.');
-    return next();
+    console.warn('[Security Block] META_APP_SECRET not configured. Rejecting unsigned Meta webhook.');
+    return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
   }
 
   const signatureHeader = String(req.headers['x-hub-signature-256'] || '').trim();
@@ -178,6 +178,53 @@ export const verifyMetaSignature = (req: Request, res: Response, next: Function)
   next();
 };
 
+const COEX_MEDIA_CONCURRENCY = 2;
+const coexMediaQueue: Array<() => Promise<void>> = [];
+let activeCoexMediaWorkers = 0;
+
+function runNextCoexMediaTask(): void {
+  if (activeCoexMediaWorkers >= COEX_MEDIA_CONCURRENCY || coexMediaQueue.length === 0) return;
+  const task = coexMediaQueue.shift();
+  if (!task) return;
+  activeCoexMediaWorkers += 1;
+  task()
+    .catch((err) => console.warn('[CoEx Media Mirror Warning]', err?.message || err))
+    .finally(() => {
+      activeCoexMediaWorkers = Math.max(0, activeCoexMediaWorkers - 1);
+      runNextCoexMediaTask();
+    });
+}
+
+function enqueueCoexMediaDownload(params: {
+  tenantId: string;
+  messageId: any;
+  accessToken: string;
+  mediaId?: string;
+  mimeType?: string;
+}): void {
+  if (!params.mediaId || !params.accessToken || coexMediaQueue.length >= 500) return;
+  coexMediaQueue.push(async () => {
+    const r2Res = await streamMediaToR2(
+      params.tenantId,
+      params.accessToken,
+      params.mediaId!,
+      params.mimeType || 'application/octet-stream'
+    );
+    if (r2Res?.publicUrl || r2Res?.r2Key) {
+      await Message.updateOne(
+        { _id: params.messageId, tenantId: params.tenantId },
+        {
+          $set: {
+            ...(r2Res.publicUrl ? { mediaUrl: r2Res.publicUrl } : {}),
+            ...(r2Res.r2Key ? { r2Key: r2Res.r2Key } : {}),
+          },
+        }
+      );
+    }
+  });
+  runNextCoexMediaTask();
+}
+
 async function ingestSmbStateSync(
   tenant: any,
   stateSyncItems: any[]
@@ -186,22 +233,53 @@ async function ingestSmbStateSync(
   for (const item of stateSyncItems) {
     if (item?.type === 'contact' && item.contact?.phone_number) {
       const rawP = String(item.contact.phone_number).trim();
-      const normP = rawP.startsWith('+') ? rawP : `+${rawP.replace(/\D/g, '')}`;
-      const displayName = String(item.contact.full_name || item.contact.first_name || normP).trim();
-      if (item.action === 'remove') continue;
-      await Customer.findOneAndUpdate(
-        { tenantId: tenant._id, phone: normP },
-        {
-          $set: { name: displayName, whatsappName: displayName },
-          $setOnInsert: {
-            tenantId: tenant._id,
-            phone: normP,
-            chatStatus: 'open',
-            lastInteraction: new Date(),
-          },
-        },
-        { upsert: true }
-      ).catch(() => {});
+      const digits = rawP.replace(/\D/g, '');
+      if (!digits) continue;
+      const normP = rawP.startsWith('+') ? rawP : `+${digits}`;
+      const action = String(item.action || 'add').trim().toLowerCase();
+
+      if (action === 'remove' || action === 'delete') {
+        await Customer.updateOne(
+          { tenantId: tenant._id, phone: normP },
+          { $unset: { whatsappName: 1 } }
+        ).catch(() => {});
+        continue;
+      }
+
+      const displayName = String(
+        item.contact.full_name ||
+          item.contact.first_name ||
+          item.contact.push_name ||
+          normP
+      ).trim();
+
+      const existingCust = await Customer.findOne({ tenantId: tenant._id, phone: normP })
+        .select('_id name')
+        .lean();
+
+      if (!existingCust) {
+        await Customer.create({
+          tenantId: tenant._id,
+          phone: normP,
+          name: displayName,
+          whatsappName: displayName,
+          chatStatus: 'open',
+          lastInteraction: new Date(),
+        }).catch(() => {});
+      } else {
+        const currentName = String(existingCust.name || '').trim();
+        const isBarePhoneName =
+          !currentName || currentName === normP || currentName.replace(/\D/g, '') === digits;
+        await Customer.updateOne(
+          { _id: existingCust._id, tenantId: tenant._id },
+          {
+            $set: {
+              whatsappName: displayName,
+              ...(isBarePhoneName && displayName ? { name: displayName } : {}),
+            },
+          }
+        ).catch(() => {});
+      }
     }
   }
 }
@@ -210,28 +288,92 @@ async function ingestCoExHistoryChunks(
   tenant: any,
   channel: any,
   phoneId: string,
-  historyChunks: any[]
+  valOrChunks: any
 ): Promise<void> {
-  if (!tenant || !channel || !Array.isArray(historyChunks)) return;
+  if (!tenant || !channel) return;
+  const resolvedPhoneId = phoneId || channel.phoneNumberId;
+  const rawList = Array.isArray(valOrChunks)
+    ? valOrChunks
+    : Array.isArray(valOrChunks?.history)
+    ? valOrChunks.history
+    : valOrChunks && typeof valOrChunks === 'object'
+    ? [valOrChunks]
+    : [];
+  if (rawList.length === 0) return;
+
+  const rootErrors = Array.isArray(valOrChunks?.errors) ? valOrChunks.errors : [];
+  const hasDeclinedError = (errs: any[]): boolean =>
+    errs.some((er) => Number(er?.code) === 2593109 || Number(er?.error_subcode) === 2593109);
+
+  if (hasDeclinedError(rootErrors)) {
+    await Tenant.updateOne(
+      { _id: tenant._id, 'channels.phoneNumberId': resolvedPhoneId },
+      { $set: { 'channels.$.historySyncStatus': 'declined' } }
+    );
+    await invalidateTenantCache(tenant).catch(() => {});
+    await broadcastRealtimeEvent(tenant._id.toString(), 'channel:health_updated', {
+      channelId: channel.channelId,
+      phoneNumberId: resolvedPhoneId,
+      historySyncStatus: 'declined',
+    }).catch(() => {});
+    return;
+  }
+
+  const chToken = resolveChannelAccessToken(channel);
   const channelDigits = String(channel.displayPhoneNumber || '').replace(/\D/g, '');
-  for (const chunk of historyChunks) {
-    const threads = Array.isArray(chunk?.threads)
+  let completedFinalPhase = false;
+
+  for (const chunk of rawList) {
+    if (!chunk || typeof chunk !== 'object') continue;
+    const chunkErrors = Array.isArray(chunk.errors) ? chunk.errors : [];
+    if (hasDeclinedError(chunkErrors)) {
+      await Tenant.updateOne(
+        { _id: tenant._id, 'channels.phoneNumberId': resolvedPhoneId },
+        { $set: { 'channels.$.historySyncStatus': 'declined' } }
+      );
+      await invalidateTenantCache(tenant).catch(() => {});
+      await broadcastRealtimeEvent(tenant._id.toString(), 'channel:health_updated', {
+        channelId: channel.channelId,
+        phoneNumberId: resolvedPhoneId,
+        historySyncStatus: 'declined',
+      }).catch(() => {});
+      return;
+    }
+
+    const phase = chunk.metadata?.phase ?? valOrChunks?.metadata?.phase;
+    const progress = chunk.metadata?.progress ?? valOrChunks?.metadata?.progress;
+    if (Number(phase) === 2 && Number(progress) === 100) {
+      completedFinalPhase = true;
+    }
+
+    const threads = Array.isArray(chunk.threads)
       ? chunk.threads
-      : Array.isArray(chunk?.messages)
-      ? [{ id: '', messages: chunk.messages }]
+      : Array.isArray(chunk.messages) || Array.isArray(chunk.message_echoes)
+      ? [{ id: '', messages: chunk.messages || [], message_echoes: chunk.message_echoes || [] }]
       : [];
+
     for (const thread of threads) {
-      for (const hm of thread?.messages || []) {
+      const threadMsgs = [
+        ...(Array.isArray(thread?.messages) ? thread.messages : []),
+        ...(Array.isArray(thread?.message_echoes)
+          ? thread.message_echoes.map((m: any) => ({ ...m, is_echo: true, from_me: true }))
+          : []),
+      ];
+
+      for (const hm of threadMsgs) {
         if (!hm?.id) continue;
-        const dup = await Message.findOne({ whatsappMessageId: hm.id }).select('_id').lean();
+        const dup = await Message.findOne({ tenantId: tenant._id, whatsappMessageId: hm.id })
+          .select('_id')
+          .lean();
         if (dup) continue;
+
         const fromDigits = String(hm.from || '').replace(/\D/g, '');
         const isOut = Boolean(hm.from_me || hm.is_echo || (channelDigits && fromDigits === channelDigits));
-        const peerRaw = isOut ? (hm.to || thread.id || hm.from) : (hm.from || thread.id);
+        const peerRaw = isOut ? hm.to || thread.id || hm.from : hm.from || thread.id;
         if (!peerRaw) continue;
-        const peerPhone = String(peerRaw).startsWith('+')
-          ? String(peerRaw)
-          : `+${String(peerRaw).replace(/\D/g, '')}`;
+        const peerDigits = String(peerRaw).replace(/\D/g, '');
+        if (!peerDigits) continue;
+        const peerPhone = String(peerRaw).startsWith('+') ? String(peerRaw) : `+${peerDigits}`;
         const msgDate = hm.timestamp ? new Date(Number(hm.timestamp) * 1000) : new Date();
 
         let histCustomer = await Customer.findOne({ tenantId: tenant._id, phone: peerPhone });
@@ -240,32 +382,85 @@ async function ingestCoExHistoryChunks(
             tenantId: tenant._id,
             name: peerPhone,
             phone: peerPhone,
-            lastChannelPhoneNumberId: phoneId,
+            lastChannelPhoneNumberId: resolvedPhoneId,
             channelLabel: channel.label,
             lastInteraction: msgDate,
+            // Only anchor 24h window on real inbound customer message timestamps (never echoes!)
+            ...(!isOut ? { lastMessageReceivedAt: msgDate } : {}),
             chatStatus: 'open',
           });
+        } else {
+          let dirty = false;
+          if (!histCustomer.lastInteraction || msgDate > histCustomer.lastInteraction) {
+            histCustomer.lastInteraction = msgDate;
+            dirty = true;
+          }
+          if (!isOut && (!histCustomer.lastMessageReceivedAt || msgDate > histCustomer.lastMessageReceivedAt)) {
+            histCustomer.lastMessageReceivedAt = msgDate;
+            dirty = true;
+          }
+          if (dirty) await histCustomer.save();
         }
+
         const histType = normalizeWaMessageType(hm.type);
         const histBody = hm.text?.body || hm[histType]?.caption || `[${histType.toUpperCase()}]`;
+        const histMediaObj = hm[histType] || hm[String(hm.type || '').toLowerCase()];
+        const histMediaId = histMediaObj?.id;
+        const histMime = histMediaObj?.mime_type;
 
-        await Message.create({
-          tenantId: tenant._id,
-          customerId: histCustomer._id,
-          phoneNumberId: phoneId,
-          channelLabel: channel.label,
-          senderType: isOut ? 'coex_mobile_app' : 'customer',
-          senderName: isOut ? 'Owner (History Sync)' : histCustomer.name,
-          direction: isOut ? 'outbound' : 'inbound',
-          messageType: histType,
-          status: isOut ? 'sent' : 'received',
-          content: histBody,
-          mediaId: hm[histType]?.id,
-          whatsappMessageId: hm.id,
-          createdAt: msgDate,
-        }).catch(() => {});
+        try {
+          const createdHist = await Message.create({
+            tenantId: tenant._id,
+            customerId: histCustomer._id,
+            phoneNumberId: resolvedPhoneId,
+            channelLabel: channel.label,
+            senderType: isOut ? 'coex_mobile_app' : 'customer',
+            senderName: isOut ? 'Owner (History Sync)' : histCustomer.name,
+            direction: isOut ? 'outbound' : 'inbound',
+            messageType: histType,
+            status: isOut ? 'sent' : 'received',
+            content: histBody,
+            mediaId: histMediaId,
+            mimeType: histMime,
+            whatsappMessageId: hm.id,
+            createdAt: msgDate,
+          });
+
+          if (histMediaId && chToken && ['image', 'document', 'video', 'audio', 'sticker'].includes(histType)) {
+            enqueueCoexMediaDownload({
+              tenantId: tenant._id.toString(),
+              messageId: createdHist._id,
+              accessToken: chToken,
+              mediaId: histMediaId,
+              mimeType: histMime,
+            });
+          }
+        } catch (histErr: any) {
+          if (histErr?.code !== 11000) {
+            console.warn('[CoEx History Insert Warning]', histErr?.message || histErr);
+          }
+        }
       }
     }
+  }
+
+  await Tenant.updateOne(
+    { _id: tenant._id, 'channels.phoneNumberId': resolvedPhoneId },
+    {
+      $set: {
+        'channels.$.lastAppActivityAt': new Date(),
+        'channels.$.historySyncStatus': completedFinalPhase ? 'completed' : 'in_progress',
+      },
+    }
+  ).catch(() => {});
+
+  if (completedFinalPhase) {
+    await invalidateTenantCache(tenant).catch(() => {});
+    await broadcastRealtimeEvent(tenant._id.toString(), 'channel:health_updated', {
+      channelId: channel.channelId,
+      phoneNumberId: resolvedPhoneId,
+      historySyncStatus: 'completed',
+    }).catch(() => {});
   }
 }
 
@@ -476,7 +671,8 @@ export async function processWebhookPayload(payload: any) {
               : undefined;
           const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
-              ...(wabaTenant ? { tenantId: wabaTenant._id } : entryWabaId ? { wabaId: entryWabaId } : {}),
+              ...(wabaTenant ? { tenantId: wabaTenant._id } : {}),
+              ...(entryWabaId ? { wabaId: entryWabaId } : {}),
               $or: [
                 { metaTemplateId: String(val.message_template_id) },
                 ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
@@ -489,7 +685,7 @@ export async function processWebhookPayload(payload: any) {
               syncedAt: new Date()
             },
             { new: true }
-          );
+          ).setOptions(wabaTenant ? {} : ({ controlPlaneBypass: true } as any));
           if (updatedTpl?.tenantId) {
             await broadcastRealtimeEvent(updatedTpl.tenantId.toString(), 'template:status_updated', {
               templateName: updatedTpl.name,
@@ -514,7 +710,8 @@ export async function processWebhookPayload(payload: any) {
 
           const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
-              ...(wabaTenant ? { tenantId: wabaTenant._id } : entryWabaId ? { wabaId: entryWabaId } : {}),
+              ...(wabaTenant ? { tenantId: wabaTenant._id } : {}),
+              ...(entryWabaId ? { wabaId: entryWabaId } : {}),
               $or: [
                 ...(val.message_template_id ? [{ metaTemplateId: String(val.message_template_id) }] : []),
                 ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
@@ -531,7 +728,7 @@ export async function processWebhookPayload(payload: any) {
               }
             },
             { new: true }
-          );
+          ).setOptions(wabaTenant ? {} : ({ controlPlaneBypass: true } as any));
 
           systemLogService.logWarn(
             'CHANNELS',
@@ -606,6 +803,10 @@ export async function processWebhookPayload(payload: any) {
                 });
               } else if (val.event === 'DISABLED' || val.event === 'RESTRICTED' || val.event === 'ACCOUNT_DELETED') {
                 channel.qualityRating = 'RED';
+                channel.healthStatus = 'disconnected';
+                if (isCoexConnectionMode(channel.connectionMode)) {
+                  channel.coexStatus = 'disconnected';
+                }
                 await tenant.save();
                 await invalidateTenantCache(tenant).catch(() => {});
                 await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, `WABA account status: ${val.event}`, 'RESTRICTED');
@@ -614,6 +815,16 @@ export async function processWebhookPayload(payload: any) {
                   displayPhoneNumber: channel.displayPhoneNumber,
                   qualityRating: 'RED',
                   status: 'RESTRICTED',
+                  healthStatus: channel.healthStatus,
+                });
+              } else if (
+                val.event === 'SMB_APP_DISCONNECTED' ||
+                val.event === 'PARTNER_REMOVED' ||
+                val.event === 'UNLINKED'
+              ) {
+                await updateChannelHealthState(tenant._id.toString(), channel.phoneNumberId, {
+                  healthStatus: 'disconnected',
+                  coexStatus: 'disconnected',
                 });
               } else if (val.current_limit) {
                 channel.messagingLimitTier = val.current_limit;
@@ -648,9 +859,20 @@ export async function processWebhookPayload(payload: any) {
       if (change.field === 'history' && change.value) {
         const val = change.value;
         const phoneId = val.metadata?.phone_number_id;
-        const histTenant = phoneId ? await getTenantByPhoneNumberIdCached(phoneId) : null;
-        const histChannel = histTenant?.channels?.find((c) => c.phoneNumberId === phoneId);
-        await ingestCoExHistoryChunks(histTenant, histChannel, phoneId, val.history);
+        const histTenant = phoneId
+          ? await getTenantByPhoneNumberIdCached(phoneId)
+          : wabaTenant
+          ? await Tenant.findById(wabaTenant._id)
+          : null;
+        const histChannel =
+          histTenant?.channels?.find((c) => phoneId && c.phoneNumberId === phoneId) ||
+          histTenant?.channels?.find((c) => !entryWabaId || c.wabaId === entryWabaId);
+        await ingestCoExHistoryChunks(
+          histTenant,
+          histChannel,
+          phoneId || histChannel?.phoneNumberId || '',
+          val
+        );
         continue;
       }
 
@@ -677,7 +899,6 @@ export async function processWebhookPayload(payload: any) {
       } catch (wedHookErr: any) {
         console.warn('[Wedding Webhook Hook Warning]', wedHookErr.message);
       }
-      if (change.field === 'smb_message_echoes') continue;
 
       // MULTI-TENANT RESOLUTION: Find tenant and specific channel by phoneNumberId (Redis-cached <1ms)
       const tenant = await getTenantByPhoneNumberIdCached(incomingPhoneNumberId);
@@ -718,6 +939,12 @@ export async function processWebhookPayload(payload: any) {
               updateFields.errorCode = err.code;
               updateFields.errorDetails = err.message || err.title || err.error_data?.details || 'Meta delivery failed';
               console.warn(`[Webhook Delivery Alert] Message ${wamid} failed with Meta code ${err.code}: ${updateFields.errorDetails}`);
+
+              if (err.code === 190) {
+                await updateChannelHealthState(tenant._id.toString(), incomingPhoneNumberId, {
+                  healthStatus: 'needs_reauth',
+                });
+              }
 
               if (err.code === 131042) {
                 await tripCircuitBreaker(
@@ -811,7 +1038,7 @@ export async function processWebhookPayload(payload: any) {
                   }
                   if (Object.keys(incPatch).length > 0) {
                     await BroadcastCampaign.updateOne(
-                      { _id: (prevSched as any).campaignId },
+                      { _id: (prevSched as any).campaignId, tenantId: tenant._id },
                       { $inc: incPatch }
                     ).catch(() => {});
                   }
@@ -901,9 +1128,20 @@ export async function processWebhookPayload(payload: any) {
         }
       }
 
-      // ── B. HANDLE INCOMING MESSAGES (Customer or Echo) ───────────────────────────
-      if (Array.isArray(value.messages) && value.messages.length > 0) {
-        for (const messageObj of value.messages) {
+      // ── B. HANDLE INCOMING MESSAGES (Customer or Coex Mobile App Echo) ─────────
+      const incomingMessages: any[] = [
+        ...(Array.isArray(value.messages)
+          ? value.messages.map((m: any) =>
+              change.field === 'smb_message_echoes' ? { ...m, is_echo: true } : m
+            )
+          : []),
+        ...(Array.isArray(value.message_echoes)
+          ? value.message_echoes.map((m: any) => ({ ...m, is_echo: true }))
+          : []),
+      ];
+
+      if (incomingMessages.length > 0) {
+        for (const messageObj of incomingMessages) {
         // 1. DEDUPLICATION: Prevent duplicate database records on Meta retries
         const existing = await Message.findOne({ tenantId: tenant._id, whatsappMessageId: messageObj.id });
         if (existing) {
@@ -1030,9 +1268,12 @@ export async function processWebhookPayload(payload: any) {
           await echoCustomer.save();
 
           const echoMsgType = normalizeWaMessageType(messageObj.type);
+          const echoMediaObj = messageObj[echoMsgType] || messageObj[String(messageObj.type || '').toLowerCase()];
+          const echoMediaId = echoMediaObj?.id;
+          const echoMimeType = echoMediaObj?.mime_type;
           const echoContent =
             messageObj.text?.body ||
-            messageObj[echoMsgType]?.caption ||
+            echoMediaObj?.caption ||
             `[${echoMsgType.toUpperCase()} sent from phone]`;
 
           const savedEcho = await Message.create({
@@ -1046,9 +1287,28 @@ export async function processWebhookPayload(payload: any) {
             messageType: echoMsgType,
             status: 'sent',
             content: echoContent,
-            mediaId: messageObj[echoMsgType]?.id,
+            mediaId: echoMediaId,
+            mimeType: echoMimeType,
             whatsappMessageId: messageObj.id
           });
+
+          if (echoMediaId && ['image', 'video', 'audio', 'document', 'sticker'].includes(echoMsgType)) {
+            const echoChToken = resolveChannelAccessToken(channel);
+            if (echoChToken) {
+              enqueueCoexMediaDownload({
+                tenantId: tenant._id.toString(),
+                messageId: savedEcho._id,
+                accessToken: echoChToken,
+                mediaId: echoMediaId,
+                mimeType: echoMimeType,
+              });
+            }
+          }
+
+          await Tenant.updateOne(
+            { _id: tenant._id, 'channels.phoneNumberId': incomingPhoneNumberId },
+            { $set: { 'channels.$.lastAppActivityAt': now } }
+          ).catch(() => {});
 
           await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
             customer: {
@@ -1146,6 +1406,7 @@ export async function processWebhookPayload(payload: any) {
         // 4. PROCESS MESSAGE CONTENT & MEDIA PRESERVATION (Cloudflare R2)
         let content = '';
         let mediaUrl: string | undefined;
+        let mediaR2Key: string | undefined;
         let transcription: string | undefined;
         let interactiveData: any = undefined;
         let locationData: { latitude: number; longitude: number; name?: string; address?: string } | undefined;
@@ -1175,6 +1436,7 @@ export async function processWebhookPayload(payload: any) {
           if (mediaId) {
             const r2Result = await streamMediaToR2(tenant._id.toString(), resolveChannelAccessToken(channel), mediaId, 'audio/ogg');
             mediaUrl = r2Result.publicUrl;
+            mediaR2Key = r2Result.r2Key;
 
             const estSeconds = estimateAudioDurationSeconds(r2Result.fileBuffer, 'voice_note.ogg');
             const senderDigits = fromPhone.replace(/[^0-9]/g, '').slice(-10);
@@ -1273,6 +1535,7 @@ export async function processWebhookPayload(payload: any) {
           if (mediaMeta?.id) {
             const r2Result = await streamMediaToR2(tenant._id.toString(), resolveChannelAccessToken(channel), mediaMeta.id, mediaMeta.mime_type || 'image/jpeg');
             mediaUrl = r2Result.publicUrl;
+            mediaR2Key = r2Result.r2Key;
           }
         } else if (messageObj.type === 'interactive') {
           const inter = messageObj.interactive;
@@ -1373,6 +1636,7 @@ export async function processWebhookPayload(payload: any) {
               messageObj.sticker.mime_type || 'image/webp'
             ).catch(() => null);
             mediaUrl = r2Result?.publicUrl;
+            mediaR2Key = r2Result?.r2Key;
           }
         } else if (messageObj.type === 'contacts' && Array.isArray(messageObj.contacts)) {
           const names = messageObj.contacts.map((c: any) => c?.name?.formatted_name || c?.phones?.[0]?.phone || 'Contact');
@@ -1580,6 +1844,7 @@ export async function processWebhookPayload(payload: any) {
             ...(locationData ? { location: locationData } : {}),
             transcription,
             mediaUrl,
+            ...(mediaR2Key ? { r2Key: mediaR2Key } : {}),
             mediaId: messageObj[messageObj.type]?.id,
             interactiveData: finalInteractiveData,
             intentData: {
@@ -1642,7 +1907,7 @@ export async function processWebhookPayload(payload: any) {
           ).lean();
           if (recentBroadcast && (recentBroadcast as any).campaignId) {
             await BroadcastCampaign.updateOne(
-              { _id: (recentBroadcast as any).campaignId },
+              { _id: (recentBroadcast as any).campaignId, tenantId: tenant._id },
               { $inc: { repliedCount: 1 } }
             ).catch(() => {});
           }

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
+import { enforceTenantScope, rejectViewerMutations } from '../../core/auth/enforceTenantScope';
 import { paymentLinkLimiter } from '../../core/resilience/rateLimiter';
 import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
@@ -36,7 +37,7 @@ const UPI_VPA_REGEX = /^[\w.-]{2,256}@[a-zA-Z]{2,64}$/;
  * GET /api/payments/gateways
  * Returns the status of configured payment gateways for the active tenant
  */
-router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
+router.get('/gateways', requireAuth, enforceTenantScope, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
@@ -136,6 +137,7 @@ router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
 router.put(
   '/gateways/config',
   requireAuth,
+  enforceTenantScope,
   requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
   async (req: Request, res: Response) => {
     try {
@@ -292,7 +294,7 @@ router.put(
  * POST /api/payments/razorpay/create-link
  * Generates dynamic payment link via Razorpay
  */
-router.post('/razorpay/create-link', requireAuth, paymentLinkLimiter, async (req: Request, res: Response) => {
+router.post('/razorpay/create-link', requireAuth, enforceTenantScope, rejectViewerMutations, paymentLinkLimiter, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) {
@@ -342,7 +344,7 @@ router.post('/razorpay/create-link', requireAuth, paymentLinkLimiter, async (req
  * POST /api/payments/razorpay/create-order
  * Generates official Razorpay Order for in-app Checkout JS popup
  */
-router.post('/razorpay/create-order', requireAuth, async (req: Request, res: Response) => {
+router.post('/razorpay/create-order', requireAuth, enforceTenantScope, rejectViewerMutations, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) {
@@ -376,7 +378,7 @@ router.post('/razorpay/create-order', requireAuth, async (req: Request, res: Res
  * POST /api/payments/razorpay/verify-payment
  * Verifies frontend Razorpay Checkout JS modal response
  */
-router.post('/razorpay/verify-payment', requireAuth, async (req: Request, res: Response) => {
+router.post('/razorpay/verify-payment', requireAuth, enforceTenantScope, rejectViewerMutations, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     const { orderId, paymentId, signature } = req.body;
@@ -523,7 +525,7 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
  * POST /api/payments/stripe/create-link
  * Generates dynamic checkout session via Stripe
  */
-router.post('/stripe/create-link', requireAuth, paymentLinkLimiter, async (req: Request, res: Response) => {
+router.post('/stripe/create-link', requireAuth, enforceTenantScope, rejectViewerMutations, paymentLinkLimiter, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) {
@@ -654,7 +656,7 @@ router.post('/stripe/webhook', async (req: Request, res: Response) => {
  * POST /api/payments/upi/create-qr
  * Generates dynamic zero-commission NPCI UPI Intent & QR Code
  */
-router.post('/upi/create-qr', requireAuth, async (req: Request, res: Response) => {
+router.post('/upi/create-qr', requireAuth, enforceTenantScope, rejectViewerMutations, async (req: Request, res: Response) => {
   try {
     const { merchantVpa, merchantName, amount, transactionRef, note } = req.body;
 
@@ -687,7 +689,7 @@ router.post('/upi/create-qr', requireAuth, async (req: Request, res: Response) =
  * POST /api/payments/cashfree/eligible-methods
  * Step 0 pre-flight check for activated payment modes on merchant account
  */
-router.post('/cashfree/eligible-methods', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/cashfree/eligible-methods', requireAuth, enforceTenantScope, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -707,7 +709,7 @@ router.post('/cashfree/eligible-methods', requireAuth, requireRole('SUPER_ADMIN'
  * POST /api/payments/cashfree/create-order
  * Creates a Cashfree PG Order and returns payment_session_id for Cashfree.js v3 checkout
  */
-router.post('/cashfree/create-order', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
+router.post('/cashfree/create-order', requireAuth, enforceTenantScope, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -756,7 +758,7 @@ router.post('/cashfree/create-order', requireAuth, requireRole('SUPER_ADMIN', 'T
  * POST /api/payments/cashfree/create-link
  * Creates a Cashfree Hosted Payment Link (+ optional WhatsApp Pay interactive dispatch)
  */
-router.post('/cashfree/create-link', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
+router.post('/cashfree/create-link', requireAuth, enforceTenantScope, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -809,7 +811,7 @@ router.post('/cashfree/create-link', requireAuth, requireRole('SUPER_ADMIN', 'TE
  * GET /api/payments/cashfree/verify/:orderId
  * Authoritative server-side order verification + invoice/booking reconciliation
  */
-router.get('/cashfree/verify/:orderId', requireAuth, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.get('/cashfree/verify/:orderId', requireAuth, enforceTenantScope, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });

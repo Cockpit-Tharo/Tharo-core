@@ -3,7 +3,11 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import User from './User';
 import UserSession from './UserSession';
+import Membership, { mapMembershipRoleToLegacyRole, upsertMembershipWithSafeUserSync } from './Membership';
+import Invite, { normalizeInviteEmail } from './Invite';
 import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
+import { resolveVerticalAppUrl } from '../tenant/verticalConfig';
+import { registerLimiter } from '../resilience/rateLimiter';
 import {
   hashPassword,
   verifyPassword,
@@ -12,7 +16,7 @@ import {
   verifyRefreshToken,
   hashRefreshToken
 } from './authService';
-import { requireAuth, requireRole } from './authMiddleware';
+import { requireAuth, requireRole, invalidateAuthStatusCache } from './authMiddleware';
 import { systemLogService } from '../logging';
 import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 import DentalStaff from '../../models/dental/DentalStaff';
@@ -113,6 +117,193 @@ const RegisterSchema = z.object({
   role: z.enum(['TENANT_ADMIN', 'AGENT', 'VIEWER']).optional()
 });
 
+export async function buildUserWorkspaceContext(user: any): Promise<{
+  activeWorkspaces: Array<{
+    tenantId: string;
+    name: string;
+    slug: string;
+    vertical: string;
+    role: string;
+    legacyRole: string;
+    hostUrl: string;
+    branchId?: string | null;
+    subEntityId?: string | null;
+    subscriptionStatus?: string;
+    billingStatus?: string;
+  }>;
+  pendingInvites: Array<{
+    id: string;
+    tenantId: string;
+    workspaceName: string;
+    vertical: string;
+    role: string;
+    expiresAt: Date;
+    hostUrl: string;
+  }>;
+}> {
+  const emailLower = normalizeInviteEmail(user?.email || '');
+  const memberships = await Membership.find({ userId: user._id, status: 'active' })
+    .populate('tenantId', 'name slug vertical active billingStatus subscriptionStatus')
+    .lean();
+
+  const seenTenantIds = new Set<string>();
+  const activeWorkspaces: any[] = [];
+
+  for (const m of memberships as any[]) {
+    const t = m.tenantId;
+    if (!t || !t._id || t.active === false) continue;
+    const tidStr = String(t._id);
+    if (seenTenantIds.has(tidStr)) continue;
+    seenTenantIds.add(tidStr);
+    activeWorkspaces.push({
+      tenantId: tidStr,
+      name: t.name,
+      slug: t.slug,
+      vertical: t.vertical || 'general',
+      role: m.role,
+      legacyRole: mapMembershipRoleToLegacyRole(m.role),
+      hostUrl: resolveVerticalAppUrl(t.vertical, '/'),
+      branchId: m.branchId || null,
+      subEntityId: m.subEntityId || null,
+      subscriptionStatus: t.subscriptionStatus || 'active',
+      billingStatus: t.billingStatus || 'active',
+    });
+  }
+
+  // Fallback for legacy users created in tests without startup backfill
+  const legacyTenantId = user?.tenantId?._id ? String(user.tenantId._id) : user?.tenantId ? String(user.tenantId) : '';
+  if (legacyTenantId && !seenTenantIds.has(legacyTenantId)) {
+    const t: any = await Tenant.findById(legacyTenantId)
+      .select('name slug vertical active billingStatus subscriptionStatus')
+      .lean();
+    if (t && t.active !== false) {
+      activeWorkspaces.push({
+        tenantId: legacyTenantId,
+        name: t.name,
+        slug: t.slug,
+        vertical: t.vertical || 'general',
+        role: user.role === 'SUPER_ADMIN' ? 'owner' : user.role === 'TENANT_ADMIN' ? 'super_admin' : 'agent',
+        legacyRole: user.role,
+        hostUrl: resolveVerticalAppUrl(t.vertical, '/'),
+        subscriptionStatus: t.subscriptionStatus || 'active',
+        billingStatus: t.billingStatus || 'active',
+      });
+    }
+  }
+
+  const rawInvites = emailLower
+    ? await Invite.find({
+        email: emailLower,
+        status: 'pending',
+        expiresAt: { $gt: new Date() },
+      })
+        .populate('tenantId', 'name slug vertical active')
+        .lean()
+    : [];
+
+  const pendingInvites = (rawInvites as any[])
+    .filter((inv) => inv.tenantId && inv.tenantId.active !== false)
+    .map((inv) => ({
+      id: String(inv._id),
+      tenantId: String(inv.tenantId._id),
+      workspaceName: inv.tenantId.name,
+      vertical: inv.tenantId.vertical || 'general',
+      role: inv.role,
+      expiresAt: inv.expiresAt,
+      hostUrl: resolveVerticalAppUrl(inv.tenantId.vertical, '/'),
+    }));
+
+  return { activeWorkspaces, pendingInvites };
+}
+
+const PublicRegisterSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+  email: z.string().trim().email('Invalid email format'),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+});
+
+// ── POST /api/auth/register (Public Self-Serve Signup -> Zero-Access Holding / Smart Match) ──
+router.post('/register', registerLimiter, async (req: Request, res: Response) => {
+  const parse = PublicRegisterSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  const normalizedEmail = normalizeInviteEmail(parse.data.email);
+  try {
+    const existing = await User.findOne({ email: normalizedEmail }).select('_id').lean();
+    if (existing) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Please sign in to continue.',
+        code: 'EMAIL_ALREADY_REGISTERED',
+      });
+    }
+
+    const passwordHash = await hashPassword(parse.data.password);
+    const user = await User.create({
+      name: parse.data.name,
+      email: normalizedEmail,
+      passwordHash,
+      tenantId: null,
+      role: 'AGENT',
+      isActive: true,
+    });
+
+    const sid = crypto.randomUUID();
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+    const ipAddress = extractClientIp(req);
+    const payload = {
+      userId: user._id.toString(),
+      tenantId: null,
+      role: user.role,
+      email: user.email,
+      assignedQueues: [] as string[],
+      sid,
+    };
+
+    const accessToken = signAccessToken(payload);
+    const refreshToken = signRefreshToken(payload);
+    user.refreshTokenHash = hashRefreshToken(refreshToken);
+    user.lastLogin = new Date();
+    await user.save();
+
+    await UserSession.create({
+      sid,
+      userId: user._id,
+      tenantId: null,
+      ipAddress,
+      userAgent,
+      deviceLabel: summarizeDeviceLabel(userAgent),
+      lastActiveAt: new Date(),
+    }).catch(() => {});
+
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(true));
+    const { activeWorkspaces, pendingInvites } = await buildUserWorkspaceContext(user);
+
+    return res.status(201).json({
+      accessToken,
+      sid,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        tenantId: null,
+      },
+      activeWorkspaces,
+      pendingInvites,
+    });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Please sign in to continue.',
+        code: 'EMAIL_ALREADY_REGISTERED',
+      });
+    }
+    return res.status(500).json({ error: err?.message || 'Registration failed.' });
+  }
+});
+
 // ── POST /api/auth/login ───────────────────────────────────────────────────
 router.post('/login', async (req: Request, res: Response) => {
   const parseResult = LoginSchema.safeParse(req.body);
@@ -120,7 +311,8 @@ router.post('/login', async (req: Request, res: Response) => {
     return res.status(400).json({ error: parseResult.error.flatten().fieldErrors });
   }
 
-  const { email, password } = parseResult.data;
+  const email = normalizeInviteEmail(parseResult.data.email);
+  const { password } = parseResult.data;
 
   try {
     // Include passwordHash (selected: false by default via mongoose is NOT set here :  it's required: true)
@@ -136,14 +328,35 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
+    const { activeWorkspaces, pendingInvites } = await buildUserWorkspaceContext(user);
+    let effectiveTenantId: string | null = user.tenantId?.toString() || null;
+    let effectiveRole = user.role;
+
+    if (user.role !== 'SUPER_ADMIN') {
+      if (effectiveTenantId) {
+        const matched = activeWorkspaces.find((w) => w.tenantId === effectiveTenantId);
+        if (matched) {
+          effectiveRole = matched.legacyRole as any;
+        } else if (activeWorkspaces.length > 0) {
+          effectiveTenantId = activeWorkspaces[0].tenantId;
+          effectiveRole = activeWorkspaces[0].legacyRole as any;
+        } else {
+          effectiveTenantId = null;
+        }
+      } else if (activeWorkspaces.length > 0) {
+        effectiveTenantId = activeWorkspaces[0].tenantId;
+        effectiveRole = activeWorkspaces[0].legacyRole as any;
+      }
+    }
+
     const sid = crypto.randomUUID();
     const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
     const ipAddress = extractClientIp(req);
 
     const payload = {
       userId: user._id.toString(),
-      tenantId: user.tenantId?.toString() || null,
-      role: user.role,
+      tenantId: effectiveTenantId,
+      role: effectiveRole,
       email: user.email,
       assignedQueues: user.assignedQueues || [],
       sid,
@@ -155,7 +368,7 @@ router.post('/login', async (req: Request, res: Response) => {
     await UserSession.create({
       sid,
       userId: user._id,
-      tenantId: user.tenantId || null,
+      tenantId: effectiveTenantId,
       ipAddress,
       userAgent,
       deviceLabel: summarizeDeviceLabel(userAgent),
@@ -191,11 +404,13 @@ router.post('/login', async (req: Request, res: Response) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role,
-        tenantId: user.tenantId,
+        role: effectiveRole,
+        tenantId: effectiveTenantId,
         assignedBranchId: branchBinding.assignedBranchId,
         assignedBranchName: branchBinding.assignedBranchName,
-      }
+      },
+      activeWorkspaces,
+      pendingInvites,
     });
   } catch (err: any) {
     console.error('[Auth] Login error:', err.message);
@@ -238,10 +453,31 @@ router.post('/refresh', async (req: Request, res: Response) => {
       ).catch(() => {});
     }
     const sid = payload.sid || crypto.randomUUID();
+    const targetTenantId = payload.tenantId ?? user.tenantId?.toString() ?? null;
+    let effectiveRole = user.role;
+
+    if (targetTenantId && user.role !== 'SUPER_ADMIN') {
+      const mem = await Membership.findOne({ userId: user._id, tenantId: targetTenantId }).lean();
+      if (mem) {
+        if (mem.status === 'revoked') {
+          return res.status(403).json({
+            error: 'Workspace membership has been revoked.',
+            code: 'MEMBERSHIP_REVOKED',
+          });
+        }
+        effectiveRole = mapMembershipRoleToLegacyRole(mem.role);
+      } else if (user.tenantId?.toString() !== targetTenantId) {
+        return res.status(403).json({
+          error: 'No active membership for this workspace.',
+          code: 'MEMBERSHIP_REVOKED',
+        });
+      }
+    }
+
     const newPayload = {
       userId: user._id.toString(),
-      tenantId: user.tenantId?.toString() || null,
-      role: user.role,
+      tenantId: targetTenantId,
+      role: effectiveRole,
       email: user.email,
       assignedQueues: user.assignedQueues || [],
       sid,
@@ -264,6 +500,7 @@ router.post('/refresh', async (req: Request, res: Response) => {
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
   try {
     await User.findByIdAndUpdate(req.user!.userId, { refreshTokenHash: null });
+    invalidateAuthStatusCache({ userId: req.user!.userId });
     if (req.user?.sid) {
       await UserSession.updateOne({ sid: req.user.sid }, { $set: { revokedAt: new Date() } }).catch(() => {});
     }
@@ -280,21 +517,157 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
     const user = await User.findById(req.user!.userId).populate('tenantId', 'name slug vertical');
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
-    const branchBinding = await resolveUserBranchBinding(user);
+    const [branchBinding, workspaceCtx] = await Promise.all([
+      resolveUserBranchBinding(user),
+      buildUserWorkspaceContext(user),
+    ]);
 
     return res.status(200).json({
       id: user._id,
       name: user.name,
       email: user.email,
-      role: user.role,
-      tenantId: user.tenantId,
+      role: req.user!.role || user.role,
+      tenantId: req.user!.tenantId || user.tenantId,
       assignedQueues: user.assignedQueues,
       assignedBranchId: branchBinding.assignedBranchId,
       assignedBranchName: branchBinding.assignedBranchName,
-      lastLogin: user.lastLogin
+      lastLogin: user.lastLogin,
+      activeWorkspaces: workspaceCtx.activeWorkspaces,
+      pendingInvites: workspaceCtx.pendingInvites,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── GET /api/auth/workspaces ───────────────────────────────────────────────
+router.get('/workspaces', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const user = await User.findById(req.user!.userId);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    const ctx = await buildUserWorkspaceContext(user);
+    return res.status(200).json({
+      activeTenantId: req.user!.tenantId || null,
+      currentTenantId: req.user!.tenantId || null,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: req.user!.role || user.role,
+        tenantId: req.user!.tenantId || null,
+      },
+      activeWorkspaces: ctx.activeWorkspaces,
+      pendingInvites: ctx.pendingInvites,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── POST /api/auth/switch-workspace ────────────────────────────────────────
+router.post('/switch-workspace', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const requestedTenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
+    const requestedSlug = typeof req.body?.slug === 'string' ? req.body.slug.trim().toLowerCase() : '';
+    if (!requestedTenantId && !requestedSlug) {
+      return res.status(400).json({ error: 'tenantId or slug is required.' });
+    }
+
+    const user = await User.findById(req.user!.userId);
+    if (!user || !user.isActive) return res.status(401).json({ error: 'User not found or inactive.' });
+
+    const tenant: any = requestedTenantId
+      ? await Tenant.findById(requestedTenantId).lean()
+      : await Tenant.findOne({ slug: requestedSlug }).lean();
+    if (!tenant || tenant.active === false) {
+      return res.status(404).json({ error: 'Workspace not found or inactive.' });
+    }
+
+    let membership: any = await Membership.findOne({
+      userId: user._id,
+      tenantId: tenant._id,
+      status: 'active',
+    }).lean();
+
+    if (!membership && user.role === 'SUPER_ADMIN') {
+      membership = await upsertMembershipWithSafeUserSync({
+        userId: user._id,
+        tenantId: tenant._id,
+        role: 'owner',
+        syncUserPointerMode: 'force_switch',
+      });
+    } else if (!membership) {
+      return res.status(403).json({
+        error: 'Access denied: No active membership in target workspace.',
+        code: 'MEMBERSHIP_REVOKED',
+      });
+    } else {
+      await upsertMembershipWithSafeUserSync({
+        userId: user._id,
+        tenantId: tenant._id,
+        role: membership.role,
+        branchId: membership.branchId,
+        subEntityId: membership.subEntityId,
+        assignedChannelIds: membership.assignedChannelIds,
+        syncUserPointerMode: 'force_switch',
+      });
+    }
+
+    const effectiveRole =
+      user.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : mapMembershipRoleToLegacyRole(membership.role);
+    const sid = crypto.randomUUID();
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+    const ipAddress = extractClientIp(req);
+
+    const nextPayload = {
+      userId: user._id.toString(),
+      tenantId: String(tenant._id),
+      role: effectiveRole,
+      email: user.email,
+      assignedQueues: user.assignedQueues || [],
+      sid,
+    };
+
+    const accessToken = signAccessToken(nextPayload);
+    const refreshToken = signRefreshToken(nextPayload);
+    user.refreshTokenHash = hashRefreshToken(refreshToken);
+    await user.save();
+
+    await UserSession.create({
+      sid,
+      userId: user._id,
+      tenantId: tenant._id,
+      ipAddress,
+      userAgent,
+      deviceLabel: summarizeDeviceLabel(userAgent),
+      lastActiveAt: new Date(),
+    }).catch(() => {});
+
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(true));
+    invalidateAuthStatusCache({ userId: user._id.toString(), tenantId: String(tenant._id) });
+
+    return res.status(200).json({
+      accessToken,
+      sid,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: effectiveRole,
+        tenantId: String(tenant._id),
+      },
+      workspace: {
+        tenantId: String(tenant._id),
+        name: tenant.name,
+        slug: tenant.slug,
+        vertical: tenant.vertical || 'general',
+        role: membership.role,
+        legacyRole: effectiveRole,
+        hostUrl: resolveVerticalAppUrl(tenant.vertical, '/'),
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Workspace switch failed.' });
   }
 });
 
@@ -328,6 +701,7 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
       { userId: user._id, revokedAt: null },
       { $set: { revokedAt: new Date() } }
     );
+    invalidateAuthStatusCache({ userId: user._id.toString() });
 
     res.clearCookie('refreshToken', getRefreshCookieOptions(false));
     return res.status(200).json({ message: 'Password changed. Please login again.' });
@@ -392,6 +766,10 @@ router.delete('/sessions/:sid', requireAuth, async (req: Request, res: Response)
 
     session.revokedAt = new Date();
     await session.save();
+    invalidateAuthStatusCache({
+      userId: session.userId.toString(),
+      tenantId: session.tenantId ? session.tenantId.toString() : undefined,
+    });
     return res.status(200).json({ success: true, sid, revokedAt: session.revokedAt });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

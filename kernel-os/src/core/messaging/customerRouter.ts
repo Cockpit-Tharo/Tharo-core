@@ -8,6 +8,7 @@ import Customer from './Customer';
 import CustomAttributeSchema from './CustomAttributeSchema';
 import { buildBroadcastGroupCustomerQuery } from '../campaign/broadcastService';
 import User from '../auth/User';
+import Membership from '../auth/Membership';
 import Message from './Message';
 import CallRecord from '../../models/telephony/CallRecord';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
@@ -428,16 +429,31 @@ function parseFilterDate(raw: unknown, endOfDay = false): Date | null {
 }
 
 async function resolveVisibilityContext(req: Request, tenantId: string) {
-  const [tenant, dbUser] = await Promise.all([
+  const [tenant, dbUser, membership] = await Promise.all([
     Tenant.findById(tenantId).select('channels settings').lean(),
     req.user?.userId
       ? User.findById(req.user.userId)
           .select('_id name role assignedChannelId chatVisibilityOverride assignedQueues managerId maskPhoneNumbers maskPiiFields canExportCsv')
           .lean()
       : Promise.resolve(null),
+    req.user?.userId
+      ? Membership.findOne({ userId: req.user.userId, tenantId, status: 'active' })
+          .select('role assignedChannelIds')
+          .lean()
+      : Promise.resolve(null),
   ]);
-  const podUserIds = await resolvePodUserIds(dbUser as any, tenantId);
-  return { tenant, user: dbUser, podUserIds };
+  const enrichedUser = dbUser
+    ? {
+        ...dbUser,
+        role: (req.user?.role || dbUser.role) as any,
+        membershipRole: (membership as any)?.role || null,
+        assignedChannelIds: Array.isArray((membership as any)?.assignedChannelIds)
+          ? (membership as any).assignedChannelIds
+          : [],
+      }
+    : null;
+  const podUserIds = await resolvePodUserIds(enrichedUser as any, tenantId);
+  return { tenant, user: enrichedUser, podUserIds };
 }
 
 async function applyAgentQueueScope(req: Request, query: Record<string, any>, rawQueue?: unknown) {
@@ -2828,7 +2844,7 @@ router.post('/:id/collaborators', async (req: Request, res: Response) => {
     customer.collaborators = validAgents.map((a) => a._id as mongoose.Types.ObjectId);
     await customer.save();
 
-    const populatedCustomer = await Customer.findById(customer._id)
+    const populatedCustomer = await Customer.findOne({ _id: customer._id, tenantId })
       .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge assignedChannelId')
       .populate('collaborators', 'name email isOnline presenceStatus avatarBadge')
       .lean();

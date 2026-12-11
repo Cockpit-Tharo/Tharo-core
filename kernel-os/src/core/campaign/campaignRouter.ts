@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth, requireRole, requireTenantAccess, requireActiveBilling } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
 import {
   createCampaign,
   approveCampaign,
@@ -38,8 +39,8 @@ import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 
 const router = Router();
 
-// All campaign routes require auth + active billing
-router.use(requireAuth, requireActiveBilling);
+// All campaign routes require auth + tenant scoping + active billing
+router.use(requireAuth, enforceTenantScope, requireActiveBilling);
 
 // ── Validation Schema ───────────────────────────────────────────────────────
 const CsvRecipientSchema = z
@@ -451,7 +452,7 @@ router.patch('/:id', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async 
       if (updatedScheduledAt) pendingPatch.scheduledAt = updatedScheduledAt;
       if (updatedVoiceScript !== undefined) pendingPatch['payload.voiceScript'] = updatedVoiceScript;
       await ScheduledMessage.updateMany(
-        { campaignId: campaign._id, status: 'pending' },
+        { tenantId: campaign.tenantId, campaignId: campaign._id, status: 'pending' },
         { $set: pendingPatch }
       );
     }
@@ -800,7 +801,7 @@ export default router;
 // BROADCAST RECIPIENT GROUPS & DYNAMIC SAVED SEGMENTS ROUTER (/api/broadcast-groups)
 // ═══════════════════════════════════════════════════════════════════════════════
 export const broadcastGroupsRouter = Router();
-broadcastGroupsRouter.use(requireAuth, requireActiveBilling);
+broadcastGroupsRouter.use(requireAuth, enforceTenantScope, requireActiveBilling);
 
 function resolveGroupTenantId(req: Request): string | null {
   if (req.user?.role === 'SUPER_ADMIN') {

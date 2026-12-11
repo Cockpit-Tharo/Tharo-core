@@ -44,6 +44,7 @@ import {
   scheduleSalonTemplatesAutoSubmissionForConnectedTenants,
   uploadMetaTemplateMediaHandle,
   migrateTemplatesBetweenWabas,
+  ensureMetaTemplateWabaIndexMigration,
 } from './core/templates/templateSyncService';
 import MetaTemplate, { TemplateCategory } from './core/templates/MetaTemplate';
 import {
@@ -53,6 +54,9 @@ import {
 
 // Auth & Security
 import authRouter from './core/auth/authRouter';
+import { teamRouter, smartMatchInvitesRouter } from './core/auth/invitesRouter';
+import saasCheckoutRouter from './core/billing/saasCheckoutRouter';
+import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
 import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimiter';
@@ -66,6 +70,7 @@ import groupRouter from './core/messaging/groupRouter';
 import flowRouter from './core/messaging/flowRouter';
 import channelRouter from './core/messaging/channelRouter';
 import User from './core/auth/User';
+import { backfillExistingUsersMemberships } from './core/auth/Membership';
 import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
@@ -117,25 +122,19 @@ if (sentryDsn) {
 app.set('trust proxy', 1); // Essential for rate limiting behind reverse proxies
 app.use(helmet({ contentSecurityPolicy: false }));
 
-// CORS: Whitelist explicit frontend/API domains in production
+// CORS: Whitelist explicit ALLOWED_ORIGINS + any valid https://(*.).tharo.tech subdomain
 const isProdEnv = process.env.NODE_ENV === 'production';
+const THARO_DOMAIN_ORIGIN_REGEX = /^https:\/\/([a-z0-9-]+\.)?tharo\.tech$/i;
 const allowedOrigins = new Set([
   ...(process.env.ALLOWED_ORIGINS || (isProdEnv ? '' : 'http://localhost:3000'))
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  'https://app.tharo.tech',
-  'https://weds.tharo.tech',
-  'https://api.tharo.tech',
-  'https://hq.tharo.tech',
-  'https://app.tharo.tech',
-  'https://weds.tharo.tech',
-  'https://hq.tharo.tech',
   ...(!isProdEnv ? ['http://localhost:3000', 'http://weds.localhost:3000', 'http://hq.localhost:3000'] : []),
 ]);
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.has(origin) || !isProdEnv) {
+    if (!origin || !isProdEnv || allowedOrigins.has(origin) || THARO_DOMAIN_ORIGIN_REGEX.test(origin)) {
       callback(null, true);
     } else {
       callback(new Error(`CORS: Origin "${origin}" not allowed.`));
@@ -150,6 +149,10 @@ app.use(cookieParser());
 const captureRawBody = (req: any, _res: any, buf: Buffer) => {
   req.rawBody = buf;
 };
+const metaWebhookJsonParser = express.json({
+  verify: captureRawBody,
+  limit: '25mb'
+});
 const standardJsonParser = express.json({
   verify: captureRawBody,
   limit: process.env.JSON_BODY_LIMIT || '1mb'
@@ -159,6 +162,9 @@ const bulkJsonParser = express.json({
   limit: '5mb'
 });
 app.use((req, res, next) => {
+  if (req.path === '/api/webhook' || req.path === '/api/webhooks/whatsapp') {
+    return metaWebhookJsonParser(req, res, next);
+  }
   if (
     req.path.startsWith('/api/campaigns') ||
     req.path.startsWith('/api/customers') ||
@@ -239,16 +245,24 @@ app.get('/health', (_req, res) => {
   });
 });
 
-// ── 5. AUTHENTICATION & SESSION ROUTES ─────────────────────────────────────────
+// ── 5. AUTHENTICATION, INVITES & SAAS PROVISIONING ROUTES ──────────────────────
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth', authRouter);
+app.use('/api/team', tenantApiLimiter, teamRouter);
+app.use('/api/invites', tenantApiLimiter, smartMatchInvitesRouter);
+app.use('/api/saas', saasCheckoutRouter);
 
 // ── 6. META CLOUD API WEBHOOK ENDPOINTS ───────────────────────────────────────
 // Challenge Verification (GET) :  Public for Meta handshake
 app.get('/api/webhook', verifyWebhook);
+app.get('/api/webhooks/whatsapp', verifyWebhook);
 
 // Inbound Events Router (POST) :  Cryptographically verified via HMAC-SHA256
 app.post('/api/webhook', webhookLimiter, verifyMetaSignature, handleIncomingWebhook);
+app.post('/api/webhooks/whatsapp', webhookLimiter, verifyMetaSignature, handleIncomingWebhook);
+
+// ── 6B. META TECH PROVIDER LEGAL & DATA DELETION CALLBACK ─────────────────────
+app.use('/api/meta', metaLegalRouter);
 
 // ── 7. DURABLE SERVERLESS QUEUE TICKER ────────────────────────────────────────
 // Triggered by external 1-min cron (cron-job.org) with Bearer token
@@ -465,7 +479,7 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
           content: textBody,
         });
         await Customer.updateOne(
-          { _id: targetCustomer._id },
+          { _id: targetCustomer._id, tenantId: targetCustomer.tenantId },
           { $set: { needsReply: false, lastInteraction: new Date(), lastAgentRepliedAt: new Date() } }
         );
         await broadcastRealtimeEvent(String(req.body.tenantId), 'message:new', {
@@ -873,6 +887,7 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
         channelsCount: tenant.channels.length,
         channels: tenant.channels.map(c => ({
           channelId: c.channelId,
+          wabaId: c.wabaId || undefined,
           phoneNumberId: c.phoneNumberId,
           label: c.label,
           displayPhoneNumber: c.displayPhoneNumber,
@@ -917,7 +932,7 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { status, category, search, language, sort } = req.query;
+    const { status, category, search, language, sort, wabaId } = req.query;
     const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
     const vertical =
       rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
@@ -929,6 +944,7 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       search: search as string,
       language: language as string,
       sort: sort as string,
+      wabaId: typeof wabaId === 'string' ? wabaId.trim() : undefined,
       vertical
     });
 
@@ -971,7 +987,10 @@ app.get('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
         { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : null },
         { name: req.params.id }
       ],
-      tenantId: tenant._id
+      tenantId: tenant._id,
+      ...(typeof req.query.wabaId === 'string' && req.query.wabaId.trim()
+        ? { wabaId: req.query.wabaId.trim() }
+        : {})
     }).lean();
 
     if (!template) return res.status(404).json({ error: 'Template not found.' });
@@ -1032,6 +1051,17 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       return res.status(400).json({ error: 'Template name must contain alphanumeric characters.' });
     }
 
+    const requestedWabaId = typeof req.body?.wabaId === 'string' ? req.body.wabaId.trim() : '';
+    const matchingChannel = requestedWabaId
+      ? (tenant.channels || []).find((c: any) => c.wabaId === requestedWabaId)
+      : undefined;
+    const wabaId =
+      matchingChannel?.wabaId ||
+      (requestedWabaId && !(tenant.channels || []).some((c: any) => Boolean(c?.wabaId)) ? requestedWabaId : '') ||
+      (tenant.channels || []).find((c: any) => c.status === 'active' && c.wabaId)?.wabaId ||
+      tenant.channels?.[0]?.wabaId ||
+      'waba_mock_001';
+
     if (trimmedBody.length > 1024) {
       return res.status(400).json({ error: 'Template body text cannot exceed 1024 characters.' });
     }
@@ -1052,6 +1082,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     if (!overwrite) {
       const existingTemplate = await MetaTemplate.findOne({
         tenantId: tenant._id,
+        wabaId,
         name: cleanName,
         language: cleanLanguage
       })
@@ -1059,7 +1090,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         .lean();
       if (existingTemplate) {
         return res.status(409).json({
-          error: 'A template with this name and language already exists.'
+          error: 'A template with this name and language already exists for this WABA.'
         });
       }
     }
@@ -1201,8 +1232,6 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         ? intentResult.recommendedCategory
         : requestedCat;
 
-    const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
-
     const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
     const vertical =
       rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
@@ -1210,7 +1239,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         : undefined;
 
     let template = await MetaTemplate.findOneAndUpdate(
-      { tenantId: tenant._id, name: cleanName, language: cleanLanguage },
+      { tenantId: tenant._id, wabaId, name: cleanName, language: cleanLanguage },
       {
         $set: {
           tenantId: tenant._id,
@@ -1248,7 +1277,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         allowLibrarySubmission: Boolean(libraryTemplateName),
         allowSandboxAutoApprove: true
       });
-      const refreshed = await MetaTemplate.findById(template._id);
+      const refreshed = await MetaTemplate.findOne({ _id: template._id, tenantId: tenant._id });
       if (refreshed) template = refreshed;
     }
 
@@ -3415,13 +3444,19 @@ app.get('/r/:shortCode', async (req, res) => {
       if (link.customerId) {
         campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
       }
-      await BroadcastCampaign.updateOne({ _id: link.campaignId }, campUpdate).catch(() => {});
+      await BroadcastCampaign.updateOne(
+        { _id: link.campaignId, ...(link.tenantId ? { tenantId: link.tenantId } : {}) },
+        campUpdate,
+        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
+      ).catch(() => {});
       await ScheduledMessage.updateMany(
         {
+          ...(link.tenantId ? { tenantId: link.tenantId } : {}),
           campaignId: link.campaignId,
           ...(link.customerId ? { customerId: link.customerId } : {}),
         },
-        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } }
+        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } },
+        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
       ).catch(() => {});
     }
 
@@ -3497,6 +3532,16 @@ async function bootstrap() {
         throw connectErr;
       }
     }
+
+    // Ensure idempotent WABA-scoped MetaTemplate unique index migration
+    await ensureMetaTemplateWabaIndexMigration().catch((migErr: any) => {
+      console.warn('[MetaTemplate Migration Warning]', migErr?.message || migErr);
+    });
+
+    // Ensure every existing tenant user (including tharo-demo & Salon users) has an active Membership row
+    await backfillExistingUsersMemberships().catch((memErr: any) => {
+      console.warn('[Membership Backfill Warning]', memErr?.message || memErr);
+    });
 
     // Initialize isolated Wedding OS DB (`tharo_wedding_os`) & system presets (non-fatal if standalone Wedding URI unreachable)
     try {

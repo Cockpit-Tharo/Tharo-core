@@ -25,7 +25,7 @@ import {
   ensureDirectoriesSynced
 } from './directoryRouter';
 
-import { requireAuth, requireTenantEntitlement } from '../auth/authMiddleware';
+import { requireAuth, requireRole, requireTenantEntitlement } from '../auth/authMiddleware';
 import { enforceTenantScope, rejectViewerMutations } from '../auth/enforceTenantScope';
 import RealEstateMilestone from '../../models/real_estate/RealEstateMilestone';
 import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
@@ -1942,12 +1942,14 @@ const handleSeedMock = async (req: Request, res: Response, forcedVertical?: 'dev
   }
 };
 
+const requireRealEstateAdmin = requireRole('TENANT_ADMIN', 'SUPER_ADMIN');
+
 router.get('/seed-mock', (req, res) => handleSeedMock(req, res));
-router.post('/seed-mock', (req, res) => handleSeedMock(req, res));
+router.post('/seed-mock', requireRealEstateAdmin, (req, res) => handleSeedMock(req, res));
 router.get('/developer/seed-mock', (req, res) => handleSeedMock(req, res, 'developer_os'));
-router.post('/developer/seed-mock', (req, res) => handleSeedMock(req, res, 'developer_os'));
+router.post('/developer/seed-mock', requireRealEstateAdmin, (req, res) => handleSeedMock(req, res, 'developer_os'));
 router.get('/broker/seed-mock', (req, res) => handleSeedMock(req, res, 'broker_os'));
-router.post('/broker/seed-mock', (req, res) => handleSeedMock(req, res, 'broker_os'));
+router.post('/broker/seed-mock', requireRealEstateAdmin, (req, res) => handleSeedMock(req, res, 'broker_os'));
 
 // Auto-seed helper (strictly isolated to single tenantId + concurrency locked)
 const ensureSeeded = async (tenantId: string) => {
@@ -2583,7 +2585,7 @@ router.post('/leads/:id/activity', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/leads/:id', async (req: Request, res: Response) => {
+router.delete('/leads/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -2738,7 +2740,7 @@ router.put('/properties/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/properties/:id', async (req: Request, res: Response) => {
+router.delete('/properties/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -2906,7 +2908,7 @@ router.put('/projects/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/projects/:id', async (req: Request, res: Response) => {
+router.delete('/projects/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3143,7 +3145,7 @@ router.post('/inventory', async (req: Request, res: Response) => {
 });
 
 // Bulk Tower Floor/Series Unit Generator (Sell.do Stacking Grid Builder)
-router.post('/inventory/bulk-generate', async (req: Request, res: Response) => {
+router.post('/inventory/bulk-generate', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3254,7 +3256,7 @@ router.put('/inventory/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/inventory/:id', async (req: Request, res: Response) => {
+router.delete('/inventory/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -3928,7 +3930,7 @@ router.post('/deals/:id/offer', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/deals/:id', async (req: Request, res: Response) => {
+router.delete('/deals/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -4409,7 +4411,7 @@ router.post('/whatsapp/send', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/site-visits/:id', async (req: Request, res: Response) => {
+router.delete('/site-visits/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -4512,7 +4514,7 @@ router.post('/calculate-commission', (req: Request, res: Response) => {
   }
 });
 
-router.put('/commissions/:id/status', async (req: Request, res: Response) => {
+router.put('/commissions/:id/status', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -4539,7 +4541,7 @@ router.put('/commissions/:id/status', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/commissions/:id', async (req: Request, res: Response) => {
+router.delete('/commissions/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -4624,7 +4626,7 @@ router.put('/leases/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/leases/:id', async (req: Request, res: Response) => {
+router.delete('/leases/:id', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
@@ -5285,7 +5287,7 @@ router.get('/settings', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/settings', async (req: Request, res: Response) => {
+router.put('/settings', requireRealEstateAdmin, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;

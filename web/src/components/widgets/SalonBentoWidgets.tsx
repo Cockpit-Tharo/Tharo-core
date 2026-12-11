@@ -56,6 +56,11 @@ import {
 } from './SalonBentoCharts';
 import bentoStyles from './SalonBento.module.css';
 import glassStyles from './WidgetGlass.module.css';
+import {
+  getSalonBentoStatusSurface,
+  SALON_BENTO_STATUS_SURFACES,
+  type SalonBentoStatusToneKey
+} from '@/components/salon/shared/SalonStatusTheme';
 
 interface SalonBentoProps {
   definition: WidgetDefinition;
@@ -199,22 +204,38 @@ const PillToggle: React.FC<{
   </div>
 );
 
+const CHART_TONE_TO_STATUS_KEY: Record<SalonChartTone, SalonBentoStatusToneKey> = {
+  charcoal: 'obsidian',
+  mint: 'mint',
+  lavender: 'lavender',
+  emerald: 'sage',
+  neutral: 'slate',
+  blue: 'obsidian',
+  purple: 'lavender',
+  pink: 'lavender',
+  teal: 'teal',
+  sky: 'cerulean',
+  coral: 'cancelled',
+  amber: 'pastelYellow',
+  indigo: 'lavender',
+  terracotta: 'pastelYellow',
+  slate: 'slate'
+};
+
 const DeltaChip: React.FC<{
   text: string;
   dotTone?: SalonChartTone;
   isDarkMode?: boolean;
 }> = ({ text, dotTone = 'slate', isDarkMode = false }) => {
-  const dotColor = resolveAdaptiveToneColor(dotTone, isDarkMode);
+  const surfaceClass = getSalonBentoStatusSurface(
+    CHART_TONE_TO_STATUS_KEY[dotTone] || 'slate',
+    isDarkMode
+  );
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-[2px] rounded-full text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 border ${
-        isDarkMode
-          ? 'bg-white/[0.1] border-white/[0.14] text-zinc-100'
-          : 'bg-[#F4F4F5] border-[#E4E4E7] text-[#141514]'
-      }`}
+      className={`inline-flex items-center px-2 py-[1.5px] rounded-md border text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${surfaceClass}`}
     >
-      <span className="w-[5px] h-[5px] rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
-      <span>{text}</span>
+      {text}
     </span>
   );
 };
@@ -466,7 +487,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const series = Array.isArray(slide.chartSeries) && slide.chartSeries.length > 0 ? slide.chartSeries : [];
     const spTextMain = spCardDark ? 'text-white' : 'text-[#141514]';
     const spTextMuted = spCardDark ? 'text-white/75' : 'text-[#5A5E5A]';
-    const spTagCls = spCardDark ? 'bg-white/18 border-white/25 text-white' : 'bg-[#141514]/8 border-[#141514]/15 text-[#141514]';
+    const spTagCls = getSalonBentoStatusSurface('slate', spCardDark);
     const spCtaCls = spCardDark
       ? 'bg-white/18 hover:bg-white/28 border-white/25 text-white'
       : 'bg-[#141514] hover:bg-[#2C2E2C] border-[#141514] text-white';
@@ -484,7 +505,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
           )}
 
           <div className="relative z-10 flex items-center justify-between gap-2 pr-3">
-            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wide border ${spTagCls}`}>
+            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide border ${spTagCls}`}>
               {slide.tag}
             </span>
             <div className="flex items-center gap-1.5">
@@ -600,7 +621,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
 
         {/* Top Row: Slide Tag + Switcher Arrows */}
         <div className="relative z-10 flex items-center justify-between gap-2 pr-3">
-          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wide border ${spTagCls}`}>
+          <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide border ${spTagCls}`}>
             {slide.tag}
           </span>
           {slides.length > 1 && !isPreview && (
@@ -2424,14 +2445,13 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 <span className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-[#141514] leading-none">
                   {fmtCompactInr(netPool)}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-[2px] rounded-full text-[10px] font-semibold tabular-nums bg-[#141514]/[0.08] border border-[#141514]/15 text-[#141514]">
-                  <span
-                    className="w-[5px] h-[5px] rounded-full shrink-0"
-                    style={{
-                      backgroundColor: unpaid > 0 || kycPending > 0 || unmarkedAtt > 0 ? '#D97706' : '#059669'
-                    }}
-                  />
-                  <span>{unpaid > 0 ? `${fmtCompactInr(unpaid)} unpaid` : totalStaff > 0 ? `${disbursedPct}% paid` : '0 staff'}</span>
+                <span
+                  className={`inline-flex items-center px-2 py-[1.5px] rounded-md border text-[10px] font-semibold tabular-nums ${getSalonBentoStatusSurface(
+                    unpaid > 0 || kycPending > 0 || unmarkedAtt > 0 ? 'pastelYellow' : 'sage',
+                    false
+                  )}`}
+                >
+                  {unpaid > 0 ? `${fmtCompactInr(unpaid)} unpaid` : totalStaff > 0 ? `${disbursedPct}% paid` : '0 staff'}
                 </span>
               </div>
               <div className="text-[10px] font-semibold text-[#141514]/75 uppercase tracking-[0.04em] mt-0.5 truncate">
@@ -2440,7 +2460,12 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#141514]/[0.08] border border-[#141514]/12 text-[10.5px] font-semibold text-[#141514] tabular-nums shrink-0">
+          <div
+            className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-semibold tabular-nums shrink-0 ${getSalonBentoStatusSurface(
+              'slate',
+              false
+            )}`}
+          >
             {kycVerified}/{totalStaff} KYC · {otHrs}h OT
           </div>
         </div>
@@ -2618,7 +2643,9 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                     <div className="font-semibold text-[#141514] dark:text-white leading-snug break-words flex items-center gap-1.5">
                       <span>{it.clientName}</span>
                       {it.isUnbilled && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold bg-[#EF4444]/12 text-[#DC2626] dark:text-[#F87171] shrink-0">
+                        <span
+                          className={`inline-flex items-center px-1.5 py-[1px] rounded-md border text-[9px] font-semibold shrink-0 ${SALON_BENTO_STATUS_SURFACES.cancelled}`}
+                        >
                           Unbilled
                         </span>
                       )}
@@ -2748,12 +2775,12 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold tabular-nums ${
                       isOverSla
-                        ? 'bg-[#EF4444]/12 text-[#EF4444]'
+                        ? SALON_BENTO_STATUS_SURFACES.cancelled
                         : isWatch
-                        ? 'bg-[#F59E0B]/15 text-[#B45309] dark:text-[#FBBF24]'
-                        : 'bg-[#10B981]/12 text-[#047857] dark:text-[#34D399]'
+                        ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+                        : SALON_BENTO_STATUS_SURFACES.sage
                     }`}
                   >
                     {w.waitMins !== undefined ? `${w.waitMins}m` : w.waitTime || 'Now'}

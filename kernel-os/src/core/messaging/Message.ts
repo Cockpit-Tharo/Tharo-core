@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface IMessage extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -173,5 +174,6 @@ MessageSchema.index({ tenantId: 1, whatsappMessageId: 1 }, { unique: true, spars
 MessageSchema.index({ tenantId: 1, direction: 1, isDeleted: 1, isInternalNote: 1, createdAt: -1 });
 // 30-day TTL on soft-deleted messages for M0 storage protection
 MessageSchema.index({ deletedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+MessageSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IMessage>('Message', MessageSchema);

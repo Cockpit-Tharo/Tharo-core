@@ -78,7 +78,8 @@ import {
   Wand2,
   AlarmClock,
   ShoppingBag,
-  Layers
+  Layers,
+  Smartphone
 } from 'lucide-react';
 import { SnippetsModal, SnippetItem, SnippetMediaType } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
@@ -125,6 +126,7 @@ interface SavedInboxViewFilters {
   selectedQueue?: string;
   selectedLabel?: string;
   ownershipFilter?: 'all' | 'me' | 'unassigned';
+  selectedAgentFilter?: string;
   selectedChannelPhoneId?: string;
   searchQuery?: string;
 }
@@ -393,10 +395,57 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [selectedLabel, setSelectedLabel] = useState<string>('all');
   const [availableLabels, setAvailableLabels] = useState<{ name: string; count?: number }[]>([]);
   const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'me' | 'unassigned'>('all');
+  const [selectedAgentFilter, setSelectedAgentFilter] = useState<string>('all');
   const [selectedChannelPhoneId, setSelectedChannelPhoneId] = useState<string>('all');
   const [replyChannelId, setReplyChannelId] = useState<string>('auto');
   const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
   const [currentAgent, setCurrentAgent] = useState<TeamAgentOption | null>(null);
+  const [agentDirectoryLoaded, setAgentDirectoryLoaded] = useState(false);
+
+  const storedRoleUpper =
+    typeof window !== 'undefined'
+      ? String(localStorage.getItem('tharo_user_role') || '').toUpperCase()
+      : '';
+  const storedUserId =
+    typeof window !== 'undefined' ? String(localStorage.getItem('tharo_user_id') || '') : '';
+  const effectiveRoleUpper = currentAgent?.role || storedRoleUpper;
+  const isAdminInboxUser =
+    effectiveRoleUpper === 'SUPER_ADMIN' || effectiveRoleUpper === 'TENANT_ADMIN';
+  const meAgentId = String(currentAgent?.id || currentAgent?._id || storedUserId || '');
+
+  const visibleTenantChannels = (() => {
+    const allChannels = tenant?.channels || [];
+    if (isAdminInboxUser) return allChannels;
+    return allChannels.filter((ch) =>
+      Boolean(
+        (meAgentId && ch.assignedAgentId && String(ch.assignedAgentId) === meAgentId) ||
+          (currentAgent?.assignedChannelId &&
+            (ch.channelId === currentAgent.assignedChannelId ||
+              ch.phoneNumberId === currentAgent.assignedChannelId)) ||
+          (Array.isArray(currentAgent?.assignedChannelIds) &&
+            (currentAgent.assignedChannelIds.includes(ch.channelId) ||
+              (ch.phoneNumberId && currentAgent.assignedChannelIds.includes(ch.phoneNumberId))))
+      )
+    );
+  })();
+
+  const effectiveInboxVisibilityMode = (() => {
+    if (isAdminInboxUser) return 'all_team' as const;
+    const override = currentAgent?.chatVisibilityOverride;
+    if (override && override !== 'inherit') return override;
+    const baseMode = tenant?.settings?.chatVisibilityMode || 'all_team';
+    if (
+      currentAgent?.membershipRole === 'sales_rep' ||
+      currentAgent?.membershipRole === 'event_host' ||
+      (baseMode === 'all_team' && visibleTenantChannels.length > 0)
+    ) {
+      return 'channel_only' as const;
+    }
+    return baseMode;
+  })();
+
+  const canFilterAllOwners =
+    isAdminInboxUser || effectiveInboxVisibilityMode === 'all_team';
 
   const leadAssignmentEnabled = Boolean(tenant?.settings?.leadAssignmentEnabled);
   const multiNumberEnabled =
@@ -2002,7 +2051,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       if (selectedLabel && selectedLabel !== 'all') {
         url += `&tag=${encodeURIComponent(selectedLabel)}`;
       }
-      if (leadAssignmentEnabled && ownershipFilter !== 'all') {
+      if (isAdminInboxUser && selectedAgentFilter !== 'all') {
+        url += `&assignedTo=${encodeURIComponent(selectedAgentFilter)}`;
+      } else if (leadAssignmentEnabled && ownershipFilter !== 'all') {
         url += `&assignedTo=${encodeURIComponent(ownershipFilter)}`;
       }
       if (multiNumberEnabled && selectedChannelPhoneId !== 'all') {
@@ -2120,6 +2171,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     setOwnershipFilter(
       f.ownershipFilter === 'me' || f.ownershipFilter === 'unassigned' ? f.ownershipFilter : 'all'
     );
+    setSelectedAgentFilter(
+      typeof f.selectedAgentFilter === 'string' ? f.selectedAgentFilter : 'all'
+    );
     setSelectedChannelPhoneId(
       typeof f.selectedChannelPhoneId === 'string' ? f.selectedChannelPhoneId : 'all'
     );
@@ -2152,6 +2206,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               selectedQueue,
               selectedLabel,
               ownershipFilter,
+              selectedAgentFilter,
               selectedChannelPhoneId,
               searchQuery,
             },
@@ -2414,6 +2469,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
     } catch {
       setTeamAgents([]);
+    } finally {
+      setAgentDirectoryLoaded(true);
     }
   };
 
@@ -2506,7 +2563,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       window.removeEventListener('tharo:vertical_changed', handleSync);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenant, effectiveQueue, selectedSourceChannel, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedChannelPhoneId]);
+  }, [tenant, effectiveQueue, selectedSourceChannel, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedAgentFilter, selectedChannelPhoneId]);
 
   // Live SSE synchronization with role-based visibility scoping
   useEffect(() => {
@@ -2519,15 +2576,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
 
     const canSeeRealtimeCustomer = (payloadCustomer?: RealtimeCustomerPayload | null): boolean => {
-      if (!currentAgent) return true;
-      if (currentAgent.role === 'SUPER_ADMIN' || currentAgent.role === 'TENANT_ADMIN') return true;
-      const mode =
-        currentAgent.chatVisibilityOverride && currentAgent.chatVisibilityOverride !== 'inherit'
-          ? currentAgent.chatVisibilityOverride
-          : tenant?.settings?.chatVisibilityMode || 'all_team';
+      if (!currentAgent) {
+        if (storedRoleUpper === 'SUPER_ADMIN' || storedRoleUpper === 'TENANT_ADMIN') {
+          return true;
+        }
+        // Fail closed while /api/agents/me is loading so reps never receive another rep's realtime thread
+        if (!agentDirectoryLoaded) return false;
+      }
+      if (isAdminInboxUser) return true;
+      const mode = effectiveInboxVisibilityMode;
       if (mode === 'all_team') return true;
 
-      const meId = String(currentAgent.id || currentAgent._id || '');
+      const meId = String(currentAgent?.id || currentAgent?._id || storedUserId || '');
       const assignedId =
         typeof payloadCustomer?.assignedTo === 'object'
           ? String(payloadCustomer?.assignedTo?._id || payloadCustomer?.assignedTo?.id || '')
@@ -2540,22 +2600,24 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         : false;
 
       if (mode === 'assigned_and_collaborating') {
-        return assignedId === meId || isCollab;
+        return Boolean(meId && (assignedId === meId || isCollab));
       }
       if (mode === 'assigned_and_unassigned') {
-        return !assignedId || assignedId === meId || isCollab;
+        return !assignedId || Boolean(meId && (assignedId === meId || isCollab));
       }
       if (mode === 'channel_only') {
-        const boundChannel = (tenant?.channels || []).find(
-          (ch) =>
-            ch.channelId === currentAgent.assignedChannelId ||
-            ch.phoneNumberId === currentAgent.assignedChannelId ||
-            ch.assignedAgentId === meId
+        const boundPhoneIds = new Set(
+          visibleTenantChannels
+            .map((ch) => ch.phoneNumberId)
+            .filter((pid): pid is string => Boolean(pid))
         );
-        if (boundChannel?.phoneNumberId && payloadCustomer?.lastChannelPhoneNumberId === boundChannel.phoneNumberId) {
+        if (
+          payloadCustomer?.lastChannelPhoneNumberId &&
+          boundPhoneIds.has(payloadCustomer.lastChannelPhoneNumberId)
+        ) {
           return true;
         }
-        return assignedId === meId || isCollab;
+        return Boolean(meId && (assignedId === meId || isCollab));
       }
       return true;
     };
@@ -2717,7 +2779,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     window.addEventListener('tharo:realtime', onRealtime);
     return () => window.removeEventListener('tharo:realtime', onRealtime);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentAgent, tenant, activeCustomer]);
+  }, [currentAgent, agentDirectoryLoaded, tenant, activeCustomer]);
 
   const fetchGroups = async () => {
     if (!tenant) return;
@@ -4183,6 +4245,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       {(selectedQueue !== 'all' ||
                         selectedLabel !== 'all' ||
                         ownershipFilter !== 'all' ||
+                        selectedAgentFilter !== 'all' ||
                         selectedChannelPhoneId !== 'all' ||
                         searchQuery.trim() !== '') && (
                         <button
@@ -4191,6 +4254,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             setSelectedQueue('all');
                             setSelectedLabel('all');
                             setOwnershipFilter('all');
+                            setSelectedAgentFilter('all');
                             setSelectedChannelPhoneId('all');
                             setSearchQuery('');
                             setDebouncedSearch('');
@@ -4633,7 +4697,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       </SalonSelect>
                     </div>
                   )}
-                  {leadAssignmentEnabled && (
+                  {leadAssignmentEnabled && canFilterAllOwners && (
                     <SalonSegmentedControl
                       layoutId="chats-ownership-segment"
                       ariaLabel="Lead ownership filter"
@@ -4641,7 +4705,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       equalWidth={false}
                       buttonClassName="px-2 text-[11px]"
                       value={ownershipFilter}
-                      onChange={(val) => setOwnershipFilter(val as 'all' | 'me' | 'unassigned')}
+                      onChange={(val) => {
+                        setSelectedAgentFilter('all');
+                        setOwnershipFilter(val as 'all' | 'me' | 'unassigned');
+                      }}
                       options={[
                         { value: 'all', label: 'All Owners' },
                         { value: 'me', label: 'Mine' },
@@ -4650,7 +4717,46 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     />
                   )}
 
-                  {multiNumberEnabled && (
+                  {leadAssignmentEnabled && !canFilterAllOwners && effectiveInboxVisibilityMode === 'assigned_and_unassigned' && (
+                    <SalonSegmentedControl
+                      layoutId="chats-ownership-segment-rep"
+                      ariaLabel="Assigned lead filter"
+                      compact={false}
+                      equalWidth={false}
+                      buttonClassName="px-2 text-[11px]"
+                      value={ownershipFilter === 'unassigned' ? 'unassigned' : 'me'}
+                      onChange={(val) => setOwnershipFilter(val as 'me' | 'unassigned')}
+                      options={[
+                        { value: 'me', label: 'Mine' },
+                        { value: 'unassigned', label: 'Unassigned' },
+                      ]}
+                    />
+                  )}
+
+                  {isAdminInboxUser && leadAssignmentEnabled && teamAgents.length > 0 && (
+                    <div className="min-w-[116px]">
+                      <SalonSelect
+                        aria-label="Filter chats by assigned rep"
+                        value={selectedAgentFilter}
+                        onValueChange={(val) => setSelectedAgentFilter(val)}
+                        className="w-full min-h-[32px] h-8 px-2.5 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                      >
+                        <option value="all">All Reps</option>
+                        <option value="unassigned">Unassigned</option>
+                        {teamAgents.map((agent) => {
+                          const aid = String(agent.id || agent._id || '');
+                          if (!aid) return null;
+                          return (
+                            <option key={aid} value={aid}>
+                              {agent.name || agent.email}
+                            </option>
+                          );
+                        })}
+                      </SalonSelect>
+                    </div>
+                  )}
+
+                  {multiNumberEnabled && visibleTenantChannels.length > (isAdminInboxUser ? 0 : 1) && (
                     <div className="flex-1 min-w-[120px]">
                       <SalonSelect
                         aria-label="Filter chats by WhatsApp number"
@@ -4658,10 +4764,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         onValueChange={(val) => setSelectedChannelPhoneId(val)}
                         className="w-full min-h-[32px] h-8 px-2.5 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
                       >
-                        <option value="all">All Lines</option>
-                        {(tenant?.channels || []).map((ch) => (
+                        {isAdminInboxUser && <option value="all">All Lines</option>}
+                        {visibleTenantChannels.map((ch) => (
                           <option key={ch.channelId} value={ch.phoneNumberId || ch.channelId}>
-                            {ch.label} ({ch.connectionMode === 'coex' ? 'CoEx' : 'Cloud'})
+                            {ch.label} ({ch.connectionMode === 'coex' || ch.connectionMode === 'coexistence' ? 'CoEx' : 'Cloud'})
                           </option>
                         ))}
                       </SalonSelect>
@@ -5905,7 +6011,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             </button>
                           </TahoeAnchoredPopover>
 
-                          {m.senderType === 'ai' ? (
+                          {m.senderType === 'coex_mobile_app' ? (
+                            <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 mb-1">
+                              <Smartphone className="w-3 h-3 shrink-0" />
+                              <span>
+                                {m.senderName && m.senderName !== 'WhatsApp Business App'
+                                  ? `${m.senderName} · Sent from WhatsApp Business App`
+                                  : 'Sent from WhatsApp Business App'}
+                              </span>
+                            </div>
+                          ) : m.senderType === 'ai' ? (
                             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 mb-1">
                               <Sparkles className="w-3 h-3 shrink-0" />
                               <span>{m.senderName || 'Pipo Assist'}</span>
@@ -7225,7 +7340,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           )}
                         </div>
 
-                        {multiNumberEnabled && (tenant?.channels?.length || 0) > 1 && (
+                        {multiNumberEnabled && visibleTenantChannels.length > 1 && (
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
                               Send via
@@ -7240,7 +7355,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 <option value="auto">
                                   Auto ({activeCustomer.channelLabel || 'Default Line'})
                                 </option>
-                                {(tenant?.channels || []).map((ch) => (
+                                {visibleTenantChannels.map((ch) => (
                                   <option key={ch.channelId} value={ch.channelId}>
                                     {ch.label} ({ch.displayPhoneNumber})
                                   </option>

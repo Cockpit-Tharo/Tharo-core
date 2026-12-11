@@ -4,11 +4,16 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
-import Tenant, { invalidateTenantCache, IWhatsAppChannel } from '../tenant/Tenant';
+import Tenant, { invalidateTenantCache, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
 import User from '../auth/User';
 import { syncTenantTemplates } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
 import { encryptSecret, resolveChannelAccessToken } from '../security/secretCrypto';
+import {
+  exchangeEmbeddedSignupOAuth,
+  scheduleCoexHistorySyncJob,
+  triggerCoexSmbAppDataSync,
+} from './coexOnboardingHelper';
 
 const router = Router();
 router.use(requireAuth);
@@ -39,8 +44,14 @@ function serializeChannel(c: IWhatsAppChannel) {
     status: c.status || 'CONNECTED',
     connectionMode: c.connectionMode || 'cloud_api',
     assignedAgentId: c.assignedAgentId ? String(c.assignedAgentId) : null,
-    throughputMps: c.throughputMps ?? (c.connectionMode === 'coex' ? 15 : 80),
+    throughputMps: c.throughputMps ?? (isCoexConnectionMode(c.connectionMode) ? 15 : 80),
     coexStatus: c.coexStatus || 'active',
+    webhookSubscribed: Boolean(c.webhookSubscribed),
+    historySyncRequestedAt: c.historySyncRequestedAt || null,
+    historySyncStatus: c.historySyncStatus || 'not_requested',
+    healthStatus: c.healthStatus || 'active',
+    lastAppActivityAt: c.lastAppActivityAt || null,
+    connectedAt: c.connectedAt || null,
     monthlyFreeServiceUsed: c.monthlyFreeServiceUsed ?? 0,
     businessProfile: c.businessProfile || {},
   };
@@ -336,6 +347,14 @@ router.patch(
       const ch = (tenant.channels || []).find((c) => c.channelId === req.params.channelId);
       if (!ch) return res.status(404).json({ error: 'Channel not found.' });
 
+      if (isCoexConnectionMode(ch.connectionMode)) {
+        return res.status(403).json({
+          code: 'COEX_PROFILE_MANAGED_IN_PHONE_APP',
+          error:
+            'Profile photo, display name, and about details for Coexistence numbers must be edited directly inside the WhatsApp Business App on your phone.',
+        });
+      }
+
       const d = parse.data;
       const cleanWebsites = Array.isArray(d.websites)
         ? d.websites.map((w) => w.trim()).filter(Boolean).slice(0, 2)
@@ -629,13 +648,23 @@ router.post(
   }
 );
 
-// ── 3. POST /api/channels/embedded-signup : Meta Cloud API or CoEx OAuth ─────
+// ── 3. POST /api/channels/embedded-signup : Meta Embedded Signup v5 (Auto CoEx/Cloud) ─────
 const EmbeddedSignupSchema = z.object({
   code: z.string().min(5),
   label: z.string().min(1).max(80),
-  mode: z.enum(['cloud_api', 'coex']).default('coex'),
+  mode: z.enum(['cloud_api', 'coex', 'cloud_api_only', 'coexistence']).optional(),
   assignedAgentId: z.string().nullable().optional(),
   isDefault: z.boolean().default(false),
+  sessionMeta: z
+    .object({
+      sessionId: z.string().optional(),
+      wabaId: z.string().optional(),
+      phoneNumberId: z.string().optional(),
+      messagingAccountIds: z.array(z.string()).optional(),
+      isOnBizApp: z.boolean().optional(),
+      event: z.string().optional(),
+    })
+    .optional(),
 });
 
 router.post(
@@ -667,31 +696,20 @@ router.post(
         });
       }
 
-      const tokenRes = await axios.get('https://graph.facebook.com/v22.0/oauth/access_token', {
-        params: { client_id: appId, client_secret: appSecret, code: parse.data.code },
+      const signupRes = await exchangeEmbeddedSignupOAuth({
+        code: parse.data.code,
+        appId,
+        appSecret,
+        sessionMeta: parse.data.sessionMeta,
       });
-      const accessToken = tokenRes.data?.access_token;
-      if (!accessToken) throw new Error('Failed to obtain access token from Meta OAuth code.');
 
-      const debugRes = await axios.get('https://graph.facebook.com/v22.0/debug_token', {
-        params: { input_token: accessToken, access_token: `${appId}|${appSecret}` },
-      });
-      const granularScopes = debugRes.data?.data?.granular_scopes || [];
-      const whatsappScope = granularScopes.find((s: any) => s.scope === 'whatsapp_business_management');
-      const targetWabaId = whatsappScope?.target_ids?.[0];
-      if (!targetWabaId) throw new Error('No WABA permission granted during Embedded Signup.');
-
-      const phoneRes = await axios.get(`https://graph.facebook.com/v22.0/${targetWabaId}/phone_numbers`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      const primaryPhone = phoneRes.data?.data?.[0];
-      if (!primaryPhone) throw new Error(`No phone numbers found under WABA ${targetWabaId}.`);
-
-      await axios.post(
-        `https://graph.facebook.com/v22.0/${targetWabaId}/subscribed_apps`,
-        {},
-        { headers: { Authorization: `Bearer ${accessToken}` } }
-      );
+      const {
+        accessToken,
+        targetWabaId,
+        primaryPhone,
+        detectedMode,
+        webhookSubscribed,
+      } = signupRes;
 
       const existing = await Tenant.findOne({ 'channels.phoneNumberId': primaryPhone.id }).select('_id').lean();
       if (existing) {
@@ -714,7 +732,8 @@ router.post(
         if (agent) validAgentObjectId = agent._id;
       }
 
-      const channelId = `${parse.data.mode}_${Date.now().toString(36)}`;
+      const now = new Date();
+      const channelId = `${detectedMode}_${Date.now().toString(36)}`;
       const channelDoc: IWhatsAppChannel = {
         channelId,
         label: parse.data.label.trim(),
@@ -724,14 +743,20 @@ router.post(
         accessToken: encryptSecret(accessToken),
         webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
         qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
-        messagingLimitTier: primaryPhone.throughput?.level || 'TIER_250',
+        messagingLimitTier: (primaryPhone.throughput?.level || 'TIER_250') as any,
         isDefault: parse.data.isDefault || tenant.channels.length === 0,
         assignedQueues: [],
         status: 'CONNECTED',
-        connectionMode: parse.data.mode,
+        connectionMode: detectedMode,
         assignedAgentId: validAgentObjectId,
-        throughputMps: parse.data.mode === 'coex' ? 15 : 80,
+        throughputMps: detectedMode === 'coex' ? 15 : 80,
         coexStatus: 'active',
+        webhookSubscribed,
+        historySyncStatus: detectedMode === 'coex' ? 'pending' : 'not_requested',
+        healthStatus: 'active',
+        lastAppActivityAt: detectedMode === 'coex' ? now : undefined,
+        connectedAt: now,
+        signupSessionId: parse.data.sessionMeta?.sessionId,
       };
 
       tenant.channels.push(channelDoc);
@@ -744,14 +769,104 @@ router.post(
       await invalidateTenantCache(tenant);
       syncTenantTemplates(tenant._id.toString()).catch(() => {});
 
+      if (detectedMode === 'coex') {
+        await scheduleCoexHistorySyncJob({
+          tenantId: tenant._id,
+          channelId,
+          phoneNumberId: primaryPhone.id,
+          delayMs: 2000,
+        }).catch((err) => console.warn('[CoEx Sync Schedule Warning]', err?.message));
+      }
+
       return res.status(201).json({
         channel: serializeChannel(channelDoc),
         channels: tenant.channels.map(serializeChannel),
         multiNumberEnabled: Boolean(tenant.settings.multiNumberEnabled),
+        detectedMode,
       });
     } catch (err: any) {
       const metaMessage = err?.response?.data?.error?.message;
       return res.status(400).json({ error: metaMessage || err.message || 'Embedded Signup failed.' });
+    }
+  }
+);
+
+// ── 3B. POST /api/channels/:channelId/retry-history-sync : Manual 24h Coex Sync ──
+router.post(
+  '/:channelId/retry-history-sync',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = (tenant.channels || []).find((c) => c.channelId === req.params.channelId);
+      if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+      if (!isCoexConnectionMode(ch.connectionMode)) {
+        return res.status(400).json({ error: 'History sync applies only to WhatsApp Coexistence numbers.' });
+      }
+      if (ch.historySyncStatus === 'completed') {
+        return res.status(200).json({ historySyncStatus: 'completed', channel: serializeChannel(ch) });
+      }
+      if (ch.historySyncStatus === 'declined') {
+        return res.status(200).json({
+          historySyncStatus: 'declined',
+          message: 'History sharing was declined inside the WhatsApp Business App (Meta 2593109).',
+          channel: serializeChannel(ch),
+        });
+      }
+
+      const connectedAtMs = ch.connectedAt ? new Date(ch.connectedAt).getTime() : 0;
+      if (connectedAtMs > 0 && Date.now() - connectedAtMs > 24 * 60 * 60 * 1000) {
+        return res.status(400).json({
+          error: 'Meta allows triggering chat history & contacts sync only within 24 hours of onboarding.',
+        });
+      }
+
+      const chToken = resolveChannelAccessToken(ch);
+      if (!isLiveMetaToken(chToken)) {
+        return res.status(400).json({ error: 'Channel access token is missing or not a live Meta token.' });
+      }
+
+      const syncRes = await triggerCoexSmbAppDataSync(ch.phoneNumberId, chToken);
+      if (syncRes.outcome === 'declined') {
+        ch.historySyncRequestedAt = ch.historySyncRequestedAt || new Date();
+        ch.historySyncStatus = 'declined';
+        await tenant.save();
+        await invalidateTenantCache(tenant).catch(() => {});
+        return res.status(200).json({
+          historySyncStatus: 'declined',
+          message: syncRes.message || 'History sharing was declined inside WhatsApp Business App.',
+          channel: serializeChannel(ch),
+        });
+      }
+
+      if (syncRes.outcome === 'requested') {
+        ch.historySyncRequestedAt = new Date();
+        ch.historySyncStatus = 'in_progress';
+        await tenant.save();
+        await invalidateTenantCache(tenant).catch(() => {});
+        return res.status(200).json({
+          historySyncStatus: 'in_progress',
+          channel: serializeChannel(ch),
+        });
+      }
+
+      await scheduleCoexHistorySyncJob({
+        tenantId: tenant._id,
+        channelId: ch.channelId,
+        phoneNumberId: ch.phoneNumberId,
+        delayMs: 15 * 60 * 1000,
+      }).catch(() => {});
+
+      return res.status(202).json({
+        historySyncStatus: ch.historySyncStatus || 'pending',
+        message: syncRes.message || 'Scheduled durable background retry.',
+        channel: serializeChannel(ch),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to retry Coex history sync.' });
     }
   }
 );

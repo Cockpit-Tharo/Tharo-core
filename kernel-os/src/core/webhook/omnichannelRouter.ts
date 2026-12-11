@@ -568,7 +568,7 @@ router.post('/instagram', async (req: Request, res: Response) => {
                       }
                     }
                     await Customer.updateOne(
-                      { _id: customer._id },
+                      { _id: customer._id, tenantId: tenant._id },
                       {
                         $inc: { aiReplyCount: 1 },
                         ...(Object.keys(updateSet).length > 0 ? { $set: updateSet } : {}),

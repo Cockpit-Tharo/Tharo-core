@@ -22,6 +22,8 @@ export const adaptersRegistry = new Map<string, IVerticalAdapter>([
   ['developer_os', realEstateAdapter],
   ['broker_os', realEstateAdapter],
   ['salon', salonAdapter],
+  ['wedding', generalAdapter],
+  ['retail', generalAdapter],
   ['general', generalAdapter],
 ]);
 

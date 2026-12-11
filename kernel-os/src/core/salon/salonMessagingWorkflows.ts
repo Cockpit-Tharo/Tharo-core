@@ -69,7 +69,12 @@ export async function syncTwoHourAppointmentReminder(params: {
   const apptIdStr = appointment._id.toString();
 
   await ScheduledMessage.updateMany(
-    { 'payload.appointmentId': apptIdStr, jobType: 'appointment_reminder', status: 'pending' },
+    {
+      tenantId: mongoTenantId,
+      'payload.appointmentId': apptIdStr,
+      jobType: 'appointment_reminder',
+      status: 'pending',
+    },
     { $set: { status: 'cancelled' } }
   );
 

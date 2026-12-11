@@ -15,6 +15,97 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.3.0-dev (11 December 2026)
+
+### Normalized Multi-Workspace Architecture, Cashfree SaaS Checkout, Smart Invite Matching, Rep Offboarding & Unified vs. Rep Inbox RBAC (P1.1, P1.2 & P1.3)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **P1.1 — Normalized Multi-Workspace Schemas & Safeguards (`kernel-os/`):**
+     * Added `Membership` (`kernel-os/src/core/auth/Membership.ts`) decoupling `User` identity from organization `Tenant` billing, supporting multi-workspace roles (`owner`, `super_admin`, `manager`, `sales_rep`, `event_host`, `agent`, `viewer`), safe `User.tenantId` dual-sync (`only_if_empty` vs. `force_switch`), and idempotent startup backfill `backfillExistingUsersMemberships()`.
+     * Added `Invite` (`kernel-os/src/core/auth/Invite.ts`) exempt from `tenantQueryPlugin` with partial unique index enforcing 1 pending invite per `(tenantId, email)`, 30d partial TTL cleanup, and `createOrReplacePendingInvite()`.
+     * Added `kernel-os/src/core/tenant/verticalConfig.ts` (`CANONICAL_VERTICAL_KEYS`, `normalizeVerticalKey()`, `VERTICAL_SUBDOMAIN_MAP`, `APP_BASE_URL` defaulting to `https://app.tharo.tech` with zero hardcoded product subdomain names), synced `Tenant.billingStatus <-> subscriptionStatus`, supported backwards-compatible `connectionMode` values, registered `wedding` in `adapters/`, and verified with `kernel-os/src/scripts/testP11NormalizedSchemas.ts`.
+  2. **P1.2 — Cross-Subdomain SSO, Cashfree SaaS Onboarding, Zero-Access Holding, Smart Matching & Immediate Offboarding (`kernel-os/` + `web/`):**
+     * Added `POST /api/auth/register` (`registerLimiter`, normalized email, `tenantId: null`, `.tharo.tech` refresh cookie, Smart-Match pending invite discovery), `GET /api/auth/workspaces`, and `POST /api/auth/switch-workspace` in `authRouter.ts`, while updating `/login`, `/refresh` (`403 MEMBERSHIP_REVOKED`), and `/me`.
+     * Added `kernel-os/src/core/billing/SaasCheckoutOrder.ts` & `saasCheckoutRouter.ts` (`/api/saas/checkout`, `/api/saas/checkout/:orderId/status`, HMAC-verified idempotent `POST /api/saas/webhooks/cashfree` atomically provisioning active `Tenant` + `owner` `Membership`).
+     * Added `kernel-os/src/core/auth/invitesRouter.ts` (`GET /api/invites/pending`, `POST /api/invites/:id/accept-authenticated` Smart Matching without duplicate `User` records, `GET /api/team/invites/token/:token`, `POST /api/team/invites/accept` Journey B payment bypass, seat quota enforcement, and `POST /api/team/members/:userId/revoke` immediately revoking `UserSession`s, calling `terminateUserTenantStreams()` SSE teardown, preserving chat logs, and unbinding Coex channels without calling Meta `/deregister`).
+     * Added `web/src/lib/verticalHostConfig.ts`, `web/src/components/auth/ZeroAccessHoldingView.tsx`, `web/src/app/onboarding/page.tsx`, `Sign in | Create account` tabs in `web/src/app/login/page.tsx`, multi-workspace switcher in `UtilitySidePanels.tsx`, generalized 5-vertical `/accept-invite` (`/?openSettings=whatsapp`), `ZeroAccessHoldingView` / `/api/auth/workspaces` gating in `web/src/app/page.tsx`, config-driven host resolution in `web/src/proxy.ts`, and `kernel-os/src/scripts/testP12MultiWorkspaceSsoAndCheckout.ts`.
+  3. **P1.3 — Unified Owner vs. Rep Inbox RBAC, SSE Visibility Scoping, Phone Echo UX & WABA-Scoped Dispatch (`kernel-os/` + `web/`):**
+     * Updated `leadRoutingService.ts` (`resolveBoundPhoneNumberIdsForUser`, strict `sales_rep` / `event_host` / channel-bound rep isolation in `resolveEffectiveVisibilityMode`, `buildVisibilityFilterForUser`, `canUserViewCustomer`), `customerRouter.ts` (`Membership`-aware `resolveVisibilityContext`), `agentRouter.ts` (`GET /api/agents` & `/me`), `realtimeEventHub.ts` (server-side SSE stream RBAC filtering via `shouldDeliverRealtimeEvent`), and `server.ts` (`/api/tenants/:slug/metadata` returning channel `wabaId`).
+     * Updated `ChatsView.tsx` (closed `currentAgent` realtime race, hid `All Owners` and unassigned/colleague phone lines for non-admin reps, added admin `Assigned Rep` filter dropdown, rendered `Sent from WhatsApp Business App` badge on `senderType === 'coex_mobile_app'`), `DispatchTemplateModal.tsx` (scoped approved template selector strictly to the active sending channel's `wabaId`), `web/src/types/index.ts`, and added `kernel-os/src/scripts/testP13InboxRbacAndCoexUi.ts`.
+* **Why Added / Business Necessity**: Enables true multi-vertical SaaS self-serve Cashfree checkout, team onboarding without duplicate accounts or redundant paywalls, instant offboarding security, and multi-number Coexistence sales-rep / event-host inbox isolation across `tharo.tech` and vertical hosts.
+* **Decision Rationale & Architecture**: Used a normalized `Membership` + `Invite` layer kept exempt from `tenantQueryPlugin` so cross-tenant workspace switching and Smart Matching work safely, config-driven `VERTICAL_SUBDOMAIN_MAP` / `NEXT_PUBLIC_VERTICAL_HOSTS` URL resolution to avoid subdomain hardcoding, server-side SSE ticket scope caching to prevent per-event DB overhead, and left `kernel-os/src/wedding/**` untouched during the parallel Wedding OS sprint.
+
+---
+
+## Release: v3.3.0-dev (11 December 2026)
+
+### Normalized Multi-Workspace Architecture, Cashfree SaaS Checkout, Smart Invite Matching, Rep Offboarding & Unified vs. Rep Inbox RBAC (P1.1, P1.2 & P1.3)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **P1.1 — Normalized Multi-Workspace Schemas & Safeguards (`kernel-os/`):**
+     * Added `Membership` (`kernel-os/src/core/auth/Membership.ts`) decoupling `User` identity from organization `Tenant` billing, supporting multi-workspace roles (`owner`, `super_admin`, `manager`, `sales_rep`, `event_host`, `agent`, `viewer`), safe `User.tenantId` dual-sync (`only_if_empty` vs. `force_switch`), and idempotent startup backfill `backfillExistingUsersMemberships()`.
+     * Added `Invite` (`kernel-os/src/core/auth/Invite.ts`) exempt from `tenantQueryPlugin` with partial unique index enforcing 1 pending invite per `(tenantId, email)`, 30d partial TTL cleanup, and `createOrReplacePendingInvite()`.
+     * Added `kernel-os/src/core/tenant/verticalConfig.ts` (`CANONICAL_VERTICAL_KEYS`, `normalizeVerticalKey()`, `VERTICAL_SUBDOMAIN_MAP`, `APP_BASE_URL` defaulting to `https://app.tharo.tech` with zero hardcoded product subdomain names), synced `Tenant.billingStatus <-> subscriptionStatus`, supported backwards-compatible `connectionMode` values, registered `wedding` in `adapters/`, and verified with `kernel-os/src/scripts/testP11NormalizedSchemas.ts`.
+  2. **P1.2 — Cross-Subdomain SSO, Cashfree SaaS Onboarding, Zero-Access Holding, Smart Matching & Immediate Offboarding (`kernel-os/` + `web/`):**
+     * Added `POST /api/auth/register` (`registerLimiter`, normalized email, `tenantId: null`, `.tharo.tech` refresh cookie, Smart-Match pending invite discovery), `GET /api/auth/workspaces`, and `POST /api/auth/switch-workspace` in `authRouter.ts`, while updating `/login`, `/refresh` (`403 MEMBERSHIP_REVOKED`), and `/me`.
+     * Added `kernel-os/src/core/billing/SaasCheckoutOrder.ts` & `saasCheckoutRouter.ts` (`/api/saas/checkout`, `/api/saas/checkout/:orderId/status`, HMAC-verified idempotent `POST /api/saas/webhooks/cashfree` atomically provisioning active `Tenant` + `owner` `Membership`).
+     * Added `kernel-os/src/core/auth/invitesRouter.ts` (`GET /api/invites/pending`, `POST /api/invites/:id/accept-authenticated` Smart Matching without duplicate `User` records, `GET /api/team/invites/token/:token`, `POST /api/team/invites/accept` Journey B payment bypass, seat quota enforcement, and `POST /api/team/members/:userId/revoke` immediately revoking `UserSession`s, calling `terminateUserTenantStreams()` SSE teardown, preserving chat logs, and unbinding Coex channels without calling Meta `/deregister`).
+     * Added `web/src/lib/verticalHostConfig.ts`, `web/src/components/auth/ZeroAccessHoldingView.tsx`, `web/src/app/onboarding/page.tsx`, `Sign in | Create account` tabs in `web/src/app/login/page.tsx`, multi-workspace switcher in `UtilitySidePanels.tsx`, generalized 5-vertical `/accept-invite` (`/?openSettings=whatsapp`), `ZeroAccessHoldingView` / `/api/auth/workspaces` gating in `web/src/app/page.tsx`, config-driven host resolution in `web/src/proxy.ts`, and `kernel-os/src/scripts/testP12MultiWorkspaceSsoAndCheckout.ts`.
+  3. **P1.3 — Unified Owner vs. Rep Inbox RBAC, SSE Visibility Scoping, Phone Echo UX & WABA-Scoped Dispatch (`kernel-os/` + `web/`):**
+     * Updated `leadRoutingService.ts` (`resolveBoundPhoneNumberIdsForUser`, strict `sales_rep` / `event_host` / channel-bound rep isolation in `resolveEffectiveVisibilityMode`, `buildVisibilityFilterForUser`, `canUserViewCustomer`), `customerRouter.ts` (`Membership`-aware `resolveVisibilityContext`), `agentRouter.ts` (`GET /api/agents` & `/me`), `realtimeEventHub.ts` (server-side SSE stream RBAC filtering via `shouldDeliverRealtimeEvent`), and `server.ts` (`/api/tenants/:slug/metadata` returning channel `wabaId`).
+     * Updated `ChatsView.tsx` (closed `currentAgent` realtime race, hid `All Owners` and unassigned/colleague phone lines for non-admin reps, added admin `Assigned Rep` filter dropdown, rendered `Sent from WhatsApp Business App` badge on `senderType === 'coex_mobile_app'`), `DispatchTemplateModal.tsx` (scoped approved template selector strictly to the active sending channel's `wabaId`), `web/src/types/index.ts`, and added `kernel-os/src/scripts/testP13InboxRbacAndCoexUi.ts`.
+* **Why Added / Business Necessity**: Enables true multi-vertical SaaS self-serve Cashfree checkout, team onboarding without duplicate accounts or redundant paywalls, instant offboarding security, and multi-number Coexistence sales-rep / event-host inbox isolation across `tharo.tech` and vertical hosts.
+* **Decision Rationale & Architecture**: Used a normalized `Membership` + `Invite` layer kept exempt from `tenantQueryPlugin` so cross-tenant workspace switching and Smart Matching work safely, config-driven `VERTICAL_SUBDOMAIN_MAP` / `NEXT_PUBLIC_VERTICAL_HOSTS` URL resolution to avoid subdomain hardcoding, server-side SSE ticket scope caching to prevent per-event DB overhead, and left `kernel-os/src/wedding/**` untouched during the parallel Wedding OS sprint.
+
+---
+
+## Release: v3.2.1-dev (11 December 2026)
+
+### WABA-Scoped `MetaTemplate` Migration, Lightweight Cached `requireAuth`, Salon/Router RBAC & `tenantQueryPlugin` Rollout (P0.3)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **`MetaTemplate` WABA Index Migration & WABA-Scoped Sync (`MetaTemplate.ts`, `templateSyncService.ts`, `server.ts`, `webhookRouter.ts`):**
+     * Replaced the legacy `{ tenantId: 1, name: 1, language: 1 }` unique index with `{ tenantId: 1, wabaId: 1, name: 1, language: 1 }` (plus `{ wabaId: 1, name: 1, language: 1 }`) so multi-number Coexistence WABAs under one tenant never overwrite each other's templates.
+     * Added idempotent `ensureMetaTemplateWabaIndexMigration()` (wired on DB connect in `server.ts`) to backfill missing `wabaId` fields, drop legacy `tenantId_1_name_1_language_1` unique indexes, and ensure the WABA-scoped unique index.
+     * Scoped `syncTenantTemplates`, `upsertDualFormatTemplateEntry`, `submitTemplateToMeta`, `migrateTemplatesBetweenWabas`, `getTenantApprovedTemplates`, `getTemplateDetail`, `GET/POST /api/tenants/:slug/templates` (`?wabaId=`), and Meta template webhook updates strictly by `wabaId`.
+  2. **Lightweight Cached `requireAuth`, Dental Invite Cookies & Router/Branch Isolation (`authStatusCache.ts`, `authMiddleware.ts`, `User.ts`, `Tenant.ts`, `dentalRouter.ts`, `salonRouter.ts`, `realEstateRouter.ts`):**
+     * Added `45s` short-TTL in-memory status caching in `requireAuth` for `User.isActive` and `Tenant.active` + `securityPolicy`, paired with immediate invalidation in `authRouter.ts`, `adminRouter.ts`, and write-through Mongoose `post` hooks (`save`, `findOneAndUpdate`, `updateOne`, `updateMany`) on `User` and `Tenant`.
+     * Updated Dental invite acceptance (`POST /api/dental/public/staff-invite/accept`) to mint `sid`, persist `UserSession`, and use unified `getRefreshCookieOptions(true)` (`SameSite=Lax; Domain=.tharo.tech; Path=/`).
+     * Mounted `enforceTenantScope` (and `rejectViewerMutations` on authenticated routes, keeping public webhooks open) across `agentRouter`, `adminRouter`, `campaignRouter`, `broadcastGroupsRouter`, `paymentsRouter`, and `metaAdsRouter`.
+     * Hardened `salonRouter.ts` (`getTenantId` never trusts `x-tenant-id` for authenticated non-`SUPER_ADMIN` requests; added cached `SalonStaff.branchId` lock rejecting cross-branch `x-branch-id`/`branchId` with `403 BRANCH_ACCESS_DENIED`; scoped `requireRole('TENANT_ADMIN', 'SUPER_ADMIN')` strictly to staff CRUD, payroll approve/edit/pay, workspace/billing settings, `seed-mock`, and destructive `DELETE` routes while preserving routine appointments, POS, client, waitlist, and inventory stock/PO workflows for staff/managers) and added matching admin guards on settings/deletes/commission-status/bulk-generate in `realEstateRouter.ts`.
+  3. **Audited `tenantQueryPlugin` Defense-in-Depth Rollout (`Customer`, `Message`, `MetaTemplate`, `Workflow`, `BroadcastCampaign`, `ScheduledMessage`):**
+     * Registered `tenantQueryPlugin` across all 6 core tenant-scoped schemas, added explicit `tenantId` filters to same-tenant callers, marked verified cross-tenant sweeps/public handlers (`dispatchEngine`, `workflowEngine` inactive sweep, `workflowRouter` inbound hook, `metaLegalRouter` global erasure, `webhookRouter` template fallback, `server.ts` `/r/:shortCode`) with `{ controlPlaneBypass: true }`, and added `kernel-os/src/scripts/testP03WabaTemplatesIsolationAndAuth.ts` (18/18 `npm test` scripts + `kernel-os` & `web` builds green).
+* **Why Added / Business Necessity**: Completes all P0 security, multi-WABA Coexistence template isolation, session/tenant deactivation, and DB-level tenant-scoping gates required before Meta App Review submission and live client onboarding.
+* **Decision Rationale & Architecture**: Used short-TTL L1 auth caching with Mongoose write-through invalidation to protect Atlas M0 read budgets while enforcing instant revocation, kept `salonRouter` role guards narrow so floor staff workflows stay unbroken, and enforced DB-level `tenantId` filtering via `tenantQueryPlugin`.
+
+---
+
+## Release: v3.2.0-dev (11 December 2026)
+
+### Meta App Review (P0.1), WhatsApp Coexistence & Embedded Signup v5 (P0.2), and Salon UI Parity
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **P0.1 — Meta App Review Legal Endpoints & Wildcard `.tharo.tech` CORS (`kernel-os/` + `web/`):**
+     * Added `kernel-os/src/core/meta/MetaDataDeletionRequest.ts` and `metaLegalRouter.ts` (`POST /api/meta/data-deletion` validating `signed_request` HMAC-SHA256 in `application/x-www-form-urlencoded` and JSON, redacting `Customer.instagramScopedId`, persisting 365d TTL confirmation codes, and `GET /api/meta/data-deletion/status`), mounted at `/api/meta` in `server.ts`.
+     * Replaced the static CORS allowlist in `server.ts` with `THARO_DOMAIN_ORIGIN_REGEX = /^https:\/\/([a-z0-9-]+\.)?tharo\.tech$/i`.
+     * Converted `web/src/app/privacy/page.tsx`, `terms/page.tsx`, and `data-deletion/page.tsx` to canonical redirects to `https://tharo.tech/...` (preserving `?code=...`) and added `kernel-os/src/scripts/testP01MetaLegalAndDeletion.ts`.
+  2. **P0.2 — WhatsApp Coexistence (Coex), Embedded Signup v5 & Webhook Integrity (`kernel-os/` + `web/`):**
+     * Mounted a dedicated 25 MB JSON raw-body parser (`metaWebhookJsonParser`) on `/api/webhook` and `/api/webhooks/whatsapp` in `server.ts`.
+     * Fixed `webhookRouter.ts` (`smb_message_echoes` no longer dropped; unified `messages` + `message_echoes` saved as `senderType: 'coex_mobile_app'`, updating `lastAppActivityAt` without mutating `Customer.lastMessageReceivedAt`), added `smb_app_state_sync` contact `add`/`remove` Customer upserts, Coex `history` phase/progress (`phase === 2 && progress === 100`) & error `2593109` (`declined`), throttled R2 media downloads (`concurrency: 2`), `wabaId` fallback + tenant-scoped dedup, `190` / `SMB_APP_DISCONNECTED` health updates, and fail-closed `verifyMetaSignature`.
+     * Added `kernel-os/src/core/messaging/coexOnboardingHelper.ts` and wired `Tenant.ts`, `channelRouter.ts`, `adminRouter.ts`, `developerApiRouter.ts`, `ScheduledMessage.ts`, `dispatchEngine.ts`, `rateLimiter.ts`, and `smartInterceptor.ts`: auto-detects Coex vs. Cloud API, skips `/register` on Coex, verifies both Meta permissions (`expires_at !== 0` warning), falls back cleanly on `subscribed_apps` `#100`, schedules durable 24h `coex_history_sync` (`messaging_product: 'whatsapp'`) + `POST /api/channels/:channelId/retry-history-sync`, enforces `15` MPS Coex pacing without double-debiting, and rejects Coex profile edits (`403 COEX_PROFILE_MANAGED_IN_PHONE_APP`).
+     * Upgraded `web/src/components/profile/TeamRoutingChannelsCard.tsx` and `web/src/types/index.ts` to Embedded Signup **v5** (`extras: { version: 'v5', setup: {} }`), `WA_EMBEDDED_SIGNUP` v4/v5 listener, Pre-Flight Coex Checklist, health badges, Retry History Sync, and read-only Business Profile modal for Coex channels; added `kernel-os/src/scripts/testP02CoexWebhooksAndSignup.ts`.
+  3. **Salon OS UI Parity — KPI Strip, Bento Widgets, Book Buttons & Status Pills (`web/`):**
+     * Standardized KPI strip sizing, typography, ring/chart spacing, and non-duplicative metrics across `SalonKpiStrip.tsx`, `SalonBentoWidgets.tsx`, `SalonBentoCharts.tsx`, `SalonDashboardHero.tsx`, and Salon module views.
+     * Unified card `Book` button styling and status/metric pills across `SalonClientsView.tsx`, `SalonServicesView.tsx`, `SalonInvoicesView.tsx`, `SalonWaitlistView.tsx`, `SalonPOSView.tsx`, `SalonStatusTheme.ts`, and `SalonInspectorPrimitives.tsx`.
+* **Why Added / Business Necessity**: Unblocks Meta Tech Provider App Review (data deletion callback + legal links + Coex echo/history/sync compliance), prevents 413/OOM failures on 14-day Coex imports, and resolves Salon KPI card clipping and button/pill inconsistencies.
+* **Decision Rationale & Architecture**: Used a dedicated 25 MB webhook parser ahead of the 1 MB global limit, durable `ScheduledMessage` retries (`BULLMQ_ENABLED=false` safe), regex wildcard `.tharo.tech` CORS to avoid subdomain hardcoding, and shared `SalonStatusTheme` / `SalonKpiStrip` primitives.
+
+---
+
 ## Release: v3.1.0-dev (10 December 2026)
 
 ### Salon Inventory PO Lifecycle, Staff Payroll Filtering, Grid/Atlas Select-All & Compact Toolbar Parity

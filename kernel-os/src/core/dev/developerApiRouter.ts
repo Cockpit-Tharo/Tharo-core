@@ -6,7 +6,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { requireAuth } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
-import Tenant, { invalidateTenantCache, IWhatsAppChannel } from '../tenant/Tenant';
+import Tenant, { invalidateTenantCache, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import WhatsAppGroup from '../messaging/WhatsAppGroup';
@@ -1277,6 +1277,14 @@ publicV1Router.patch('/organization/channel/profile/:integrationId', requireScop
       (c) => c.channelId === integrationId || c.phoneNumberId === integrationId
     );
     if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+
+    if (isCoexConnectionMode(ch.connectionMode)) {
+      return res.status(403).json({
+        code: 'COEX_PROFILE_MANAGED_IN_PHONE_APP',
+        error:
+          'Profile updates for Coexistence numbers must be made directly inside the WhatsApp Business App on the phone.',
+      });
+    }
 
     const d = parse.data;
     const cleanWebsites = Array.isArray(d.websites)

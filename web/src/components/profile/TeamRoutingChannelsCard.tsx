@@ -40,16 +40,27 @@ export interface ChannelBusinessProfile {
   profilePictureUrl?: string;
 }
 
+export function isCoexConnectionMode(mode?: string | null): boolean {
+  const normalized = String(mode || '').trim().toLowerCase();
+  return normalized === 'coex' || normalized === 'coexistence';
+}
+
 export interface ChannelItem {
   channelId: string;
   label: string;
   displayPhoneNumber: string;
   phoneNumberId: string;
   wabaId?: string;
-  connectionMode?: 'cloud_api' | 'coex';
+  connectionMode?: 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
   assignedAgentId?: string | null;
   throughputMps?: number;
   coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+  webhookSubscribed?: boolean;
+  historySyncRequestedAt?: string | null;
+  historySyncStatus?: 'not_requested' | 'pending' | 'in_progress' | 'completed' | 'declined' | 'failed';
+  healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
+  lastAppActivityAt?: string | null;
+  connectedAt?: string | null;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   isDefault?: boolean;
   businessProfile?: ChannelBusinessProfile;
@@ -185,6 +196,7 @@ export function TeamRoutingChannelsCard({
   const [scorecards, setScorecards] = useState<AgentScorecardItem[]>([]);
   const [loadingScorecards, setLoadingScorecards] = useState(false);
   const [scorecardsError, setScorecardsError] = useState<string | null>(null);
+  const [renderNowMs, setRenderNowMs] = useState<number>(() => Date.now());
 
   const isWorkspaceAdmin = currentUserRole === 'SUPER_ADMIN' || currentUserRole === 'TENANT_ADMIN';
   const multiNumberOn = Boolean(settings.multiNumberEnabled) || channels.length > 1;
@@ -210,6 +222,7 @@ export function TeamRoutingChannelsCard({
         apiClient<{ user?: { role?: string } }>('/api/agents/me').catch(() => ({ user: null })),
       ]);
       setChannels(chRes.channels || []);
+      setRenderNowMs(Date.now());
       if (typeof chRes.maxWhatsAppNumbers === 'number') {
         setMaxWhatsAppNumbers(Math.max(1, chRes.maxWhatsAppNumbers));
       }
@@ -470,6 +483,34 @@ export function TeamRoutingChannelsCard({
     }
   };
 
+  const handleRetryHistorySync = async (channelId: string) => {
+    setBusyId(channelId);
+    setChannelNotice(null);
+    try {
+      const res = await apiClient<{ historySyncStatus?: string; message?: string }>(
+        `/api/channels/${encodeURIComponent(channelId)}/retry-history-sync`,
+        { method: 'POST' }
+      );
+      await loadChannelsAndAgents();
+      notifyMetadataUpdated();
+      setChannelNotice({
+        type: 'success',
+        text:
+          res?.message ||
+          (res?.historySyncStatus === 'completed'
+            ? 'WhatsApp Business App chat history sync already completed'
+            : 'Requested Coexistence contacts & chat history sync from Meta'),
+      });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to trigger history sync',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleLaunchMetaEmbeddedSignup = async () => {
     if (!newLabel.trim()) {
       setChannelNotice({ type: 'error', text: 'Enter a Line Label before launching Meta Embedded Signup' });
@@ -485,6 +526,66 @@ export function TeamRoutingChannelsCard({
     if (typeof window === 'undefined') return;
     setLaunchingEmbeddedSignup(true);
     setChannelNotice(null);
+
+    interface MetaSessionMeta {
+      sessionId?: string;
+      wabaId?: string;
+      phoneNumberId?: string;
+      messagingAccountIds?: string[];
+      isOnBizApp?: boolean;
+      event?: string;
+    }
+    let capturedSessionMeta: MetaSessionMeta = {};
+
+    const onMetaSignupMessage = (event: MessageEvent) => {
+      if (
+        typeof event.origin !== 'string' ||
+        (!event.origin.endsWith('.facebook.com') && event.origin !== 'https://www.facebook.com')
+      ) {
+        return;
+      }
+      try {
+        const parsed = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!parsed || parsed.type !== 'WA_EMBEDDED_SIGNUP') return;
+        const d = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
+        const evtName = String(parsed.event || '');
+        const sessionId = typeof d.session_id === 'string' ? d.session_id : undefined;
+        const errCode = d.error_code ?? d.code;
+        console.info('[Meta Embedded Signup Event]', {
+          event: evtName,
+          sessionId: sessionId || null,
+          errorCode: errCode || null,
+        });
+        if (evtName === 'ERROR' || evtName === 'CANCEL') {
+          console.warn('[Meta Embedded Signup Stopped]', {
+            event: evtName,
+            sessionId: sessionId || null,
+            errorCode: errCode || null,
+          });
+          return;
+        }
+        if (evtName === 'FINISH' || evtName === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
+          const v5Accounts = Array.isArray(d.messaging_account_ids)
+            ? d.messaging_account_ids.map(String).filter(Boolean)
+            : undefined;
+          capturedSessionMeta = {
+            sessionId,
+            wabaId: typeof d.waba_id === 'string' ? d.waba_id : v5Accounts?.[0],
+            phoneNumberId: typeof d.phone_number_id === 'string' ? d.phone_number_id : undefined,
+            messagingAccountIds: v5Accounts,
+            isOnBizApp:
+              typeof d.is_on_biz_app === 'boolean'
+                ? d.is_on_biz_app
+                : evtName === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING',
+            event: evtName,
+          };
+        }
+      } catch {
+        // Ignore non-JSON cross-origin postMessage frames
+      }
+    };
+
+    window.addEventListener('message', onMetaSignupMessage);
     try {
       interface MetaFbSdk {
         init: (opts: { appId: string; autoLogAppEvents: boolean; xfbml: boolean; version: string }) => void;
@@ -523,35 +624,37 @@ export function TeamRoutingChannelsCard({
             response_type: 'code',
             override_default_response_type: true,
             extras: {
+              version: 'v5',
               setup: {},
-              sessionInfoVersion: '3',
-              ...(addMode === 'coex' ? { featureType: 'whatsapp_business_app_onboarding' } : {}),
             },
           }
         );
       });
 
-      await apiClient('/api/channels/embedded-signup', {
-        method: 'POST',
-        body: JSON.stringify({
-          code: authCode,
-          label: newLabel.trim(),
-          mode: addMode,
-          assignedAgentId: newAssignedAgentId || undefined,
-        }),
-      });
+      const signupResult = await apiClient<{ detectedMode?: string }>(
+        '/api/channels/embedded-signup',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            code: authCode,
+            label: newLabel.trim(),
+            assignedAgentId: newAssignedAgentId || undefined,
+            sessionMeta: Object.keys(capturedSessionMeta).length > 0 ? capturedSessionMeta : undefined,
+          }),
+        }
+      );
       setNewLabel('');
       setNewAssignedAgentId('');
       setShowAddForm(false);
       onUpdateSettings({ multiNumberEnabled: true });
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
+      const detectedCoex = isCoexConnectionMode(signupResult?.detectedMode);
       setChannelNotice({
         type: 'success',
-        text:
-          addMode === 'coex'
-            ? 'WhatsApp Business App (CoEx) number linked via Meta Embedded Signup with 15/s cap'
-            : 'Cloud API number linked via Meta Embedded Signup',
+        text: detectedCoex
+          ? 'WhatsApp Business App (CoEx) number linked via Embedded Signup v5 (15/s cap, history sync queued)'
+          : 'Dedicated Cloud API number linked via Meta Embedded Signup v5',
       });
     } catch (err: unknown) {
       setChannelNotice({
@@ -559,6 +662,7 @@ export function TeamRoutingChannelsCard({
         text: err instanceof Error ? err.message : 'Meta Embedded Signup failed',
       });
     } finally {
+      window.removeEventListener('message', onMetaSignupMessage);
       setLaunchingEmbeddedSignup(false);
     }
   };
@@ -703,6 +807,13 @@ export function TeamRoutingChannelsCard({
   const handleSaveChannelProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProfileChannel) return;
+    if (isCoexConnectionMode(editingProfileChannel.connectionMode)) {
+      setChannelNotice({
+        type: 'error',
+        text: 'Coexistence profile settings are managed directly in WhatsApp Business App on your phone.',
+      });
+      return;
+    }
     setSavingProfile(true);
     setChannelNotice(null);
     try {
@@ -1114,8 +1225,17 @@ export function TeamRoutingChannelsCard({
               onClick={(e) => handleOpenProfileEditor(channels[0], e.currentTarget)}
               className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>Edit WA Profile</span>
+              {isCoexConnectionMode(channels[0].connectionMode) ? (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>View WA Profile</span>
+                </>
+              ) : (
+                <>
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit WA Profile</span>
+                </>
+              )}
             </button>
           )}
         </div>
@@ -1163,43 +1283,42 @@ export function TeamRoutingChannelsCard({
               className="p-3 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <SalonSegmentedControl
-                  value={addMode}
-                  onChange={(val) => setAddMode(val as 'cloud_api' | 'coex')}
-                  layoutId="profile-add-channel-mode"
-                  ariaLabel="WhatsApp connection mode"
-                  options={[
-                    { value: 'cloud_api', label: 'Dedicated Cloud API (80/s)' },
-                    { value: 'coex', label: 'Business App CoEx (15/s)' },
-                  ]}
-                />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    Meta Embedded Signup v5 (Auto-Detects Cloud API or App Coexistence)
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Meta automatically presents QR linking + 14-day history import for existing WhatsApp Business App numbers
+                  </p>
+                </div>
                 <button
                   type="button"
                   disabled={launchingEmbeddedSignup || !metaAppId || !metaConfigId}
                   onClick={handleLaunchMetaEmbeddedSignup}
                   title={
                     metaAppId && metaConfigId
-                      ? 'Launch Meta Embedded Signup QR / OAuth'
-                      : 'Configure META_APP_ID, META_APP_SECRET & META_EMBEDDED_SIGNUP_CONFIG_ID to use Meta QR'
+                      ? 'Launch Meta Embedded Signup v5 (QR / OAuth)'
+                      : 'Configure META_APP_ID, META_APP_SECRET & META_EMBEDDED_SIGNUP_CONFIG_ID to launch Meta signup'
                   }
-                  className="h-8 px-3 rounded-xl border border-[#008069]/35 bg-[#008069]/10 hover:bg-[#008069]/15 text-[#008069] dark:text-teal-300 text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                  className="h-8 px-3 rounded-xl border border-[#008069]/35 bg-[#008069]/10 hover:bg-[#008069]/15 text-[#008069] dark:text-teal-300 text-[11px] font-semibold disabled:opacity-45 cursor-pointer shrink-0"
                 >
-                  {launchingEmbeddedSignup
-                    ? 'Connecting Meta'
-                    : addMode === 'coex'
-                      ? 'Connect via Meta CoEx QR'
-                      : 'Connect via Meta OAuth'}
+                  {launchingEmbeddedSignup ? 'Connecting Meta' : 'Connect via Meta v5'}
                 </button>
               </div>
 
-              {addMode === 'coex' && (
-                <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                  <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                  <span>
-                    Meta Co-Existence (CoEx) links an active WhatsApp Business App number (7+ days active in eligible Meta countries, v2.24.17+) via Embedded Signup QR while keeping your phone app live alongside the CRM at 15 msg/sec max
-                  </span>
+              <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0" />
+                  <span>Pre-Flight Checklist for WhatsApp Business App Coexistence QR</span>
                 </div>
-              )}
+                <ul className="list-disc pl-5 space-y-0.5 text-[10.5px]">
+                  <li>WhatsApp Business App on mobile is updated to the latest version and actively used.</li>
+                  <li>
+                    Phone <strong>Settings &gt; Account &gt; Business Platform</strong> is empty (not linked to Meta Business Suite Inbox or another provider).
+                  </li>
+                  <li>Automatic Events and Automatic Labels are turned off before scanning the QR code.</li>
+                </ul>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
@@ -1208,36 +1327,10 @@ export function TeamRoutingChannelsCard({
                   </label>
                   <input
                     type="text"
-                    placeholder={addMode === 'coex' ? 'e.g. Priya Desk CoEx' : 'e.g. Sales North Cloud API'}
+                    placeholder="e.g. Sales Desk or Clinic Main Line"
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
                     className={FIELD_CLASS}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    WhatsApp Phone Number
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="+91 98200 11223"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    className={FIELD_CLASS}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Meta Phone Number ID
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 483920192837465"
-                    value={newPhoneNumberId}
-                    onChange={(e) => setNewPhoneNumberId(e.target.value)}
-                    className={`${FIELD_CLASS} font-mono`}
                     required
                   />
                 </div>
@@ -1257,6 +1350,46 @@ export function TeamRoutingChannelsCard({
                         {a.name} ({a.role})
                       </option>
                     ))}
+                  </SalonSelect>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Manual Phone Number (Sandbox Fallback)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="+91 98200 11223"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    className={FIELD_CLASS}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Manual Phone Number ID (Sandbox Fallback)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 483920192837465"
+                    value={newPhoneNumberId}
+                    onChange={(e) => setNewPhoneNumberId(e.target.value)}
+                    className={`${FIELD_CLASS} font-mono`}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Manual Mode (Sandbox Only)
+                  </label>
+                  <SalonSelect
+                    aria-label="Manual sandbox connection mode"
+                    value={addMode}
+                    onValueChange={(val) => setAddMode(val as 'cloud_api' | 'coex')}
+                    className={FIELD_CLASS}
+                  >
+                    <option value="cloud_api">Cloud API (80/s)</option>
+                    <option value="coex">App Coexistence (15/s)</option>
                   </SalonSelect>
                 </div>
                 <div>
@@ -1324,8 +1457,17 @@ export function TeamRoutingChannelsCard({
           {/* Channel Directory List */}
           <div className="space-y-2">
             {channels.map((ch) => {
-              const isCoex = ch.connectionMode === 'coex';
+              const isCoex = isCoexConnectionMode(ch.connectionMode);
               const isBusy = busyId === ch.channelId;
+              const within24h =
+                !ch.connectedAt || renderNowMs - new Date(ch.connectedAt).getTime() <= 24 * 60 * 60 * 1000;
+              const canRetryHistorySync =
+                isCoex &&
+                within24h &&
+                (ch.historySyncStatus === 'pending' ||
+                  ch.historySyncStatus === 'in_progress' ||
+                  ch.historySyncStatus === 'failed' ||
+                  ch.historySyncStatus === 'not_requested');
               return (
                 <div
                   key={ch.channelId}
@@ -1341,16 +1483,31 @@ export function TeamRoutingChannelsCard({
                         {ch.displayPhoneNumber}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold tabular-nums ${
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold tabular-nums ${
                           isCoex
-                            ? 'bg-amber-100/80 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200'
-                            : 'bg-teal-100/80 text-teal-800 dark:bg-teal-500/15 dark:text-teal-200'
+                            ? 'bg-amber-50/90 border-amber-300/60 text-amber-800 dark:bg-amber-500/15 dark:border-amber-400/30 dark:text-amber-200'
+                            : 'bg-teal-50/90 border-teal-300/60 text-teal-800 dark:bg-teal-500/15 dark:border-teal-400/30 dark:text-teal-200'
                         }`}
                       >
                         {isCoex
                           ? `CoEx · ${ch.throughputMps || 15}/s`
                           : `Cloud API · ${ch.throughputMps || 80}/s`}
                       </span>
+                      {ch.healthStatus === 'needs_reauth' && (
+                        <span className="px-2 py-0.5 rounded-md border border-rose-300/60 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
+                          Needs Reauth (Meta 190)
+                        </span>
+                      )}
+                      {ch.healthStatus === 'disconnected' && (
+                        <span className="px-2 py-0.5 rounded-md border border-rose-300/60 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
+                          Disconnected
+                        </span>
+                      )}
+                      {isCoex && ch.historySyncStatus && ch.historySyncStatus !== 'not_requested' && (
+                        <span className="px-2 py-0.5 rounded-md border border-slate-300/70 bg-slate-100/80 text-slate-700 dark:bg-white/10 dark:border-white/15 dark:text-zinc-200 text-[10px] font-semibold">
+                          History: {ch.historySyncStatus.replace('_', ' ')}
+                        </span>
+                      )}
                       {ch.isDefault && (
                         <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-100/80 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300 inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" /> Default
@@ -1403,11 +1560,27 @@ export function TeamRoutingChannelsCard({
                         type="button"
                         disabled={isBusy}
                         onClick={(e) => handleOpenProfileEditor(ch, e.currentTarget)}
-                        data-tahoe-tooltip="Edit WhatsApp Business Profile"
+                        data-tahoe-tooltip={
+                          isCoex
+                            ? 'Coexistence profile is edited in WhatsApp Business App'
+                            : 'Edit WhatsApp Business Profile'
+                        }
                         className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Pencil className="w-3 h-3" />
-                        <span>WA Profile</span>
+                        {isCoex ? <ShieldCheck className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+                        <span>{isCoex ? 'View Profile' : 'WA Profile'}</span>
+                      </button>
+                    )}
+
+                    {isWorkspaceAdmin && canRetryHistorySync && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleRetryHistorySync(ch.channelId)}
+                        className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isBusy ? 'animate-spin' : ''}`} />
+                        <span>Retry History Sync</span>
                       </button>
                     )}
 
@@ -1494,8 +1667,18 @@ export function TeamRoutingChannelsCard({
             <div className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
               Loading WhatsApp profile details
             </div>
-          ) : (
+          ) : (() => {
+            const isEditingCoex = isCoexConnectionMode(editingProfileChannel?.connectionMode);
+            return (
             <>
+              {isEditingCoex && (
+                <div className="p-2.5 rounded-lg bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/25 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Read-only for Coexistence lines: Edit your Display Name, Photo, and About directly inside the WhatsApp Business App on your phone.
+                  </span>
+                </div>
+              )}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
@@ -1508,10 +1691,11 @@ export function TeamRoutingChannelsCard({
                 <input
                   type="text"
                   maxLength={139}
+                  disabled={isEditingCoex}
                   value={profileForm.about}
                   onChange={(e) => setProfileForm((p) => ({ ...p, about: e.target.value }))}
                   placeholder="Short WhatsApp status bio"
-                  className={FIELD_CLASS}
+                  className={`${FIELD_CLASS} disabled:opacity-65`}
                 />
               </div>
 
@@ -1527,10 +1711,11 @@ export function TeamRoutingChannelsCard({
                 <textarea
                   rows={2}
                   maxLength={512}
+                  disabled={isEditingCoex}
                   value={profileForm.description}
                   onChange={(e) => setProfileForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="Business overview, hours, or services"
-                  className={`${FIELD_CLASS} resize-none`}
+                  className={`${FIELD_CLASS} resize-none disabled:opacity-65`}
                 />
               </div>
 
@@ -1541,6 +1726,7 @@ export function TeamRoutingChannelsCard({
                   </label>
                   <SalonSelect
                     aria-label="WhatsApp Business category"
+                    disabled={isEditingCoex}
                     value={profileForm.vertical}
                     onValueChange={(val) => setProfileForm((p) => ({ ...p, vertical: val }))}
                     className={FIELD_CLASS}
@@ -1561,10 +1747,11 @@ export function TeamRoutingChannelsCard({
                   <input
                     type="email"
                     maxLength={128}
+                    disabled={isEditingCoex}
                     value={profileForm.email}
                     onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
                     placeholder="desk@business.com"
-                    className={FIELD_CLASS}
+                    className={`${FIELD_CLASS} disabled:opacity-65`}
                   />
                 </div>
               </div>
@@ -1576,10 +1763,11 @@ export function TeamRoutingChannelsCard({
                 <input
                   type="text"
                   maxLength={256}
+                  disabled={isEditingCoex}
                   value={profileForm.address}
                   onChange={(e) => setProfileForm((p) => ({ ...p, address: e.target.value }))}
                   placeholder="Street, Locality, City"
-                  className={FIELD_CLASS}
+                  className={`${FIELD_CLASS} disabled:opacity-65`}
                 />
               </div>
 
@@ -1591,10 +1779,11 @@ export function TeamRoutingChannelsCard({
                   <input
                     type="url"
                     maxLength={256}
+                    disabled={isEditingCoex}
                     value={profileForm.website1}
                     onChange={(e) => setProfileForm((p) => ({ ...p, website1: e.target.value }))}
                     placeholder="https://example.com"
-                    className={FIELD_CLASS}
+                    className={`${FIELD_CLASS} disabled:opacity-65`}
                   />
                 </div>
                 <div>
@@ -1604,10 +1793,11 @@ export function TeamRoutingChannelsCard({
                   <input
                     type="url"
                     maxLength={256}
+                    disabled={isEditingCoex}
                     value={profileForm.website2}
                     onChange={(e) => setProfileForm((p) => ({ ...p, website2: e.target.value }))}
                     placeholder="https://booking.example.com"
-                    className={FIELD_CLASS}
+                    className={`${FIELD_CLASS} disabled:opacity-65`}
                   />
                 </div>
               </div>
@@ -1618,18 +1808,21 @@ export function TeamRoutingChannelsCard({
                   onClick={() => setEditingProfileChannel(null)}
                   className="min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                 >
-                  Cancel
+                  {isEditingCoex ? 'Close' : 'Cancel'}
                 </button>
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  {savingProfile ? 'Saving' : 'Save Profile'}
-                </button>
+                {!isEditingCoex && (
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingProfile ? 'Saving' : 'Save Profile'}
+                  </button>
+                )}
               </div>
             </>
-          )}
+            );
+          })()}
         </form>
       </TahoeAnchoredPopover>
 

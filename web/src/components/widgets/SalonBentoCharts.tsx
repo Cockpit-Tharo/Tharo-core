@@ -1746,7 +1746,8 @@ const MicroGradientRingInner: React.FC<{
 }> = ({ pct, tone = 'blue', sizePx = 42 }) => {
   const uid = useId().replace(/:/g, '');
   const g = SALON_TONE_GRADIENTS[tone];
-  const clamped = Math.max(0, Math.min(100, pct));
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
+  const displayPct = Math.round(clamped);
   const r = 16;
   const c = 2 * Math.PI * r;
   const dash = (clamped / 100) * c;
@@ -1784,8 +1785,12 @@ const MicroGradientRingInner: React.FC<{
           style={{ transition: 'stroke-dasharray 260ms ease' }}
         />
       </svg>
-      <span className="absolute text-[9.5px] font-bold tabular-nums text-slate-800 dark:text-zinc-100">
-        {clamped}%
+      <span
+        className={`absolute font-bold tabular-nums leading-none text-slate-800 dark:text-zinc-100 ${
+          displayPct >= 100 ? 'text-[8.5px]' : 'text-[9.5px]'
+        }`}
+      >
+        {displayPct}%
       </span>
     </div>
   );

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { invalidateAuthStatusCache, clearUserAuthStatusCache } from './authStatusCache';
 
 export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER';
 
@@ -100,5 +101,21 @@ const UserSchema = new Schema<IUser>({
 // Compound index: fast agent lookup per tenant
 UserSchema.index({ tenantId: 1, role: 1 });
 UserSchema.index({ tenantId: 1, isActive: 1 });
+
+UserSchema.post('save', function (doc: any) {
+  if (doc?._id) invalidateAuthStatusCache({ userId: String(doc._id) });
+});
+UserSchema.post('findOneAndUpdate', function (doc: any) {
+  if (doc?._id) invalidateAuthStatusCache({ userId: String(doc._id) });
+  else clearUserAuthStatusCache();
+});
+UserSchema.post('updateOne', function (this: any) {
+  const f = this?.getFilter?.() || {};
+  if (f._id) invalidateAuthStatusCache({ userId: String(f._id) });
+  else clearUserAuthStatusCache();
+});
+UserSchema.post('updateMany', function () {
+  clearUserAuthStatusCache();
+});
 
 export default mongoose.model<IUser>('User', UserSchema);

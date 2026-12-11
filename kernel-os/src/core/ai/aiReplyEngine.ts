@@ -220,7 +220,7 @@ export async function executePersistedAiAutoReply(job: IScheduledMessage): Promi
 
   const [freshTenant, freshCustomer] = await Promise.all([
     Tenant.findById(job.tenantId),
-    Customer.findById(job.customerId),
+    Customer.findOne({ _id: job.customerId, tenantId: job.tenantId }),
   ]);
   if (!freshTenant || !freshCustomer) return;
 
@@ -326,6 +326,7 @@ export function scheduleAIAutoReply(options: IAIReplyOptions): void {
           const claimed = await ScheduledMessage.findOneAndUpdate(
             {
               _id: jobDoc._id,
+              tenantId: options.tenant._id,
               status: 'pending',
               scheduledAt: { $lte: new Date(Date.now() + 500) },
             },
@@ -441,7 +442,7 @@ export async function handleAIAutoReply(
     const charged = !isByok && sendRes.success ? PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY : 0;
     if (sendRes.success) {
       await Customer.updateOne(
-        { _id: customer._id },
+        { _id: customer._id, tenantId: tenant._id },
         {
           $addToSet: { tags: '#advisor-attention' },
           $set: { slaBreached: true },
@@ -620,8 +621,8 @@ export async function handleAIAutoReply(
         }
       }
 
-      const updatedCustomer = await Customer.findByIdAndUpdate(
-        customer._id,
+      const updatedCustomer = await Customer.findOneAndUpdate(
+        { _id: customer._id, tenantId: tenant._id },
         {
           $inc: { aiReplyCount: 1 },
           ...(Object.keys(setPayload).length > 0 ? { $set: setPayload } : {})

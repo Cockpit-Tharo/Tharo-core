@@ -236,7 +236,10 @@ export async function extractAndMergeCrmFields(params: {
 
     if (Object.keys(extracted).length === 0) return {};
 
-    const freshCustomer = await Customer.findById(customer._id);
+    const freshCustomer = await Customer.findOne({
+      _id: customer._id,
+      tenantId: customer.tenantId,
+    });
     if (!freshCustomer) return {};
 
     if (!freshCustomer.customFields) {

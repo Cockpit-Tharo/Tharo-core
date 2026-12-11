@@ -36,7 +36,7 @@ router.post('/hook/:workflowId/:hookSecret', async (req: Request, res: Response)
       return res.status(404).json({ error: 'Webhook endpoint not found.' });
     }
 
-    const wf = await Workflow.findById(workflowId);
+    const wf = await Workflow.findOne({ _id: workflowId }, null, { controlPlaneBypass: true } as any);
     if (!wf || !wf.enabled) {
       return res.status(404).json({ error: 'Workflow not found or disabled.' });
     }
@@ -589,7 +589,7 @@ router.post('/runs/:runId/cancel', blockViewer, async (req: Request, res: Respon
 
     const ScheduledMessage = (await import('../queue/ScheduledMessage')).default;
     await ScheduledMessage.updateMany(
-      { 'payload.workflowRunId': run._id.toString(), status: 'pending' },
+      { tenantId: run.tenantId, 'payload.workflowRunId': run._id.toString(), status: 'pending' },
       { $set: { status: 'cancelled' } }
     );
 

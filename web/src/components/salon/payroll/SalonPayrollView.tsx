@@ -996,9 +996,9 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
           label="Commission Efficiency"
           value={`₹${(effectiveSummary?.totalCommissionsPayable ?? 0).toLocaleString('en-IN')}`}
           tone="teal"
-          badge={`${payrollPulse.commRatioPct}% of sales`}
+          badge={`₹${(effectiveSummary?.totalGrossSales ?? 0).toLocaleString('en-IN')} sales`}
           subtext={`Svc ₹${(effectiveSummary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail ₹${(effectiveSummary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
-          tooltip={`Attributed sales: ₹${(effectiveSummary?.totalGrossSales ?? 0).toLocaleString('en-IN')} · Service commissions: ₹${(effectiveSummary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail commissions: ₹${(effectiveSummary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
+          tooltip={`Attributed sales: ₹${(effectiveSummary?.totalGrossSales ?? 0).toLocaleString('en-IN')} · Commission ratio: ${payrollPulse.commRatioPct}% · Service: ₹${(effectiveSummary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail: ₹${(effectiveSummary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
           microVisual={<MicroGradientRing pct={payrollPulse.commRatioPct} tone="teal" />}
         />
         <SalonKpiCard

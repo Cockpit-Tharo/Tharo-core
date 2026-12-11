@@ -244,7 +244,7 @@ async function runTests() {
     assert.equal(m1?.status, 'read', 'read must not regress to delivered');
     assert.equal(m2?.status, 'delivered', 'second status in batch must be processed');
 
-    const updatedCamp = await BroadcastCampaign.findById(campaign._id).lean();
+    const updatedCamp = await BroadcastCampaign.findOne({ _id: campaign._id, tenantId: tenant._id }).lean();
     assert.equal(updatedCamp?.deliveredCount, 2, 'deliveredCount must not double-increment');
     assert.equal(updatedCamp?.readCount, 1, 'readCount must not double-increment');
     console.log('  2. Meta batch messages[]/statuses[], E11000 dedup & monotonic transitions passed.');

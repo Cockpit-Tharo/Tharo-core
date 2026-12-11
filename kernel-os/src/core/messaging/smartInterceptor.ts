@@ -1,7 +1,8 @@
 import axios from 'axios';
 import FormData from 'form-data';
 import mongoose from 'mongoose';
-import Tenant, { ITenant, IWhatsAppChannel } from '../tenant/Tenant';
+import Tenant, { ITenant, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
+import { updateChannelHealthState } from './coexOnboardingHelper';
 import Customer, { ICustomer } from './Customer';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
@@ -252,6 +253,7 @@ export interface ISendMessageOptions {
     }>;
   };
   forceNativeInteractive?: boolean;
+  skipLeakyBucketPacer?: boolean;
 }
 
 export const APPOINTMENT_CONFIRMATION_TEMPLATE_NAME = 'tharo_appointment_confirmation_v1';
@@ -1121,8 +1123,17 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     console.log(`[Smart Interceptor (Demo Mode)] Simulated Graph API dispatch for wamid: ${wamid}`);
   } else {
     try {
-      // Leaky bucket traffic shaper: smooths outgoing calls to match channel tier ceiling (e.g. 80 msg/sec)
-      await leakyBucketPacer.acquireToken(channel.phoneNumberId, channel.messagingLimitTier || 'TIER_10K');
+      // Leaky bucket traffic shaper: smooths outgoing calls to match Coex (15 MPS) or channel tier ceiling
+      if (!options.skipLeakyBucketPacer) {
+        const effectiveMpsCap = isCoexConnectionMode(channel.connectionMode)
+          ? Math.min(15, Number(channel.throughputMps || 15))
+          : channel.throughputMps;
+        await leakyBucketPacer.acquireToken(
+          channel.phoneNumberId,
+          channel.messagingLimitTier || 'TIER_10K',
+          effectiveMpsCap
+        );
+      }
 
       const url = `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
       const response = await executeWithMetaBackoff(() =>
@@ -1161,6 +1172,13 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
           }
         }
       );
+
+      // Meta error code 190 (OAuthException): Token expired/revoked -> mark channel needs_reauth
+      if (errorCode === 190 || errData?.type === 'OAuthException') {
+        await updateChannelHealthState(tenant._id.toString(), channel.phoneNumberId, {
+          healthStatus: 'needs_reauth',
+        }).catch(() => {});
+      }
 
       // Meta error code 131042 / 131031: WABA payment issue or account maintenance -> Trip Circuit Breaker
       if (errorCode === 131042 || errorCode === 131031) {

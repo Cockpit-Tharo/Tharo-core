@@ -976,7 +976,7 @@ export async function executePipoCommand(
         expiresAt: Date.now() + 60000,
         revert: async () => {
           if (isNew) {
-            await Customer.deleteOne({ _id: customer!._id });
+            await Customer.deleteOne({ _id: customer!._id, tenantId: customer!.tenantId });
           } else {
             customer!.tags = customer!.tags.filter((t) => t !== '#pipo-voice');
             await customer!.save();

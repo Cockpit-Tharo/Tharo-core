@@ -4,6 +4,7 @@ import React from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import bentoStyles from '@/components/widgets/SalonBento.module.css';
+import { SALON_BENTO_STATUS_SURFACES } from './SalonStatusTheme';
 
 export type SalonKpiTone =
   | 'blue'
@@ -96,18 +97,18 @@ const TONE_SURFACE: Record<SalonKpiTone, string> = {
   indigo: bentoStyles.kpiTonePurple,
 };
 
-const TONE_DOT_COLOR: Record<SalonKpiTone, string> = {
-  neutral: '#94A3B8',
-  blue: '#2563EB',
-  purple: '#7C3AED',
-  pink: '#DB2777',
-  teal: '#0D9488',
-  sky: '#0284C7',
-  coral: '#E11D48',
-  amber: '#D97706',
-  mint: '#0D9488',
-  rose: '#E11D48',
-  indigo: '#7C3AED',
+const TONE_BADGE_SURFACE: Record<SalonKpiTone, string> = {
+  neutral: SALON_BENTO_STATUS_SURFACES.slate,
+  blue: SALON_BENTO_STATUS_SURFACES.cerulean,
+  purple: SALON_BENTO_STATUS_SURFACES.lavender,
+  pink: SALON_BENTO_STATUS_SURFACES.lavender,
+  teal: SALON_BENTO_STATUS_SURFACES.teal,
+  sky: SALON_BENTO_STATUS_SURFACES.cerulean,
+  coral: SALON_BENTO_STATUS_SURFACES.cancelled,
+  amber: SALON_BENTO_STATUS_SURFACES.pastelYellow,
+  mint: SALON_BENTO_STATUS_SURFACES.mint,
+  rose: SALON_BENTO_STATUS_SURFACES.cancelled,
+  indigo: SALON_BENTO_STATUS_SURFACES.lavender,
 };
 
 /**
@@ -135,38 +136,34 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
   valueClassName = 'text-slate-950 dark:text-white',
   subtextClassName = 'text-slate-500 dark:text-zinc-400',
 }) => {
-  const effectiveDotColor = TONE_DOT_COLOR[badgeTone || tone];
+  const badgeSurface = TONE_BADGE_SURFACE[badgeTone || tone];
   const surfaceClass = TONE_SURFACE[tone];
 
-  const baseClass = `${bentoStyles.salonBentoSurface} ${surfaceClass} px-3 py-2.5 @[680px]:px-3.5 @[680px]:py-2.5 rounded-[18px] border flex flex-col justify-between min-h-[82px] @[680px]:min-h-[88px] text-left min-w-0 ${
-    isActive
-      ? 'ring-1 ring-slate-900/18 dark:ring-white/25 border-slate-400/75 dark:border-white/25'
-      : ''
-  } ${onClick ? 'group cursor-pointer hover:-translate-y-[1px]' : ''} ${className}`;
+  const baseClass = `@container/kpi ${bentoStyles.salonBentoSurface} ${surfaceClass} px-2.5 py-2 @[230px]/kpi:px-3.5 @[230px]/kpi:py-2.5 rounded-[18px] border flex flex-col justify-between min-h-[82px] @[230px]/kpi:min-h-[88px] text-left min-w-0 ${isActive
+    ? 'ring-1 ring-slate-900/18 dark:ring-white/25 border-slate-400/75 dark:border-white/25'
+    : ''
+    } ${onClick ? 'group cursor-pointer hover:-translate-y-[1px]' : ''} ${className}`;
 
   const content = (
     <div className="relative z-10 flex flex-col justify-between h-full min-w-0 gap-1">
-      {/* Row 1: Editorial title + calm neutral monochrome pill with subtle 5px domain dot */}
-      <div className="flex items-center justify-between gap-1.5 min-w-0">
+      {/* Row 1: Editorial title + standardized translucent Bento status pill */}
+      <div className="flex items-start justify-between gap-1.5 min-w-0">
         <span
           title={label}
-          className={`text-[11px] @[680px]:text-[11.5px] font-medium truncate tracking-[-0.005em] ${labelClassName}`}
+          className={`text-[10.5px] @[220px]/kpi:text-[11px] @[260px]/kpi:text-[11.5px] font-medium leading-tight whitespace-normal break-words tracking-[-0.005em] ${labelClassName}`}
         >
           {label}
         </span>
         {badge ? (
-          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-[1.5px] rounded-full text-[9.5px] font-semibold tabular-nums leading-4 whitespace-nowrap bg-slate-900/[0.055] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200">
-            <span
-              className="w-[5px] h-[5px] rounded-full shrink-0"
-              style={{ backgroundColor: effectiveDotColor }}
-            />
-            <span>{badge}</span>
+          <span
+            className={`shrink-0 inline-flex items-center px-1.5 @[240px]/kpi:px-2 py-[1px] rounded-md border text-[9.5px] @[240px]/kpi:text-[10px] font-semibold tabular-nums leading-4 whitespace-nowrap ${badgeSurface}`}
+          >
+            {badge}
           </span>
         ) : !hideIcon && icon ? (
           <span
-            className={`shrink-0 flex items-center justify-center dark:opacity-80 ${
-              iconContainerClassName || 'w-4 h-4'
-            }`}
+            className={`shrink-0 flex items-center justify-center dark:opacity-80 ${iconContainerClassName || 'w-4 h-4'
+              }`}
           >
             {icon}
           </span>
@@ -174,24 +171,24 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
       </div>
 
       {/* Row 2: Hero figure + optional right-side Dashboard-grade micro-visual */}
-      <div className="flex items-end justify-between gap-2 min-w-0">
+      <div className="flex items-end justify-between gap-1.5 min-w-0">
         <div className="min-w-0 flex-1">
-          <div className={`text-[17px] @[680px]:text-[19px] @[960px]:text-[20px] font-bold tabular-nums leading-tight tracking-[-0.02em] truncate ${valueClassName}`}>
+          <div className={`text-[15px] @[210px]/kpi:text-[17px] @[255px]/kpi:text-[19px] @[300px]/kpi:text-[20px] font-bold tabular-nums leading-tight tracking-[-0.02em] whitespace-nowrap ${valueClassName}`}>
             {value}
           </div>
           {(subtext !== undefined && subtext !== null) || onClick ? (
-            <div className="mt-0.5 flex items-center gap-1 min-w-0">
-              <div className={`text-[10px] @[680px]:text-[10.5px] font-medium truncate ${subtextClassName}`}>
+            <div className="mt-0.5 flex items-start gap-1 min-w-0">
+              <div className={`text-[9.5px] @[220px]/kpi:text-[10.5px] font-medium leading-snug whitespace-normal break-words ${subtextClassName}`}>
                 {subtext}
               </div>
               {onClick && (
-                <ArrowUpRight className="w-3 h-3 shrink-0 text-slate-400 dark:text-zinc-500 opacity-0 group-hover:opacity-80 [@media(pointer:coarse)]:opacity-70 transition-opacity" />
+                <ArrowUpRight className="w-3 h-3 shrink-0 mt-0.5 text-slate-400 dark:text-zinc-500 opacity-0 group-hover:opacity-80 [@media(pointer:coarse)]:opacity-70 transition-opacity" />
               )}
             </div>
           ) : null}
         </div>
         {microVisual && (
-          <div className="shrink-0 flex items-end justify-end">{microVisual}</div>
+          <div className="shrink-0 hidden @[170px]/kpi:flex items-end justify-end">{microVisual}</div>
         )}
       </div>
 

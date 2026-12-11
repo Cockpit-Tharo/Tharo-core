@@ -159,7 +159,7 @@ function writeFormatBits(grid: number[][], fmt: number) {
 }
 
 export function generateQrMatrix(value: string): boolean[][] {
-  const bytes = Array.from(new TextEncoder().encode(value || 'https://tharo.in'));
+  const bytes = Array.from(new TextEncoder().encode(value || 'https://app.tharo.tech'));
   const spec =
     QR_SPECS_M.find((s) => {
       const lenBits = s.version <= 9 ? 8 : 16;

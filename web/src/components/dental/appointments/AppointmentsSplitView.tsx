@@ -939,7 +939,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const bookingLinkPopoverRef = useRef<HTMLDivElement>(null);
 
   const publicBookingUrl = useMemo(() => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tharo.in';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.tharo.tech';
     return `${origin}/book/${clinicSlug}`;
   }, [clinicSlug]);
 

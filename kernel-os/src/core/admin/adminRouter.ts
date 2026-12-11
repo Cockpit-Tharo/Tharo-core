@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import axios from 'axios';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../auth/authMiddleware';
+import { requireAuth, requireRole, invalidateAuthStatusCache } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
 import {
   CanonicalAuditVertical,
   normalizeWorkspaceVertical,
@@ -22,11 +23,16 @@ import { replayDeadLetter } from '../webhook/webhookRouter';
 import { systemLogService, SystemEventLog } from '../logging';
 import DentalAuditLog from '../../models/dental/DentalAuditLog';
 import { encryptSecret } from '../security/secretCrypto';
+import {
+  exchangeEmbeddedSignupOAuth,
+  scheduleCoexHistorySyncJob,
+} from '../messaging/coexOnboardingHelper';
 
 const router = Router();
 
-// All admin routes require authentication; individual routes enforce SUPER_ADMIN vs TENANT_ADMIN scope
+// All admin routes require authentication & tenant scoping; individual routes enforce SUPER_ADMIN vs TENANT_ADMIN scope
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 const requireSuperAdmin = requireRole('SUPER_ADMIN');
 
@@ -421,7 +427,17 @@ const EmbeddedSignupSchema = z.object({
   code: z.string().min(5),
   channelId: z.string().min(1),
   label: z.string().min(1),
-  isDefault: z.boolean().default(false)
+  isDefault: z.boolean().default(false),
+  sessionMeta: z
+    .object({
+      sessionId: z.string().optional(),
+      wabaId: z.string().optional(),
+      phoneNumberId: z.string().optional(),
+      messagingAccountIds: z.array(z.string()).optional(),
+      isOnBizApp: z.boolean().optional(),
+      event: z.string().optional(),
+    })
+    .optional(),
 });
 
 router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, async (req: Request, res: Response) => {
@@ -430,63 +446,46 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
   }
 
-  const { code, channelId, label, isDefault } = parse.data;
+  const { code, channelId, label, isDefault, sessionMeta } = parse.data;
   const appId = process.env.META_APP_ID || '';
   const appSecret = process.env.META_APP_SECRET || '';
+  if (!appId || !appSecret) {
+    return res.status(400).json({
+      error: 'META_APP_ID and META_APP_SECRET must be configured on Kernel OS.',
+    });
+  }
 
   try {
     const tenant = await Tenant.findById(req.params.tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-    // 1. Exchange OAuth code for permanent system user token
-    const tokenRes = await axios.get('https://graph.facebook.com/v22.0/oauth/access_token', {
-      params: {
-        client_id: appId,
-        client_secret: appSecret,
-        code
-      }
-    });
-
-    const accessToken = tokenRes.data?.access_token;
-    if (!accessToken) throw new Error('Failed to obtain access token from Meta OAuth code.');
-
-    // 2. Inspect debug_token to extract granular scopes and WABA ID
-    const debugRes = await axios.get('https://graph.facebook.com/v22.0/debug_token', {
-      params: {
-        input_token: accessToken,
-        access_token: `${appId}|${appSecret}`
-      }
-    });
-
-    const granularScopes = debugRes.data?.data?.granular_scopes || [];
-    const whatsappScope = granularScopes.find((s: any) => s.scope === 'whatsapp_business_management');
-    const targetWabaId = whatsappScope?.target_ids?.[0];
-
-    if (!targetWabaId) {
-      throw new Error('No WhatsApp Business Account (WABA) permission granted in OAuth dialog.');
+    const maxNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
+    if (tenant.channels.length >= maxNumbers) {
+      return res.status(403).json({
+        error: `Plan limit reached (${maxNumbers} WhatsApp numbers). Increase entitlements before onboarding another number.`,
+      });
     }
 
-    // 3. Fetch phone numbers registered under this WABA
-    const phoneRes = await axios.get(`https://graph.facebook.com/v22.0/${targetWabaId}/phone_numbers`, {
-      headers: { Authorization: `Bearer ${accessToken}` }
+    const {
+      accessToken,
+      targetWabaId,
+      primaryPhone,
+      detectedMode,
+      webhookSubscribed,
+    } = await exchangeEmbeddedSignupOAuth({
+      code,
+      appId,
+      appSecret,
+      sessionMeta,
     });
 
-    const primaryPhone = phoneRes.data?.data?.[0];
-    if (!primaryPhone) {
-      throw new Error(`No active phone numbers found under WABA ID: ${targetWabaId}`);
-    }
-
-    // 4. Subscribe the WABA to our webhook application automatically
-    await axios.post(`https://graph.facebook.com/v22.0/${targetWabaId}/subscribed_apps`, {}, {
-      headers: { Authorization: `Bearer ${accessToken}` }
-    });
-
-    // 5. Check if phoneNumberId already registered
+    // Check if phoneNumberId already registered
     const existing = await Tenant.findOne({ 'channels.phoneNumberId': primaryPhone.id });
     if (existing && existing._id.toString() !== tenant._id.toString()) {
       return res.status(409).json({ error: 'Phone number is already associated with another tenant.' });
     }
 
+    const now = new Date();
     tenant.channels.push({
       channelId,
       label,
@@ -496,25 +495,44 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
       accessToken: encryptSecret(accessToken),
       webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
       qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
-      messagingLimitTier: primaryPhone.throughput?.level || 'TIER_250',
+      messagingLimitTier: (primaryPhone.throughput?.level || 'TIER_250') as any,
       isDefault: isDefault || tenant.channels.length === 0,
-      assignedQueues: []
+      assignedQueues: [],
+      connectionMode: detectedMode,
+      throughputMps: detectedMode === 'coex' ? 15 : 80,
+      coexStatus: 'active',
+      webhookSubscribed,
+      historySyncStatus: detectedMode === 'coex' ? 'pending' : 'not_requested',
+      healthStatus: 'active',
+      lastAppActivityAt: detectedMode === 'coex' ? now : undefined,
+      connectedAt: now,
+      signupSessionId: sessionMeta?.sessionId,
     });
 
     await tenant.save();
     await invalidateTenantCache(tenant);
 
+    if (detectedMode === 'coex') {
+      await scheduleCoexHistorySyncJob({
+        tenantId: tenant._id,
+        channelId,
+        phoneNumberId: primaryPhone.id,
+        delayMs: 2000,
+      }).catch(() => {});
+    }
+
     systemLogService.logMajorEvent({
       level: 'INFO',
       category: 'CHANNELS',
       action: 'CHANNEL_EMBEDDED_SIGNUP',
-      summary: `Meta Embedded Signup finished: ${primaryPhone.display_phone_number} connected to "${tenant.slug}".`,
+      summary: `Meta Embedded Signup finished: ${primaryPhone.display_phone_number} connected to "${tenant.slug}" (${detectedMode}).`,
       tenantId: tenant._id,
       tenantSlug: tenant.slug,
       req,
       details: {
         wabaId: targetWabaId,
         phoneNumberId: primaryPhone.id,
+        detectedMode,
         tier: primaryPhone.throughput?.level || 'TIER_250'
       },
       target: {
@@ -524,13 +542,15 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
       }
     });
 
-    // Trigger immediate template sync & auto-submit fixed Salon workflow templates for Meta approval
+    // Trigger template sync (only submit fixed Salon templates on salon vertical)
     syncTenantTemplates(tenant._id.toString())
       .then(() =>
-        ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
-          trigger: 'embedded_signup',
-          submitToMeta: true,
-        })
+        tenant.vertical === 'salon'
+          ? ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+              trigger: 'embedded_signup',
+              submitToMeta: true,
+            })
+          : undefined
       )
       .catch(console.error);
 
@@ -541,7 +561,8 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
         label,
         phoneNumberId: primaryPhone.id,
         displayPhoneNumber: primaryPhone.display_phone_number,
-        wabaId: targetWabaId
+        wabaId: targetWabaId,
+        detectedMode,
       }
     });
   } catch (err: any) {
@@ -680,9 +701,14 @@ router.delete('/tenants/:tenantId', requireSuperAdmin, async (req: Request, res:
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     await invalidateTenantCache(tenant).catch(() => {});
+    invalidateAuthStatusCache({ tenantId: tenant._id.toString() });
 
-    // Deactivate all users of this tenant
+    // Deactivate all users of this tenant & clear auth caches immediately
+    const affectedUsers = await User.find({ tenantId: req.params.tenantId }).select('_id').lean();
     await User.updateMany({ tenantId: req.params.tenantId }, { isActive: false });
+    for (const u of affectedUsers as any[]) {
+      invalidateAuthStatusCache({ userId: String(u._id) });
+    }
 
     systemLogService.logMajorEvent({
       level: 'WARN',

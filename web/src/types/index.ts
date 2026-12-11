@@ -2,16 +2,23 @@ export type TabType = 'chats' | 'contacts' | 'templates' | 'simulator' | 'calend
 
 export interface Channel {
   channelId: string;
+  wabaId?: string;
   phoneNumberId?: string;
   label: string;
   displayPhoneNumber: string;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   messagingLimitTier?: string;
   isDefault?: boolean;
-  connectionMode?: 'cloud_api' | 'coex';
+  connectionMode?: 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
   assignedAgentId?: string | null;
   throughputMps?: number;
   coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+  webhookSubscribed?: boolean;
+  historySyncRequestedAt?: string | null;
+  historySyncStatus?: 'not_requested' | 'pending' | 'in_progress' | 'completed' | 'declined' | 'failed';
+  healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
+  lastAppActivityAt?: string | null;
+  connectedAt?: string | null;
 }
 
 export interface TenantSettings {
@@ -214,6 +221,7 @@ export interface TemplateComponent {
 
 export interface MetaTemplate {
   _id: string;
+  wabaId?: string;
   name: string;
   displayName?: string;
   language: string;

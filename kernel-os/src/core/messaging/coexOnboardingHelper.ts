@@ -1,0 +1,466 @@
+import axios from 'axios';
+import mongoose from 'mongoose';
+import Tenant, {
+  ChannelHealthStatus,
+  invalidateTenantCache,
+  isCoexConnectionMode,
+} from '../tenant/Tenant';
+import ScheduledMessage, { IScheduledMessage } from '../queue/ScheduledMessage';
+import { resolveChannelAccessToken } from '../security/secretCrypto';
+import { broadcastRealtimeEvent } from '../events/pusherService';
+
+export const META_GRAPH_VERSION = 'v22.0';
+export const COEX_SUBSCRIBED_FIELDS = [
+  'messages',
+  'history',
+  'smb_app_state_sync',
+  'smb_message_echoes',
+  'account_update',
+  'message_template_status_update',
+] as const;
+
+export interface MetaPhoneNode {
+  id: string;
+  display_phone_number?: string;
+  quality_rating?: string;
+  throughput?: { level?: string };
+  platform_type?: string;
+  is_on_biz_app?: boolean;
+  verified_name?: string;
+}
+
+export interface EmbeddedSignupSessionMeta {
+  sessionId?: string;
+  wabaId?: string;
+  phoneNumberId?: string;
+  messagingAccountIds?: string[];
+  isOnBizApp?: boolean;
+  event?: string;
+}
+
+export interface ExchangedMetaSignupResult {
+  accessToken: string;
+  targetWabaId: string;
+  primaryPhone: MetaPhoneNode;
+  detectedMode: 'coex' | 'cloud_api';
+  webhookSubscribed: boolean;
+  subscribedWithExplicitFields: boolean;
+  tokenExpiresAt: number;
+  hasManagementScope: boolean;
+  hasMessagingScope: boolean;
+}
+
+export function detectConnectionModeFromMeta(
+  phoneObj?: MetaPhoneNode | null,
+  sessionMeta?: EmbeddedSignupSessionMeta | null
+): 'coex' | 'cloud_api' {
+  if (sessionMeta?.isOnBizApp === true) return 'coex';
+  if (
+    String(sessionMeta?.event || '')
+      .trim()
+      .toUpperCase() === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
+  ) {
+    return 'coex';
+  }
+  const platform = String(phoneObj?.platform_type || '')
+    .trim()
+    .toUpperCase();
+  if (platform === 'SMB' || platform === 'WHATSAPP_BUSINESS_APP') {
+    return 'coex';
+  }
+  if (phoneObj?.is_on_biz_app === true) {
+    return 'coex';
+  }
+  return 'cloud_api';
+}
+
+/**
+ * Subscribe app webhooks to a WABA, sending explicit `subscribed_fields` for Coex + messaging,
+ * and gracefully falling back to `{}` if Meta Graph returns `#100` (fields bound in App Dashboard).
+ */
+export async function subscribeMetaWabaApps(
+  wabaId: string,
+  accessToken: string
+): Promise<{ subscribed: boolean; usedFallbackEmptyBody: boolean }> {
+  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(wabaId)}/subscribed_apps`;
+  const headers = { Authorization: `Bearer ${accessToken}` };
+
+  try {
+    await axios.post(
+      url,
+      { subscribed_fields: [...COEX_SUBSCRIBED_FIELDS] },
+      { headers, timeout: 10000 }
+    );
+    return { subscribed: true, usedFallbackEmptyBody: false };
+  } catch (err: any) {
+    const graphErr = err?.response?.data?.error;
+    const code = Number(graphErr?.code || 0);
+    if (code === 100) {
+      console.warn(
+        `[Meta SubscribedApps] WABA ${wabaId} returned #100 on subscribed_fields (${graphErr?.message || 'Invalid parameter'}); retrying app-dashboard default subscription fallback.`
+      );
+      const fallbackRes = await axios.post(url, {}, { headers, timeout: 10000 });
+      console.info(
+        `[Meta SubscribedApps] WABA ${wabaId} fallback subscribed_apps response:`,
+        fallbackRes.data
+      );
+      return { subscribed: true, usedFallbackEmptyBody: true };
+    }
+    throw err;
+  }
+}
+
+/**
+ * Exchanges Embedded Signup OAuth code, verifies scopes & token expiry, resolves WABA + Phone,
+ * detects Coexistence vs Cloud API automatically, and subscribes WABA webhooks.
+ * NEVER calls `POST /{phone_number_id}/register` on Coexistence channels.
+ */
+export async function exchangeEmbeddedSignupOAuth(params: {
+  code: string;
+  appId: string;
+  appSecret: string;
+  sessionMeta?: EmbeddedSignupSessionMeta | null;
+}): Promise<ExchangedMetaSignupResult> {
+  const { code, appId, appSecret, sessionMeta } = params;
+
+  const tokenRes = await axios.get(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`,
+    {
+      params: { client_id: appId, client_secret: appSecret, code },
+      timeout: 12000,
+    }
+  );
+  const accessToken = String(tokenRes.data?.access_token || '').trim();
+  if (!accessToken) {
+    throw new Error('Failed to obtain access token from Meta OAuth code.');
+  }
+
+  const debugRes = await axios.get(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/debug_token`,
+    {
+      params: { input_token: accessToken, access_token: `${appId}|${appSecret}` },
+      timeout: 10000,
+    }
+  );
+
+  const debugData = debugRes.data?.data || {};
+  const tokenExpiresAt = Number(debugData.expires_at ?? 0);
+  if (tokenExpiresAt !== 0) {
+    console.warn(
+      `[Meta Token Warning] Embedded Signup issued an expiring token (expires_at=${tokenExpiresAt}) rather than a permanent System User token (expires_at=0).`
+    );
+  }
+
+  const granularScopes = Array.isArray(debugData.granular_scopes)
+    ? debugData.granular_scopes
+    : [];
+  const mgmtScope = granularScopes.find(
+    (s: any) => s.scope === 'whatsapp_business_management'
+  );
+  const msgScope = granularScopes.find(
+    (s: any) => s.scope === 'whatsapp_business_messaging'
+  );
+  const hasManagementScope = Boolean(mgmtScope);
+  const hasMessagingScope = Boolean(msgScope);
+
+  if (!hasMessagingScope) {
+    console.warn(
+      `[Meta Scope Warning] whatsapp_business_messaging not listed in debug_token granular_scopes (sessionId=${sessionMeta?.sessionId || 'none'}).`
+    );
+  }
+
+  const candidateWabaIds: string[] = Array.from(
+    new Set(
+      [
+        sessionMeta?.wabaId,
+        ...(Array.isArray(sessionMeta?.messagingAccountIds)
+          ? sessionMeta!.messagingAccountIds!
+          : []),
+        ...(Array.isArray(mgmtScope?.target_ids) ? mgmtScope.target_ids : []),
+        ...(Array.isArray(msgScope?.target_ids) ? msgScope.target_ids : []),
+      ]
+        .map((v) => (typeof v === 'string' ? v.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+
+  const targetWabaId = candidateWabaIds[0];
+  if (!targetWabaId) {
+    throw new Error('No WhatsApp Business Account (WABA) permission granted during Embedded Signup.');
+  }
+
+  const phoneRes = await axios.get(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(targetWabaId)}/phone_numbers`,
+    {
+      params: {
+        fields: 'id,display_phone_number,quality_rating,throughput,platform_type,verified_name',
+      },
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 10000,
+    }
+  );
+  const phones: MetaPhoneNode[] = Array.isArray(phoneRes.data?.data)
+    ? phoneRes.data.data
+    : [];
+  if (phones.length === 0) {
+    throw new Error(`No phone numbers found under WABA ${targetWabaId}.`);
+  }
+
+  const primaryPhone =
+    (sessionMeta?.phoneNumberId
+      ? phones.find((p) => p.id === sessionMeta.phoneNumberId)
+      : undefined) || phones[0];
+
+  const detectedMode = detectConnectionModeFromMeta(primaryPhone, sessionMeta);
+  const subRes = await subscribeMetaWabaApps(targetWabaId, accessToken);
+
+  console.info(
+    `[Meta Embedded Signup] session=${sessionMeta?.sessionId || 'n/a'} event=${sessionMeta?.event || 'FINISH'} waba=${targetWabaId} phone=${primaryPhone.id} mode=${detectedMode} mgmt=${hasManagementScope} msg=${hasMessagingScope}`
+  );
+
+  return {
+    accessToken,
+    targetWabaId,
+    primaryPhone,
+    detectedMode,
+    webhookSubscribed: subRes.subscribed,
+    subscribedWithExplicitFields: !subRes.usedFallbackEmptyBody,
+    tokenExpiresAt,
+    hasManagementScope,
+    hasMessagingScope,
+  };
+}
+
+/**
+ * Triggers Meta Contacts and Chat History Sync for Coexistence numbers via `POST /{phone_number_id}/smb_app_data`.
+ * Must include `messaging_product: "whatsapp"`. Handles error `2593109` (declined in phone app) cleanly.
+ */
+export async function triggerCoexSmbAppDataSync(
+  phoneNumberId: string,
+  accessToken: string
+): Promise<{
+  outcome: 'requested' | 'declined' | 'retryable_error';
+  errorCode?: number;
+  message?: string;
+}> {
+  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/smb_app_data`;
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+  };
+
+  for (const syncType of ['smb_app_state_sync', 'history'] as const) {
+    try {
+      await axios.post(
+        url,
+        { messaging_product: 'whatsapp', sync_type: syncType },
+        { headers, timeout: 12000 }
+      );
+    } catch (err: any) {
+      const graphErr = err?.response?.data?.error;
+      const code = Number(graphErr?.code || 0);
+      const subcode = Number(graphErr?.error_subcode || 0);
+      const msg = String(graphErr?.message || err?.message || 'SMB app data sync failed');
+
+      if (code === 2593109 || subcode === 2593109) {
+        return { outcome: 'declined', errorCode: 2593109, message: msg };
+      }
+
+      return { outcome: 'retryable_error', errorCode: code || undefined, message: msg };
+    }
+  }
+
+  return { outcome: 'requested' };
+}
+
+/**
+ * Enqueues a durable Mongo `ScheduledMessage` job that runs `POST /{phone_number_id}/smb_app_data`
+ * retrying every 15m up to 20h (safe when BULLMQ_ENABLED=false on free tiers).
+ */
+export async function scheduleCoexHistorySyncJob(params: {
+  tenantId: mongoose.Types.ObjectId | string;
+  channelId: string;
+  phoneNumberId: string;
+  delayMs?: number;
+}): Promise<IScheduledMessage> {
+  const tenantObjId =
+    typeof params.tenantId === 'string'
+      ? new mongoose.Types.ObjectId(params.tenantId)
+      : params.tenantId;
+
+  await ScheduledMessage.updateMany(
+    {
+      tenantId: tenantObjId,
+      channelPhoneNumberId: params.phoneNumberId,
+      jobType: 'coex_history_sync',
+      status: 'pending',
+    },
+    { $set: { status: 'cancelled', executedAt: new Date() } }
+  );
+
+  return ScheduledMessage.create({
+    tenantId: tenantObjId,
+    channelPhoneNumberId: params.phoneNumberId,
+    recipientPhone: params.phoneNumberId,
+    jobType: 'coex_history_sync',
+    priority: 2,
+    scheduledAt: new Date(Date.now() + (params.delayMs ?? 3000)),
+    status: 'pending',
+    attempts: 0,
+    maxAttempts: 80, // 80 * 15m = 20h retry ceiling inside Meta's 24h onboarding window
+    payload: {
+      channelId: params.channelId,
+    },
+  });
+}
+
+/**
+ * Executes a claimed `coex_history_sync` ScheduledMessage job cleanly inside dispatchEngine.
+ */
+export async function executeCoexHistorySyncJob(
+  lockedJob: IScheduledMessage
+): Promise<{ outcome: 'sent' | 'deferred' | 'cancelled' | 'failed'; error?: string }> {
+  const tenant = await Tenant.findById(lockedJob.tenantId);
+  const channel = tenant?.channels?.find(
+    (c) => c.phoneNumberId === lockedJob.channelPhoneNumberId
+  );
+
+  if (!tenant || !channel || !isCoexConnectionMode(channel.connectionMode)) {
+    lockedJob.status = 'cancelled';
+    lockedJob.lockedAt = undefined;
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'cancelled' };
+  }
+
+  if (channel.historySyncStatus === 'completed' || channel.historySyncStatus === 'declined') {
+    lockedJob.status = 'sent';
+    lockedJob.lockedAt = undefined;
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'sent' };
+  }
+
+  // Respect Meta's 24h onboarding window for triggering smb_app_data
+  const connectedAtMs = channel.connectedAt ? new Date(channel.connectedAt).getTime() : lockedJob.createdAt.getTime();
+  if (Date.now() - connectedAtMs > 24 * 60 * 60 * 1000) {
+    channel.historySyncStatus = 'failed';
+    await tenant.save();
+    await invalidateTenantCache(tenant).catch(() => {});
+    lockedJob.status = 'failed';
+    lockedJob.lockedAt = undefined;
+    lockedJob.lastError = '24-hour Meta Coex history sync window elapsed.';
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'failed', error: lockedJob.lastError };
+  }
+
+  const token = resolveChannelAccessToken(channel);
+  if (!token) {
+    lockedJob.status = 'failed';
+    lockedJob.lockedAt = undefined;
+    lockedJob.lastError = 'Channel access token missing or could not be decrypted.';
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'failed', error: lockedJob.lastError };
+  }
+
+  const syncRes = await triggerCoexSmbAppDataSync(channel.phoneNumberId, token);
+
+  if (syncRes.outcome === 'declined') {
+    channel.historySyncRequestedAt = channel.historySyncRequestedAt || new Date();
+    channel.historySyncStatus = 'declined';
+    await tenant.save();
+    await invalidateTenantCache(tenant).catch(() => {});
+    await broadcastRealtimeEvent(tenant._id.toString(), 'channel:health_updated', {
+      channelId: channel.channelId,
+      phoneNumberId: channel.phoneNumberId,
+      historySyncStatus: 'declined',
+    });
+
+    lockedJob.status = 'cancelled';
+    lockedJob.lockedAt = undefined;
+    lockedJob.lastError = syncRes.message || 'Meta 2593109: History sharing declined in app';
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'cancelled' };
+  }
+
+  if (syncRes.outcome === 'requested') {
+    channel.historySyncRequestedAt = new Date();
+    channel.historySyncStatus = 'in_progress';
+    await tenant.save();
+    await invalidateTenantCache(tenant).catch(() => {});
+    await broadcastRealtimeEvent(tenant._id.toString(), 'channel:health_updated', {
+      channelId: channel.channelId,
+      phoneNumberId: channel.phoneNumberId,
+      historySyncStatus: 'in_progress',
+      historySyncRequestedAt: channel.historySyncRequestedAt,
+    });
+
+    lockedJob.status = 'sent';
+    lockedJob.lockedAt = undefined;
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'sent' };
+  }
+
+  lockedJob.attempts += 1;
+  lockedJob.lockedAt = undefined;
+  lockedJob.lastError = syncRes.message || 'Retryable Meta smb_app_data error';
+
+  if (lockedJob.attempts >= lockedJob.maxAttempts) {
+    channel.historySyncStatus = 'failed';
+    await tenant.save();
+    await invalidateTenantCache(tenant).catch(() => {});
+    lockedJob.status = 'failed';
+    lockedJob.executedAt = new Date();
+    await lockedJob.save();
+    return { outcome: 'failed', error: lockedJob.lastError };
+  }
+
+  lockedJob.status = 'pending';
+  lockedJob.scheduledAt = new Date(Date.now() + 15 * 60 * 1000);
+  await lockedJob.save();
+  return { outcome: 'deferred', error: lockedJob.lastError };
+}
+
+/**
+ * Updates channel health status (`needs_reauth`, `disconnected`, `active`), invalidates cache,
+ * and pushes realtime `channel:health_updated` telemetry.
+ */
+export async function updateChannelHealthState(
+  tenantId: string,
+  phoneNumberId: string,
+  updates: {
+    healthStatus: ChannelHealthStatus;
+    coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+    lastAppActivityAt?: Date;
+  }
+): Promise<void> {
+  const setFields: Record<string, unknown> = {
+    'channels.$.healthStatus': updates.healthStatus,
+  };
+  if (updates.coexStatus) setFields['channels.$.coexStatus'] = updates.coexStatus;
+  if (updates.lastAppActivityAt) setFields['channels.$.lastAppActivityAt'] = updates.lastAppActivityAt;
+
+  const tenant = await Tenant.findOneAndUpdate(
+    { _id: tenantId, 'channels.phoneNumberId': phoneNumberId },
+    { $set: setFields },
+    { new: true }
+  );
+  if (!tenant) return;
+
+  await invalidateTenantCache(tenant).catch(() => {});
+  const ch = tenant.channels.find((c) => c.phoneNumberId === phoneNumberId);
+  if (ch) {
+    await broadcastRealtimeEvent(tenant._id.toString(), 'channel:health_updated', {
+      channelId: ch.channelId,
+      phoneNumberId: ch.phoneNumberId,
+      healthStatus: ch.healthStatus,
+      coexStatus: ch.coexStatus,
+      historySyncStatus: ch.historySyncStatus,
+      lastAppActivityAt: ch.lastAppActivityAt,
+    }).catch(() => {});
+  }
+}

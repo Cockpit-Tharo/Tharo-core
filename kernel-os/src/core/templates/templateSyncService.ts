@@ -22,6 +22,102 @@ import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 const META_LIBRARY_MEMORY_CACHE = new Map<string, { expiresAt: number; data: any[] }>();
+let metaTemplateWabaMigrationCompleted = false;
+
+/**
+ * Idempotent P0.3 migration:
+ * 1) Backfills missing `wabaId` on legacy MetaTemplate docs from the tenant's channel.
+ * 2) Explicitly drops the legacy `{ tenantId: 1, name: 1, language: 1 }` unique index.
+ * 3) Ensures the new `{ tenantId: 1, wabaId: 1, name: 1, language: 1 }` unique index exists.
+ */
+export async function ensureMetaTemplateWabaIndexMigration(options: { force?: boolean } = {}): Promise<{
+  backfilled: number;
+  droppedLegacyIndexes: string[];
+  ensuredWabaIndex: boolean;
+}> {
+  if (metaTemplateWabaMigrationCompleted && !options.force) {
+    return { backfilled: 0, droppedLegacyIndexes: [], ensuredWabaIndex: false };
+  }
+  if (mongoose.connection.readyState !== 1) {
+    return { backfilled: 0, droppedLegacyIndexes: [], ensuredWabaIndex: false };
+  }
+
+  let backfilled = 0;
+  const droppedLegacyIndexes: string[] = [];
+
+  try {
+    const missingWabaDocs = await MetaTemplate.find({
+      $or: [{ wabaId: { $exists: false } }, { wabaId: null }, { wabaId: '' }],
+    })
+      .select('_id tenantId')
+      .setOptions({ controlPlaneBypass: true } as any)
+      .lean();
+
+    if (missingWabaDocs.length > 0) {
+      const tenantIds = Array.from(new Set(missingWabaDocs.map((d: any) => String(d.tenantId)).filter(Boolean)));
+      const tenants = await Tenant.find({ _id: { $in: tenantIds } })
+        .select('_id channels')
+        .lean();
+      const tenantWabaMap = new Map<string, string>();
+      for (const t of tenants as any[]) {
+        const ch = (t.channels || []).find((c: any) => isLiveMetaChannel(c)) || (t.channels || [])[0];
+        tenantWabaMap.set(String(t._id), ch?.wabaId || 'waba_mock_001');
+      }
+      for (const doc of missingWabaDocs as any[]) {
+        const fallbackWaba = tenantWabaMap.get(String(doc.tenantId)) || 'waba_mock_001';
+        await MetaTemplate.updateOne(
+          { _id: doc._id },
+          { $set: { wabaId: fallbackWaba } },
+          { controlPlaneBypass: true } as any
+        );
+        backfilled++;
+      }
+    }
+
+    const col = MetaTemplate.collection;
+    let existingIndexes: any[] = [];
+    try {
+      existingIndexes = await col.indexes();
+    } catch (idxErr: any) {
+      if (idxErr?.codeName !== 'NamespaceNotFound' && idxErr?.code !== 26) {
+        throw idxErr;
+      }
+    }
+
+    for (const idx of existingIndexes) {
+      const keys = Object.keys(idx?.key || {});
+      const isLegacyUnique =
+        idx?.unique === true &&
+        keys.length === 3 &&
+        keys[0] === 'tenantId' &&
+        keys[1] === 'name' &&
+        keys[2] === 'language' &&
+        !idx.key?.wabaId;
+      if (isLegacyUnique && idx.name) {
+        try {
+          await col.dropIndex(idx.name);
+          droppedLegacyIndexes.push(idx.name);
+        } catch (dropErr: any) {
+          if (dropErr?.codeName !== 'IndexNotFound' && dropErr?.code !== 27) {
+            console.warn(`[MetaTemplate Migration] Could not drop legacy index ${idx.name}:`, dropErr?.message || dropErr);
+          }
+        }
+      }
+    }
+
+    await col.createIndex({ tenantId: 1, wabaId: 1, name: 1, language: 1 }, { unique: true, background: true });
+    metaTemplateWabaMigrationCompleted = true;
+    if (backfilled > 0 || droppedLegacyIndexes.length > 0) {
+      console.log(
+        `[MetaTemplate Migration] Backfilled=${backfilled}, Dropped legacy indexes=[${droppedLegacyIndexes.join(', ')}], Unique WABA index active.`
+      );
+    }
+    return { backfilled, droppedLegacyIndexes, ensuredWabaIndex: true };
+  } catch (err: any) {
+    console.warn('[MetaTemplate Migration] Non-fatal warning:', err?.message || err);
+    return { backfilled, droppedLegacyIndexes, ensuredWabaIndex: false };
+  }
+}
 
 /**
  * Extracts the number of unique {{N}} variables in a template body text.
@@ -138,6 +234,7 @@ export async function syncTenantTemplates(
   const upsertSyncedTemplate = async (tpl: any, wabaId: string) => {
     const existingTpl = await MetaTemplate.findOne({
       tenantId,
+      wabaId,
       name: tpl.name,
       language: tpl.language,
     })
@@ -191,7 +288,7 @@ export async function syncTenantTemplates(
     }
 
     const updatedDoc = await MetaTemplate.findOneAndUpdate(
-      { tenantId, name: tpl.name, language: tpl.language },
+      { tenantId, wabaId, name: tpl.name, language: tpl.language },
       updateDoc,
       { upsert: true, new: true }
     );
@@ -316,10 +413,14 @@ export async function syncAllTenantsTemplates(): Promise<void> {
 export async function getTenantApprovedTemplates(
   tenantId: string,
   category?: string,
-  vertical?: DemoOsVertical
+  vertical?: DemoOsVertical,
+  wabaId?: string
 ) {
-  await seedDefaultTemplatesIfEmpty(tenantId, 'waba_mock_001', vertical);
+  await seedDefaultTemplatesIfEmpty(tenantId, wabaId || 'waba_mock_001', vertical);
   const query: any = { tenantId, status: 'APPROVED' };
+  if (wabaId && wabaId.trim() && wabaId.trim().toUpperCase() !== 'ALL') {
+    query.wabaId = wabaId.trim();
+  }
   if (category && category !== 'ALL') query.category = category;
   if (vertical) {
     if (vertical === 'dental') {
@@ -337,8 +438,18 @@ export async function getTenantApprovedTemplates(
 /**
  * Get full template with components (for template preview in UI).
  */
-export async function getTemplateDetail(tenantId: string, templateName: string, language = 'en') {
-  return MetaTemplate.findOne({ tenantId, name: templateName, language }).lean();
+export async function getTemplateDetail(
+  tenantId: string,
+  templateName: string,
+  language = 'en',
+  wabaId?: string
+) {
+  return MetaTemplate.findOne({
+    tenantId,
+    name: templateName,
+    language,
+    ...(wabaId && wabaId.trim() ? { wabaId: wabaId.trim() } : {}),
+  }).lean();
 }
 
 /**
@@ -590,6 +701,7 @@ export async function upsertDualFormatTemplateEntry(params: {
 
   const existing = await MetaTemplate.findOne({
     tenantId,
+    wabaId,
     name: entry.name,
     language: entry.language || 'en',
   });
@@ -711,7 +823,10 @@ export async function submitTemplateToMeta(
   templateDoc.detectedIntentCategory = derived.intentAnalysis.recommendedCategory;
   templateDoc.requestedCategory = requestedCategory;
 
-  const liveChannel = tenant.channels?.find((c) => isLiveMetaChannel(c));
+  const liveChannel =
+    (templateDoc.wabaId
+      ? tenant.channels?.find((c) => c.wabaId === templateDoc.wabaId && isLiveMetaChannel(c))
+      : undefined) || tenant.channels?.find((c) => isLiveMetaChannel(c));
 
   if (!liveChannel) {
     // Sandbox / Dev simulation path: faithfully run Meta policy & reclassification rules
@@ -845,6 +960,7 @@ export async function submitTemplateToMeta(
         await syncTenantTemplates(tenant._id.toString(), templateDoc.vertical);
         const refreshed = await MetaTemplate.findOne({
           tenantId: tenant._id,
+          wabaId: liveChannel.wabaId,
           name: templateDoc.name,
           language: templateDoc.language,
         });
@@ -1178,12 +1294,21 @@ export async function getTenantTemplatesList(
     search?: string;
     language?: string;
     sort?: string;
+    wabaId?: string;
     vertical?: DemoOsVertical;
   } = {}
 ) {
-  await seedDefaultTemplatesIfEmpty(tenantId, 'waba_mock_001', options.vertical);
+  await seedDefaultTemplatesIfEmpty(tenantId, options.wabaId || 'waba_mock_001', options.vertical);
+
+  const cleanWabaFilter =
+    options.wabaId && options.wabaId.trim() && options.wabaId.trim().toUpperCase() !== 'ALL'
+      ? options.wabaId.trim()
+      : undefined;
 
   const baseMatch: any = { tenantId: new mongoose.Types.ObjectId(tenantId) };
+  if (cleanWabaFilter) {
+    baseMatch.wabaId = cleanWabaFilter;
+  }
   if (options.vertical) {
     if (options.vertical === 'dental') {
       baseMatch.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
@@ -1193,6 +1318,9 @@ export async function getTenantTemplatesList(
   }
 
   const query: any = { tenantId };
+  if (cleanWabaFilter) {
+    query.wabaId = cleanWabaFilter;
+  }
   const andConditions: any[] = [];
   if (options.vertical) {
     if (options.vertical === 'dental') {
@@ -1536,7 +1664,7 @@ export async function migrateTemplatesBetweenWabas(params: {
       .trim() || tpl.name;
 
     const cloned = await MetaTemplate.findOneAndUpdate(
-      { tenantId: tenant._id, name: tpl.name, language: tpl.language },
+      { tenantId: tenant._id, wabaId: targetWabaId, name: tpl.name, language: tpl.language },
       {
         $set: {
           tenantId: tenant._id,

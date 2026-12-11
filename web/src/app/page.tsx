@@ -3,11 +3,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
-import { apiClient, getAuthToken, setStoredTenantId } from '@/lib/api';
+import { apiClient, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
 import { UtilityRail, UtilityPanelType } from '@/components/layout/UtilityRail';
-import { UtilitySidePanels } from '@/components/layout/UtilitySidePanels';
+import { UtilitySidePanels, WorkspaceSwitchOption } from '@/components/layout/UtilitySidePanels';
+import { ZeroAccessHoldingView, PendingInviteSummary } from '@/components/auth/ZeroAccessHoldingView';
+import { normalizeFrontendVertical, resolveVerticalFromHostname } from '@/lib/verticalHostConfig';
 import SupportImpersonationBanner from '@/components/layout/SupportImpersonationBanner';
 import { ChatsView } from '@/components/chats/ChatsView';
 import { ContactsView } from '@/components/contacts/ContactsView';
@@ -114,6 +116,10 @@ function HomeContent() {
   const activeWeddingSlugRef = useRef<string | null>(null);
   activeWeddingSlugRef.current = activeWeddingSlug;
   const [tenant, setTenant] = useState<Tenant | null>(null);
+  const [activeWorkspaces, setActiveWorkspaces] = useState<WorkspaceSwitchOption[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingInviteSummary[]>([]);
+  const [authUser, setAuthUser] = useState<{ id?: string; email?: string; name?: string; role?: string } | null>(null);
+  const [isHoldingZeroAccess, setIsHoldingZeroAccess] = useState(false);
   useTenantRealtimeEvents(tenant?.id);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
   const [isLoadingDemo, setIsLoadingDemo] = useState(false);
@@ -158,6 +164,14 @@ function HomeContent() {
     }
     if (p.get('notifications') === 'true') {
       queueMicrotask(() => setIsNotificationOpen(true));
+    }
+    if (p.get('openSettings') === 'whatsapp') {
+      queueMicrotask(() => {
+        setSettingsInitialSection('integrations');
+        setSettingsInitialAnchorId('integrations-routing-channels');
+        setSettingsSearchFocus(false);
+        setIsSettingsOpen(true);
+      });
     }
     const handleOpenEditWidgets = () => {
       setActiveUtilityPanel(null);
@@ -616,8 +630,9 @@ function HomeContent() {
         const storedRealEstateSubTab = localStorage.getItem('tharo_real_estate_subtab');
         const storedWeddingSubTab = localStorage.getItem('tharo_wedding_os_subtab');
 
-        // Determine effective vertical: Subdomain lock / URL param > localStorage > default
-        let effectiveVertical: IndustryVerticalId = 'dental';
+        // Determine effective vertical: Wedding subdomain lock > URL param > localStorage > hostname mapping > default ('dental')
+        const hostnameVertical = resolveVerticalFromHostname(window.location.hostname);
+        let effectiveVertical: IndustryVerticalId = hostnameVertical || 'dental';
         if (isWedPlannerEntry) {
           effectiveVertical = 'wedding_os';
         } else if (urlVertical === 'developer_os' || (!urlVertical && storedVertical === 'developer_os') || (!urlVertical && !storedVertical && storedTab === 'developer_os')) {
@@ -632,6 +647,8 @@ function HomeContent() {
           effectiveVertical = 'real_estate';
         } else if (urlVertical === 'dental' || (!urlVertical && storedVertical === 'dental')) {
           effectiveVertical = 'dental';
+        } else if (!urlVertical && !storedVertical && hostnameVertical) {
+          effectiveVertical = hostnameVertical;
         }
 
         if (effectiveVertical === 'wedding_os') {
@@ -798,7 +815,7 @@ function HomeContent() {
     });
   };
 
-  // Load tenant metadata & authentication
+  // Load tenant metadata, multi-workspace memberships & authentication
   const fetchTenantData = async (forceRefresh = false) => {
     try {
       const token = forceRefresh ? await getAuthToken(true) : await getAuthToken();
@@ -806,10 +823,66 @@ function HomeContent() {
         window.location.replace('/login');
         return;
       }
+
+      let targetSlug = 'tharo-demo';
+      let wsResponse: any = null;
+      try {
+        wsResponse = await apiClient('/api/auth/workspaces');
+      } catch {
+        wsResponse = null;
+      }
+
+      if (wsResponse && wsResponse.user) {
+        const list: WorkspaceSwitchOption[] = Array.isArray(wsResponse.activeWorkspaces)
+          ? wsResponse.activeWorkspaces
+          : [];
+        const pending: PendingInviteSummary[] = Array.isArray(wsResponse.pendingInvites)
+          ? wsResponse.pendingInvites
+          : [];
+        setAuthUser(wsResponse.user);
+        setActiveWorkspaces(list);
+        setPendingInvites(pending);
+
+        if (list.length === 0 && wsResponse.user.role !== 'SUPER_ADMIN') {
+          setIsHoldingZeroAccess(true);
+          setTenant(null);
+          return;
+        }
+        setIsHoldingZeroAccess(false);
+
+        if (list.length > 0) {
+          const currentStored = getStoredTenantId();
+          const chosen =
+            (currentStored && list.find((w) => w.tenantId === currentStored)) ||
+            (wsResponse.activeTenantId && list.find((w) => w.tenantId === wsResponse.activeTenantId)) ||
+            list[0];
+          targetSlug = chosen.slug;
+          setStoredTenantId(chosen.tenantId);
+
+          if (wsResponse.activeTenantId && wsResponse.activeTenantId !== chosen.tenantId) {
+            try {
+              const switched = await apiClient('/api/auth/switch-workspace', {
+                method: 'POST',
+                body: JSON.stringify({ tenantId: chosen.tenantId }),
+              });
+              if (switched?.accessToken) {
+                storeAuthSession({
+                  accessToken: switched.accessToken,
+                  user: switched.user || null,
+                  tenant: { id: chosen.tenantId },
+                });
+              }
+            } catch {
+              // Keep metadata fetch moving cleanly
+            }
+          }
+        }
+      }
+
       // Fetch tenant metadata
       let res;
       try {
-        res = await apiClient('/api/tenants/tharo-demo/metadata');
+        res = await apiClient(`/api/tenants/${encodeURIComponent(targetSlug)}/metadata`);
       } catch (err: any) {
         const isAuthOrMissing =
           err.message?.includes('Tenant not found') ||
@@ -818,7 +891,7 @@ function HomeContent() {
           err.message?.includes('Not authenticated') ||
           err.message?.includes('token');
 
-        if (isAuthOrMissing && process.env.NODE_ENV !== 'production') {
+        if (isAuthOrMissing && process.env.NODE_ENV !== 'production' && targetSlug === 'tharo-demo') {
           console.log('Bootstrapping demo tenant on fresh run...');
           await getAuthToken(true);
           try {
@@ -846,9 +919,48 @@ function HomeContent() {
           channels: res.tenant.channels || [],
           settings: res.tenant.settings || {},
         });
+
+        // For real paid/invited workspaces (not tharo-demo multi-OS sandbox), align active OS to workspace vertical
+        if (res.tenant.slug !== 'tharo-demo') {
+          const workspaceVert = normalizeFrontendVertical(res.tenant.vertical);
+          if (workspaceVert) {
+            setActiveVertical(workspaceVert);
+            if (typeof window !== 'undefined') {
+              const p = new URLSearchParams(window.location.search);
+              if (!p.get('vertical') && !p.get('tab') && !p.get('openSettings')) {
+                setActiveTab(workspaceVert);
+              }
+            }
+          }
+        }
       }
     } catch (err) {
       console.warn('Could not load tenant metadata:', err);
+    }
+  };
+
+  const handleSwitchWorkspace = async (nextTenantId: string) => {
+    try {
+      const switched = await apiClient('/api/auth/switch-workspace', {
+        method: 'POST',
+        body: JSON.stringify({ tenantId: nextTenantId }),
+      });
+      if (switched?.accessToken) {
+        storeAuthSession({
+          accessToken: switched.accessToken,
+          user: switched.user || null,
+          tenant: { id: nextTenantId },
+        });
+      }
+      setStoredTenantId(nextTenantId);
+      const nextVert = normalizeFrontendVertical(switched?.workspace?.vertical);
+      if (nextVert) {
+        setActiveVertical(nextVert);
+        setActiveTab(nextVert);
+      }
+      await fetchTenantData(false);
+    } catch (err) {
+      console.warn('Workspace switch failed:', err);
     }
   };
 
@@ -998,6 +1110,17 @@ function HomeContent() {
     const currentSub = getSubTabForVertical(vert);
     syncUrlAndStorage(vert, targetTab, currentSub);
   };
+
+  if (isHoldingZeroAccess && authUser) {
+    return (
+      <ZeroAccessHoldingView
+        userEmail={authUser.email || ''}
+        userName={authUser.name}
+        pendingInvites={pendingInvites}
+        onWorkspaceActivated={() => fetchTenantData(true)}
+      />
+    );
+  }
 
   return (
     <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${isDarkMode
@@ -1914,6 +2037,9 @@ function HomeContent() {
         isLoadingDemo={isLoadingDemo}
         isWeddingHostLocked={isWeddingHostLocked}
         weddingHasActiveSlug={Boolean(activeWeddingSlug)}
+        workspaces={activeWorkspaces}
+        activeTenantId={tenant?.id || null}
+        onSwitchWorkspace={handleSwitchWorkspace}
       />
 
       <GlobalUpgradePlanModal />

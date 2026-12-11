@@ -24,8 +24,19 @@ export const TIER_LEAK_RATES: Record<string, { leakRate: number; capacity: numbe
 class LeakyBucketPacerManager {
   private buckets: Map<string, ILeakyBucket> = new Map();
 
-  private getOrCreateBucket(channelId: string, tier: string = 'TIER_10K'): ILeakyBucket {
+  private getOrCreateBucket(channelId: string, tier: string = 'TIER_10K', maxMps?: number): ILeakyBucket {
     let bucket = this.buckets.get(channelId);
+    const normalizedTier = String(tier || 'TIER_10K').trim().toUpperCase();
+    const baseConfig = TIER_LEAK_RATES[normalizedTier] || TIER_LEAK_RATES.TIER_10K;
+    const effectiveRate =
+      typeof maxMps === 'number' && Number.isFinite(maxMps) && maxMps > 0
+        ? Math.min(baseConfig.leakRate, Math.floor(maxMps))
+        : baseConfig.leakRate;
+    const effectiveCap =
+      typeof maxMps === 'number' && Number.isFinite(maxMps) && maxMps > 0
+        ? Math.min(baseConfig.capacity, Math.max(effectiveRate, effectiveRate * 2))
+        : baseConfig.capacity;
+
     if (!bucket) {
       if (this.buckets.size > 5000) {
         const now = Date.now();
@@ -35,15 +46,16 @@ class LeakyBucketPacerManager {
           }
         }
       }
-      const normalizedTier = String(tier || 'TIER_10K').trim().toUpperCase();
-      const config = TIER_LEAK_RATES[normalizedTier] || TIER_LEAK_RATES.TIER_10K;
       bucket = {
-        capacity: config.capacity,
-        leakRatePerSec: config.leakRate,
+        capacity: effectiveCap,
+        leakRatePerSec: effectiveRate,
         currentWater: 0,
         lastLeakTimestamp: Date.now()
       };
       this.buckets.set(channelId, bucket);
+    } else {
+      bucket.leakRatePerSec = effectiveRate;
+      bucket.capacity = effectiveCap;
     }
     return bucket;
   }
@@ -65,13 +77,21 @@ class LeakyBucketPacerManager {
    * If the bucket is approaching capacity, returns the required delay in ms.
    * If the bucket is completely full, pauses execution to smooth the traffic wave.
    */
-  public async acquireToken(channelId: string, tier: string = 'TIER_10K'): Promise<{ delayMs: number }> {
+  public async acquireToken(channelId: string, tier: string = 'TIER_10K', maxMps?: number): Promise<{ delayMs: number }> {
     const normalizedTier = String(tier || 'TIER_10K').trim().toUpperCase();
-    const config = TIER_LEAK_RATES[normalizedTier] || TIER_LEAK_RATES.TIER_10K;
+    const baseConfig = TIER_LEAK_RATES[normalizedTier] || TIER_LEAK_RATES.TIER_10K;
+    const effectiveRate =
+      typeof maxMps === 'number' && Number.isFinite(maxMps) && maxMps > 0
+        ? Math.min(baseConfig.leakRate, Math.floor(maxMps))
+        : baseConfig.leakRate;
+    const effectiveCap =
+      typeof maxMps === 'number' && Number.isFinite(maxMps) && maxMps > 0
+        ? Math.min(baseConfig.capacity, Math.max(effectiveRate, effectiveRate * 2))
+        : baseConfig.capacity;
 
     // 1. Try Distributed Redis Leaky Bucket (Shared across all load-balanced instances)
     if (isRedisAvailable()) {
-      const redisResult = await redisLeakyBucketAcquire(channelId, config.capacity, config.leakRate);
+      const redisResult = await redisLeakyBucketAcquire(channelId, effectiveCap, effectiveRate);
       if (redisResult) {
         if (redisResult.delayMs > 0) {
           // Smooth out peak burst by delaying up to 2 seconds
@@ -82,7 +102,7 @@ class LeakyBucketPacerManager {
     }
 
     // 2. Resilient In-Memory Fallback if Redis is offline
-    const bucket = this.getOrCreateBucket(channelId, tier);
+    const bucket = this.getOrCreateBucket(channelId, tier, maxMps);
     this.leak(bucket);
 
     let delayMs = 0;
@@ -267,6 +287,22 @@ export const paymentLinkLimiter = rateLimit({
     error: 'Payment link creation rate limit exceeded. Max 15 per minute.',
     code: 'PAYMENT_RATE_LIMIT'
   }
+});
+
+/**
+ * Strict per-IP rate limiter for public self-serve user signup (`POST /api/auth/register`).
+ */
+export const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  store: new HybridRedisRateLimitStore('auth_register'),
+  max: () => (process.env.NODE_ENV === 'production' ? 20 : 120),
+  keyGenerator: (req: Request) => `register:${normalizeRateLimitIp(req.ip)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many signup attempts from this IP. Please try again later.',
+    code: 'REGISTER_RATE_LIMIT',
+  },
 });
 
 // ── 4. AUDIO / GROQ WHISPER TRANSCRIPTION RATE GUARD ────────────────────────

@@ -1353,7 +1353,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           tone={posPulse.discountPct > 15 ? 'coral' : 'blue'}
           badge={
             posPulse.discountPct > 0
-              ? `${posPulse.discountPct}% off${posPulse.discountPct > 15 ? ' alert' : ''}`
+              ? posPulse.discountPct > 15
+                ? 'High disc alert'
+                : 'Discount active'
               : '0% discount'
           }
           subtext={
@@ -1364,7 +1366,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           tooltip={`Discount leakage check: ${posPulse.discountPct}% (-₹${Math.round(discountAmount)}) · Output tax: CGST ₹${Math.round(cgstAmount)} + SGST ₹${Math.round(sgstAmount)}`}
           microVisual={
             <MicroGradientRing
-              pct={posPulse.discountPct > 0 ? Math.min(100, posPulse.discountPct) : 18}
+              pct={
+                posPulse.discountPct > 0
+                  ? Math.min(100, posPulse.discountPct)
+                  : totalAmount > 0
+                    ? Math.round(((cgstAmount + sgstAmount) / totalAmount) * 100)
+                    : 0
+              }
               tone={posPulse.discountPct > 15 ? 'coral' : 'blue'}
             />
           }

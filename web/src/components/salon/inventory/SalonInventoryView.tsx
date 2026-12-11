@@ -2014,9 +2014,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           value={<span className="tabular-nums">{formatInr(stats.totalRetailValue)}</span>}
           subtext={
             <span className="tabular-nums">
-              Margin {formatInr(stats.potentialMargin)} ({stats.retailMarginPct}%)
+              Profit {formatInr(stats.potentialMargin)} · {stats.retailCount} SKUs
             </span>
           }
+          tooltip={`Retail stock value ${formatInr(stats.totalRetailValue)} · Est. gross profit ${formatInr(stats.potentialMargin)} (${Math.round(stats.retailMarginPct || 0)}%) across ${stats.retailCount} SKUs`}
           tone="teal"
           isActive={activeSubPage === 'catalog' && channelFilter === 'Retail'}
           onClick={() => {

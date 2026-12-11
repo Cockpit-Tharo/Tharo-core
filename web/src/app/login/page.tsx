@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, User } from 'lucide-react';
 import { storeAuthSession, tryRefreshAccessToken } from '@/lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -14,13 +16,24 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
 
+  const navigateAfterAuth = () => {
+    if (typeof window !== 'undefined') {
+      const nextParam = new URLSearchParams(window.location.search).get('next');
+      if (nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')) {
+        router.replace(nextParam);
+        return;
+      }
+    }
+    router.replace('/');
+  };
+
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         const refreshed = await tryRefreshAccessToken();
         if (active && refreshed) {
-          router.replace('/');
+          navigateAfterAuth();
           return;
         }
       } finally {
@@ -35,28 +48,37 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password || isSubmitting) return;
+    if (mode === 'register' && name.trim().length < 2) {
+      setErrorMessage('Please enter your full name (minimum 2 characters).');
+      return;
+    }
 
     setErrorMessage('');
     setIsSubmitting(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
+      const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const payload =
+        mode === 'register'
+          ? { name: name.trim(), email: email.trim(), password }
+          : { email: email.trim(), password };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim(),
-          password,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.accessToken) {
-        setErrorMessage(
+        const errMsg =
           typeof data?.error === 'string' && data.error.trim()
             ? data.error
-            : 'Invalid email or password'
-        );
+            : mode === 'register'
+            ? 'Unable to create account'
+            : 'Invalid email or password';
+        setErrorMessage(errMsg);
         return;
       }
 
@@ -64,7 +86,7 @@ export default function LoginPage() {
         accessToken: data.accessToken,
         user: data.user || null,
       });
-      router.replace('/');
+      navigateAfterAuth();
     } catch {
       setErrorMessage('Unable to reach authentication service. Please try again.');
     } finally {
@@ -75,16 +97,49 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen w-full flex items-center justify-center px-4 py-10 bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#111827] dark:text-[#f4f5f7]">
       <div className="w-full max-w-[400px] rounded-[24px] border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 shadow-[0_18px_48px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)] p-7 sm:p-8">
-        <div className="mb-6">
+        <div className="mb-5">
           <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-sm font-semibold tracking-tight mb-4">
             T
           </div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em] leading-snug">
-            Sign in to Tharo OS
+            {mode === 'register' ? 'Create your Tharo account' : 'Sign in to Tharo OS'}
           </h1>
           <p className="mt-1.5 text-[13px] text-[#5c6670] dark:text-[#9ca3af] leading-relaxed">
-            Enter your workspace credentials to continue
+            {mode === 'register'
+              ? 'Sign up to start a workspace or accept a team invitation'
+              : 'Enter your workspace credentials to continue'}
           </p>
+        </div>
+
+        <div className="grid grid-cols-2 p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.06] mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setErrorMessage('');
+            }}
+            className={`h-8 rounded-lg text-[12px] font-semibold transition cursor-pointer ${
+              mode === 'login'
+                ? 'bg-white dark:bg-[#1f222b] text-[#111827] dark:text-white shadow-xs'
+                : 'text-[#5c6670] dark:text-[#9ca3af]'
+            }`}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('register');
+              setErrorMessage('');
+            }}
+            className={`h-8 rounded-lg text-[12px] font-semibold transition cursor-pointer ${
+              mode === 'register'
+                ? 'bg-white dark:bg-[#1f222b] text-[#111827] dark:text-white shadow-xs'
+                : 'text-[#5c6670] dark:text-[#9ca3af]'
+            }`}
+          >
+            Create account
+          </button>
         </div>
 
         {isCheckingSession ? (
@@ -100,6 +155,29 @@ export default function LoginPage() {
                 className="rounded-xl border border-amber-500/30 bg-amber-50/90 dark:bg-amber-950/35 px-3.5 py-2.5 text-[13px] text-amber-900 dark:text-amber-200 leading-snug"
               >
                 {errorMessage}
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label
+                  htmlFor="login-name"
+                  className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db] mb-1.5"
+                >
+                  Full name
+                </label>
+                <div className="relative">
+                  <User className="h-4 w-4 text-[#9ca3af] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="login-name"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Alex Sharma"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-black/[0.1] dark:border-white/[0.14] bg-white/85 dark:bg-[#1b1e26] text-[13px] text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition"
+                  />
+                </div>
               </div>
             )}
 

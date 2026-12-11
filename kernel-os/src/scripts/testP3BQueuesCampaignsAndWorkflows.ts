@@ -149,7 +149,7 @@ async function runTests() {
       payload: { templateName: 'promo_offer' },
     });
     await processSingleScheduledMessageById(pausedJob._id.toString());
-    const afterPaused = await ScheduledMessage.findById(pausedJob._id).lean();
+    const afterPaused = await ScheduledMessage.findOne({ _id: pausedJob._id, tenantId: tenant._id }).lean();
     assert.equal(afterPaused?.status, 'pending', 'Paused campaign job deferred via shared executor');
     assert.equal(afterPaused?.lockedAt, undefined, 'lockedAt cleared on deferred job');
 
@@ -174,7 +174,7 @@ async function runTests() {
       payload: { templateName: 'promo_offer' },
     });
     await processSingleScheduledMessageById(cancelledJob._id.toString());
-    const afterCancelled = await ScheduledMessage.findById(cancelledJob._id).lean();
+    const afterCancelled = await ScheduledMessage.findOne({ _id: cancelledJob._id, tenantId: tenant._id }).lean();
     assert.equal(afterCancelled?.status, 'cancelled', 'Cancelled campaign job marked cancelled via shared executor');
 
     // Reminder job via unified executor
@@ -189,7 +189,7 @@ async function runTests() {
       payload: { reminderText: 'Call patient back' },
     });
     await processSingleScheduledMessageById(remJob._id.toString());
-    const afterRem = await ScheduledMessage.findById(remJob._id).lean();
+    const afterRem = await ScheduledMessage.findOne({ _id: remJob._id, tenantId: tenant._id }).lean();
     assert.equal(afterRem?.status, 'sent', 'Reminder job executed via shared executor');
 
     // Cron dispatch lock prevents overlapping runs
@@ -220,7 +220,7 @@ async function runTests() {
       headers: { Authorization: 'Bearer p3b_test_cron_secret' },
     });
     assert.equal(cronRes.status, 200);
-    const recoveredDoc = await ScheduledMessage.findById(nullLockedJob._id).lean();
+    const recoveredDoc = await ScheduledMessage.findOne({ _id: nullLockedJob._id, tenantId: tenant._id }).lean();
     assert.equal(recoveredDoc?.status, 'pending', 'Stale processing job with null lockedAt recovered to pending');
 
     // Rate limiter IPv6 normalization & audioUsageTracker bounded cap

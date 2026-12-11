@@ -5,7 +5,8 @@ import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
-import Tenant from '../tenant/Tenant';
+import Tenant, { isCoexConnectionMode } from '../tenant/Tenant';
+import { executeCoexHistorySyncJob } from '../messaging/coexOnboardingHelper';
 import User from '../auth/User';
 import { createSystemTimelineEvent } from '../messaging/leadRoutingService';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
@@ -137,7 +138,7 @@ async function acquireChannelDispatchSlot(
         c.phoneNumberId === lockedJob.channelPhoneNumberId ||
         c.channelId === lockedJob.channelPhoneNumberId
     );
-    if (matchedCh?.connectionMode === 'coex') {
+    if (isCoexConnectionMode(matchedCh?.connectionMode)) {
       isCoexChannel = true;
       const coexCap =
         Number(matchedCh.throughputMps) > 0 ? Math.min(15, Number(matchedCh.throughputMps)) : 15;
@@ -193,7 +194,7 @@ export async function executeClaimedScheduledJob(
         lockedJob.payload?.reminderText ||
         lockedJob.payload?.customText ||
         'Follow up on conversation';
-      const cust = await Customer.findById(lockedJob.customerId).select('name phone').lean();
+      const cust = await Customer.findOne({ _id: lockedJob.customerId, tenantId: lockedJob.tenantId }).select('name phone').lean();
       const reminderMsg = await Message.create({
         tenantId: lockedJob.tenantId,
         customerId: lockedJob.customerId,
@@ -215,7 +216,7 @@ export async function executeClaimedScheduledJob(
           message: reminderMsg,
         }),
         broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'notification:reminder', {
-          customerId: lockedJob.customerId.toString(),
+          customerId: lockedJob.customerId ? lockedJob.customerId.toString() : '',
           customerName: (cust as any)?.name || lockedJob.recipientPhone,
           phone: (cust as any)?.phone || lockedJob.recipientPhone,
           reminderText: reminderBody,
@@ -232,7 +233,7 @@ export async function executeClaimedScheduledJob(
           broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'notification:mention', {
             targetUserId,
             mentionedBy: 'Reminder Alarm',
-            customerId: lockedJob.customerId.toString(),
+            customerId: lockedJob.customerId ? lockedJob.customerId.toString() : '',
             customerName: (cust as any)?.name || lockedJob.recipientPhone,
             phone: (cust as any)?.phone || lockedJob.recipientPhone,
             excerpt: `⏰ Reminder: ${reminderBody}`.slice(0, 160),
@@ -257,7 +258,11 @@ export async function executeClaimedScheduledJob(
     }
   }
 
-  // ── 2. DURABLE DEBOUNCED AI AUTO-REPLY JOB ──
+  // ── 2. DURABLE DEBOUNCED AI AUTO-REPLY & COEX HISTORY SYNC JOBS ──
+  if (lockedJob.jobType === 'coex_history_sync') {
+    return executeCoexHistorySyncJob(lockedJob);
+  }
+
   if (lockedJob.jobType === 'ai_auto_reply') {
     try {
       const { executePersistedAiAutoReply } = await import('../ai/aiReplyEngine');
@@ -283,9 +288,13 @@ export async function executeClaimedScheduledJob(
     }
   }
 
+  let didAcquireBroadcastSlot = false;
   // ── 3. BROADCAST CAMPAIGN GUARD: Pause, Cancel, Quiet Hours (21:00–08:00 Campaign TZ) & Pacing ──
   if (lockedJob.jobType === 'broadcast' && lockedJob.campaignId) {
-    const parentCampaign = await BroadcastCampaign.findById(lockedJob.campaignId)
+    const parentCampaign = await BroadcastCampaign.findOne({
+      _id: lockedJob.campaignId,
+      tenantId: lockedJob.tenantId,
+    })
       .select('status pacing timezone startedAt name')
       .lean();
 
@@ -323,7 +332,7 @@ export async function executeClaimedScheduledJob(
 
     if (parentCampaign.status === 'scheduled') {
       await BroadcastCampaign.updateOne(
-        { _id: parentCampaign._id, status: 'scheduled' },
+        { _id: parentCampaign._id, tenantId: lockedJob.tenantId, status: 'scheduled' },
         { $set: { status: 'running', startedAt: parentCampaign.startedAt || new Date() } }
       );
     }
@@ -333,9 +342,10 @@ export async function executeClaimedScheduledJob(
         ? parentCampaign.pacing.ratePerSecond
         : undefined;
     await acquireChannelDispatchSlot(lockedJob, campaignRatePerSecond, false);
+    didAcquireBroadcastSlot = true;
   }
 
-  // ── 4. DISPATCH EXECUTION (Single leaky-bucket debit inside smartInterceptor) ──
+  // ── 4. DISPATCH EXECUTION (Single leaky-bucket debit cleanly paced) ──
   try {
     let dispatchWamid: string | undefined;
     if (lockedJob.payload?.workflowRunId && lockedJob.payload?.nextNodeId) {
@@ -357,6 +367,9 @@ export async function executeClaimedScheduledJob(
         whatsappMessageId: dispatchWamid,
       });
     } else {
+      if (!lockedJob.customerId) {
+        throw new Error(`Scheduled job ${lockedJob._id} (${lockedJob.jobType}) missing required customerId.`);
+      }
       const sendRes = await sendWhatsAppSmartMessage({
         tenantId: lockedJob.tenantId.toString(),
         customerId: lockedJob.customerId.toString(),
@@ -368,6 +381,7 @@ export async function executeClaimedScheduledJob(
         mediaUrl: lockedJob.payload.mediaUrl,
         interactive: lockedJob.payload.interactive,
         menuContext: lockedJob.payload.menuContext,
+        skipLeakyBucketPacer: didAcquireBroadcastSlot,
       });
       dispatchWamid = sendRes?.wamid;
     }
@@ -380,11 +394,11 @@ export async function executeClaimedScheduledJob(
     await lockedJob.save();
 
     if (lockedJob.campaignId) {
-      await updateCampaignProgress(lockedJob.campaignId.toString(), 'sent');
+      await updateCampaignProgress(lockedJob.campaignId.toString(), 'sent', lockedJob.tenantId?.toString());
       if (lockedJob.payload?.abVariant === 'A' || lockedJob.payload?.abVariant === 'B') {
         const statField = lockedJob.payload.abVariant === 'A' ? 'abTest.stats.aSent' : 'abTest.stats.bSent';
         await BroadcastCampaign.updateOne(
-          { _id: lockedJob.campaignId },
+          { _id: lockedJob.campaignId, tenantId: lockedJob.tenantId },
           { $inc: { [statField]: 1 } }
         ).catch(() => {});
       }
@@ -509,7 +523,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
           { lockedAt: { $exists: false } },
         ],
       },
-      { $set: { status: 'pending' }, $unset: { lockedAt: 1 } }
+      { $set: { status: 'pending' }, $unset: { lockedAt: 1 } },
+      { controlPlaneBypass: true } as any
     );
     if (recoveredLocks.modifiedCount > 0) {
       console.log(`[Queue Recovery] Unlocked ${recoveredLocks.modifiedCount} stale crashed jobs.`);
@@ -563,7 +578,7 @@ export async function handleCronDispatch(req: Request, res: Response) {
 
         // Atomic lock to guarantee zero duplicate sends under ticker retries
         const lockedJob = await ScheduledMessage.findOneAndUpdate(
-          { _id: job._id, status: 'pending' },
+          { _id: job._id, tenantId: job.tenantId, status: 'pending' },
           { $set: { status: 'processing', lockedAt: new Date() } },
           { new: true }
         );
@@ -603,7 +618,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
           { sourceChannel: null },
         ],
       },
-      { $set: { chatStatus: 'expired' } }
+      { $set: { chatStatus: 'expired' } },
+      { controlPlaneBypass: true } as any
     );
 
     // Auto-reopen snoozed inbox conversations when snoozedUntil expires
@@ -612,12 +628,14 @@ export async function handleCronDispatch(req: Request, res: Response) {
       isDeleted: { $ne: true },
     })
       .select('_id tenantId name phone')
+      .setOptions({ controlPlaneBypass: true } as any)
       .limit(100)
       .lean();
     if (dueSnoozed.length > 0) {
       await Customer.updateMany(
         { _id: { $in: dueSnoozed.map((c: any) => c._id) } },
-        { $unset: { snoozedUntil: 1, snoozeReason: 1 }, $set: { needsReply: true } }
+        { $unset: { snoozedUntil: 1, snoozeReason: 1 }, $set: { needsReply: true } },
+        { controlPlaneBypass: true } as any
       );
       for (const c of dueSnoozed as any[]) {
         await broadcastRealtimeEvent(String(c.tenantId), 'customer:updated', {
@@ -903,9 +921,10 @@ export async function runDentalClinicSweeps(tenantId?: string): Promise<DentalCl
       });
 
       if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
+        const apptTenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
         const cust = appt.customerId && mongoose.Types.ObjectId.isValid(appt.customerId)
-          ? await Customer.findById(appt.customerId)
-          : await Customer.findOne({ tenantId: new mongoose.Types.ObjectId(appt.tenantId), phone: appt.patientPhone });
+          ? await Customer.findOne({ _id: appt.customerId, tenantId: apptTenantObjId })
+          : await Customer.findOne({ tenantId: apptTenantObjId, phone: appt.patientPhone });
 
         await triggerWorkflowsForEvent(appt.tenantId, 'appointment_noshow', cust, {
           appointmentId: appt._id.toString(),
@@ -1104,9 +1123,10 @@ export async function runDentalClinicSweeps(tenantId?: string): Promise<DentalCl
     lastOverdueClaimAlertByKey.set(claimKey, todayKey);
 
     if (mongoose.Types.ObjectId.isValid(claim.tenantId)) {
+      const claimTenantObjId = new mongoose.Types.ObjectId(claim.tenantId);
       const cust = claim.customerId && mongoose.Types.ObjectId.isValid(claim.customerId)
-        ? await Customer.findById(claim.customerId)
-        : await Customer.findOne({ tenantId: new mongoose.Types.ObjectId(claim.tenantId), phone: claim.patientPhone });
+        ? await Customer.findOne({ _id: claim.customerId, tenantId: claimTenantObjId })
+        : await Customer.findOne({ tenantId: claimTenantObjId, phone: claim.patientPhone });
 
       await triggerWorkflowsForEvent(claim.tenantId, 'claim_overdue', cust, {
         claimId: claim._id.toString(),
@@ -1126,14 +1146,14 @@ export async function runDentalClinicSweeps(tenantId?: string): Promise<DentalCl
 /**
  * Helper: Atomically increments campaign counters and transitions status -> completed once
  */
-async function updateCampaignProgress(campaignId: string, type: 'sent' | 'failed') {
+async function updateCampaignProgress(campaignId: string, type: 'sent' | 'failed', tenantId?: string) {
   try {
     const incObj = type === 'sent' ? { sentCount: 1 } : { failedCount: 1 };
-    const updated = await BroadcastCampaign.findByIdAndUpdate(
-      campaignId,
+    const updated = await BroadcastCampaign.findOneAndUpdate(
+      { _id: campaignId, ...(tenantId ? { tenantId } : {}) },
       { $inc: incObj },
       { new: true }
-    );
+    ).setOptions(tenantId ? {} : ({ controlPlaneBypass: true } as any));
 
     if (
       updated &&
@@ -1145,6 +1165,7 @@ async function updateCampaignProgress(campaignId: string, type: 'sent' | 'failed
       const completed = await BroadcastCampaign.findOneAndUpdate(
         {
           _id: updated._id,
+          tenantId: updated.tenantId,
           status: { $nin: ['completed', 'cancelled', 'paused'] },
         },
         {
@@ -1416,7 +1437,7 @@ export async function processSingleScheduledMessageById(scheduledMessageId: stri
     { _id: new mongoose.Types.ObjectId(scheduledMessageId), status: 'pending' },
     { $set: { status: 'processing', lockedAt: new Date() } },
     { new: true }
-  );
+  ).setOptions({ controlPlaneBypass: true } as any);
   if (!lockedJob) return;
 
   await executeClaimedScheduledJob(lockedJob, { rethrowTransient: true });
@@ -1431,7 +1452,7 @@ export async function runWeeklyWorkflowScheduler(
       { triggerType: 'repeat_weekly' },
       { 'nodes.type': { $in: ['repeat_weekly', 'trigger_repeat_weekly'] } },
     ],
-  });
+  }).setOptions({ controlPlaneBypass: true } as any);
 
   let triggeredWorkflows = 0;
   let enrolledCustomers = 0;
@@ -1476,6 +1497,7 @@ export async function runWeeklyWorkflowScheduler(
     const claimed = await Workflow.findOneAndUpdate(
       {
         _id: wf._id,
+        tenantId: wf.tenantId,
         enabled: true,
         'triggerConfig.lastWeeklyRunSlot': { $ne: slotKey },
       },
