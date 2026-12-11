@@ -765,7 +765,7 @@ export async function seedSharedOsMessaging(
     const custIds = existingCusts.map((c: any) => c._id);
     if (custIds.length > 0) {
       await Message.deleteMany({ tenantId: tenantObjId, customerId: { $in: custIds } });
-      await Customer.deleteMany({ _id: { $in: custIds } });
+      await Customer.deleteMany({ tenantId: tenantObjId, _id: { $in: custIds } });
     }
 
     await MetaTemplate.deleteMany({

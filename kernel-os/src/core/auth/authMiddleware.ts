@@ -1,8 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { verifyAccessToken, IJwtPayload } from './authService';
+import User from './User';
 import UserSession from './UserSession';
 import Tenant from '../tenant/Tenant';
 import { enforceJitSupportControls } from '../hq/supportImpersonationMiddleware';
+import {
+  getCachedUserAuthStatus,
+  setCachedUserAuthStatus,
+  getCachedTenantAuthMeta,
+  setCachedTenantAuthMeta,
+  invalidateAuthStatusCache,
+} from './authStatusCache';
+
+export { invalidateAuthStatusCache };
 
 function normalizeClientIp(raw: string): string {
   const first = String(raw || '').split(',')[0].trim();
@@ -89,6 +100,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     if (payload.sid) {
       const sess = await UserSession.findOne({ sid: payload.sid }).select('revokedAt').lean();
       if (sess?.revokedAt) {
+        invalidateAuthStatusCache({ userId: payload.userId, tenantId: payload.tenantId });
         return res.status(401).json({
           error: 'Session has been revoked. Please sign in again.',
           code: 'SESSION_REVOKED',
@@ -96,10 +108,48 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       }
     }
 
-    if (payload.tenantId && payload.role !== 'SUPER_ADMIN') {
-      const tenant = await Tenant.findById(payload.tenantId).select('securityPolicy').lean();
-      const policy = (tenant as any)?.securityPolicy;
-      if (policy?.enforceIpAllowlist && Array.isArray(policy.allowedCidrs) && policy.allowedCidrs.length > 0) {
+    // Lightweight short-TTL (45s) check for User.isActive
+    if (payload.userId && mongoose.Types.ObjectId.isValid(payload.userId) && mongoose.connection.readyState === 1) {
+      let cachedUser = getCachedUserAuthStatus(payload.userId);
+      if (!cachedUser) {
+        const u = await User.findById(payload.userId).select('isActive').lean();
+        const exists = Boolean(u);
+        const isActive = u ? (u as any).isActive !== false : true;
+        setCachedUserAuthStatus(payload.userId, exists, isActive);
+        cachedUser = { exists, isActive, expiresAt: Date.now() + 45_000 };
+      }
+      if ((cachedUser.exists && !cachedUser.isActive) || (!cachedUser.exists && process.env.NODE_ENV === 'production')) {
+        return res.status(401).json({
+          error: 'User account is inactive or disabled.',
+          code: 'USER_INACTIVE',
+        });
+      }
+    }
+
+    // Lightweight short-TTL (45s) check for Tenant.active + IP allowlist
+    if (payload.tenantId && mongoose.Types.ObjectId.isValid(payload.tenantId) && mongoose.connection.readyState === 1) {
+      let cachedTenant = getCachedTenantAuthMeta(payload.tenantId);
+      if (!cachedTenant) {
+        const t = await Tenant.findById(payload.tenantId).select('active securityPolicy').lean();
+        const exists = Boolean(t);
+        const active = t ? (t as any).active !== false : true;
+        const securityPolicy = (t as any)?.securityPolicy;
+        setCachedTenantAuthMeta(payload.tenantId, exists, active, securityPolicy);
+        cachedTenant = { exists, active, securityPolicy, expiresAt: Date.now() + 45_000 };
+      }
+      if ((cachedTenant.exists && !cachedTenant.active) || (!cachedTenant.exists && process.env.NODE_ENV === 'production')) {
+        return res.status(403).json({
+          error: 'Workspace / tenant account is inactive.',
+          code: 'TENANT_INACTIVE',
+        });
+      }
+      const policy = cachedTenant.securityPolicy;
+      if (
+        payload.role !== 'SUPER_ADMIN' &&
+        policy?.enforceIpAllowlist &&
+        Array.isArray(policy.allowedCidrs) &&
+        policy.allowedCidrs.length > 0
+      ) {
         const rawIp = req.ip || req.socket?.remoteAddress || '';
         if (!isIpAllowedByCidrs(rawIp, policy.allowedCidrs)) {
           return res.status(403).json({

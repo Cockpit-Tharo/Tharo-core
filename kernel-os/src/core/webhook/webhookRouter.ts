@@ -671,7 +671,8 @@ export async function processWebhookPayload(payload: any) {
               : undefined;
           const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
-              ...(wabaTenant ? { tenantId: wabaTenant._id } : entryWabaId ? { wabaId: entryWabaId } : {}),
+              ...(wabaTenant ? { tenantId: wabaTenant._id } : {}),
+              ...(entryWabaId ? { wabaId: entryWabaId } : {}),
               $or: [
                 { metaTemplateId: String(val.message_template_id) },
                 ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
@@ -684,7 +685,7 @@ export async function processWebhookPayload(payload: any) {
               syncedAt: new Date()
             },
             { new: true }
-          );
+          ).setOptions(wabaTenant ? {} : ({ controlPlaneBypass: true } as any));
           if (updatedTpl?.tenantId) {
             await broadcastRealtimeEvent(updatedTpl.tenantId.toString(), 'template:status_updated', {
               templateName: updatedTpl.name,
@@ -709,7 +710,8 @@ export async function processWebhookPayload(payload: any) {
 
           const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
-              ...(wabaTenant ? { tenantId: wabaTenant._id } : entryWabaId ? { wabaId: entryWabaId } : {}),
+              ...(wabaTenant ? { tenantId: wabaTenant._id } : {}),
+              ...(entryWabaId ? { wabaId: entryWabaId } : {}),
               $or: [
                 ...(val.message_template_id ? [{ metaTemplateId: String(val.message_template_id) }] : []),
                 ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
@@ -726,7 +728,7 @@ export async function processWebhookPayload(payload: any) {
               }
             },
             { new: true }
-          );
+          ).setOptions(wabaTenant ? {} : ({ controlPlaneBypass: true } as any));
 
           systemLogService.logWarn(
             'CHANNELS',
@@ -1036,7 +1038,7 @@ export async function processWebhookPayload(payload: any) {
                   }
                   if (Object.keys(incPatch).length > 0) {
                     await BroadcastCampaign.updateOne(
-                      { _id: (prevSched as any).campaignId },
+                      { _id: (prevSched as any).campaignId, tenantId: tenant._id },
                       { $inc: incPatch }
                     ).catch(() => {});
                   }
@@ -1905,7 +1907,7 @@ export async function processWebhookPayload(payload: any) {
           ).lean();
           if (recentBroadcast && (recentBroadcast as any).campaignId) {
             await BroadcastCampaign.updateOne(
-              { _id: (recentBroadcast as any).campaignId },
+              { _id: (recentBroadcast as any).campaignId, tenantId: tenant._id },
               { $inc: { repliedCount: 1 } }
             ).catch(() => {});
           }

@@ -2828,7 +2828,7 @@ router.post('/:id/collaborators', async (req: Request, res: Response) => {
     customer.collaborators = validAgents.map((a) => a._id as mongoose.Types.ObjectId);
     await customer.save();
 
-    const populatedCustomer = await Customer.findById(customer._id)
+    const populatedCustomer = await Customer.findOne({ _id: customer._id, tenantId })
       .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge assignedChannelId')
       .populate('collaborators', 'name email isOnline presenceStatus avatarBadge')
       .lean();

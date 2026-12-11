@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface IScheduledMessage extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -127,5 +128,6 @@ ScheduledMessageSchema.index({ tenantId: 1, customerId: 1, jobType: 1, status: 1
 
 // Automated TTL index: Completed/Failed/Cancelled jobs are purged after 30 days to keep DB under 512MB
 ScheduledMessageSchema.index({ executedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+ScheduledMessageSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IScheduledMessage>('ScheduledMessage', ScheduledMessageSchema);

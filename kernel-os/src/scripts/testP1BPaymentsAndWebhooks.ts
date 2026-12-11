@@ -460,7 +460,7 @@ async function runTests() {
       metaPayload
     );
     assert.equal(metaRes.status, 200);
-    assert.equal(await Customer.countDocuments({ metaLeadId: 'lead_1' }), 0);
+    assert.equal(await Customer.countDocuments({ metaLeadId: 'lead_1' }).setOptions({ controlPlaneBypass: true } as any), 0);
 
     // Missing META_APP_SECRET in production rejects Meta Ads webhook 401
     delete process.env.META_APP_SECRET;

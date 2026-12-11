@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface IWorkflowNode {
   id: string;
@@ -103,5 +104,7 @@ const WorkflowSchema = new Schema<IWorkflow>({
     lastRunAt: { type: Date }
   }
 }, { timestamps: true });
+
+WorkflowSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IWorkflow>('Workflow', WorkflowSchema);

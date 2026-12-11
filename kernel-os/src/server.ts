@@ -44,6 +44,7 @@ import {
   scheduleSalonTemplatesAutoSubmissionForConnectedTenants,
   uploadMetaTemplateMediaHandle,
   migrateTemplatesBetweenWabas,
+  ensureMetaTemplateWabaIndexMigration,
 } from './core/templates/templateSyncService';
 import MetaTemplate, { TemplateCategory } from './core/templates/MetaTemplate';
 import {
@@ -472,7 +473,7 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
           content: textBody,
         });
         await Customer.updateOne(
-          { _id: targetCustomer._id },
+          { _id: targetCustomer._id, tenantId: targetCustomer.tenantId },
           { $set: { needsReply: false, lastInteraction: new Date(), lastAgentRepliedAt: new Date() } }
         );
         await broadcastRealtimeEvent(String(req.body.tenantId), 'message:new', {
@@ -924,7 +925,7 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { status, category, search, language, sort } = req.query;
+    const { status, category, search, language, sort, wabaId } = req.query;
     const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
     const vertical =
       rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
@@ -936,6 +937,7 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
       search: search as string,
       language: language as string,
       sort: sort as string,
+      wabaId: typeof wabaId === 'string' ? wabaId.trim() : undefined,
       vertical
     });
 
@@ -978,7 +980,10 @@ app.get('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
         { _id: mongoose.isValidObjectId(req.params.id) ? req.params.id : null },
         { name: req.params.id }
       ],
-      tenantId: tenant._id
+      tenantId: tenant._id,
+      ...(typeof req.query.wabaId === 'string' && req.query.wabaId.trim()
+        ? { wabaId: req.query.wabaId.trim() }
+        : {})
     }).lean();
 
     if (!template) return res.status(404).json({ error: 'Template not found.' });
@@ -1039,6 +1044,17 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       return res.status(400).json({ error: 'Template name must contain alphanumeric characters.' });
     }
 
+    const requestedWabaId = typeof req.body?.wabaId === 'string' ? req.body.wabaId.trim() : '';
+    const matchingChannel = requestedWabaId
+      ? (tenant.channels || []).find((c: any) => c.wabaId === requestedWabaId)
+      : undefined;
+    const wabaId =
+      matchingChannel?.wabaId ||
+      (requestedWabaId && !(tenant.channels || []).some((c: any) => Boolean(c?.wabaId)) ? requestedWabaId : '') ||
+      (tenant.channels || []).find((c: any) => c.status === 'active' && c.wabaId)?.wabaId ||
+      tenant.channels?.[0]?.wabaId ||
+      'waba_mock_001';
+
     if (trimmedBody.length > 1024) {
       return res.status(400).json({ error: 'Template body text cannot exceed 1024 characters.' });
     }
@@ -1059,6 +1075,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     if (!overwrite) {
       const existingTemplate = await MetaTemplate.findOne({
         tenantId: tenant._id,
+        wabaId,
         name: cleanName,
         language: cleanLanguage
       })
@@ -1066,7 +1083,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         .lean();
       if (existingTemplate) {
         return res.status(409).json({
-          error: 'A template with this name and language already exists.'
+          error: 'A template with this name and language already exists for this WABA.'
         });
       }
     }
@@ -1208,8 +1225,6 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         ? intentResult.recommendedCategory
         : requestedCat;
 
-    const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
-
     const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
     const vertical =
       rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
@@ -1217,7 +1232,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         : undefined;
 
     let template = await MetaTemplate.findOneAndUpdate(
-      { tenantId: tenant._id, name: cleanName, language: cleanLanguage },
+      { tenantId: tenant._id, wabaId, name: cleanName, language: cleanLanguage },
       {
         $set: {
           tenantId: tenant._id,
@@ -1255,7 +1270,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         allowLibrarySubmission: Boolean(libraryTemplateName),
         allowSandboxAutoApprove: true
       });
-      const refreshed = await MetaTemplate.findById(template._id);
+      const refreshed = await MetaTemplate.findOne({ _id: template._id, tenantId: tenant._id });
       if (refreshed) template = refreshed;
     }
 
@@ -3422,13 +3437,19 @@ app.get('/r/:shortCode', async (req, res) => {
       if (link.customerId) {
         campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
       }
-      await BroadcastCampaign.updateOne({ _id: link.campaignId }, campUpdate).catch(() => {});
+      await BroadcastCampaign.updateOne(
+        { _id: link.campaignId, ...(link.tenantId ? { tenantId: link.tenantId } : {}) },
+        campUpdate,
+        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
+      ).catch(() => {});
       await ScheduledMessage.updateMany(
         {
+          ...(link.tenantId ? { tenantId: link.tenantId } : {}),
           campaignId: link.campaignId,
           ...(link.customerId ? { customerId: link.customerId } : {}),
         },
-        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } }
+        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } },
+        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
       ).catch(() => {});
     }
 
@@ -3504,6 +3525,11 @@ async function bootstrap() {
         throw connectErr;
       }
     }
+
+    // Ensure idempotent WABA-scoped MetaTemplate unique index migration
+    await ensureMetaTemplateWabaIndexMigration().catch((migErr: any) => {
+      console.warn('[MetaTemplate Migration Warning]', migErr?.message || migErr);
+    });
 
     // Initialize isolated Wedding OS DB (`tharo_wedding_os`) & system presets (non-fatal if standalone Wedding URI unreachable)
     try {

@@ -15,6 +15,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.2.1-dev (11 December 2026)
+
+### WABA-Scoped `MetaTemplate` Migration, Lightweight Cached `requireAuth`, Salon/Router RBAC & `tenantQueryPlugin` Rollout (P0.3)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **`MetaTemplate` WABA Index Migration & WABA-Scoped Sync (`MetaTemplate.ts`, `templateSyncService.ts`, `server.ts`, `webhookRouter.ts`):**
+     * Replaced the legacy `{ tenantId: 1, name: 1, language: 1 }` unique index with `{ tenantId: 1, wabaId: 1, name: 1, language: 1 }` (plus `{ wabaId: 1, name: 1, language: 1 }`) so multi-number Coexistence WABAs under one tenant never overwrite each other's templates.
+     * Added idempotent `ensureMetaTemplateWabaIndexMigration()` (wired on DB connect in `server.ts`) to backfill missing `wabaId` fields, drop legacy `tenantId_1_name_1_language_1` unique indexes, and ensure the WABA-scoped unique index.
+     * Scoped `syncTenantTemplates`, `upsertDualFormatTemplateEntry`, `submitTemplateToMeta`, `migrateTemplatesBetweenWabas`, `getTenantApprovedTemplates`, `getTemplateDetail`, `GET/POST /api/tenants/:slug/templates` (`?wabaId=`), and Meta template webhook updates strictly by `wabaId`.
+  2. **Lightweight Cached `requireAuth`, Dental Invite Cookies & Router/Branch Isolation (`authStatusCache.ts`, `authMiddleware.ts`, `User.ts`, `Tenant.ts`, `dentalRouter.ts`, `salonRouter.ts`, `realEstateRouter.ts`):**
+     * Added `45s` short-TTL in-memory status caching in `requireAuth` for `User.isActive` and `Tenant.active` + `securityPolicy`, paired with immediate invalidation in `authRouter.ts`, `adminRouter.ts`, and write-through Mongoose `post` hooks (`save`, `findOneAndUpdate`, `updateOne`, `updateMany`) on `User` and `Tenant`.
+     * Updated Dental invite acceptance (`POST /api/dental/public/staff-invite/accept`) to mint `sid`, persist `UserSession`, and use unified `getRefreshCookieOptions(true)` (`SameSite=Lax; Domain=.tharo.tech; Path=/`).
+     * Mounted `enforceTenantScope` (and `rejectViewerMutations` on authenticated routes, keeping public webhooks open) across `agentRouter`, `adminRouter`, `campaignRouter`, `broadcastGroupsRouter`, `paymentsRouter`, and `metaAdsRouter`.
+     * Hardened `salonRouter.ts` (`getTenantId` never trusts `x-tenant-id` for authenticated non-`SUPER_ADMIN` requests; added cached `SalonStaff.branchId` lock rejecting cross-branch `x-branch-id`/`branchId` with `403 BRANCH_ACCESS_DENIED`; scoped `requireRole('TENANT_ADMIN', 'SUPER_ADMIN')` strictly to staff CRUD, payroll approve/edit/pay, workspace/billing settings, `seed-mock`, and destructive `DELETE` routes while preserving routine appointments, POS, client, waitlist, and inventory stock/PO workflows for staff/managers) and added matching admin guards on settings/deletes/commission-status/bulk-generate in `realEstateRouter.ts`.
+  3. **Audited `tenantQueryPlugin` Defense-in-Depth Rollout (`Customer`, `Message`, `MetaTemplate`, `Workflow`, `BroadcastCampaign`, `ScheduledMessage`):**
+     * Registered `tenantQueryPlugin` across all 6 core tenant-scoped schemas, added explicit `tenantId` filters to same-tenant callers, marked verified cross-tenant sweeps/public handlers (`dispatchEngine`, `workflowEngine` inactive sweep, `workflowRouter` inbound hook, `metaLegalRouter` global erasure, `webhookRouter` template fallback, `server.ts` `/r/:shortCode`) with `{ controlPlaneBypass: true }`, and added `kernel-os/src/scripts/testP03WabaTemplatesIsolationAndAuth.ts` (18/18 `npm test` scripts + `kernel-os` & `web` builds green).
+* **Why Added / Business Necessity**: Completes all P0 security, multi-WABA Coexistence template isolation, session/tenant deactivation, and DB-level tenant-scoping gates required before Meta App Review submission and live client onboarding.
+* **Decision Rationale & Architecture**: Used short-TTL L1 auth caching with Mongoose write-through invalidation to protect Atlas M0 read budgets while enforcing instant revocation, kept `salonRouter` role guards narrow so floor staff workflows stay unbroken, and enforced DB-level `tenantId` filtering via `tenantQueryPlugin`.
+
+---
+
 ## Release: v3.2.0-dev (11 December 2026)
 
 ### Meta App Review (P0.1), WhatsApp Coexistence & Embedded Signup v5 (P0.2), and Salon UI Parity

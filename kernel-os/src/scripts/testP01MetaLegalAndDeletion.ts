@@ -92,13 +92,13 @@ async function runTests() {
       `https://tharo.tech/data-deletion?code=${okBody.confirmation_code}`
     );
 
-    const redacted = await Customer.findOne({ phone: '+919800001111' }).lean();
+    const redacted = await Customer.findOne({ tenantId: tenant._id, phone: '+919800001111' }).lean();
     assert.equal(redacted?.isDeleted, true);
     assert.equal(redacted?.name, 'Deleted Meta User');
     assert.equal(redacted?.instagramScopedId, undefined);
     assert.equal(redacted?.email, undefined);
 
-    const untouched = await Customer.findOne({ phone: '+919800002222' }).lean();
+    const untouched = await Customer.findOne({ tenantId: tenant._id, phone: '+919800002222' }).lean();
     assert.equal(untouched?.isDeleted, false);
     assert.equal(untouched?.instagramScopedId, 'fb_user_unrelated');
 

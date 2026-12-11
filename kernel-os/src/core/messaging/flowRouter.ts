@@ -486,15 +486,18 @@ router.post('/:id/send', async (req: Request, res: Response) => {
     await flow.save();
 
     if (dispatchRes?.messageId) {
-      await Message.findByIdAndUpdate(dispatchRes.messageId, {
-        $set: {
-          'interactiveData.flowId': flow._id.toString(),
-          'interactiveData.metaFlowId': flow.metaFlowId,
-          'interactiveData.flowName': flow.name,
-          'interactiveData.flowFields': flow.fields,
-          'interactiveData.ctaLabel': flow.ctaLabel,
-        },
-      });
+      await Message.findOneAndUpdate(
+        { _id: dispatchRes.messageId, tenantId: tId },
+        {
+          $set: {
+            'interactiveData.flowId': flow._id.toString(),
+            'interactiveData.metaFlowId': flow.metaFlowId,
+            'interactiveData.flowName': flow.name,
+            'interactiveData.flowFields': flow.fields,
+            'interactiveData.ctaLabel': flow.ctaLabel,
+          },
+        }
+      );
     }
 
     return res.status(200).json({

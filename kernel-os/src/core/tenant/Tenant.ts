@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { invalidateAuthStatusCache, clearTenantAuthStatusCache } from '../auth/authStatusCache';
 
 export type WhatsAppConnectionMode = 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
 export type CoexHistorySyncStatus =
@@ -874,6 +875,22 @@ const TenantSchema = new Schema<ITenant>({
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
+TenantSchema.post('save', function (doc: any) {
+  if (doc?._id) invalidateAuthStatusCache({ tenantId: String(doc._id) });
+});
+TenantSchema.post('findOneAndUpdate', function (doc: any) {
+  if (doc?._id) invalidateAuthStatusCache({ tenantId: String(doc._id) });
+  else clearTenantAuthStatusCache();
+});
+TenantSchema.post('updateOne', function (this: any) {
+  const f = this?.getFilter?.() || {};
+  if (f._id) invalidateAuthStatusCache({ tenantId: String(f._id) });
+  else clearTenantAuthStatusCache();
+});
+TenantSchema.post('updateMany', function () {
+  clearTenantAuthStatusCache();
+});
+
 export const Tenant = mongoose.model<ITenant>('Tenant', TenantSchema);
 export default Tenant;
 
@@ -1002,6 +1019,9 @@ export async function invalidateTenantCache(
   }
   for (const id of phoneIds) {
     await cacheDel(`cache:tenant:phone:${id}`);
+  }
+  if (tenant?._id) {
+    invalidateAuthStatusCache({ tenantId: String(tenant._id) });
   }
 }
 

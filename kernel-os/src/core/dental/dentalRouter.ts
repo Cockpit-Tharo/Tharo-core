@@ -11,6 +11,8 @@ import { appendPublicLinkToken, enforcePublicLinkAccess } from '../security/publ
 import { decryptSecret } from '../security/secretCrypto';
 import { hashPassword, signAccessToken, signRefreshToken, hashRefreshToken } from '../auth/authService';
 import User from '../auth/User';
+import UserSession from '../auth/UserSession';
+import { getRefreshCookieOptions } from '../auth/authRouter';
 import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { uploadDirectBufferToR2 } from '../media/r2StorageService';
 import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
@@ -1036,13 +1038,27 @@ router.post('/public/staff-invite/accept', async (req: Request, res: Response) =
       });
     }
 
+    const sid = crypto.randomUUID();
     const jwtPayload = {
       userId: user._id.toString(),
       tenantId: user.tenantId ? user.tenantId.toString() : staff.tenantId,
       role: user.role,
       email: user.email,
+      sid,
       assignedQueues: user.assignedQueues || []
     };
+
+    const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const ipAddress = rawIp.startsWith('::ffff:') ? rawIp.slice(7) : rawIp;
+    await UserSession.create({
+      sid,
+      userId: user._id,
+      tenantId: user.tenantId || null,
+      ipAddress,
+      userAgent: req.get('user-agent') || '',
+      deviceLabel: 'Web Invite',
+      lastActiveAt: new Date(),
+    }).catch(() => {});
 
     const accessToken = signAccessToken(jwtPayload);
     const refreshToken = signRefreshToken(jwtPayload);
@@ -1059,16 +1075,12 @@ router.post('/public/staff-invite/accept', async (req: Request, res: Response) =
     staff.lastActive = new Date();
     await staff.save();
 
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000
-    });
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(true));
 
     return res.status(200).json({
       success: true,
       accessToken,
+      sid,
       tenantId: user.tenantId ? user.tenantId.toString() : staff.tenantId,
       user: {
         id: user._id,
@@ -2947,7 +2959,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
         const custObjId = safeObjectId(appointment.customerId);
         if (custObjId) {
           await ScheduledMessage.updateMany(
-            { customerId: custObjId, jobType: 'appointment_reminder', status: 'pending' },
+            { tenantId, customerId: custObjId, jobType: 'appointment_reminder', status: 'pending' },
             { $set: { status: 'cancelled' } }
           );
         }
@@ -3336,7 +3348,7 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
     try {
       if (appointment.customerId) {
         await ScheduledMessage.updateMany(
-          { customerId: new mongoose.Types.ObjectId(appointment.customerId), jobType: 'appointment_reminder', status: 'pending' },
+          { tenantId, customerId: new mongoose.Types.ObjectId(appointment.customerId), jobType: 'appointment_reminder', status: 'pending' },
           { $set: { status: 'cancelled' } }
         );
       }
@@ -3400,7 +3412,7 @@ router.post('/appointments/batch-delete', async (req: Request, res: Response) =>
     try {
       if (customerIds.length > 0) {
         await ScheduledMessage.updateMany(
-          { customerId: { $in: customerIds }, jobType: 'appointment_reminder', status: 'pending' },
+          { tenantId, customerId: { $in: customerIds }, jobType: 'appointment_reminder', status: 'pending' },
           { $set: { status: 'cancelled' } }
         );
       }

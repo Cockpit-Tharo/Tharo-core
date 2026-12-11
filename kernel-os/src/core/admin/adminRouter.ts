@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import axios from 'axios';
 import { z } from 'zod';
-import { requireAuth, requireRole } from '../auth/authMiddleware';
+import { requireAuth, requireRole, invalidateAuthStatusCache } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
 import {
   CanonicalAuditVertical,
   normalizeWorkspaceVertical,
@@ -29,8 +30,9 @@ import {
 
 const router = Router();
 
-// All admin routes require authentication; individual routes enforce SUPER_ADMIN vs TENANT_ADMIN scope
+// All admin routes require authentication & tenant scoping; individual routes enforce SUPER_ADMIN vs TENANT_ADMIN scope
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 const requireSuperAdmin = requireRole('SUPER_ADMIN');
 
@@ -699,9 +701,14 @@ router.delete('/tenants/:tenantId', requireSuperAdmin, async (req: Request, res:
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     await invalidateTenantCache(tenant).catch(() => {});
+    invalidateAuthStatusCache({ tenantId: tenant._id.toString() });
 
-    // Deactivate all users of this tenant
+    // Deactivate all users of this tenant & clear auth caches immediately
+    const affectedUsers = await User.find({ tenantId: req.params.tenantId }).select('_id').lean();
     await User.updateMany({ tenantId: req.params.tenantId }, { isActive: false });
+    for (const u of affectedUsers as any[]) {
+      invalidateAuthStatusCache({ userId: String(u._id) });
+    }
 
     systemLogService.logMajorEvent({
       level: 'WARN',

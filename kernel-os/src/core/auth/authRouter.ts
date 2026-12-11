@@ -12,7 +12,7 @@ import {
   verifyRefreshToken,
   hashRefreshToken
 } from './authService';
-import { requireAuth, requireRole } from './authMiddleware';
+import { requireAuth, requireRole, invalidateAuthStatusCache } from './authMiddleware';
 import { systemLogService } from '../logging';
 import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 import DentalStaff from '../../models/dental/DentalStaff';
@@ -264,6 +264,7 @@ router.post('/refresh', async (req: Request, res: Response) => {
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
   try {
     await User.findByIdAndUpdate(req.user!.userId, { refreshTokenHash: null });
+    invalidateAuthStatusCache({ userId: req.user!.userId });
     if (req.user?.sid) {
       await UserSession.updateOne({ sid: req.user.sid }, { $set: { revokedAt: new Date() } }).catch(() => {});
     }
@@ -328,6 +329,7 @@ router.post('/change-password', requireAuth, async (req: Request, res: Response)
       { userId: user._id, revokedAt: null },
       { $set: { revokedAt: new Date() } }
     );
+    invalidateAuthStatusCache({ userId: user._id.toString() });
 
     res.clearCookie('refreshToken', getRefreshCookieOptions(false));
     return res.status(200).json({ message: 'Password changed. Please login again.' });
@@ -392,6 +394,10 @@ router.delete('/sessions/:sid', requireAuth, async (req: Request, res: Response)
 
     session.revokedAt = new Date();
     await session.save();
+    invalidateAuthStatusCache({
+      userId: session.userId.toString(),
+      tenantId: session.tenantId ? session.tenantId.toString() : undefined,
+    });
     return res.status(200).json({ success: true, sid, revokedAt: session.revokedAt });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

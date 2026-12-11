@@ -141,7 +141,7 @@ async function runTests() {
     assert.equal(savedEcho.senderType, 'coex_mobile_app');
     assert.equal(savedEcho.direction, 'outbound');
 
-    const refreshedCust = await Customer.findById(closedWindowCust._id).lean();
+    const refreshedCust = await Customer.findOne({ _id: closedWindowCust._id, tenantId: tenant._id }).lean();
     assert.equal(
       new Date(refreshedCust!.lastMessageReceivedAt!).getTime(),
       oldInboundDate.getTime(),
@@ -172,7 +172,7 @@ async function runTests() {
         },
       ],
     });
-    const renamedCust = await Customer.findById(closedWindowCust._id).lean();
+    const renamedCust = await Customer.findOne({ _id: closedWindowCust._id, tenantId: tenant._id }).lean();
     assert.equal(renamedCust?.name, 'Priya Sharma');
     assert.equal(renamedCust?.whatsappName, 'Priya Sharma');
 
@@ -199,7 +199,7 @@ async function runTests() {
         },
       ],
     });
-    const afterRemoveCust = await Customer.findById(closedWindowCust._id).lean();
+    const afterRemoveCust = await Customer.findOne({ _id: closedWindowCust._id, tenantId: tenant._id }).lean();
     assert.ok(afterRemoveCust, 'Remove action must preserve Customer record & conversation history');
     assert.equal(afterRemoveCust?.whatsappName, undefined);
 
@@ -313,7 +313,7 @@ async function runTests() {
     });
     const jobRes = await executeCoexHistorySyncJob(job);
     assert.equal(jobRes.outcome, 'sent');
-    const savedJob = await ScheduledMessage.findById(job._id).lean();
+    const savedJob = await ScheduledMessage.findOne({ _id: job._id, tenantId: tenant._id }).lean();
     assert.equal(savedJob?.status, 'sent');
 
     // 5. Coex Business Profile 403 guardrail

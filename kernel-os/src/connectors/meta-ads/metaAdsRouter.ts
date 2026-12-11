@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
+import { enforceTenantScope, rejectViewerMutations } from '../../core/auth/enforceTenantScope';
 import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
@@ -131,7 +132,7 @@ router.post('/webhook', async (req: Request, res: Response) => {
  * POST /api/meta-ads/capi/event
  * Allows frontend or vertical adapters to dispatch down-funnel offline conversion milestones.
  */
-router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
+router.post('/capi/event', requireAuth, enforceTenantScope, rejectViewerMutations, async (req: Request, res: Response) => {
   try {
     const {
       eventName,
@@ -229,7 +230,7 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
  * GET /api/meta-ads/config
  * Returns current Meta Ads / CAPI integration status
  */
-router.get('/config', requireAuth, async (req: Request, res: Response) => {
+router.get('/config', requireAuth, enforceTenantScope, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
@@ -265,6 +266,7 @@ router.get('/config', requireAuth, async (req: Request, res: Response) => {
 router.put(
   '/config',
   requireAuth,
+  enforceTenantScope,
   requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
   async (req: Request, res: Response) => {
     try {

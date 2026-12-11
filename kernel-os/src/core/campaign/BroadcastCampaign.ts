@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export type CampaignStatus =
   | 'draft'
@@ -227,5 +228,6 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
 
 BroadcastCampaignSchema.index({ tenantId: 1, status: 1 });
 BroadcastCampaignSchema.index({ tenantId: 1, scheduledAt: 1 });
+BroadcastCampaignSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IBroadcastCampaign>('BroadcastCampaign', BroadcastCampaignSchema);

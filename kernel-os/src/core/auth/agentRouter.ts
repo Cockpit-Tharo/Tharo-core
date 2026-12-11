@@ -3,12 +3,14 @@ import { z } from 'zod';
 import mongoose from 'mongoose';
 import User from './User';
 import { requireAuth, requireRole } from './authMiddleware';
+import { enforceTenantScope } from './enforceTenantScope';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
 
 const router = Router();
 router.use(requireAuth);
+router.use(enforceTenantScope);
 
 async function resolveAssignedBranchForUser(params: {
   userId?: string;

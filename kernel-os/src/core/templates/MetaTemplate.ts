@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export type TemplateStatus = 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED' | 'DISABLED';
 export type TemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
@@ -157,9 +158,12 @@ const MetaTemplateSchema = new Schema<IMetaTemplate>({
   rejectionReason: { type: String }
 }, { timestamps: true });
 
-// Unique: one record per (tenant, name, language) combination
-MetaTemplateSchema.index({ tenantId: 1, name: 1, language: 1 }, { unique: true });
+// Unique: one record per (tenant, wabaId, name, language) combination
+// Essential for Coexistence where each WA Business App phone gets its own WABA inside one Tenant.
+MetaTemplateSchema.index({ tenantId: 1, wabaId: 1, name: 1, language: 1 }, { unique: true });
 MetaTemplateSchema.index({ tenantId: 1, status: 1, category: 1 });
 MetaTemplateSchema.index({ tenantId: 1, workflowKey: 1 });
+MetaTemplateSchema.index({ wabaId: 1, name: 1, language: 1 });
+MetaTemplateSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IMetaTemplate>('MetaTemplate', MetaTemplateSchema);
