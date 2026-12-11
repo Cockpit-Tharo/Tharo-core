@@ -751,6 +751,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const [migrateSourceWaba, setMigrateSourceWaba] = useState('');
   const [migrateSourceCustom, setMigrateSourceCustom] = useState('');
   const [migrateTargetWaba, setMigrateTargetWaba] = useState('');
+  const [migrateTargetWabaIds, setMigrateTargetWabaIds] = useState<string[]>([]);
   const [migrateTargetCustom, setMigrateTargetCustom] = useState('');
   const [migrateSelectedIds, setMigrateSelectedIds] = useState<string[]>([]);
   const [migrateErrorMsg, setMigrateErrorMsg] = useState<string | null>(null);
@@ -1461,7 +1462,8 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         new Set(list.map((c) => c.wabaId).filter((id): id is string => Boolean(id)))
       );
       setMigrateSourceWaba(uniqueWabas[0] || '');
-      setMigrateTargetWaba(uniqueWabas[1] || uniqueWabas[0] || '');
+      setMigrateTargetWaba(uniqueWabas.length > 1 ? '__multi__' : uniqueWabas[0] || '');
+      setMigrateTargetWabaIds(uniqueWabas.slice(1));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load connected WABA channels.';
       setMigrateChannels([]);
@@ -1473,26 +1475,37 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     migrateSourceWaba === '__custom__' ? migrateSourceCustom.trim() : migrateSourceWaba.trim();
   const resolvedTargetWaba =
     migrateTargetWaba === '__custom__' ? migrateTargetCustom.trim() : migrateTargetWaba.trim();
+  const hasValidCloneTarget =
+    resolvedTargetWaba === '__all__' ||
+    (resolvedTargetWaba === '__multi__' && migrateTargetWabaIds.length > 0) ||
+    (resolvedTargetWaba !== '__multi__' && Boolean(resolvedTargetWaba));
 
   const handleRunWabaMigration = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tenant?.slug) return;
-    if (!resolvedTargetWaba) {
-      setMigrateErrorMsg('Please select or enter a Target WABA ID.');
+    if (!hasValidCloneTarget) {
+      setMigrateErrorMsg('Please select or enter at least one Target WABA ID.');
       return;
     }
     setIsMigratingWaba(true);
     setMigrateErrorMsg(null);
     try {
+      const isBulkAll = resolvedTargetWaba === '__all__';
+      const isMulti = resolvedTargetWaba === '__multi__';
       const res = await apiClient<{
         migratedCount?: number;
         skippedCount?: number;
+        clonedTargetWabas?: string[];
         errors?: string[];
-      }>(`/api/tenants/${encodeURIComponent(tenant.slug)}/templates/migrate`, {
+      }>(`/api/tenants/${encodeURIComponent(tenant.slug)}/templates/clone-wabas`, {
         method: 'POST',
         body: JSON.stringify({
           ...(resolvedSourceWaba ? { sourceWabaId: resolvedSourceWaba } : {}),
-          targetWabaId: resolvedTargetWaba,
+          ...(isBulkAll
+            ? { cloneToAllOtherWabas: true }
+            : isMulti
+            ? { targetWabaIds: migrateTargetWabaIds }
+            : { targetWabaId: resolvedTargetWaba }),
           ...(migrateSelectedIds.length > 0 ? { templateIds: migrateSelectedIds } : {}),
         }),
       });
@@ -1817,10 +1830,16 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     hoverHighlightTone="default"
                     value={migrateTargetWaba}
                     onValueChange={setMigrateTargetWaba}
-                    aria-label="Target WABA ID"
+                    aria-label="Target WABA Mode"
                     className="w-full h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] text-xs text-slate-900 dark:text-white"
                   >
                     <option value="">Select Target WABA ID</option>
+                    {uniqueWabaChoices.length > 1 && (
+                      <option value="__all__">All Other Connected WABAs (Bulk Clone)</option>
+                    )}
+                    {uniqueWabaChoices.length > 1 && (
+                      <option value="__multi__">Select Multiple Target WABAs</option>
+                    )}
                     {uniqueWabaChoices.map((waba) => {
                       const ch = migrateChannels.find((c) => c.wabaId === waba);
                       return (
@@ -1834,6 +1853,39 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     })}
                     <option value="__custom__">Enter custom target WABA ID</option>
                   </SalonSelect>
+                  {migrateTargetWaba === '__multi__' && (
+                    <div className="mt-2 max-h-36 overflow-y-auto space-y-1.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] p-2">
+                      {uniqueWabaChoices
+                        .filter((w) => !resolvedSourceWaba || w !== resolvedSourceWaba)
+                        .map((waba) => {
+                          const ch = migrateChannels.find((c) => c.wabaId === waba);
+                          const checked = migrateTargetWabaIds.includes(waba);
+                          return (
+                            <label
+                              key={waba}
+                              className="flex items-center gap-2 text-[11.5px] text-slate-800 dark:text-zinc-200 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setMigrateTargetWabaIds((prev) =>
+                                    prev.includes(waba) ? prev.filter((id) => id !== waba) : [...prev, waba]
+                                  )
+                                }
+                                className="rounded border-slate-300 dark:border-white/20"
+                              />
+                              <span className="font-mono tabular-nums">{waba}</span>
+                              {(ch?.label || ch?.displayPhoneNumber) && (
+                                <span className="text-slate-500 dark:text-zinc-400">
+                                  · {ch?.label || ch?.displayPhoneNumber}
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })}
+                    </div>
+                  )}
                   {migrateTargetWaba === '__custom__' && (
                     <input
                       type="text"
@@ -2694,8 +2746,8 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         },
                         {
                           id: 'migrate-waba',
-                          label: 'Migrate WABA',
-                          title: 'Copy/resubmit templates to another WABA',
+                          label: 'Clone WABAs',
+                          title: 'Sync / Clone templates across connected WABAs',
                           icon: <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />,
                           onClick: () => {
                             void openMigrateDrawer();
@@ -4059,12 +4111,11 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden select-none">
                   <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
-                      <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
-                        Migrate Templates Between WABAs
+                      <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
+                        Sync / Clone Templates Across WABAs
                       </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                        Clone &amp; resubmit approved templates across connected WhatsApp Business
-                        Accounts
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
+                        Clone &amp; resubmit approved templates across selected or all connected WABAs
                       </p>
                     </div>
                     <button
@@ -4082,10 +4133,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     resetKey={`waba-migrate-${migrateChannels.length}`}
                     onSubmit={handleRunWabaMigration}
                     onCancel={() => setIsMigrateModalOpen(false)}
-                    submitLabel="Migrate Templates"
-                    submittingLabel="Migrating"
+                    submitLabel={resolvedTargetWaba === '__all__' ? 'Clone Across All WABAs' : 'Clone Across WABAs'}
+                    submittingLabel="Cloning"
                     isSubmitting={isMigratingWaba}
-                    submitDisabled={!resolvedTargetWaba}
+                    submitDisabled={!hasValidCloneTarget}
                     submitIcon={<ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />}
                     footerClassName="!bg-transparent !border-t-0"
                     topBanner={

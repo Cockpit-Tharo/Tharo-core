@@ -61,6 +61,8 @@ export interface ChannelItem {
   healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
   lastAppActivityAt?: string | null;
   connectedAt?: string | null;
+  status?: string;
+  circuitBreakerReason?: string;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   isDefault?: boolean;
   businessProfile?: ChannelBusinessProfile;
@@ -145,6 +147,7 @@ export function TeamRoutingChannelsCard({
   const [metaAppId, setMetaAppId] = useState<string | null>(null);
   const [metaConfigId, setMetaConfigId] = useState<string | null>(null);
   const [loadingHub, setLoadingHub] = useState(false);
+  const [mountNowMs] = useState(() => Date.now());
   const [channelNotice, setChannelNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -511,8 +514,9 @@ export function TeamRoutingChannelsCard({
     }
   };
 
-  const handleLaunchMetaEmbeddedSignup = async () => {
-    if (!newLabel.trim()) {
+  const handleLaunchMetaEmbeddedSignup = async (overrideLabel?: string) => {
+    const effectiveLabel = (overrideLabel ?? newLabel).trim();
+    if (!effectiveLabel) {
       setChannelNotice({ type: 'error', text: 'Enter a Line Label before launching Meta Embedded Signup' });
       return;
     }
@@ -1294,7 +1298,7 @@ export function TeamRoutingChannelsCard({
                 <button
                   type="button"
                   disabled={launchingEmbeddedSignup || !metaAppId || !metaConfigId}
-                  onClick={handleLaunchMetaEmbeddedSignup}
+                  onClick={() => void handleLaunchMetaEmbeddedSignup()}
                   title={
                     metaAppId && metaConfigId
                       ? 'Launch Meta Embedded Signup v5 (QR / OAuth)'
@@ -1494,15 +1498,54 @@ export function TeamRoutingChannelsCard({
                           : `Cloud API · ${ch.throughputMps || 80}/s`}
                       </span>
                       {ch.healthStatus === 'needs_reauth' && (
-                        <span className="px-2 py-0.5 rounded-md border border-rose-300/60 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
-                          Needs Reauth (Meta 190)
-                        </span>
+                        <>
+                          <span className="px-2 py-0.5 rounded-md border border-rose-300/60 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
+                            Needs Reauth (Meta 190)
+                          </span>
+                          {isWorkspaceAdmin && (
+                            <button
+                              type="button"
+                              disabled={launchingEmbeddedSignup}
+                              onClick={() => void handleLaunchMetaEmbeddedSignup(ch.label || ch.displayPhoneNumber)}
+                              className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-semibold cursor-pointer transition disabled:opacity-60"
+                            >
+                              Re-authenticate
+                            </button>
+                          )}
+                        </>
                       )}
                       {ch.healthStatus === 'disconnected' && (
                         <span className="px-2 py-0.5 rounded-md border border-rose-300/60 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
                           Disconnected
                         </span>
                       )}
+                      {(ch.status === 'PAYMENT_ISSUE' || String(ch.circuitBreakerReason || '').includes('131042')) && (
+                        <a
+                          href="https://business.facebook.com/billing_hub/payment_settings"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-0.5 rounded-md border border-rose-300/70 bg-rose-50/95 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold hover:underline"
+                        >
+                          Meta Billing Needed (131042)
+                        </a>
+                      )}
+                      {isCoex && ch.healthStatus !== 'disconnected' && (() => {
+                        const ref = ch.lastAppActivityAt || ch.connectedAt;
+                        if (!ref) return null;
+                        const days = Math.floor((mountNowMs - new Date(ref).getTime()) / (24 * 60 * 60 * 1000));
+                        if (days < 11) return null;
+                        return (
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
+                              days >= 14
+                                ? 'border-rose-300/70 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200'
+                                : 'border-amber-300/70 bg-amber-50/90 text-amber-800 dark:bg-amber-500/15 dark:border-amber-400/30 dark:text-amber-200'
+                            }`}
+                          >
+                            {days >= 14 ? `App Inactive ${days}d (Critical)` : `Open WA App (${days}/14d)`}
+                          </span>
+                        );
+                      })()}
                       {isCoex && ch.historySyncStatus && ch.historySyncStatus !== 'not_requested' && (
                         <span className="px-2 py-0.5 rounded-md border border-slate-300/70 bg-slate-100/80 text-slate-700 dark:bg-white/10 dark:border-white/15 dark:text-zinc-200 text-[10px] font-semibold">
                           History: {ch.historySyncStatus.replace('_', ' ')}

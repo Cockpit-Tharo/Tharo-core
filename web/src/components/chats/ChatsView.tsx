@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Message, Tenant, MetaTemplate, WhatsAppGroup } from '@/types';
@@ -401,6 +402,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
   const [currentAgent, setCurrentAgent] = useState<TeamAgentOption | null>(null);
   const [agentDirectoryLoaded, setAgentDirectoryLoaded] = useState(false);
+  const [liveChannelHealthMap, setLiveChannelHealthMap] = useState<
+    Record<
+      string,
+      {
+        healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
+        status?: string;
+        circuitBreakerReason?: string;
+        lastAppActivityAt?: string;
+      }
+    >
+  >({});
 
   const storedRoleUpper =
     typeof window !== 'undefined'
@@ -414,7 +426,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const meAgentId = String(currentAgent?.id || currentAgent?._id || storedUserId || '');
 
   const visibleTenantChannels = (() => {
-    const allChannels = tenant?.channels || [];
+    const allChannels = (tenant?.channels || []).map((ch) => {
+      const key = ch.phoneNumberId || ch.channelId;
+      const patch = key ? liveChannelHealthMap[key] : undefined;
+      return patch ? { ...ch, ...patch } : ch;
+    });
     if (isAdminInboxUser) return allChannels;
     return allChannels.filter((ch) =>
       Boolean(
@@ -2773,6 +2789,47 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
       if (eventName === 'notification:reminder') {
         showToast(`Reminder: ${data?.customerName || ''} — ${data?.reminderText || 'Follow up'}`);
+        return;
+      }
+
+      if (eventName === 'channel:coex_health_warning' || eventName === 'channel:health_updated') {
+        const chEvt = (data || {}) as Record<string, unknown>;
+        const pid = String(chEvt.phoneNumberId || chEvt.channelId || '');
+        if (pid) {
+          setLiveChannelHealthMap((prev) => ({
+            ...prev,
+            [pid]: {
+              ...prev[pid],
+              ...(chEvt.healthStatus
+                ? { healthStatus: chEvt.healthStatus as 'active' | 'needs_reauth' | 'disconnected' }
+                : {}),
+              ...(chEvt.lastAppActivityAt
+                ? { lastAppActivityAt: String(chEvt.lastAppActivityAt) }
+                : {}),
+            },
+          }));
+        }
+        if (chEvt.message) {
+          showToast(String(chEvt.message), chEvt.severity === 'critical' ? 'error' : undefined);
+        }
+        return;
+      }
+
+      if (eventName === 'channel:circuit_breaker_tripped' || eventName === 'channel:circuit_breaker_reset') {
+        const chEvt = (data || {}) as Record<string, unknown>;
+        const pid = String(chEvt.phoneNumberId || chEvt.channelId || '');
+        if (pid) {
+          setLiveChannelHealthMap((prev) => ({
+            ...prev,
+            [pid]: {
+              ...prev[pid],
+              status: eventName === 'channel:circuit_breaker_reset' ? 'CONNECTED' : String(chEvt.status || 'PAYMENT_ISSUE'),
+              circuitBreakerReason:
+                eventName === 'channel:circuit_breaker_reset' ? undefined : String(chEvt.reason || ''),
+            },
+          }));
+        }
+        window.dispatchEvent(new Event('tharo:metadata_updated'));
       }
     };
 
@@ -5477,6 +5534,125 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </div>
           </div>
 
+          {/* P2.2 Coexistence Health / Reauth & Meta 131042 Billing Recovery Banners */}
+          {(() => {
+            const activeCh =
+              visibleTenantChannels.find(
+                (c) => c.phoneNumberId && c.phoneNumberId === activeCustomer.lastChannelPhoneNumberId
+              ) || visibleTenantChannels[0];
+            const isBillingBlocked =
+              activeCh?.status === 'PAYMENT_ISSUE' ||
+              String(activeCh?.circuitBreakerReason || '').includes('131042') ||
+              messages.some(
+                (m) => m.status === 'failed' && (m.errorCode === 131042 || String(m.errorDetails || '').includes('131042'))
+              );
+            const coexWarningCh = visibleTenantChannels.find((c) => {
+              if (c.healthStatus === 'needs_reauth') return true;
+              const isCoex = c.connectionMode === 'coex' || c.connectionMode === 'coexistence';
+              if (!isCoex || c.healthStatus === 'disconnected') return false;
+              const ref = c.lastAppActivityAt || c.connectedAt;
+              if (!ref) return false;
+              const days = (nowMs - new Date(ref).getTime()) / (24 * 60 * 60 * 1000);
+              return days >= 11;
+            });
+            const coexDays = coexWarningCh
+              ? Math.floor(
+                  (nowMs -
+                    new Date(
+                      coexWarningCh.lastAppActivityAt || coexWarningCh.connectedAt || nowMs
+                    ).getTime()) /
+                    (24 * 60 * 60 * 1000)
+                )
+              : 0;
+
+            const subLower = String(tenant?.subscriptionStatus || tenant?.billingStatus || '').toLowerCase();
+            const isSubscriptionLapsed =
+              subLower === 'past_due' || subLower === 'cancelled' || subLower === 'paused';
+
+            if (!isBillingBlocked && !coexWarningCh && !isSubscriptionLapsed) return null;
+
+            return (
+              <div className="px-4 py-2 space-y-1.5 border-b border-slate-200/75 dark:border-white/[0.08] bg-white/85 dark:bg-[#14151a]/90 shrink-0">
+                {isSubscriptionLapsed && (
+                  <div className="px-3 py-2 rounded-xl border border-amber-200/90 dark:border-amber-500/30 bg-amber-50/85 dark:bg-amber-950/30 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-amber-900 dark:text-amber-200">
+                          Workspace subscription is {subLower.replace('_', ' ')}
+                        </div>
+                        <div className="text-[11px] text-amber-800/90 dark:text-amber-200/85 whitespace-normal break-words">
+                          Outbound messaging and automated workflows are paused while inbound messages continue saving safely.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {isBillingBlocked && (
+                  <div className="px-3 py-2 rounded-xl border border-rose-200/90 dark:border-rose-500/30 bg-rose-50/85 dark:bg-rose-950/30 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-rose-900 dark:text-rose-200">
+                          Payment method needed in Meta Business Manager (Error 131042)
+                        </div>
+                        <div className="text-[11px] text-rose-700/90 dark:text-rose-300/80 whitespace-normal break-words">
+                          {activeCh?.displayPhoneNumber || 'This WhatsApp line'} requires a valid Meta billing card to resume template/cloud sends.
+                        </div>
+                      </div>
+                    </div>
+                    <a
+                      href="https://business.facebook.com/billing_hub/payment_settings"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition"
+                    >
+                      <span>Meta Billing</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
+
+                {coexWarningCh && (
+                  <div
+                    className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+                      coexWarningCh.healthStatus === 'needs_reauth' || coexDays >= 14
+                        ? 'border-rose-200/90 dark:border-rose-500/30 bg-rose-50/85 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200'
+                        : 'border-amber-200/90 dark:border-amber-500/30 bg-amber-50/85 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Smartphone className="w-4 h-4 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-semibold">
+                          {coexWarningCh.healthStatus === 'needs_reauth'
+                            ? `Channel re-authentication required (${coexWarningCh.label})`
+                            : coexDays >= 14
+                            ? `Coexistence inactive for ${coexDays} days (${coexWarningCh.label})`
+                            : `Coexistence activity warning (${coexDays} of 14 days)`}
+                        </div>
+                        <div className="text-[11px] opacity-85 whitespace-normal break-words">
+                          {coexWarningCh.healthStatus === 'needs_reauth'
+                            ? 'Reconnect WhatsApp in Settings > Integrations to renew the Meta token (Error 190).'
+                            : 'Open WhatsApp Business App on the linked phone to keep the Coexistence bridge connected.'}
+                        </div>
+                      </div>
+                    </div>
+                    {coexWarningCh.healthStatus === 'needs_reauth' && (
+                      <Link
+                        href="/?openSettings=whatsapp"
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition"
+                      >
+                        Re-authenticate
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Message Stream with Dynamic Scroll Edge Fade */}
           <div
             ref={messagesContainerRef}
@@ -6401,18 +6577,32 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 {m.status === 'pending' ? (
                                   <Clock className="w-3 h-3 text-[#54656f] dark:text-slate-300/75" />
                                 ) : m.status === 'failed' ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleRetryFailedMessage(m);
-                                    }}
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-[10px] font-semibold cursor-pointer transition"
-                                    title={m.errorDetails || 'Delivery failed. Click to retry.'}
-                                  >
-                                    <RotateCcw className="w-2.5 h-2.5 shrink-0" />
-                                    <span>Retry</span>
-                                  </button>
+                                  <span className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                                    {(m.errorCode === 131042 || String(m.errorDetails || '').includes('131042')) && (
+                                      <a
+                                        href="https://business.facebook.com/billing_hub/payment_settings"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 text-[10px] font-semibold transition"
+                                      >
+                                        <span>Payment method needed in Meta Business Manager (Error 131042)</span>
+                                        <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleRetryFailedMessage(m);
+                                      }}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-[10px] font-semibold cursor-pointer transition"
+                                      title={m.errorDetails || 'Delivery failed. Click to retry.'}
+                                    >
+                                      <RotateCcw className="w-2.5 h-2.5 shrink-0" />
+                                      <span>Retry</span>
+                                    </button>
+                                  </span>
                                 ) : m.status === 'read' ? (
                                   <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
                                 ) : m.status === 'delivered' ? (

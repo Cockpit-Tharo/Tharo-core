@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Tenant, { ITenant } from '../tenant/Tenant';
+import { getSubscriptionLapseReason, isWorkspaceBillingActive } from '../billing/subscriptionGuard';
 import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
 import User from '../auth/User';
@@ -246,6 +247,9 @@ export async function executePersistedAiAutoReply(job: IScheduledMessage): Promi
  * pending replies, coalescing consecutive inbound texts into one reply.
  */
 export function scheduleAIAutoReply(options: IAIReplyOptions): void {
+  if (!isWorkspaceBillingActive(options.tenant)) {
+    return;
+  }
   const delaySec = Math.max(0, Math.min(120, Number(options.tenant.aiConfig?.replyDelaySeconds ?? 3)));
   if (delaySec === 0) {
     handleAIAutoReply(options).catch((err) =>
@@ -372,6 +376,10 @@ export async function handleAIAutoReply(
   options: IAIReplyOptions
 ): Promise<{ replied: boolean; replyText?: string; reason?: string; creditsCharged?: number; draftedOnly?: boolean }> {
   const { tenant, customer, incomingText } = options;
+
+  if (!isWorkspaceBillingActive(tenant)) {
+    return { replied: false, reason: getSubscriptionLapseReason(tenant) };
+  }
 
   // 1. Guard: Customer Opt-Out & Human Handoff Check
   if (customer.optOut) {

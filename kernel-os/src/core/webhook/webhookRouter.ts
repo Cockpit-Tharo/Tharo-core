@@ -12,6 +12,7 @@ import {
   enqueueWebhookInbox,
   processWebhookInboxById,
 } from './webhookDurabilityService';
+import { enqueueInboundWebhookJob } from '../queue/bullmqQueues';
 import { transcribeAudioResilient, transcribeAudioStream } from '../voice/whisperService';
 import { estimateAudioDurationSeconds } from '../voice/sonioxService';
 import { streamMediaToR2 } from '../media/r2StorageService';
@@ -40,6 +41,7 @@ import {
   recordMetaWebhookPricing
 } from '../messaging/metaBillingService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { isWorkspaceBillingActive } from '../billing/subscriptionGuard';
 import { dispatchOutboundWebhook } from './outboundWebhookService';
 import { triggerWorkflowsForEvent, resumeWaitingWorkflows } from '../automation/workflowEngine';
 import { handleInboundNumericMenuOrSalonReply } from '../messaging/numericMenuHandler';
@@ -1673,16 +1675,18 @@ export async function processWebhookPayload(payload: any) {
         const optAction = evaluateWhatsAppOptKeyword(content, interactiveData);
         let optTransition: 'opted_out' | 'opted_in' | null = null;
         if (optAction === 'opt_out' && !customer.optOut) {
-          try {
-            await sendWhatsAppSmartMessage({
-              tenantId: tenant._id.toString(),
-              customerId: customer._id.toString(),
-              customText:
-                'You have been unsubscribed from WhatsApp updates. Reply START anytime to re-subscribe.',
-              senderRole: 'ai',
-            });
-          } catch (ackErr: any) {
-            console.warn('[Webhook Opt-Out Ack Warning]', ackErr.message);
+          if (isWorkspaceBillingActive(tenant)) {
+            try {
+              await sendWhatsAppSmartMessage({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                customText:
+                  'You have been unsubscribed from WhatsApp updates. Reply START anytime to re-subscribe.',
+                senderRole: 'ai',
+              });
+            } catch (ackErr: any) {
+              console.warn('[Webhook Opt-Out Ack Warning]', ackErr.message);
+            }
           }
 
           customer.optOut = true;
@@ -1736,16 +1740,18 @@ export async function processWebhookPayload(payload: any) {
             }
           );
 
-          try {
-            await sendWhatsAppSmartMessage({
-              tenantId: tenant._id.toString(),
-              customerId: customer._id.toString(),
-              customText:
-                'You are now re-subscribed to WhatsApp updates. Reply STOP anytime to opt out.',
-              senderRole: 'ai',
-            });
-          } catch (ackErr: any) {
-            console.warn('[Webhook Opt-In Ack Warning]', ackErr.message);
+          if (isWorkspaceBillingActive(tenant)) {
+            try {
+              await sendWhatsAppSmartMessage({
+                tenantId: tenant._id.toString(),
+                customerId: customer._id.toString(),
+                customText:
+                  'You are now re-subscribed to WhatsApp updates. Reply STOP anytime to opt out.',
+                senderRole: 'ai',
+              });
+            } catch (ackErr: any) {
+              console.warn('[Webhook Opt-In Ack Warning]', ackErr.message);
+            }
           }
 
           await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
@@ -2043,7 +2049,7 @@ export async function processWebhookPayload(payload: any) {
                     lastInput: content
                   });
                 }
-                if (stepResult.reply?.text && !isBotMuted) {
+                if (stepResult.reply?.text && !isBotMuted && isWorkspaceBillingActive(tenant)) {
                   await sendWhatsAppSmartMessage({
                     tenantId: tenant._id.toString(),
                     customerId: customer._id.toString(),
@@ -2081,7 +2087,7 @@ export async function processWebhookPayload(payload: any) {
                     });
                   }
                 }
-                if (interactiveResult.suggestedReply && !isBotMuted) {
+                if (interactiveResult.suggestedReply && !isBotMuted && isWorkspaceBillingActive(tenant)) {
                   await sendWhatsAppSmartMessage({
                     tenantId: tenant._id.toString(),
                     customerId: customer._id.toString(),
@@ -2163,7 +2169,7 @@ export async function processWebhookPayload(payload: any) {
                 });
 
                 // Automated Domain Dispatch: If adapter produced an immediate menu / booking link reply, send directly
-                if (parsedIntent.suggestedReply && !isBotMuted) {
+                if (parsedIntent.suggestedReply && !isBotMuted && isWorkspaceBillingActive(tenant)) {
                   try {
                     await sendWhatsAppSmartMessage({
                       tenantId: tenant._id.toString(),
@@ -2185,6 +2191,7 @@ export async function processWebhookPayload(payload: any) {
 
         // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects Human Proxy lock, Wait Time debounce & tenant aiConfig)
         if (
+          isWorkspaceBillingActive(tenant) &&
           !isBotMuted &&
           !adapterAutoReplied &&
           content &&
@@ -2198,9 +2205,16 @@ export async function processWebhookPayload(payload: any) {
   }
 }
 
+export async function processInboundWebhookInboxById(webhookInboxId: string): Promise<void> {
+  await processWebhookInboxById(webhookInboxId, async (doc) => {
+    await processWebhookPayload(doc.rawPayload);
+  });
+}
+
 /**
  * 3. Multi-Tenant Inbound Webhook Endpoint (POST /api/webhook)
  * Write-ahead durable persistence into WebhookInbox BEFORE returning 200 OK.
+ * Offloads processing to `tharo_inbound_webhooks` BullMQ worker when `BULLMQ_ENABLED=true`.
  */
 export const handleIncomingWebhook = async (req: Request, res: Response) => {
   const incomingPhoneNumberId = req.body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
@@ -2223,9 +2237,11 @@ export const handleIncomingWebhook = async (req: Request, res: Response) => {
   res.status(200).send('EVENT_RECEIVED');
 
   if (inboxDoc?._id) {
-    void processWebhookInboxById(inboxDoc._id.toString(), async (doc) => {
-      await processWebhookPayload(doc.rawPayload);
-    }).catch((err: any) => {
+    const inboxId = inboxDoc._id.toString();
+    const enqueuedBull = await enqueueInboundWebhookJob(inboxId).catch(() => false);
+    if (enqueuedBull) return;
+
+    void processInboundWebhookInboxById(inboxId).catch((err: any) => {
       console.error('[Router Error] Inbox background processing error:', err?.message || err);
     });
     return;

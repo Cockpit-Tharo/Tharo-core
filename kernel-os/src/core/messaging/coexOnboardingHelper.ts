@@ -8,6 +8,8 @@ import Tenant, {
 import ScheduledMessage, { IScheduledMessage } from '../queue/ScheduledMessage';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import { acquireLock, releaseLock } from '../resilience/redisClient';
+import { systemLogService } from '../logging';
 
 export const META_GRAPH_VERSION = 'v22.0';
 export const COEX_SUBSCRIBED_FIELDS = [
@@ -462,5 +464,141 @@ export async function updateChannelHealthState(
       historySyncStatus: ch.historySyncStatus,
       lastAppActivityAt: ch.lastAppActivityAt,
     }).catch(() => {});
+  }
+}
+
+let lastCoexHealthSweepDate = '';
+
+export interface CoexHealthSweepResult {
+  skipped?: boolean;
+  scannedTenants: number;
+  warningCount: number;
+  criticalCount: number;
+  needsReauthCount: number;
+}
+
+/**
+ * Daily Coexistence Health & 14-Day App Activity Sweep (at most once per UTC day unless forced):
+ * - Emits warning banner alert at Day 11 (`>= 11 days` since lastAppActivityAt / connectedAt)
+ * - Emits critical alert at Day 14 (`>= 14 days`) urging phone app open to avoid Meta Coex unlink
+ * - Emits `channel:health_updated` for any channel flagged `needs_reauth` (Meta 190)
+ */
+export async function sweepCoexChannelHealthAndActivity(
+  now: Date = new Date(),
+  opts: { force?: boolean } = {}
+): Promise<CoexHealthSweepResult> {
+  const utcDayKey = now.toISOString().slice(0, 10);
+  if (!opts.force && lastCoexHealthSweepDate === utcDayKey) {
+    return { skipped: true, scannedTenants: 0, warningCount: 0, criticalCount: 0, needsReauthCount: 0 };
+  }
+
+  let lockToken: string | null = null;
+  if (!opts.force) {
+    lockToken = await acquireLock(`lock:coex_health_sweep:${utcDayKey}`, 20 * 3600).catch(() => null);
+    if (!lockToken) {
+      return { skipped: true, scannedTenants: 0, warningCount: 0, criticalCount: 0, needsReauthCount: 0 };
+    }
+  }
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  let scannedTenants = 0;
+  let warningCount = 0;
+  let criticalCount = 0;
+  let needsReauthCount = 0;
+
+  try {
+    const tenants = await Tenant.find({
+      active: { $ne: false },
+      channels: {
+        $elemMatch: {
+          $or: [
+            { connectionMode: { $in: ['coex', 'coexistence'] } },
+            { healthStatus: 'needs_reauth' },
+          ],
+        },
+      },
+    })
+      .select('_id slug name channels')
+      .lean();
+
+    for (const t of tenants as any[]) {
+      scannedTenants += 1;
+      for (const ch of t.channels || []) {
+        if (ch.healthStatus === 'needs_reauth') {
+          needsReauthCount += 1;
+          await broadcastRealtimeEvent(String(t._id), 'channel:health_updated', {
+            channelId: ch.channelId,
+            phoneNumberId: ch.phoneNumberId,
+            label: ch.label,
+            displayPhoneNumber: ch.displayPhoneNumber,
+            healthStatus: 'needs_reauth',
+            coexStatus: ch.coexStatus || 'active',
+            severity: 'critical',
+            message: `Re-authenticate ${ch.label || ch.displayPhoneNumber} in Settings > Integrations (Meta OAuth 190).`,
+          }).catch(() => {});
+        }
+
+        if (!isCoexConnectionMode(ch.connectionMode) || ch.healthStatus === 'disconnected') {
+          continue;
+        }
+
+        const activityRef = ch.lastAppActivityAt || ch.connectedAt;
+        if (!activityRef) continue;
+        const elapsedMs = now.getTime() - new Date(activityRef).getTime();
+        const daysInactive = Math.floor(elapsedMs / DAY_MS);
+
+        if (daysInactive >= 14) {
+          criticalCount += 1;
+          await broadcastRealtimeEvent(String(t._id), 'channel:coex_health_warning', {
+            severity: 'critical',
+            channelId: ch.channelId,
+            phoneNumberId: ch.phoneNumberId,
+            label: ch.label,
+            displayPhoneNumber: ch.displayPhoneNumber,
+            daysInactive,
+            lastAppActivityAt: ch.lastAppActivityAt || ch.connectedAt,
+            message: `Open WhatsApp Business App on ${ch.displayPhoneNumber} today (${daysInactive}d inactive; Meta disconnects Coexistence after 14 days).`,
+          }).catch(() => {});
+          systemLogService.logMajorEvent({
+            level: 'WARN',
+            category: 'CHANNELS',
+            action: 'COEX_14D_ACTIVITY_CRITICAL',
+            summary: `CoEx line ${ch.displayPhoneNumber} has had no phone app activity for ${daysInactive} days (>=14d threshold).`,
+            tenantId: t._id,
+            tenantSlug: t.slug,
+            details: { channelId: ch.channelId, phoneNumberId: ch.phoneNumberId, daysInactive },
+          });
+        } else if (daysInactive >= 11) {
+          warningCount += 1;
+          await broadcastRealtimeEvent(String(t._id), 'channel:coex_health_warning', {
+            severity: 'warning',
+            channelId: ch.channelId,
+            phoneNumberId: ch.phoneNumberId,
+            label: ch.label,
+            displayPhoneNumber: ch.displayPhoneNumber,
+            daysInactive,
+            lastAppActivityAt: ch.lastAppActivityAt || ch.connectedAt,
+            message: `Open WhatsApp Business App on ${ch.displayPhoneNumber} within ${Math.max(1, 14 - daysInactive)} day(s) to keep Coexistence active (${daysInactive}d inactive).`,
+          }).catch(() => {});
+          systemLogService.logInfo(
+            'CHANNELS',
+            'COEX_11D_ACTIVITY_WARNING',
+            `CoEx line ${ch.displayPhoneNumber} inactive in mobile app for ${daysInactive} days (Day 11 early warning).`,
+            {
+              tenantId: t._id,
+              tenantSlug: t.slug,
+              details: { channelId: ch.channelId, phoneNumberId: ch.phoneNumberId, daysInactive },
+            }
+          );
+        }
+      }
+    }
+
+    lastCoexHealthSweepDate = utcDayKey;
+    return { scannedTenants, warningCount, criticalCount, needsReauthCount };
+  } finally {
+    if (lockToken && opts.force) {
+      await releaseLock(`lock:coex_health_sweep:${utcDayKey}`, lockToken).catch(() => {});
+    }
   }
 }

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
 import Tenant, { invalidateTenantCache, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
+import { getSubscriptionLapseReason, isWorkspaceBillingActive } from '../billing/subscriptionGuard';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import WhatsAppGroup from '../messaging/WhatsAppGroup';
@@ -789,6 +790,23 @@ function requireScope(scope: DeveloperApiScope) {
 
 export const publicV1Router = Router();
 publicV1Router.use(requireApiKey);
+publicV1Router.use(async (req: ApiKeyRequest, res: Response, next: NextFunction) => {
+  if (req.method === 'GET' || !req.apiTenantId) return next();
+  try {
+    const tenant = await Tenant.findById(req.apiTenantId)
+      .select('name slug active billingStatus subscriptionStatus')
+      .lean();
+    if (!isWorkspaceBillingActive(tenant as any)) {
+      return res.status(402).json({
+        error: getSubscriptionLapseReason(tenant as any),
+        code: 'SUBSCRIPTION_LAPSED',
+      });
+    }
+    return next();
+  } catch (err: any) {
+    return res.status(503).json({ error: err?.message || 'Unable to verify billing state.' });
+  }
+});
 
 publicV1Router.get('/health', (req: ApiKeyRequest, res: Response) => {
   return res.status(200).json({

@@ -8,6 +8,7 @@ import BroadcastGroup from '../campaign/BroadcastGroup';
 import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant, { ITenant } from '../tenant/Tenant';
+import { assertWorkspaceBillingActive, isWorkspaceBillingActive } from '../billing/subscriptionGuard';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { enqueueWorkflowDelayJob } from '../queue/bullmqQueues';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
@@ -2073,7 +2074,7 @@ export async function triggerWorkflowsForEvent(
   if (customer?.optOut) return 0;
 
   const tenant = await Tenant.findById(tenantId);
-  if (!tenant) return 0;
+  if (!tenant || !isWorkspaceBillingActive(tenant)) return 0;
 
   let resolvedCustomer: ICustomer | null = customer || null;
   if (!resolvedCustomer) {
@@ -2200,7 +2201,7 @@ export async function resumeWaitingWorkflows(
   if (waitingRuns.length === 0) return false;
 
   const tenant = await Tenant.findById(tenantId);
-  if (!tenant) return false;
+  if (!tenant || !isWorkspaceBillingActive(tenant)) return false;
 
   let handledAny = false;
 
@@ -2307,6 +2308,15 @@ export async function resumeDelayedWorkflowStep(
     return;
   }
 
+  if (!isWorkspaceBillingActive(tenant)) {
+    // Pause gracefully without losing workflow state so resumption succeeds once billing renews
+    run.status = 'scheduled_delay';
+    run.activeLockKey = undefined;
+    run.resumeAt = new Date(Date.now() + 60 * 60 * 1000);
+    await run.save();
+    return;
+  }
+
   if (!wf.enabled) {
     run.status = 'cancelled';
     run.activeLockKey = undefined;
@@ -2331,6 +2341,7 @@ export async function enrollContactsInWorkflow(
   ]);
 
   if (!wf || !tenant) throw new Error('Workflow or tenant not found.');
+  assertWorkspaceBillingActive(tenant);
   if (wf.nodes.length === 0) throw new Error('Workflow has no nodes to run.');
 
   const startNode = wf.nodes.find((n) => n.category === 'trigger') || wf.nodes[0];

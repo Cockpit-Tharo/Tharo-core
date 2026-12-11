@@ -2,6 +2,7 @@ import axios from 'axios';
 import FormData from 'form-data';
 import mongoose from 'mongoose';
 import Tenant, { ITenant, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
+import { assertWorkspaceBillingActive } from '../billing/subscriptionGuard';
 import { updateChannelHealthState } from './coexOnboardingHelper';
 import Customer, { ICustomer } from './Customer';
 import Message from './Message';
@@ -485,6 +486,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
 
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw new Error(`Tenant not found: ${tenantId}`);
+  assertWorkspaceBillingActive(tenant);
 
   const customer = await Customer.findOne({ _id: customerId, tenantId: tenant._id });
   if (!customer) throw new Error(`Customer not found: ${customerId}`);

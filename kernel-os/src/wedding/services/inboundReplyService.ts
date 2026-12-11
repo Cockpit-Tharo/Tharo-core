@@ -9,6 +9,7 @@ import { normalizeToE164, getPhoneLast10Digits } from '../utils/phoneUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { submitGuestRsvp } from './householdImportExportService';
 import { cacheDel, cacheGet, cacheSet } from '../../core/resilience/redisClient';
+import { findCoreWeddingTenantByPhoneNumberId } from './coreBridgeService';
 
 export async function invalidateWeddingPhoneCache(phoneNumberId?: string) {
   if (phoneNumberId) {
@@ -35,7 +36,7 @@ export async function isWeddingPhoneNumberId(phoneNumberId: string): Promise<boo
 
   const Agency = getWeddingAgencyModel();
   const Wedding = getWeddingModelDef();
-  const [agencyMatch, weddingOverrideMatch] = await Promise.all([
+  const [agencyMatch, weddingOverrideMatch, coreTenantMatch] = await Promise.all([
     Agency.findOne({
       $or: [
         { 'wabaConfig.phoneNumberId': phoneNumberId },
@@ -50,8 +51,9 @@ export async function isWeddingPhoneNumberId(phoneNumberId: string): Promise<boo
     })
       .select('_id')
       .lean(),
+    findCoreWeddingTenantByPhoneNumberId(phoneNumberId).catch(() => null),
   ]);
-  const hit = Boolean(agencyMatch || weddingOverrideMatch);
+  const hit = Boolean(agencyMatch || weddingOverrideMatch || coreTenantMatch);
   await cacheSet(cacheKey, hit ? '1' : '0', 60).catch(() => null);
   return hit;
 }
@@ -109,7 +111,7 @@ export async function processWeddingInboundWebhook(payload: any) {
       const targetPhone = ev.toPhoneE164 || '';
       if (!targetPhone) continue;
       const echoLast10 = getPhoneLast10Digits(targetPhone);
-      const [agencyMatch, overrideWeddingEcho] = await Promise.all([
+      const [agencyMatch, overrideWeddingEcho, coreEchoMatch] = await Promise.all([
         Agency.findOne({
           $or: [
             { 'wabaConfig.phoneNumberId': ev.phoneNumberId },
@@ -124,8 +126,10 @@ export async function processWeddingInboundWebhook(payload: any) {
         })
           .select('_id agencyId')
           .lean(),
+        findCoreWeddingTenantByPhoneNumberId(ev.phoneNumberId).catch(() => null),
       ]);
-      const resolvedEchoAgencyId = agencyMatch?._id || overrideWeddingEcho?.agencyId || null;
+      const resolvedEchoAgencyId =
+        agencyMatch?._id || overrideWeddingEcho?.agencyId || coreEchoMatch?.agency?._id || null;
       if (!resolvedEchoAgencyId) {
         // Shared-line echo: only resolve if an active non-demo wedding household matches exact phone
         // or strictly one active agency exists (never cross-route in multi-agency environments).
@@ -250,7 +254,7 @@ export async function processWeddingInboundWebhook(payload: any) {
     // Resolve agency strictly: exact agency WABA phoneNumberId first; if shared platform line,
     // match via exact outbound contextWamid or active non-demo household phone; NEVER route
     // an unknown unlinked sender to an arbitrary agency when multiple agencies exist.
-    const [exactWabaAgency, overrideWabaWedding] = await Promise.all([
+    const [exactWabaAgency, overrideWabaWedding, coreInboundMatch] = await Promise.all([
       Agency.findOne({
         $or: [
           { 'wabaConfig.phoneNumberId': ev.phoneNumberId },
@@ -265,9 +269,12 @@ export async function processWeddingInboundWebhook(payload: any) {
       })
         .select('_id agencyId')
         .lean(),
+      findCoreWeddingTenantByPhoneNumberId(ev.phoneNumberId).catch(() => null),
     ]);
     let matchedAgency: { _id: Types.ObjectId } | null =
-      exactWabaAgency || (overrideWabaWedding ? { _id: overrideWabaWedding.agencyId } : null);
+      exactWabaAgency ||
+      (overrideWabaWedding ? { _id: overrideWabaWedding.agencyId } : null) ||
+      (coreInboundMatch?.agency ? { _id: coreInboundMatch.agency._id } : null);
 
     if (!matchedAgency && ev.contextWamid) {
       const originByCtx = await MessageJob.findOne({ wamid: ev.contextWamid })

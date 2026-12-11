@@ -13,6 +13,11 @@ import {
   signWeddingUserJwt,
 } from '../middleware/weddingAuth';
 import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
+import {
+  revokeWeddingUserFromCoreMembership,
+  syncAgencyToCoreTenant,
+  syncWeddingUserToCoreMembership,
+} from '../services/coreBridgeService';
 import getWeddingModelDef, { WeddingCommunity, WeddingVenueSetting } from '../models/Wedding';
 import getAgencyModel from '../models/Agency';
 import getEditAccessRequestModel from '../models/EditAccessRequest';
@@ -882,6 +887,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       if (partnerUser) {
         wedding.leadPartnerUserId = partnerUser._id as Types.ObjectId;
         await wedding.save();
+        await syncWeddingUserToCoreMembership(partnerUser).catch(() => null);
       }
     }
 
@@ -1063,6 +1069,7 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
           if (dirty) await partnerUser.save();
         }
         wedding.leadPartnerUserId = partnerUser._id as Types.ObjectId;
+        await syncWeddingUserToCoreMembership(partnerUser).catch(() => null);
       } else {
         wedding.leadPartnerUserId = null;
       }
@@ -2887,6 +2894,7 @@ router.patch('/waba-config', requireWeddingSuperAdmin, async (req: Request, res:
       invalidateWeddingPhoneCache(prevPhoneId),
       invalidateWeddingPhoneCache(agency.wabaConfig.phoneNumberId),
     ]);
+    await syncAgencyToCoreTenant(agency).catch(() => null);
     return res.json(formatSafeWabaConfig(agency));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -3485,6 +3493,7 @@ router.post('/waba-pool', requireWeddingSuperAdmin, async (req: Request, res: Re
     agency.markModified('wabaPool');
     await agency.save();
     await invalidateWeddingPhoneCache(phoneNumberId);
+    await syncAgencyToCoreTenant(agency).catch(() => null);
     return res.status(201).json(formatSafeWabaConfig(agency));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -3501,6 +3510,7 @@ router.delete('/waba-pool/:entryId', requireWeddingSuperAdmin, async (req: Reque
     agency.markModified('wabaPool');
     await agency.save();
     if (removed?.phoneNumberId) await invalidateWeddingPhoneCache(removed.phoneNumberId);
+    await syncAgencyToCoreTenant(agency).catch(() => null);
     return res.json(formatSafeWabaConfig(agency));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -3689,6 +3699,8 @@ router.post('/team/admins', requireWeddingSuperAdmin, async (req: Request, res: 
       isActive: true,
     });
 
+    await syncWeddingUserToCoreMembership(admin).catch(() => null);
+
     return res.status(201).json({
       admin: {
         ...normalizeWeddingUserPayload(admin as any),
@@ -3733,6 +3745,7 @@ router.patch('/team/admins/:userId', requireWeddingSuperAdmin, async (req: Reque
     }
 
     await admin.save();
+    await syncWeddingUserToCoreMembership(admin).catch(() => null);
     return res.json({ admin: normalizeWeddingUserPayload(admin as any) });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -3741,13 +3754,16 @@ router.patch('/team/admins/:userId', requireWeddingSuperAdmin, async (req: Reque
 
 router.delete('/team/admins/:userId', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
-    const result = await getWeddingUserModel().deleteOne({
+    const WeddingUser = getWeddingUserModel();
+    const targetAdmin = await WeddingUser.findOne({
       _id: req.params.userId,
       agencyId: req.weddingUser!.agencyId,
       role: 'planner',
       agencyRole: 'admin',
     });
-    if (!result.deletedCount) return res.status(404).json({ error: 'Admin user not found.' });
+    if (!targetAdmin) return res.status(404).json({ error: 'Admin user not found.' });
+    await WeddingUser.deleteOne({ _id: targetAdmin._id });
+    await revokeWeddingUserFromCoreMembership(req.weddingUser!.agencyId, targetAdmin).catch(() => null);
     return res.json({ deleted: true });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -3967,6 +3983,7 @@ router.post('/dev/switch-persona', async (req: Request, res: Response) => {
     if (!targetUser) {
       return res.status(404).json({ error: 'Target dev persona not found.' });
     }
+    await syncWeddingUserToCoreMembership(targetUser).catch(() => null);
     const payload = normalizeWeddingUserPayload(targetUser);
     const token = signWeddingUserJwt(payload);
     const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);

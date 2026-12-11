@@ -17,6 +17,7 @@ export interface BullMqConnectionConfig {
 export const PRIORITY_QUEUE_NAME = 'tharo_priority_transactional';
 export const BROADCAST_QUEUE_NAME = 'tharo_bulk_broadcast';
 export const WORKFLOW_DELAY_QUEUE_NAME = 'tharo_workflow_delays';
+export const INBOUND_WEBHOOK_QUEUE_NAME = 'tharo_inbound_webhooks';
 
 export const BULLMQ_DEFAULT_JOB_OPTIONS: JobsOptions = {
   removeOnComplete: { count: 50, age: 3600 },
@@ -32,6 +33,7 @@ let producerRedis: Redis | null = null;
 let priorityQueue: Queue | null = null;
 let broadcastQueue: Queue | null = null;
 let workflowDelayQueue: Queue | null = null;
+let inboundWebhookQueue: Queue | null = null;
 let initialized = false;
 let queueActive = false;
 let evictionPolicyChecked = false;
@@ -161,6 +163,7 @@ export function initBullMqQueues(): boolean {
 
     priorityQueue = new Queue(PRIORITY_QUEUE_NAME, sharedQueueOpts);
     broadcastQueue = new Queue(BROADCAST_QUEUE_NAME, sharedQueueOpts);
+    inboundWebhookQueue = new Queue(INBOUND_WEBHOOK_QUEUE_NAME, sharedQueueOpts);
     if (isDedicatedWorkerMode()) {
       workflowDelayQueue = new Queue(WORKFLOW_DELAY_QUEUE_NAME, sharedQueueOpts);
       workflowDelayQueue.on('error', () => {
@@ -174,6 +177,9 @@ export function initBullMqQueues(): boolean {
     broadcastQueue.on('error', () => {
       queueActive = false;
     });
+    inboundWebhookQueue.on('error', () => {
+      queueActive = false;
+    });
 
     queueActive = producerRedis.status === 'ready';
   } catch {
@@ -181,6 +187,7 @@ export function initBullMqQueues(): boolean {
     priorityQueue = null;
     broadcastQueue = null;
     workflowDelayQueue = null;
+    inboundWebhookQueue = null;
     try {
       producerRedis?.disconnect();
     } catch {
@@ -279,6 +286,22 @@ export async function enqueueWorkflowDelayJob(scheduledMessageId: string, delayM
   }
 }
 
+export async function enqueueInboundWebhookJob(webhookInboxId: string): Promise<boolean> {
+  if (!isBullMqActive() || !inboundWebhookQueue || !webhookInboxId) return false;
+  try {
+    await withTimeout(
+      inboundWebhookQueue.add(
+        'process-inbound-webhook',
+        { webhookInboxId },
+        { jobId: `wh_${webhookInboxId}` }
+      )
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function removeBullMqJobsByScheduledIds(scheduledMessageIds: string[]): Promise<number> {
   if (!isBullMqActive() || scheduledMessageIds.length === 0) return 0;
   let removed = 0;
@@ -307,6 +330,7 @@ export async function closeBullMqQueues(): Promise<void> {
     await priorityQueue?.close();
     await broadcastQueue?.close();
     await workflowDelayQueue?.close();
+    await inboundWebhookQueue?.close();
     if (producerRedis) {
       try {
         await producerRedis.quit();
@@ -320,6 +344,7 @@ export async function closeBullMqQueues(): Promise<void> {
     priorityQueue = null;
     broadcastQueue = null;
     workflowDelayQueue = null;
+    inboundWebhookQueue = null;
     producerRedis = null;
     queueActive = false;
     initialized = false;

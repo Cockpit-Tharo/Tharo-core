@@ -1599,27 +1599,55 @@ export async function uploadMetaTemplateMediaHandle(params: {
 }
 
 /**
- * Clones / resubmits selected MetaTemplate records from a source WABA to a target WABA on the same tenant.
+ * Clones / resubmits selected MetaTemplate records from a source WABA to one or multiple
+ * target WABAs on the same tenant without overwriting source WABA records.
  */
 export async function migrateTemplatesBetweenWabas(params: {
   tenant: ITenant;
   sourceWabaId?: string;
-  targetWabaId: string;
+  targetWabaId?: string;
+  targetWabaIds?: string[];
+  cloneToAllOtherWabas?: boolean;
   templateIds?: string[];
-}): Promise<{ migratedCount: number; skippedCount: number; templates: IMetaTemplate[]; errors: string[] }> {
-  const { tenant, sourceWabaId, targetWabaId, templateIds } = params;
-  if (!targetWabaId) {
-    throw new Error('targetWabaId is required.');
+}): Promise<{
+  migratedCount: number;
+  skippedCount: number;
+  clonedTargetWabas: string[];
+  templates: IMetaTemplate[];
+  errors: string[];
+}> {
+  const { tenant, sourceWabaId, targetWabaId, targetWabaIds, cloneToAllOtherWabas, templateIds } = params;
+  const resolvedTargets = new Set<string>();
+  if (Array.isArray(targetWabaIds)) {
+    for (const tid of targetWabaIds) {
+      if (typeof tid === 'string' && tid.trim()) resolvedTargets.add(tid.trim());
+    }
+  }
+  if (typeof targetWabaId === 'string' && targetWabaId.trim() && targetWabaId.trim() !== '__all__') {
+    resolvedTargets.add(targetWabaId.trim());
+  }
+  if (cloneToAllOtherWabas || targetWabaId === '__all__') {
+    for (const ch of tenant.channels || []) {
+      const wid = String(ch.wabaId || '').trim();
+      if (wid && (!sourceWabaId || wid !== sourceWabaId)) {
+        resolvedTargets.add(wid);
+      }
+    }
   }
 
-  const targetChannel = tenant.channels?.find((c) => c.wabaId === targetWabaId);
-  const targetToken = resolveChannelAccessToken(targetChannel);
-  const isTargetLive = Boolean(targetChannel && isLiveMetaChannel(targetChannel) && targetToken);
+  const targetList = Array.from(resolvedTargets);
+  if (targetList.length === 0) {
+    throw new Error('At least one target WABA ID is required.');
+  }
 
   const filter: Record<string, any> = { tenantId: tenant._id };
   if (sourceWabaId) filter.wabaId = sourceWabaId;
   if (Array.isArray(templateIds) && templateIds.length > 0) {
-    filter._id = { $in: templateIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id)) };
+    filter._id = {
+      $in: templateIds
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id)),
+    };
   }
 
   const sourceTemplates = await MetaTemplate.find(filter).lean();
@@ -1627,71 +1655,86 @@ export async function migrateTemplatesBetweenWabas(params: {
   const errors: string[] = [];
   let skippedCount = 0;
 
-  for (const tpl of sourceTemplates) {
-    if (tpl.wabaId === targetWabaId) {
-      skippedCount += 1;
-      continue;
-    }
+  for (const tWabaId of targetList) {
+    const targetChannel = tenant.channels?.find((c) => c.wabaId === tWabaId);
+    const targetToken = resolveChannelAccessToken(targetChannel);
+    const isTargetLive = Boolean(targetChannel && isLiveMetaChannel(targetChannel) && targetToken);
+    const targetLabel = targetChannel?.label || tWabaId;
 
-    let nextMetaId = `meta_mig_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    let nextStatus = isTargetLive ? 'PENDING' : 'APPROVED';
-    if (isTargetLive) {
-      try {
-        const subRes = await axios.post(
-          `${GRAPH_URL}/${targetWabaId}/message_templates`,
-          {
-            name: tpl.name,
-            category: tpl.category,
-            language: tpl.language,
-            components: tpl.components || [],
-          },
-          {
-            headers: { Authorization: `Bearer ${targetToken}` },
-            timeout: 15000,
-          }
-        );
-        if (subRes.data?.id) nextMetaId = String(subRes.data.id);
-        if (subRes.data?.status) nextStatus = String(subRes.data.status);
-      } catch (err: any) {
-        errors.push(`${tpl.name}: ${err.response?.data?.error?.message || err.message}`);
+    for (const tpl of sourceTemplates) {
+      if (tpl.wabaId === tWabaId) {
+        skippedCount += 1;
         continue;
       }
-    }
 
-    const targetLabel = targetChannel?.label || targetWabaId;
-    const baseDisplayName = String(tpl.displayName || tpl.name)
-      .replace(/\s*\([^)]*\)\s*$/, '')
-      .trim() || tpl.name;
+      let nextMetaId = `meta_mig_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      let nextStatus = isTargetLive ? 'PENDING' : 'APPROVED';
+      if (isTargetLive) {
+        try {
+          const subRes = await axios.post(
+            `${GRAPH_URL}/${tWabaId}/message_templates`,
+            {
+              name: tpl.name,
+              category: tpl.category,
+              language: tpl.language,
+              components: tpl.components || [],
+            },
+            {
+              headers: { Authorization: `Bearer ${targetToken}` },
+              timeout: 15000,
+            }
+          );
+          if (subRes.data?.id) nextMetaId = String(subRes.data.id);
+          if (subRes.data?.status) nextStatus = String(subRes.data.status);
+        } catch (err: any) {
+          errors.push(`[${tWabaId}] ${tpl.name}: ${err.response?.data?.error?.message || err.message}`);
+          continue;
+        }
+      }
 
-    const cloned = await MetaTemplate.findOneAndUpdate(
-      { tenantId: tenant._id, wabaId: targetWabaId, name: tpl.name, language: tpl.language },
-      {
-        $set: {
-          tenantId: tenant._id,
-          vertical: tpl.vertical,
-          wabaId: targetWabaId,
-          metaTemplateId: nextMetaId,
-          name: tpl.name,
-          displayName: `${baseDisplayName} (${targetLabel})`,
-          language: tpl.language,
-          category: tpl.category,
-          status: nextStatus,
-          qualityScore: tpl.qualityScore || 'UNKNOWN',
-          components: tpl.components,
-          bodyVariableCount: tpl.bodyVariableCount,
-          headerType: tpl.headerType,
-          hasButtons: tpl.hasButtons,
-          plainTextBody: tpl.plainTextBody,
-          plainTextMenuPreview: tpl.plainTextMenuPreview,
-          interactiveOptions: tpl.interactiveOptions,
-          metaSubmissionStatus: nextStatus === 'APPROVED' ? 'approved' : 'submitted',
-          syncedAt: new Date(),
+      const baseDisplayName =
+        String(tpl.displayName || tpl.name)
+          .replace(/\s*\([^)]*\)\s*$/, '')
+          .trim() || tpl.name;
+
+      const cloned = await MetaTemplate.findOneAndUpdate(
+        { tenantId: tenant._id, wabaId: tWabaId, name: tpl.name, language: tpl.language },
+        {
+          $set: {
+            tenantId: tenant._id,
+            vertical: tpl.vertical,
+            wabaId: tWabaId,
+            metaTemplateId: nextMetaId,
+            name: tpl.name,
+            displayName: `${baseDisplayName} (${targetLabel})`,
+            language: tpl.language,
+            category: tpl.category,
+            status: nextStatus,
+            qualityScore: tpl.qualityScore || 'UNKNOWN',
+            components: tpl.components,
+            bodyVariableCount: tpl.bodyVariableCount,
+            headerType: tpl.headerType,
+            hasButtons: tpl.hasButtons,
+            plainTextBody: tpl.plainTextBody,
+            plainTextMenuPreview: tpl.plainTextMenuPreview,
+            interactiveOptions: tpl.interactiveOptions,
+            metaSubmissionStatus: nextStatus === 'APPROVED' ? 'approved' : 'submitted',
+            syncedAt: new Date(),
+          },
         },
-      },
-      { upsert: true, new: true }
-    );
-    if (cloned) migrated.push(cloned);
+        { upsert: true, new: true }
+      );
+      if (cloned) migrated.push(cloned);
+    }
   }
 
-  return { migratedCount: migrated.length, skippedCount, templates: migrated, errors };
+  return {
+    migratedCount: migrated.length,
+    skippedCount,
+    clonedTargetWabas: targetList,
+    templates: migrated,
+    errors,
+  };
 }
+
+export const cloneTemplatesAcrossWabas = migrateTemplatesBetweenWabas;

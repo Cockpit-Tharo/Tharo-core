@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingUserModel from '../models/WeddingUser';
+import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
 
 function getWeddingJwtSecret(): string {
   const configured =
@@ -64,7 +65,13 @@ export function normalizeWeddingUserPayload(user: {
     agencyId: String(user.agencyId),
     role: user.role,
     ...(user.role === 'planner'
-      ? { agencyRole: user.agencyRole === 'admin' ? 'admin' : 'super_admin' }
+      ? {
+          agencyRole:
+            user.agencyRole === 'admin' ||
+            (!user.agencyRole && (allowedIds.length > 0 || perms.length > 0))
+              ? 'admin'
+              : 'super_admin',
+        }
       : {}),
     allowedWeddingIds: allowedIds,
     ...(user.role === 'planner' ? { weddingPermissions: perms } : {}),
@@ -142,27 +149,37 @@ function extractTokenFromCookieOrBearer(req: Request, cookieName: string): strin
  */
 export const requireWeddingPlanner = async (req: Request, res: Response, next: NextFunction) => {
   const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
-  if (!token) {
-    return res.status(401).json({ error: 'Planner authentication required.' });
+  if (token) {
+    try {
+      const decoded = verifyWeddingUserJwt(token) as WeddingUserJwtPayload & { tenantId?: string };
+      if (decoded.role === 'host' && decoded.agencyId) {
+        return res.status(403).json({ error: 'Planner role required.' });
+      }
+      if (decoded.role === 'planner' && decoded.agencyId) {
+        const WeddingUser = getWeddingUserModel();
+        const user = await WeddingUser.findById(decoded.userId)
+          .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+          .lean();
+        if (!user || !user.isActive) {
+          return res.status(401).json({ error: 'Planner account is inactive or missing.' });
+        }
+        req.weddingUser = normalizeWeddingUserPayload(user);
+        return next();
+      }
+    } catch {
+      // Fall through to unified Core SSO check when token isn't a valid Wedding JWT
+    }
   }
 
-  try {
-    const decoded = verifyWeddingUserJwt(token);
-    if (decoded.role !== 'planner') {
-      return res.status(403).json({ error: 'Planner role required.' });
-    }
-    const WeddingUser = getWeddingUserModel();
-    const user = await WeddingUser.findById(decoded.userId)
-      .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
-      .lean();
-    if (!user || !user.isActive) {
-      return res.status(401).json({ error: 'Planner account is inactive or missing.' });
-    }
-    req.weddingUser = normalizeWeddingUserPayload(user);
+  const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
+  if (ssoUser && ssoUser.role === 'planner') {
+    req.weddingUser = ssoUser;
     return next();
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired planner session.' });
   }
+
+  return res.status(401).json({
+    error: token ? 'Invalid or expired planner session.' : 'Planner authentication required.',
+  });
 };
 
 /**
@@ -174,19 +191,23 @@ export async function resolvePlannerSessionFromRequest(
   req: Request
 ): Promise<WeddingUserJwtPayload | null> {
   const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
-  if (!token) return null;
-  try {
-    const decoded = verifyWeddingUserJwt(token);
-    if (decoded.role !== 'planner') return null;
-    const WeddingUser = getWeddingUserModel();
-    const user = await WeddingUser.findById(decoded.userId)
-      .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
-      .lean();
-    if (!user || !user.isActive) return null;
-    return normalizeWeddingUserPayload(user);
-  } catch {
-    return null;
+  if (token) {
+    try {
+      const decoded = verifyWeddingUserJwt(token);
+      if (decoded.role === 'planner') {
+        const WeddingUser = getWeddingUserModel();
+        const user = await WeddingUser.findById(decoded.userId)
+          .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+          .lean();
+        if (user && user.isActive) {
+          return normalizeWeddingUserPayload(user);
+        }
+      }
+    } catch {
+      // fall through
+    }
   }
+  return resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
 }
 
 /**
@@ -231,6 +252,12 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
     }
   }
 
+  const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true }).catch(() => null);
+  if (ssoUser) {
+    req.weddingUser = ssoUser;
+    return next();
+  }
+
   return res.status(401).json({ error: 'Host or Planner authentication required.' });
 };
 
@@ -245,7 +272,11 @@ export function getUserWeddingAccessLevel(
   if (user.agencyId !== String(weddingAgencyId)) return 'none';
   const targetId = String(weddingId);
   if (user.role === 'planner') {
-    const agencyRole = user.agencyRole === 'admin' ? 'admin' : 'super_admin';
+    const hasScopedList =
+      (Array.isArray(user.weddingPermissions) && user.weddingPermissions.length > 0) ||
+      (Array.isArray(user.allowedWeddingIds) && user.allowedWeddingIds.length > 0);
+    const agencyRole =
+      user.agencyRole === 'admin' || (!user.agencyRole && hasScopedList) ? 'admin' : 'super_admin';
     if (agencyRole === 'super_admin') return 'edit';
     const perms = user.weddingPermissions || [];
     const match = perms.find((p) => String(p.weddingId) === targetId);

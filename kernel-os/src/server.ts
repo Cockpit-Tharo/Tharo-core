@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import multer from 'multer';
 
 // Core Engine Webhook, Queue & Messaging
-import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './core/webhook/webhookRouter';
+import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook, processInboundWebhookInboxById } from './core/webhook/webhookRouter';
 import omnichannelRouter, { dispatchInstagramReply } from './core/webhook/omnichannelRouter';
 import whatsappCallingRouter from './core/messaging/whatsappCallingRouter';
 import { handleCronDispatch, processSingleScheduledMessageById, runWeeklyWorkflowScheduler } from './core/queue/dispatchEngine';
@@ -44,6 +44,7 @@ import {
   scheduleSalonTemplatesAutoSubmissionForConnectedTenants,
   uploadMetaTemplateMediaHandle,
   migrateTemplatesBetweenWabas,
+  cloneTemplatesAcrossWabas,
   ensureMetaTemplateWabaIndexMigration,
 } from './core/templates/templateSyncService';
 import MetaTemplate, { TemplateCategory } from './core/templates/MetaTemplate';
@@ -94,6 +95,7 @@ import hqRouter from './core/hq/hqRouter';
 import supportAccessRouter from './core/hq/supportAccessRouter';
 import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
 import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
+import { backfillExistingWeddingAgenciesToCore } from './wedding/services/coreBridgeService';
 
 // Tenant, Adapters & Wallet
 import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
@@ -883,6 +885,8 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
         slug: tenant.slug,
         vertical: tenant.vertical,
         planTier: tenant.planTier,
+        billingStatus: tenant.billingStatus || 'active',
+        subscriptionStatus: tenant.subscriptionStatus || 'active',
         walletBalance: tenant.wallet.balance,
         channelsCount: tenant.channels.length,
         channels: tenant.channels.map(c => ({
@@ -898,6 +902,12 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
           assignedAgentId: c.assignedAgentId ? String(c.assignedAgentId) : null,
           throughputMps: c.throughputMps ?? (c.connectionMode === 'coex' ? 15 : 80),
           coexStatus: c.coexStatus || 'active',
+          healthStatus: c.healthStatus || 'active',
+          historySyncStatus: c.historySyncStatus || 'not_requested',
+          lastAppActivityAt: c.lastAppActivityAt || null,
+          connectedAt: c.connectedAt || null,
+          status: c.status || 'CONNECTED',
+          circuitBreakerReason: c.circuitBreakerReason || undefined,
           // Access tokens strictly omitted from client responses
         })),
         settings: {
@@ -1342,30 +1352,41 @@ app.post(
   }
 );
 
-// WABA-to-WABA template migration within the same tenant
+// WABA-to-WABA template migration / bulk multi-WABA cloning within the same tenant
+const handleTenantTemplateWabaClone = async (req: any, res: any) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const { sourceWabaId, targetWabaId, targetWabaIds, cloneToAllOtherWabas, templateIds } = req.body || {};
+    const result = await cloneTemplatesAcrossWabas({
+      tenant,
+      sourceWabaId: sourceWabaId ? String(sourceWabaId) : undefined,
+      targetWabaId: targetWabaId ? String(targetWabaId).trim() : undefined,
+      targetWabaIds: Array.isArray(targetWabaIds) ? targetWabaIds.map(String) : undefined,
+      cloneToAllOtherWabas: Boolean(cloneToAllOtherWabas),
+      templateIds: Array.isArray(templateIds) ? templateIds.map(String) : undefined,
+    });
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || 'Template migration failed.' });
+  }
+};
+
 app.post(
   '/api/tenants/:slug/templates/migrate',
   requireAuth,
   requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
-  async (req, res) => {
-    try {
-      const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
-      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
-      if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
-        return res.status(403).json({ error: 'Access denied.' });
-      }
-      const { sourceWabaId, targetWabaId, templateIds } = req.body || {};
-      const result = await migrateTemplatesBetweenWabas({
-        tenant,
-        sourceWabaId: sourceWabaId ? String(sourceWabaId) : undefined,
-        targetWabaId: String(targetWabaId || '').trim(),
-        templateIds: Array.isArray(templateIds) ? templateIds.map(String) : undefined,
-      });
-      return res.status(200).json(result);
-    } catch (err: any) {
-      return res.status(400).json({ error: err.message || 'Template migration failed.' });
-    }
-  }
+  handleTenantTemplateWabaClone
+);
+
+app.post(
+  '/api/tenants/:slug/templates/clone-wabas',
+  requireAuth,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  handleTenantTemplateWabaClone
 );
 
 // Pre-flight Utility vs Marketing intent analyzer + dual-format preview
@@ -3547,13 +3568,16 @@ async function bootstrap() {
     try {
       await initWeddingConnection();
       ensureSystemPresetsSeeded().catch(err => console.warn('[Wedding Presets Warning]', err.message));
+      await backfillExistingWeddingAgenciesToCore().catch((wedBridgeErr: any) => {
+        console.warn('[Wedding CoreBridge Backfill Warning]', wedBridgeErr?.message || wedBridgeErr);
+      });
     } catch (wedInitErr: any) {
       console.warn('[Wedding Connection Warning] Other OS verticals unaffected:', wedInitErr?.message || wedInitErr);
     }
 
     // Initialize distributed Redis cache and rate limiting engine
     initRedis();
-    startBullMqWorkers(processSingleScheduledMessageById);
+    startBullMqWorkers(processSingleScheduledMessageById, processInboundWebhookInboxById);
 
     // Auto-attach Meta Sandbox Test channel strictly to `tharo-demo` workspace (never arbitrary tenants)
     const testWabaId = process.env.META_TEST_WABA_ID;

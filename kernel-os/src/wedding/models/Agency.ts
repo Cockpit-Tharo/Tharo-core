@@ -1,4 +1,4 @@
-import { Schema, Document } from 'mongoose';
+import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export type WeddingPlanType =
@@ -46,6 +46,7 @@ export interface IAgencyWabaConfig {
 export interface IWeddingAgency extends Document {
   name: string;
   slug: string;
+  coreTenantId?: Types.ObjectId;
   brandLogoUrl?: string;
   brandAccentHex?: string;
   wabaConfig: IAgencyWabaConfig;
@@ -61,6 +62,7 @@ const AgencySchema = new Schema<IWeddingAgency>(
   {
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    coreTenantId: { type: Schema.Types.ObjectId, ref: 'Tenant' },
     brandLogoUrl: { type: String },
     brandAccentHex: { type: String, default: '#B45309' },
     wabaConfig: {
@@ -113,6 +115,7 @@ const AgencySchema = new Schema<IWeddingAgency>(
   { timestamps: true }
 );
 
+AgencySchema.index({ coreTenantId: 1 }, { sparse: true });
 AgencySchema.index({ 'wabaConfig.phoneNumberId': 1 }, { sparse: true });
 AgencySchema.index({ 'wabaPool.phoneNumberId': 1 }, { sparse: true });
 AgencySchema.pre('save', function (next) {

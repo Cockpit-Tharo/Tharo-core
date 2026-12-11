@@ -17,6 +17,7 @@ import {
   verifyCashfreeWebhookSignature,
 } from '../../connectors/payments/cashfreeConnector';
 import { acquireLock, releaseLock } from '../resilience/redisClient';
+import { ensureWeddingAgencyForCoreTenant } from '../../wedding/services/coreBridgeService';
 
 const router = Router();
 
@@ -321,6 +322,13 @@ router.post('/webhooks/cashfree', async (req: Request, res: Response) => {
       role: 'owner',
       syncUserPointerMode: 'only_if_empty',
     });
+
+    if (tenant.vertical === 'wedding') {
+      const ownerUser = await User.findById(claimed.userId);
+      await ensureWeddingAgencyForCoreTenant(tenant, ownerUser).catch((err) =>
+        console.warn('[Wedding Provision Bridge Warning]', err?.message || err)
+      );
+    }
 
     claimed.tenantId = tenant._id;
     await claimed.save();

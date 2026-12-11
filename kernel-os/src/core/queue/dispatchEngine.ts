@@ -6,7 +6,8 @@ import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant, { isCoexConnectionMode } from '../tenant/Tenant';
-import { executeCoexHistorySyncJob } from '../messaging/coexOnboardingHelper';
+import { getSubscriptionLapseReason, isWorkspaceBillingActive } from '../billing/subscriptionGuard';
+import { executeCoexHistorySyncJob, sweepCoexChannelHealthAndActivity } from '../messaging/coexOnboardingHelper';
 import User from '../auth/User';
 import { createSystemTimelineEvent } from '../messaging/leadRoutingService';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
@@ -261,6 +262,19 @@ export async function executeClaimedScheduledJob(
   // ── 2. DURABLE DEBOUNCED AI AUTO-REPLY & COEX HISTORY SYNC JOBS ──
   if (lockedJob.jobType === 'coex_history_sync') {
     return executeCoexHistorySyncJob(lockedJob);
+  }
+
+  // Subscription lapse protection: gracefully defer outbound/AI/workflow jobs instead of failing permanently
+  const subTenant = await Tenant.findById(lockedJob.tenantId)
+    .select('name slug active billingStatus subscriptionStatus')
+    .lean();
+  if (subTenant && !isWorkspaceBillingActive(subTenant as any)) {
+    lockedJob.status = 'pending';
+    lockedJob.lockedAt = undefined;
+    lockedJob.scheduledAt = new Date(Date.now() + 60 * 60 * 1000);
+    lockedJob.lastError = getSubscriptionLapseReason(subTenant as any);
+    await lockedJob.save();
+    return { outcome: 'deferred', error: lockedJob.lastError };
   }
 
   if (lockedJob.jobType === 'ai_auto_reply') {
@@ -702,6 +716,14 @@ export async function handleCronDispatch(req: Request, res: Response) {
       console.warn('[Cron Support WORM Export Warning]', wormErr?.message || wormErr);
     }
 
+    // ── STEP K: 14-DAY COEX APP ACTIVITY & REAUTH HEALTH SWEEP ───────────────
+    let coexHealthSweep: any = null;
+    try {
+      coexHealthSweep = await sweepCoexChannelHealthAndActivity(now);
+    } catch (coexSweepErr: any) {
+      console.warn('[Cron CoEx Health Sweep Warning]', coexSweepErr?.message || coexSweepErr);
+    }
+
     return res.status(200).json({
       status: 'completed',
       timestamp: now.toISOString(),
@@ -714,7 +736,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
       weeklyWorkflows,
       weddingSweeps,
       cogsRollup,
-      supportWormExport
+      supportWormExport,
+      coexHealthSweep
     });
   } catch (globalErr: any) {
     console.error('[Queue Fatal Error]:', globalErr);

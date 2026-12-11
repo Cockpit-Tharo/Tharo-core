@@ -6,6 +6,7 @@ import Message from '../messaging/Message';
 import MetaTemplate, { TemplateCategory } from '../templates/MetaTemplate';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
+import { assertWorkspaceBillingActive } from '../billing/subscriptionGuard';
 import User from '../auth/User';
 import WalletTransaction from '../wallet/WalletTransaction';
 import {
@@ -1458,6 +1459,7 @@ export async function approveCampaign(
 
   const tenant = await Tenant.findById(resolvedTenantId);
   if (!tenant) throw new Error('Tenant not found.');
+  assertWorkspaceBillingActive(tenant);
   assertWithinDailyTierCapacity(tenant, campaign.channelPhoneNumberId, audience.length);
 
   const effectiveScheduledAt =
@@ -1879,6 +1881,10 @@ export async function resumeCampaign(campaignId: string, tenantId?: string): Pro
   if (campaign.status !== 'paused') {
     throw new Error(`Cannot resume a campaign that is "${campaign.status}".`);
   }
+
+  const tenant = await Tenant.findById(campaign.tenantId);
+  if (!tenant) throw new Error('Tenant not found.');
+  assertWorkspaceBillingActive(tenant);
 
   campaign.status = 'scheduled';
   await campaign.save();

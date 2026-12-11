@@ -19,6 +19,8 @@ export interface Channel {
   healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
   lastAppActivityAt?: string | null;
   connectedAt?: string | null;
+  status?: 'CONNECTED' | 'RESTRICTED' | 'RATE_LIMITED' | 'PAYMENT_ISSUE' | 'DISCONNECTED' | string;
+  circuitBreakerReason?: string;
 }
 
 export interface TenantSettings {
@@ -41,6 +43,8 @@ export interface Tenant {
   slug: string;
   vertical: 'dental' | 'salon' | 'real_estate' | 'general';
   planTier: string;
+  billingStatus?: 'active' | 'past_due' | 'cancelled' | string;
+  subscriptionStatus?: 'trialing' | 'active' | 'past_due' | 'cancelled' | 'paused' | string;
   walletBalance: number;
   channelsCount: number;
   channels: Channel[];

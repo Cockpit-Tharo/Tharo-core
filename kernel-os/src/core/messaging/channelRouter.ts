@@ -14,6 +14,7 @@ import {
   scheduleCoexHistorySyncJob,
   triggerCoexSmbAppDataSync,
 } from './coexOnboardingHelper';
+import { syncCoreTenantChannelsToWeddingAgency } from '../../wedding/services/coreBridgeService';
 
 const router = Router();
 router.use(requireAuth);
@@ -629,6 +630,9 @@ router.post(
       await tenant.save();
       await syncAgentChannelBinding(tenant._id, finalChannelId, validAgentObjectId?.toString() || null);
       await invalidateTenantCache(tenant);
+      if (tenant.vertical === 'wedding') {
+        await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
+      }
 
       systemLogService.logInfo(
         'CHANNELS',
@@ -767,6 +771,9 @@ router.post(
       await tenant.save();
       await syncAgentChannelBinding(tenant._id, channelId, validAgentObjectId?.toString() || null);
       await invalidateTenantCache(tenant);
+      if (tenant.vertical === 'wedding') {
+        await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
+      }
       syncTenantTemplates(tenant._id.toString()).catch(() => {});
 
       if (detectedMode === 'coex') {
@@ -932,6 +939,9 @@ router.patch(
 
       await tenant.save();
       await invalidateTenantCache(tenant);
+      if (tenant.vertical === 'wedding') {
+        await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
+      }
 
       return res.status(200).json({
         channel: serializeChannel(ch),
@@ -973,6 +983,9 @@ router.delete(
       await invalidateTenantCache(tenant, {
         extraPhoneNumberIds: removedPhoneNumberId ? [removedPhoneNumberId] : [],
       });
+      if (tenant.vertical === 'wedding') {
+        await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
+      }
 
       return res.status(200).json({
         success: true,

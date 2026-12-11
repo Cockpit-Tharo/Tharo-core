@@ -26,6 +26,7 @@ import {
 } from '../middleware/weddingAuth';
 import { ensureDemoWeddingForAgency } from './demoWeddingSeeder';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
+import { syncAgencyToCoreTenant, syncWeddingUserToCoreMembership } from './coreBridgeService';
 
 export const RESERVED_WEDDING_SLUGS = new Set([
   'planner',
@@ -143,6 +144,16 @@ export async function devBootstrapPlannerSession() {
       existingAgency.entitlements.updatedAt = new Date();
       await existingAgency.save();
     }
+  }
+
+  try {
+    const bridgeAgency = await Agency.findById(user.agencyId);
+    if (bridgeAgency) {
+      await syncAgencyToCoreTenant(bridgeAgency);
+      await syncWeddingUserToCoreMembership(user, bridgeAgency);
+    }
+  } catch (bridgeErr: any) {
+    console.warn('[Wedding CoreBridge Warning]', bridgeErr?.message || bridgeErr);
   }
 
   const demoWedding = await ensureDemoWeddingForAgency(String(user.agencyId));
@@ -479,6 +490,12 @@ export async function verifyPlannerOrHostOtp(input: {
     if (user.role === 'planner') {
       await ensureDemoWeddingForAgency(String(user.agencyId));
     }
+  }
+
+  try {
+    await syncWeddingUserToCoreMembership(user);
+  } catch (bridgeErr: any) {
+    console.warn('[Wedding CoreBridge Warning]', bridgeErr?.message || bridgeErr);
   }
 
   const jwtPayload = {
@@ -1963,6 +1980,12 @@ export async function inviteHostToWedding(input: {
       host.allowedWeddingIds.push(weddingObjId);
       await host.save();
     }
+  }
+
+  try {
+    await syncWeddingUserToCoreMembership(host);
+  } catch (bridgeErr: any) {
+    console.warn('[Wedding CoreBridge Warning]', bridgeErr?.message || bridgeErr);
   }
 
   await emitWeddingDomainEvent({
