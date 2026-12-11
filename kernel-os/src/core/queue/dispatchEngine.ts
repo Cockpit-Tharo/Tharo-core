@@ -5,7 +5,8 @@ import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
-import Tenant from '../tenant/Tenant';
+import Tenant, { isCoexConnectionMode } from '../tenant/Tenant';
+import { executeCoexHistorySyncJob } from '../messaging/coexOnboardingHelper';
 import User from '../auth/User';
 import { createSystemTimelineEvent } from '../messaging/leadRoutingService';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
@@ -137,7 +138,7 @@ async function acquireChannelDispatchSlot(
         c.phoneNumberId === lockedJob.channelPhoneNumberId ||
         c.channelId === lockedJob.channelPhoneNumberId
     );
-    if (matchedCh?.connectionMode === 'coex') {
+    if (isCoexConnectionMode(matchedCh?.connectionMode)) {
       isCoexChannel = true;
       const coexCap =
         Number(matchedCh.throughputMps) > 0 ? Math.min(15, Number(matchedCh.throughputMps)) : 15;
@@ -215,7 +216,7 @@ export async function executeClaimedScheduledJob(
           message: reminderMsg,
         }),
         broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'notification:reminder', {
-          customerId: lockedJob.customerId.toString(),
+          customerId: lockedJob.customerId ? lockedJob.customerId.toString() : '',
           customerName: (cust as any)?.name || lockedJob.recipientPhone,
           phone: (cust as any)?.phone || lockedJob.recipientPhone,
           reminderText: reminderBody,
@@ -232,7 +233,7 @@ export async function executeClaimedScheduledJob(
           broadcastRealtimeEvent(lockedJob.tenantId.toString(), 'notification:mention', {
             targetUserId,
             mentionedBy: 'Reminder Alarm',
-            customerId: lockedJob.customerId.toString(),
+            customerId: lockedJob.customerId ? lockedJob.customerId.toString() : '',
             customerName: (cust as any)?.name || lockedJob.recipientPhone,
             phone: (cust as any)?.phone || lockedJob.recipientPhone,
             excerpt: `⏰ Reminder: ${reminderBody}`.slice(0, 160),
@@ -257,7 +258,11 @@ export async function executeClaimedScheduledJob(
     }
   }
 
-  // ── 2. DURABLE DEBOUNCED AI AUTO-REPLY JOB ──
+  // ── 2. DURABLE DEBOUNCED AI AUTO-REPLY & COEX HISTORY SYNC JOBS ──
+  if (lockedJob.jobType === 'coex_history_sync') {
+    return executeCoexHistorySyncJob(lockedJob);
+  }
+
   if (lockedJob.jobType === 'ai_auto_reply') {
     try {
       const { executePersistedAiAutoReply } = await import('../ai/aiReplyEngine');
@@ -283,6 +288,7 @@ export async function executeClaimedScheduledJob(
     }
   }
 
+  let didAcquireBroadcastSlot = false;
   // ── 3. BROADCAST CAMPAIGN GUARD: Pause, Cancel, Quiet Hours (21:00–08:00 Campaign TZ) & Pacing ──
   if (lockedJob.jobType === 'broadcast' && lockedJob.campaignId) {
     const parentCampaign = await BroadcastCampaign.findById(lockedJob.campaignId)
@@ -333,9 +339,10 @@ export async function executeClaimedScheduledJob(
         ? parentCampaign.pacing.ratePerSecond
         : undefined;
     await acquireChannelDispatchSlot(lockedJob, campaignRatePerSecond, false);
+    didAcquireBroadcastSlot = true;
   }
 
-  // ── 4. DISPATCH EXECUTION (Single leaky-bucket debit inside smartInterceptor) ──
+  // ── 4. DISPATCH EXECUTION (Single leaky-bucket debit cleanly paced) ──
   try {
     let dispatchWamid: string | undefined;
     if (lockedJob.payload?.workflowRunId && lockedJob.payload?.nextNodeId) {
@@ -357,6 +364,9 @@ export async function executeClaimedScheduledJob(
         whatsappMessageId: dispatchWamid,
       });
     } else {
+      if (!lockedJob.customerId) {
+        throw new Error(`Scheduled job ${lockedJob._id} (${lockedJob.jobType}) missing required customerId.`);
+      }
       const sendRes = await sendWhatsAppSmartMessage({
         tenantId: lockedJob.tenantId.toString(),
         customerId: lockedJob.customerId.toString(),
@@ -368,6 +378,7 @@ export async function executeClaimedScheduledJob(
         mediaUrl: lockedJob.payload.mediaUrl,
         interactive: lockedJob.payload.interactive,
         menuContext: lockedJob.payload.menuContext,
+        skipLeakyBucketPacer: didAcquireBroadcastSlot,
       });
       dispatchWamid = sendRes?.wamid;
     }

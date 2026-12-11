@@ -92,7 +92,6 @@ import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
-  MicroGradientRing,
   MicroProportionalTrack,
   MicroSmoothSparkline,
 } from '@/components/widgets/SalonBentoCharts';
@@ -1238,7 +1237,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           badge={`${metrics.b2bGstinCount} B2B GSTIN`}
           subtext={`CGST ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} · SGST ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}`}
           tooltip={`Output GST liability — CGST 9%: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}, SGST 9%: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}, B2B GSTIN bills: ${metrics.b2bGstinCount}`}
-          microVisual={<MicroGradientRing pct={metrics.collectionRatePct} tone="blue" />}
+          microVisual={
+            <MicroCapsuleBars
+              values={[
+                Math.max(1, Math.round(metrics.totalTax / 2)),
+                Math.max(1, Math.round(metrics.totalTax / 2)),
+              ]}
+              labels={['CGST 9%', 'SGST 9%']}
+              tone="blue"
+            />
+          }
           onClick={() => {
             setDateFilter((prev) => ({
               ...prev,

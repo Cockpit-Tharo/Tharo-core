@@ -8,10 +8,16 @@ export interface Channel {
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   messagingLimitTier?: string;
   isDefault?: boolean;
-  connectionMode?: 'cloud_api' | 'coex';
+  connectionMode?: 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
   assignedAgentId?: string | null;
   throughputMps?: number;
   coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+  webhookSubscribed?: boolean;
+  historySyncRequestedAt?: string | null;
+  historySyncStatus?: 'not_requested' | 'pending' | 'in_progress' | 'completed' | 'declined' | 'failed';
+  healthStatus?: 'active' | 'needs_reauth' | 'disconnected';
+  lastAppActivityAt?: string | null;
+  connectedAt?: string | null;
 }
 
 export interface TenantSettings {

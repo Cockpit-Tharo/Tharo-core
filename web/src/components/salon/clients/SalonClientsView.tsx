@@ -41,7 +41,9 @@ import {
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
+  SALON_MINT_BOOK_BTN_CLASS,
   SALON_TABLE_ACTION_GROUP_CLASS,
+  SALON_TRANSLUCENT_ACTION_BTN_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
   SalonViewActionButton,
@@ -1193,10 +1195,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       (onNavigateToSchedule ? 1 : 0) + (onNavigateToChats ? 1 : 0);
     if (actionCount === 0) return null;
 
+    const bookBtnClass =
+      variant === 'grid'
+        ? `tahoe-touch-target relative h-[30px] px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`
+        : `tahoe-touch-target relative min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`;
     const btnClass =
       variant === 'grid'
-        ? 'tahoe-touch-target relative h-[30px] px-2 rounded-lg bg-white hover:bg-slate-50 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer'
-        : 'tahoe-touch-target relative min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer';
+        ? `tahoe-touch-target relative h-[30px] px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`
+        : `tahoe-touch-target relative min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`;
 
     return (
       <div
@@ -1219,7 +1225,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             }
             title={`Book visit for ${client.name}`}
             aria-label={`Book visit for ${client.name}`}
-            className={btnClass}
+            className={bookBtnClass}
           >
             Book
           </button>
@@ -1797,10 +1803,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           />
           <SalonKpiCard
             label="VIP Spend Share"
-            value={`${summaryStats.vipSpendSharePct}%`}
+            value={`₹${summaryStats.vipSpend.toLocaleString('en-IN')}`}
             tone="purple"
             badge={`${summaryStats.vipAndTierCount} VIPs`}
-            subtext={`₹${summaryStats.vipSpend.toLocaleString('en-IN')} of ₹${summaryStats.totalRevenueAll.toLocaleString('en-IN')}`}
+            subtext={`of ₹${summaryStats.totalRevenueAll.toLocaleString('en-IN')} salon revenue`}
             tooltip={`VIP / Platinum / Gold clients contribute ${summaryStats.vipSpendSharePct}% (₹${summaryStats.vipSpend.toLocaleString('en-IN')}) of total salon spend`}
             microVisual={<MicroGradientRing pct={summaryStats.vipSpendSharePct} tone="pink" />}
             onClick={() => {
@@ -1820,7 +1826,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             }
             subtext={
               summaryStats.followUpDueCount > 0
-                ? 'Overdue spend at risk · Tap to win back'
+                ? '45+ days since last visit'
                 : 'All clients recently active'
             }
             tooltip={`${summaryStats.followUpDueCount} At-Risk/Inactive clients representing ₹${summaryStats.atRiskSpend.toLocaleString('en-IN')} in historical spend`}
@@ -2438,7 +2444,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                           })
                                         }
                                         title={`Book visit for ${client.name}`}
-                                        className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 hover:bg-teal-50/85 hover:border-teal-300/85 dark:bg-white/[0.05] dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 text-slate-800 hover:text-teal-700 dark:text-zinc-100 dark:hover:text-teal-300 font-semibold text-[11px] inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                                        className={`tahoe-touch-target relative h-7 px-2 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 ${SALON_MINT_BOOK_BTN_CLASS}`}
                                       >
                                         <CalendarPlus className="w-3 h-3 shrink-0" />
                                         <span>Book</span>

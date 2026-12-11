@@ -12,6 +12,7 @@ import { SalonService, SalonAppointment, SalonStaff, SalonClient } from '@/types
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import {
+  SALON_MINT_BOOK_BTN_CLASS,
   SALON_TABLE_ACTION_GROUP_CLASS,
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
@@ -1768,14 +1769,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         />
         <SalonKpiCard
           label="Net Service Margin"
-          value={`${serviceKpiStats.avgNetMarginPct}%`}
+          value={`₹${serviceKpiStats.avgPrice.toLocaleString('en-IN')} avg`}
           tone={serviceKpiStats.lowMarginCount > 0 ? 'amber' : 'purple'}
           badge={
             serviceKpiStats.lowMarginCount > 0
               ? `${serviceKpiStats.lowMarginCount} <55%`
               : 'Healthy margin'
           }
-          subtext="After backbar cost & stylist commission"
+          subtext="Avg ticket · After backbar & comm"
           tooltip={`Average net service margin after consumable cost and commission rate: ${serviceKpiStats.avgNetMarginPct}% (${serviceKpiStats.lowMarginCount} services below 55%)`}
           microVisual={
             <MicroGradientRing
@@ -1790,7 +1791,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           value={`${serviceKpiStats.quickCount} Express`}
           tone="purple"
           badge={`${serviceKpiStats.extendedCount} 90m+`}
-          subtext={`≤45m: ${serviceKpiStats.quickCount} · 46–89m: ${serviceKpiStats.standardCount} · 90m+: ${serviceKpiStats.extendedCount}`}
+          subtext={`${serviceKpiStats.standardCount} standard · ${serviceKpiStats.avgDuration}m avg slot`}
           tooltip={`Menu slot mix — Express (≤45m): ${serviceKpiStats.quickCount}, Standard (46–89m): ${serviceKpiStats.standardCount}, Extended (90m+): ${serviceKpiStats.extendedCount}`}
           bottomVisual={
             <MicroProportionalTrack
@@ -1814,8 +1815,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           badge={`${allCategories.length} categories`}
           subtext={
             serviceKpiStats.inactiveCount > 0
-              ? `${serviceKpiStats.inactiveCount} paused · Add new treatment`
-              : 'Add new treatment'
+              ? `${serviceKpiStats.inactiveCount} paused · ${serviceKpiStats.count} total SKUs`
+              : `${serviceKpiStats.count} active catalog services`
           }
           tooltip={`${serviceKpiStats.activeCount} active services across ${allCategories.length} categories (${serviceKpiStats.inactiveCount} paused)`}
           microVisual={
@@ -2257,7 +2258,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDirectBook(srv)}
-                                  className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer shrink-0"
+                                  className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg font-semibold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer shrink-0 ${SALON_MINT_BOOK_BTN_CLASS}`}
                                   title={`Book ${srv.name}`}
                                 >
                                   <Calendar className="w-3 h-3 shrink-0" />
@@ -2391,7 +2392,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenDirectBook(srv)}
-                            className="tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer ml-auto"
+                            className={`tahoe-touch-target relative min-h-[34px] px-2.5 py-1 rounded-lg font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer ml-auto ${SALON_MINT_BOOK_BTN_CLASS}`}
                           >
                             <Calendar className="w-3 h-3 shrink-0" />
                             <span>Book</span>
@@ -2474,7 +2475,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenDirectBook(srv)}
-                            className="tahoe-touch-target relative h-[30px] px-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.16] border border-transparent dark:border-white/[0.14] text-white dark:text-zinc-100 text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap transition cursor-pointer"
+                            className={`tahoe-touch-target relative h-[30px] px-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_MINT_BOOK_BTN_CLASS}`}
                             title={`Directly book ${srv.name}`}
                           >
                             Book

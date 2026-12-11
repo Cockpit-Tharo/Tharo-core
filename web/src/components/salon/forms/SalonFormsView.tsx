@@ -1008,7 +1008,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               ? 'Awaiting sign'
               : 'Zero backlog'
           }
-          subtext={`${formsPulse.signedCount} signed · Tap to chase pending`}
+          subtext={`${formsPulse.signedCount} signed · ${formsPulse.totalSubs} sent`}
           tooltip={`Pending digital signatures: ${stats.pendingSignature} (${formsPulse.stalePending} waiting more than 24 hours)`}
           microVisual={
             <MicroStepDots
@@ -1025,10 +1025,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         />
         <SalonKpiCard
           label="Signed Compliance"
-          value={`${formsPulse.compliancePct}%`}
+          value={`${formsPulse.signedCount} Signed`}
           tone="purple"
           badge={`${stats.signedToday} today`}
-          subtext={`${formsPulse.signedCount} of ${formsPulse.totalSubs} records signed`}
+          subtext={`of ${formsPulse.totalSubs} issued records`}
           tooltip={`Consultation & waiver sign-off rate: ${formsPulse.compliancePct}% (${stats.signedToday} completed today)`}
           microVisual={<MicroGradientRing pct={formsPulse.compliancePct} tone="purple" />}
           onClick={() => {

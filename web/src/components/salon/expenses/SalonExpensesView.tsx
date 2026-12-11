@@ -759,7 +759,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           value={`₹${(stats?.monthlyTotal || 0).toLocaleString('en-IN')}`}
           tone="coral"
           badge={`${stats?.totalCount || 0} bills`}
-          subtext={`All-time ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')} · Reset view`}
+          subtext={`All-time ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')}`}
           tooltip={`This month outflow: ₹${(stats?.monthlyTotal || 0).toLocaleString('en-IN')} · All-time recorded: ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')} across ${stats?.totalCount || 0} bills`}
           microVisual={<MicroSmoothSparkline values={expensePulse.outflowTrend} tone="coral" />}
           onClick={() => {
@@ -796,7 +796,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           value={`₹${(stats?.pendingExpenses || 0).toLocaleString('en-IN')}`}
           tone={(stats?.pendingCount || 0) > 0 ? 'coral' : 'teal'}
           badge={(stats?.pendingCount || 0) > 0 ? `${stats?.pendingCount} due` : 'All settled'}
-          subtext="Pending vendor clearance · Tap to filter"
+          subtext="Pending vendor clearance"
           tooltip={`Unpaid payables: ₹${(stats?.pendingExpenses || 0).toLocaleString('en-IN')} (${stats?.pendingCount || 0} bills) · Settled share: ${expensePulse.paidSharePct}%`}
           microVisual={
             <MicroGradientRing

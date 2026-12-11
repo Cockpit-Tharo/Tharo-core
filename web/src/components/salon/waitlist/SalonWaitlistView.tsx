@@ -943,8 +943,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           label="Wait Aging & Risk"
           value={stats.waiting}
           tone={waitlistPulse.risk > 0 ? 'coral' : stats.waiting > 0 ? 'amber' : 'teal'}
-          badge={waitlistPulse.risk > 0 ? `${waitlistPulse.risk} >20m risk` : 'Within SLA'}
-          subtext={`<10m: ${waitlistPulse.safe} · 10-20m: ${waitlistPulse.watch} · >20m: ${waitlistPulse.risk}`}
+          badge={waitlistPulse.risk > 0 ? `${waitlistPulse.risk} overdue (>20m)` : 'Within SLA'}
+          subtext={`${waitlistPulse.safe} under 10m · ${waitlistPulse.watch} watching`}
           tooltip={`Standby aging breakdown — Safe (<10m): ${waitlistPulse.safe}, Watch (10-20m): ${waitlistPulse.watch}, Walk-out risk (>20m): ${waitlistPulse.risk}`}
           bottomVisual={
             <MicroProportionalTrack
@@ -1000,10 +1000,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         />
         <SalonKpiCard
           label="Slot Fill Conversion"
-          value={`${stats.fillRate}%`}
+          value={`${stats.booked} Seated`}
           tone="teal"
-          badge={`${stats.booked} seated`}
-          subtext={`${stats.cancelled} dropped · Tap to view booked`}
+          badge={`${stats.total} queued`}
+          subtext={`${stats.cancelled} dropped before chair`}
           tooltip={`Converted to chair: ${stats.booked} · Dropped/Cancelled: ${stats.cancelled} · Overall fill rate: ${stats.fillRate}%`}
           microVisual={<MicroGradientRing pct={stats.fillRate} tone="teal" />}
           onClick={() => {

@@ -1,5 +1,20 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export type WhatsAppConnectionMode = 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
+export type CoexHistorySyncStatus =
+  | 'not_requested'
+  | 'pending'
+  | 'in_progress'
+  | 'completed'
+  | 'declined'
+  | 'failed';
+export type ChannelHealthStatus = 'active' | 'needs_reauth' | 'disconnected';
+
+export function isCoexConnectionMode(mode?: string | null): boolean {
+  const m = String(mode || '').trim().toLowerCase();
+  return m === 'coex' || m === 'coexistence';
+}
+
 export interface IWhatsAppChannel {
   channelId: string;          // e.g., 'andheri_branch' | 'sales_desk'
   label: string;              // 'Andheri Clinic' | 'Primary Sales Line'
@@ -20,10 +35,17 @@ export interface IWhatsAppChannel {
   dailyUniqueContactsResetAt?: Date;
   monthlyFreeServiceUsed?: number;
   monthlyFreeServiceResetAt?: Date;
-  connectionMode?: 'cloud_api' | 'coex';
+  connectionMode?: WhatsAppConnectionMode;
   assignedAgentId?: mongoose.Types.ObjectId;
   throughputMps?: number;
   coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+  webhookSubscribed?: boolean;
+  historySyncRequestedAt?: Date;
+  historySyncStatus?: CoexHistorySyncStatus;
+  healthStatus?: ChannelHealthStatus;
+  lastAppActivityAt?: Date;
+  connectedAt?: Date;
+  signupSessionId?: string;
   whatsappCallingEligible?: boolean;
   businessProfile?: {
     about?: string;
@@ -432,10 +454,25 @@ const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
   dailyUniqueContactsResetAt: { type: Date, default: Date.now },
   monthlyFreeServiceUsed: { type: Number, default: 0 },
   monthlyFreeServiceResetAt: { type: Date, default: Date.now },
-  connectionMode: { type: String, enum: ['cloud_api', 'coex'], default: 'cloud_api' },
+  connectionMode: { type: String, enum: ['cloud_api', 'coex', 'cloud_api_only', 'coexistence'], default: 'cloud_api' },
   assignedAgentId: { type: Schema.Types.ObjectId, ref: 'User' },
   throughputMps: { type: Number, default: 80 },
   coexStatus: { type: String, enum: ['active', 'pending_qr', 'disconnected'], default: 'active' },
+  webhookSubscribed: { type: Boolean, default: false },
+  historySyncRequestedAt: { type: Date },
+  historySyncStatus: {
+    type: String,
+    enum: ['not_requested', 'pending', 'in_progress', 'completed', 'declined', 'failed'],
+    default: 'not_requested',
+  },
+  healthStatus: {
+    type: String,
+    enum: ['active', 'needs_reauth', 'disconnected'],
+    default: 'active',
+  },
+  lastAppActivityAt: { type: Date },
+  connectedAt: { type: Date },
+  signupSessionId: { type: String },
   whatsappCallingEligible: { type: Boolean, default: false },
   businessProfile: {
     about: { type: String, trim: true, maxlength: 139 },

@@ -50,6 +50,7 @@ import {
 } from '@/hooks/useSalonHeroLayout';
 import bentoStyles from './SalonBento.module.css';
 import glassStyles from './WidgetGlass.module.css';
+import { getSalonBentoStatusSurface } from '@/components/salon/shared/SalonStatusTheme';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>;
@@ -1018,12 +1019,13 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   {formatScopeLabel(timeScope)} funnel · live sync
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 bg-white/[0.08] border border-white/15 text-white dark:bg-[#141514]/[0.06] dark:border-[#141514]/15 dark:text-[#141514]">
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: unbilledCount > 0 ? '#F59E0B' : '#10B981' }}
-                />
-                <span>{unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}</span>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-[10.5px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${getSalonBentoStatusSurface(
+                  unbilledCount > 0 ? 'pastelYellow' : 'mint',
+                  !isDarkMode
+                )}`}
+              >
+                {unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}
               </span>
             </div>
 
@@ -1150,7 +1152,12 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                       </div>
 
                       {'subSummary' in activeFinance && activeFinance.subSummary && (
-                        <div className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#141514]/[0.08] border border-[#141514]/12 text-[10.5px] font-semibold text-[#141514] tabular-nums max-w-full truncate">
+                        <div
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-semibold tabular-nums max-w-full truncate ${getSalonBentoStatusSurface(
+                            'slate',
+                            false
+                          )}`}
+                        >
                           {activeFinance.subSummary}
                         </div>
                       )}
@@ -1608,7 +1615,10 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         handlers?.onNavigateSubTab?.(activeSlide.targetSubTab);
                       }
                     }}
-                    className="tahoe-touch-target relative inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-[#141514]/10 hover:bg-[#141514]/16 text-[#141514] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                    className={`tahoe-touch-target relative inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold hover:brightness-95 transition-all cursor-pointer shrink-0 whitespace-nowrap ${getSalonBentoStatusSurface(
+                      'slate',
+                      false
+                    )}`}
                   >
                     <span>{activeSlide.ctaLabel || 'Renew Passes'}</span>
                     <ArrowUpRight className="w-3 h-3" />

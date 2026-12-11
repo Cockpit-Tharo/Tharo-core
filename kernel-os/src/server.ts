@@ -53,6 +53,7 @@ import {
 
 // Auth & Security
 import authRouter from './core/auth/authRouter';
+import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
 import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimiter';
@@ -117,25 +118,19 @@ if (sentryDsn) {
 app.set('trust proxy', 1); // Essential for rate limiting behind reverse proxies
 app.use(helmet({ contentSecurityPolicy: false }));
 
-// CORS: Whitelist explicit frontend/API domains in production
+// CORS: Whitelist explicit ALLOWED_ORIGINS + any valid https://(*.).tharo.tech subdomain
 const isProdEnv = process.env.NODE_ENV === 'production';
+const THARO_DOMAIN_ORIGIN_REGEX = /^https:\/\/([a-z0-9-]+\.)?tharo\.tech$/i;
 const allowedOrigins = new Set([
   ...(process.env.ALLOWED_ORIGINS || (isProdEnv ? '' : 'http://localhost:3000'))
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  'https://app.tharo.tech',
-  'https://weds.tharo.tech',
-  'https://api.tharo.tech',
-  'https://hq.tharo.tech',
-  'https://app.tharo.tech',
-  'https://weds.tharo.tech',
-  'https://hq.tharo.tech',
   ...(!isProdEnv ? ['http://localhost:3000', 'http://weds.localhost:3000', 'http://hq.localhost:3000'] : []),
 ]);
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.has(origin) || !isProdEnv) {
+    if (!origin || !isProdEnv || allowedOrigins.has(origin) || THARO_DOMAIN_ORIGIN_REGEX.test(origin)) {
       callback(null, true);
     } else {
       callback(new Error(`CORS: Origin "${origin}" not allowed.`));
@@ -150,6 +145,10 @@ app.use(cookieParser());
 const captureRawBody = (req: any, _res: any, buf: Buffer) => {
   req.rawBody = buf;
 };
+const metaWebhookJsonParser = express.json({
+  verify: captureRawBody,
+  limit: '25mb'
+});
 const standardJsonParser = express.json({
   verify: captureRawBody,
   limit: process.env.JSON_BODY_LIMIT || '1mb'
@@ -159,6 +158,9 @@ const bulkJsonParser = express.json({
   limit: '5mb'
 });
 app.use((req, res, next) => {
+  if (req.path === '/api/webhook' || req.path === '/api/webhooks/whatsapp') {
+    return metaWebhookJsonParser(req, res, next);
+  }
   if (
     req.path.startsWith('/api/campaigns') ||
     req.path.startsWith('/api/customers') ||
@@ -246,9 +248,14 @@ app.use('/api/auth', authRouter);
 // ── 6. META CLOUD API WEBHOOK ENDPOINTS ───────────────────────────────────────
 // Challenge Verification (GET) :  Public for Meta handshake
 app.get('/api/webhook', verifyWebhook);
+app.get('/api/webhooks/whatsapp', verifyWebhook);
 
 // Inbound Events Router (POST) :  Cryptographically verified via HMAC-SHA256
 app.post('/api/webhook', webhookLimiter, verifyMetaSignature, handleIncomingWebhook);
+app.post('/api/webhooks/whatsapp', webhookLimiter, verifyMetaSignature, handleIncomingWebhook);
+
+// ── 6B. META TECH PROVIDER LEGAL & DATA DELETION CALLBACK ─────────────────────
+app.use('/api/meta', metaLegalRouter);
 
 // ── 7. DURABLE SERVERLESS QUEUE TICKER ────────────────────────────────────────
 // Triggered by external 1-min cron (cron-job.org) with Bearer token

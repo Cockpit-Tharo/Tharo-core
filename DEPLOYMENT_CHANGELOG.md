@@ -15,6 +15,29 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.2.0-dev (11 December 2026)
+
+### Meta App Review (P0.1), WhatsApp Coexistence & Embedded Signup v5 (P0.2), and Salon UI Parity
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **P0.1 — Meta App Review Legal Endpoints & Wildcard `.tharo.tech` CORS (`kernel-os/` + `web/`):**
+     * Added `kernel-os/src/core/meta/MetaDataDeletionRequest.ts` and `metaLegalRouter.ts` (`POST /api/meta/data-deletion` validating `signed_request` HMAC-SHA256 in `application/x-www-form-urlencoded` and JSON, redacting `Customer.instagramScopedId`, persisting 365d TTL confirmation codes, and `GET /api/meta/data-deletion/status`), mounted at `/api/meta` in `server.ts`.
+     * Replaced the static CORS allowlist in `server.ts` with `THARO_DOMAIN_ORIGIN_REGEX = /^https:\/\/([a-z0-9-]+\.)?tharo\.tech$/i`.
+     * Converted `web/src/app/privacy/page.tsx`, `terms/page.tsx`, and `data-deletion/page.tsx` to canonical redirects to `https://tharo.tech/...` (preserving `?code=...`) and added `kernel-os/src/scripts/testP01MetaLegalAndDeletion.ts`.
+  2. **P0.2 — WhatsApp Coexistence (Coex), Embedded Signup v5 & Webhook Integrity (`kernel-os/` + `web/`):**
+     * Mounted a dedicated 25 MB JSON raw-body parser (`metaWebhookJsonParser`) on `/api/webhook` and `/api/webhooks/whatsapp` in `server.ts`.
+     * Fixed `webhookRouter.ts` (`smb_message_echoes` no longer dropped; unified `messages` + `message_echoes` saved as `senderType: 'coex_mobile_app'`, updating `lastAppActivityAt` without mutating `Customer.lastMessageReceivedAt`), added `smb_app_state_sync` contact `add`/`remove` Customer upserts, Coex `history` phase/progress (`phase === 2 && progress === 100`) & error `2593109` (`declined`), throttled R2 media downloads (`concurrency: 2`), `wabaId` fallback + tenant-scoped dedup, `190` / `SMB_APP_DISCONNECTED` health updates, and fail-closed `verifyMetaSignature`.
+     * Added `kernel-os/src/core/messaging/coexOnboardingHelper.ts` and wired `Tenant.ts`, `channelRouter.ts`, `adminRouter.ts`, `developerApiRouter.ts`, `ScheduledMessage.ts`, `dispatchEngine.ts`, `rateLimiter.ts`, and `smartInterceptor.ts`: auto-detects Coex vs. Cloud API, skips `/register` on Coex, verifies both Meta permissions (`expires_at !== 0` warning), falls back cleanly on `subscribed_apps` `#100`, schedules durable 24h `coex_history_sync` (`messaging_product: 'whatsapp'`) + `POST /api/channels/:channelId/retry-history-sync`, enforces `15` MPS Coex pacing without double-debiting, and rejects Coex profile edits (`403 COEX_PROFILE_MANAGED_IN_PHONE_APP`).
+     * Upgraded `web/src/components/profile/TeamRoutingChannelsCard.tsx` and `web/src/types/index.ts` to Embedded Signup **v5** (`extras: { version: 'v5', setup: {} }`), `WA_EMBEDDED_SIGNUP` v4/v5 listener, Pre-Flight Coex Checklist, health badges, Retry History Sync, and read-only Business Profile modal for Coex channels; added `kernel-os/src/scripts/testP02CoexWebhooksAndSignup.ts`.
+  3. **Salon OS UI Parity — KPI Strip, Bento Widgets, Book Buttons & Status Pills (`web/`):**
+     * Standardized KPI strip sizing, typography, ring/chart spacing, and non-duplicative metrics across `SalonKpiStrip.tsx`, `SalonBentoWidgets.tsx`, `SalonBentoCharts.tsx`, `SalonDashboardHero.tsx`, and Salon module views.
+     * Unified card `Book` button styling and status/metric pills across `SalonClientsView.tsx`, `SalonServicesView.tsx`, `SalonInvoicesView.tsx`, `SalonWaitlistView.tsx`, `SalonPOSView.tsx`, `SalonStatusTheme.ts`, and `SalonInspectorPrimitives.tsx`.
+* **Why Added / Business Necessity**: Unblocks Meta Tech Provider App Review (data deletion callback + legal links + Coex echo/history/sync compliance), prevents 413/OOM failures on 14-day Coex imports, and resolves Salon KPI card clipping and button/pill inconsistencies.
+* **Decision Rationale & Architecture**: Used a dedicated 25 MB webhook parser ahead of the 1 MB global limit, durable `ScheduledMessage` retries (`BULLMQ_ENABLED=false` safe), regex wildcard `.tharo.tech` CORS to avoid subdomain hardcoding, and shared `SalonStatusTheme` / `SalonKpiStrip` primitives.
+
+---
+
 ## Release: v3.1.0-dev (10 December 2026)
 
 ### Salon Inventory PO Lifecycle, Staff Payroll Filtering, Grid/Atlas Select-All & Compact Toolbar Parity
