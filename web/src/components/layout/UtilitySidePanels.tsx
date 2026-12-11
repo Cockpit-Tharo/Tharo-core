@@ -48,6 +48,15 @@ import styles from './TahoeShell.module.css';
 
 type SettingsSubmenuId = 'modules' | 'branches' | 'os' | 'demo' | 'language' | null;
 
+export interface WorkspaceSwitchOption {
+  tenantId: string;
+  name: string;
+  slug: string;
+  vertical: string;
+  role: string;
+  hostUrl?: string;
+}
+
 interface UtilitySidePanelsProps {
   activePanel: UtilityPanelType;
   onClose: () => void;
@@ -59,6 +68,9 @@ interface UtilitySidePanelsProps {
   onSelectVertical: (vertical: IndustryVerticalId) => void;
   onSeedDemo: (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => Promise<void>;
   isLoadingDemo: boolean;
+  workspaces?: WorkspaceSwitchOption[];
+  activeTenantId?: string | null;
+  onSwitchWorkspace?: (tenantId: string) => Promise<void> | void;
 }
 
 const POPOVER_SPRING = { type: 'spring' as const, stiffness: 460, damping: 38, mass: 0.8 };
@@ -73,7 +85,10 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
   onOpenSystemLogs,
   onSelectVertical,
   onSeedDemo,
-  isLoadingDemo
+  isLoadingDemo,
+  workspaces = [],
+  activeTenantId,
+  onSwitchWorkspace,
 }) => {
   const {
     activeVertical,
@@ -307,6 +322,39 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           </button>
                         );
                       })}
+                  </div>
+                </div>
+              )}
+
+              {/* Multi-Workspace Switcher (only shown when user holds 2+ Workspaces) */}
+              {workspaces.length > 1 && onSwitchWorkspace && (
+                <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mb-2">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                    Workspaces
+                  </div>
+                  <div className="space-y-0.5 max-h-36 overflow-y-auto [scrollbar-width:thin]">
+                    {workspaces.map((ws) => {
+                      const isCurrent = ws.tenantId === activeTenantId;
+                      return (
+                        <button
+                          key={ws.tenantId}
+                          type="button"
+                          onClick={() => {
+                            handleClose();
+                            void onSwitchWorkspace(ws.tenantId);
+                          }}
+                          className={rowClass(isCurrent)}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12px] font-medium truncate">{ws.name}</div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 capitalize truncate">
+                              {ws.vertical.replace(/_/g, ' ')} · {ws.role.replace(/_/g, ' ')}
+                            </div>
+                          </div>
+                          {isCurrent && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -635,7 +683,40 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             ))}
                           </div>
                         )}
-                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
+                        {/* Multi-Workspace Switcher (only shown when user holds 2+ Workspaces) */}
+              {workspaces.length > 1 && onSwitchWorkspace && (
+                <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mb-2">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                    Workspaces
+                  </div>
+                  <div className="space-y-0.5 max-h-36 overflow-y-auto [scrollbar-width:thin]">
+                    {workspaces.map((ws) => {
+                      const isCurrent = ws.tenantId === activeTenantId;
+                      return (
+                        <button
+                          key={ws.tenantId}
+                          type="button"
+                          onClick={() => {
+                            handleClose();
+                            void onSwitchWorkspace(ws.tenantId);
+                          }}
+                          className={rowClass(isCurrent)}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12px] font-medium truncate">{ws.name}</div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 capitalize truncate">
+                              {ws.vertical.replace(/_/g, ' ')} · {ws.role.replace(/_/g, ' ')}
+                            </div>
+                          </div>
+                          {isCurrent && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
                           <button
                             type="button"
                             onClick={() => {

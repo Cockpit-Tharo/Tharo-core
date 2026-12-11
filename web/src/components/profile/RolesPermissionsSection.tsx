@@ -450,7 +450,8 @@ export function SectionRolesPermissions() {
     });
 
     if (res.success) {
-      setGeneratedInviteLink(res.inviteUrl || 'https://tharo.tech/auth/invite?token=demo');
+      const baseOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://app.tharo.tech';
+      setGeneratedInviteLink(res.inviteUrl || `${baseOrigin}/accept-invite?token=demo`);
       showToastBanner(`Invitation link generated for ${inviteName.trim()}`);
       setInviteName('');
       setInviteEmail('');

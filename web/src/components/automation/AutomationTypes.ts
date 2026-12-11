@@ -862,7 +862,7 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
     label: 'Send CTA URL Button',
     subtitle: 'Send interactive card with branded action link button',
     accentBg: 'bg-teal-600',
-    defaultConfig: { bodyText: 'Tap below to continue', buttonTitle: 'Open Link', url: 'https://tharo.in' }
+    defaultConfig: { bodyText: 'Tap below to continue', buttonTitle: 'Open Link', url: 'https://app.tharo.tech' }
   },
   {
     type: 'send_location',

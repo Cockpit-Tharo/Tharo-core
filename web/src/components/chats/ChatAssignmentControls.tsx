@@ -11,7 +11,9 @@ export interface TeamAgentOption {
   name: string;
   email?: string;
   role: 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER';
+  membershipRole?: string | null;
   assignedChannelId?: string | null;
+  assignedChannelIds?: string[];
   chatVisibilityOverride?:
     | 'inherit'
     | 'all_team'

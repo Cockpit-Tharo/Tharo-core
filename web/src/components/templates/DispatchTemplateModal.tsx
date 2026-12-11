@@ -189,6 +189,33 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const [selectedChannelId, setSelectedChannelId] = useState<string>('');
   const [forceTemplate, setForceTemplate] = useState<boolean>(false);
 
+  const tenantChannels = useMemo(
+    () => (tenant?.channels || []) as ExtendedChannel[],
+    [tenant?.channels]
+  );
+
+  const activeCustomerPhoneNumberId = activeCustomer?.lastChannelPhoneNumberId;
+  const resolvedChannel = useMemo(() => {
+    if (tenantChannels.length === 0) return null;
+    if (selectedChannelId) {
+      const explicit = tenantChannels.find((c) => c.channelId === selectedChannelId);
+      if (explicit) return explicit;
+    }
+    if (activeCustomerPhoneNumberId) {
+      const threadChannel = tenantChannels.find(
+        (c) => c.phoneNumberId === activeCustomerPhoneNumberId
+      );
+      if (threadChannel) return threadChannel;
+    }
+    return tenantChannels.find((c) => c.isDefault) || tenantChannels[0];
+  }, [tenantChannels, selectedChannelId, activeCustomerPhoneNumberId]);
+
+  const scopedTemplates = useMemo(() => {
+    const activeWabaId = resolvedChannel?.wabaId?.trim();
+    if (!activeWabaId) return templates;
+    return templates.filter((t) => !t.wabaId || t.wabaId === activeWabaId);
+  }, [templates, resolvedChannel?.wabaId]);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -216,33 +243,33 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
     return () => window.clearTimeout(timer);
   }, [isOpen, variant, activeCustomer?._id, activeCustomer?.phone, activeCustomer?.name]);
 
-  // Sync selected template cleanly when templates load asynchronously or default changes
+  // Sync selected template cleanly when templates or sending WABA channel change
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (templates.length === 0) {
+      if (scopedTemplates.length === 0) {
         if (selectedTemplateName) setSelectedTemplateName('');
         return;
       }
 
       const preferred = defaultTemplate?.name || initialTemplateName || '';
-      const preferredExists = Boolean(preferred && templates.some((t) => t.name === preferred));
+      const preferredExists = Boolean(preferred && scopedTemplates.some((t) => t.name === preferred));
       const currentExists = Boolean(
-        selectedTemplateName && templates.some((t) => t.name === selectedTemplateName)
+        selectedTemplateName && scopedTemplates.some((t) => t.name === selectedTemplateName)
       );
 
       if (!currentExists) {
-        setSelectedTemplateName(preferredExists ? preferred : templates[0].name);
+        setSelectedTemplateName(preferredExists ? preferred : scopedTemplates[0].name);
       } else if (preferredExists && isOpen && defaultTemplate?.name) {
         setSelectedTemplateName(defaultTemplate.name);
       }
     }, 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templates, defaultTemplate?.name, initialTemplateName, isOpen]);
+  }, [scopedTemplates, defaultTemplate?.name, initialTemplateName, isOpen]);
 
   const selectedTemplate = useMemo(
-    () => templates.find((t) => t.name === selectedTemplateName) || null,
-    [templates, selectedTemplateName]
+    () => scopedTemplates.find((t) => t.name === selectedTemplateName) || null,
+    [scopedTemplates, selectedTemplateName]
   );
 
   useEffect(() => {
@@ -526,10 +553,6 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
   const inputSurfaceClass = isCompactGlass
     ? 'bg-white/80 focus:bg-white dark:bg-white/[0.07] dark:focus:bg-white/[0.11] border border-slate-200/85 dark:border-white/12'
     : 'border border-slate-200/90 dark:border-white/12 bg-white/80 dark:bg-white/[0.05]';
-  const tenantChannels = useMemo(
-    () => (tenant?.channels || []) as ExtendedChannel[],
-    [tenant?.channels]
-  );
 
   // Build blocks for SalonPagedForm when mounted in Inspector drawer (`variant === 'drawer'`)
   const drawerBlocks = useMemo<SalonPagedFormBlock[]>(() => {
@@ -588,14 +611,18 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
                 value={selectedTemplateName}
                 onValueChange={(next) => setSelectedTemplateName(next)}
                 onOpenChange={onSelectOpenChange}
-                disabled={templates.length === 0}
+                disabled={scopedTemplates.length === 0}
                 aria-label="Approved Meta Template"
                 className={`w-full h-9 px-3 text-xs rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
               >
-                {templates.length === 0 ? (
-                  <option value="">No approved templates found</option>
+                {scopedTemplates.length === 0 ? (
+                  <option value="">
+                    {resolvedChannel?.wabaId
+                      ? `No templates synced for WABA ${resolvedChannel.wabaId}`
+                      : 'No approved templates found'}
+                  </option>
                 ) : (
-                  templates.map((tpl) => (
+                  scopedTemplates.map((tpl) => (
                     <option key={tpl._id} value={tpl.name}>
                       {tpl.displayName || tpl.name} ({tpl.category} · {tpl.language})
                     </option>
@@ -1056,16 +1083,20 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             onValueChange={(next) => setSelectedTemplateName(next)}
             onOpenChange={onSelectOpenChange}
             menuZIndex={isPopover ? 295 : undefined}
-            disabled={templates.length === 0}
+            disabled={scopedTemplates.length === 0}
             aria-label="Approved Meta Template"
             className={`w-full ${
               isPopover ? 'h-8 px-2.5 text-[11.5px]' : 'h-9 px-3 text-xs'
             } rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
           >
-            {templates.length === 0 ? (
-              <option value="">No approved templates found</option>
+            {scopedTemplates.length === 0 ? (
+              <option value="">
+                {resolvedChannel?.wabaId
+                  ? `No templates synced for WABA ${resolvedChannel.wabaId}`
+                  : 'No approved templates found'}
+              </option>
             ) : (
-              templates.map((tpl) => (
+              scopedTemplates.map((tpl) => (
                 <option key={tpl._id} value={tpl.name}>
                   {tpl.displayName || tpl.name} ({tpl.category} · {tpl.language})
                 </option>
@@ -1073,6 +1104,36 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             )}
           </SalonSelect>
         </div>
+
+        {isPopover && tenantChannels.length > 1 && (
+          <div>
+            <label
+              htmlFor={`${formId}-channel-pop`}
+              className="font-semibold text-[10.5px] text-slate-700 dark:text-zinc-300 block mb-1"
+            >
+              Sending Line / WABA
+            </label>
+            <SalonSelect
+              id={`${formId}-channel-pop`}
+              hoverHighlightTone="default"
+              value={selectedChannelId}
+              onValueChange={setSelectedChannelId}
+              menuZIndex={295}
+              aria-label="Sending Channel"
+              className={`w-full h-8 px-2.5 text-[11.5px] rounded-xl text-slate-900 dark:text-white ${inputSurfaceClass}`}
+            >
+              <option value="">
+                Auto ({resolvedChannel?.label || 'Default Line'})
+              </option>
+              {tenantChannels.map((ch) => (
+                <option key={ch.channelId} value={ch.channelId}>
+                  {ch.label || ch.displayPhoneNumber} ({ch.displayPhoneNumber}
+                  {ch.wabaId ? ` · WABA ${ch.wabaId}` : ''})
+                </option>
+              ))}
+            </SalonSelect>
+          </div>
+        )}
 
         {/* Optional Channel / WABA + Force Template */}
         {!isPopover && (

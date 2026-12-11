@@ -93,13 +93,13 @@ const DEFAULT_CAROUSEL_CARDS: CarouselCardDraft[] = [
     headerMediaUrl: 'https://example.com/offer1.jpg',
     bodyText: 'Signature Glow Package ₹1999',
     buttonText: 'Book Now',
-    buttonUrl: 'https://tharo.in/offer-1',
+    buttonUrl: 'https://app.tharo.tech/offer-1',
   },
   {
     headerMediaUrl: 'https://example.com/offer2.jpg',
     bodyText: 'Keratin Smooth Therapy ₹3499',
     buttonText: 'Explore',
-    buttonUrl: 'https://tharo.in/offer-2',
+    buttonUrl: 'https://app.tharo.tech/offer-2',
   },
 ];
 
@@ -1275,7 +1275,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                         headerMediaUrl: 'https://example.com/offer.jpg',
                         bodyText: `Featured Offer Card ${prev.length + 1}`,
                         buttonText: 'View Offer',
-                        buttonUrl: 'https://tharo.in/offer',
+                        buttonUrl: 'https://app.tharo.tech/offer',
                       },
                     ])
                   }

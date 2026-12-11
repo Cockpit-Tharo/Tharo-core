@@ -1603,7 +1603,7 @@ async function advanceWorkflowRun(
         case 'send_interactive_cta': {
           const bodyText = interpolateText(String(currentNode.config?.bodyText || currentNode.config?.message || 'Click below'), customer, run.variables);
           const ctaText = interpolateText(String(currentNode.config?.buttonTitle || 'Open Link'), customer, run.variables).slice(0, 20);
-          const ctaUrl = interpolateText(String(currentNode.config?.url || 'https://tharo.in'), customer, run.variables);
+          const ctaUrl = interpolateText(String(currentNode.config?.url || 'https://app.tharo.tech'), customer, run.variables);
           await sendWhatsAppSmartMessage({
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
@@ -1772,7 +1772,7 @@ async function advanceWorkflowRun(
           let paymentLink =
             process.env.NODE_ENV === 'production'
               ? ''
-              : `https://tharo.in/pay/sim_${Date.now()}`;
+              : `https://app.tharo.tech/pay/sim_${Date.now()}`;
 
           try {
             if (provider === 'razorpay') {

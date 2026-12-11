@@ -2493,7 +2493,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                     type="url"
                     value={String(cfg.url || '')}
                     onChange={(e) => setConfig({ url: e.target.value })}
-                    placeholder="https://tharo.in/book"
+                    placeholder="https://app.tharo.tech/book"
                     className={inputCls}
                   />
                 </div>

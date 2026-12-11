@@ -10,20 +10,67 @@ import {
   EyeOff,
   Lock,
   Mail,
+  MessageSquare,
   RefreshCw,
   ShieldCheck,
   User,
   AlertCircle,
   ArrowRight
 } from 'lucide-react';
+import { storeAuthSession } from '@/lib/api';
+import { normalizeFrontendVertical } from '@/lib/verticalHostConfig';
 
 interface StaffInviteDetails {
-  clinicName: string;
+  workspaceName: string;
   name: string;
   email: string;
   roleName: string;
   branchName: string;
+  vertical?: string;
+  existingUser?: boolean;
+  bypassPayment?: boolean;
+  hostUrl?: string;
+  source: 'team' | 'dental';
   status?: string;
+}
+
+const VERTICAL_SUBTITLE_MAP: Record<string, string> = {
+  salon: 'Salon & Spa Workspace',
+  dental: 'Dental Clinic Workspace',
+  clinic: 'Dental Clinic Workspace',
+  broker_os: 'Real Estate Channel Partner Workspace',
+  developer_os: 'Real Estate Developer Workspace',
+  real_estate: 'Real Estate Workspace',
+  wedding: 'Event & Wedding Workspace',
+  wedding_os: 'Event & Wedding Workspace',
+  general: 'Business Workspace',
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'Owner',
+  super_admin: 'Super Admin',
+  manager: 'Manager',
+  sales_rep: 'Sales Rep',
+  event_host: 'Event Host',
+  agent: 'Team Member',
+  viewer: 'Viewer',
+};
+
+function buildWorkspaceDestination(pathWithQuery: string, hostUrl?: string): string {
+  if (typeof window === 'undefined') return pathWithQuery;
+  const host = window.location.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1' || !hostUrl) {
+    return pathWithQuery;
+  }
+  try {
+    const target = new URL(hostUrl);
+    if (target.origin === window.location.origin) {
+      return pathWithQuery;
+    }
+    return new URL(pathWithQuery, target.origin).toString();
+  } catch {
+    return pathWithQuery;
+  }
 }
 
 function AcceptInviteContent() {
@@ -35,7 +82,7 @@ function AcceptInviteContent() {
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const missingTokenError = !token.trim()
-    ? 'Invitation token is missing from this link. Please request a fresh invite from your clinic administrator.'
+    ? 'Invitation token is missing from this link. Please request a fresh invite from your workspace administrator.'
     : null;
   const loading = Boolean(token.trim()) && fetchedForToken !== token;
   const loadError = missingTokenError || fetchError;
@@ -45,10 +92,19 @@ function AcceptInviteContent() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [hasActiveSession, setHasActiveSession] = useState(false);
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      queueMicrotask(() => {
+        setHasActiveSession(Boolean(localStorage.getItem('tharo_jwt_token')));
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const trimmedToken = token.trim();
@@ -58,41 +114,78 @@ function AcceptInviteContent() {
 
     let cancelled = false;
 
-    fetch(`/api/dental/public/staff-invite/${encodeURIComponent(trimmedToken)}`)
-      .then(async res => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data?.error || 'This staff invitation link is invalid or has expired.');
+    const loadInvite = async () => {
+      try {
+        const teamRes = await fetch(`/api/team/invites/token/${encodeURIComponent(trimmedToken)}`);
+        if (teamRes.ok) {
+          const data = await teamRes.json().catch(() => ({}));
+          const info = data?.invite || data;
+          if (!cancelled) {
+            const resolved: StaffInviteDetails = {
+              workspaceName: info?.workspaceName || 'Tharo Workspace',
+              name: info?.name || '',
+              email: info?.email || '',
+              roleName: ROLE_LABELS[String(info?.role || '').toLowerCase()] || info?.role || 'Team Member',
+              branchName: info?.branchId || 'Primary Workspace',
+              vertical: info?.vertical || 'general',
+              existingUser: Boolean(data?.existingUser),
+              bypassPayment: data?.bypassPayment !== false,
+              hostUrl: info?.hostUrl,
+              source: 'team',
+              status: info?.status,
+            };
+            setFetchError(null);
+            setInvite(resolved);
+            setName(resolved.name);
+          }
+          return;
         }
-        return data;
-      })
-      .then(data => {
-        if (cancelled) return;
-        const info = data?.invite || data?.staff || data;
-        const resolved: StaffInviteDetails = {
-          clinicName: info?.clinicName || data?.clinicName || 'Dental Clinic',
-          name: info?.name || info?.staffName || '',
-          email: info?.email || '',
-          roleName: info?.roleName || info?.role || 'Staff Member',
-          branchName: info?.branchName || info?.branch || 'Primary Clinic',
-          status: info?.invitationStatus || info?.status
-        };
-        setFetchError(null);
-        setInvite(resolved);
-        setName(resolved.name);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setInvite(null);
-        setFetchError(
-          err instanceof Error
-            ? err.message
-            : 'Could not verify this invitation link. Please check with your clinic administrator.'
-        );
-      })
-      .finally(() => {
+
+        // Legacy Dental staff invite fallback only when generalized token is 404
+        if (teamRes.status === 404) {
+          const dentalRes = await fetch(`/api/dental/public/staff-invite/${encodeURIComponent(trimmedToken)}`);
+          const dentalData = await dentalRes.json().catch(() => ({}));
+          if (!dentalRes.ok) {
+            throw new Error(dentalData?.error || 'This invitation link is invalid or has expired.');
+          }
+          const info = dentalData?.invite || dentalData?.staff || dentalData;
+          if (!cancelled) {
+            const resolved: StaffInviteDetails = {
+              workspaceName: info?.clinicName || dentalData?.clinicName || 'Dental Clinic',
+              name: info?.name || info?.staffName || '',
+              email: info?.email || '',
+              roleName: info?.roleName || info?.role || 'Staff Member',
+              branchName: info?.branchName || info?.branch || 'Primary Clinic',
+              vertical: 'dental',
+              existingUser: false,
+              bypassPayment: true,
+              source: 'dental',
+              status: info?.invitationStatus || info?.status,
+            };
+            setFetchError(null);
+            setInvite(resolved);
+            setName(resolved.name);
+          }
+          return;
+        }
+
+        const errData = await teamRes.json().catch(() => ({}));
+        throw new Error(errData?.error || 'This invitation link is invalid or has expired.');
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setInvite(null);
+          setFetchError(
+            err instanceof Error
+              ? err.message
+              : 'Could not verify this invitation link. Please check with your workspace administrator.'
+          );
+        }
+      } finally {
         if (!cancelled) setFetchedForToken(token);
-      });
+      }
+    };
+
+    void loadInvite();
 
     return () => {
       cancelled = true;
@@ -103,34 +196,56 @@ function AcceptInviteContent() {
     e.preventDefault();
     setSubmitError(null);
 
-    if (!name.trim()) {
+    const isExisting = Boolean(invite?.existingUser);
+    const skipPasswordBecauseSignedIn = isExisting && hasActiveSession && !password;
+
+    if (!isExisting && !name.trim()) {
       setSubmitError('Please enter your display name.');
       return;
     }
-    if (password.length < 8) {
-      setSubmitError('Password must be at least 8 characters.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setSubmitError('Passwords do not match. Please re-enter to confirm.');
-      return;
+    if (!skipPasswordBecauseSignedIn) {
+      if (password.length < 8) {
+        setSubmitError(
+          isExisting
+            ? 'Please enter your existing account password (at least 8 characters).'
+            : 'Password must be at least 8 characters.'
+        );
+        return;
+      }
+      if (!isExisting && password !== confirmPassword) {
+        setSubmitError('Passwords do not match. Please re-enter to confirm.');
+        return;
+      }
     }
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/dental/public/staff-invite/accept', {
+      const endpoint =
+        invite?.source === 'dental'
+          ? '/api/dental/public/staff-invite/accept'
+          : '/api/team/invites/accept';
+      const existingToken = typeof window !== 'undefined' ? localStorage.getItem('tharo_jwt_token') : null;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (existingToken) {
+        headers.Authorization = `Bearer ${existingToken}`;
+      }
+
+      const payloadBody: Record<string, unknown> = {
+        token: token.trim(),
+      };
+      if (name.trim()) payloadBody.name = name.trim();
+      if (password) payloadBody.password = password;
+
+      const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: token.trim(),
-          password,
-          name: name.trim()
-        })
+        credentials: 'include',
+        headers,
+        body: JSON.stringify(payloadBody),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const rawErr = data?.error;
-        let errText = 'Could not activate your staff account.';
+        let errText = 'Could not activate your workspace account.';
         if (typeof rawErr === 'string' && rawErr) {
           errText = rawErr;
         } else if (rawErr && typeof rawErr === 'object') {
@@ -143,22 +258,25 @@ function AcceptInviteContent() {
       }
 
       const returnedToken = data?.accessToken || data?.token;
+      const resolvedTenantId = data?.workspace?.tenantId || data?.tenantId || null;
       if (returnedToken && typeof window !== 'undefined') {
         localStorage.setItem('accessToken', returnedToken);
-        localStorage.setItem('tharo_jwt_token', returnedToken);
-      }
-      if (data?.tenantId && typeof window !== 'undefined') {
-        localStorage.setItem('tharo_tenant_id', String(data.tenantId));
+        storeAuthSession({
+          accessToken: returnedToken,
+          user: data?.user || null,
+          tenant: resolvedTenantId ? { id: String(resolvedTenantId) } : null,
+        });
       }
       if (typeof window !== 'undefined') {
-        if (data?.user?.role) localStorage.setItem('tharo_user_role', String(data.user.role));
-        if (data?.user?.id) localStorage.setItem('tharo_user_id', String(data.user.id));
-        if (data?.user?.email) localStorage.setItem('tharo_user_email', String(data.user.email));
-        if (data?.user?.name) localStorage.setItem('tharo_user_name', String(data.user.name));
         if (data?.staff?.branchId && data.staff.branchId !== 'all') {
           localStorage.setItem('tharo_active_branch_id', String(data.staff.branchId));
         }
-        window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: data?.user || null } }));
+        const resolvedVert = normalizeFrontendVertical(
+          data?.workspace?.vertical || invite?.vertical
+        );
+        if (resolvedVert) {
+          localStorage.setItem('tharo_active_vertical', resolvedVert);
+        }
       }
 
       setIsCompleted(true);
@@ -171,6 +289,11 @@ function AcceptInviteContent() {
     }
   };
 
+  const verticalSubtitle =
+    VERTICAL_SUBTITLE_MAP[String(invite?.vertical || 'general').toLowerCase()] || 'Business Workspace';
+  const connectWhatsappHref = buildWorkspaceDestination('/?openSettings=whatsapp', invite?.hostUrl);
+  const launchWorkspaceHref = buildWorkspaceDestination('/', invite?.hostUrl);
+
   return (
     <div className="public-scroll-page min-h-dvh bg-[#f5f6f8] dark:bg-[#121216] text-slate-900 dark:text-zinc-100 flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-white/90 dark:bg-[#1C1C22]/90 backdrop-blur-2xl rounded-3xl border border-slate-200/90 dark:border-white/[0.1] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.12)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] p-6 sm:p-8 space-y-6">
@@ -181,10 +304,10 @@ function AcceptInviteContent() {
           </div>
           <div className="min-w-0">
             <h1 className="text-base font-semibold text-slate-900 dark:text-zinc-100 truncate">
-              {invite?.clinicName || 'Clinic Staff Onboarding'}
+              {invite?.workspaceName || 'Team Workspace Onboarding'}
             </h1>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Activate your clinical workspace account
+              {verticalSubtitle}
             </p>
           </div>
         </div>
@@ -201,33 +324,42 @@ function AcceptInviteContent() {
               <span>{loadError}</span>
             </div>
             <Link
-              href="/"
+              href="/login"
               className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center justify-center gap-1.5 transition"
             >
-              <span>Return to Home</span>
+              <span>Go to Sign In</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         ) : isCompleted ? (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div className="p-4 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
               <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold text-sm">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Account Activated</span>
+                <span>Workspace Access Activated</span>
               </div>
               <p className="text-xs text-emerald-800/90 dark:text-emerald-200/90 leading-relaxed">
-                Welcome to {invite?.clinicName}. Your {invite?.roleName} profile for{' '}
-                {invite?.branchName} is ready.
+                Welcome to {invite?.workspaceName}. Your {invite?.roleName} access is active with no billing required.
               </p>
             </div>
 
-            <Link
-              href="/"
-              className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
-            >
-              <span>Launch Workspace</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            <div className="space-y-2.5">
+              <a
+                href={connectWhatsappHref}
+                className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Connect WhatsApp Number</span>
+              </a>
+
+              <a
+                href={launchWorkspaceHref}
+                className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-800 dark:text-zinc-100 text-xs font-semibold flex items-center justify-center gap-2 transition"
+              >
+                <span>Launch Workspace Dashboard</span>
+                <ArrowRight className="w-4 h-4" />
+              </a>
+            </div>
           </div>
         ) : (
           <>
@@ -257,12 +389,18 @@ function AcceptInviteContent() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5" />
-                    <span>Branch</span>
+                    <span>Scope</span>
                   </span>
                   <span className="font-medium text-slate-900 dark:text-zinc-100">
                     {invite.branchName}
                   </span>
                 </div>
+
+                {invite.bypassPayment && (
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.06] text-[11px] text-emerald-700 dark:text-emerald-300">
+                    Covered by your organization plan — no checkout required.
+                  </div>
+                )}
               </div>
             )}
 
@@ -275,82 +413,88 @@ function AcceptInviteContent() {
                 </div>
               )}
 
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Full Name *
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={e => setName(e.target.value)}
-                    placeholder="Enter your full name"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-                  />
+              {!invite?.existingUser && (
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Full Name *
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={e => setName(e.target.value)}
+                      placeholder="Enter your full name"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Create Password *
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
-                    className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(prev => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    ) : (
-                      <Eye className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+              {(!invite?.existingUser || !hasActiveSession) && (
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    {invite?.existingUser ? 'Existing Account Password *' : 'Create Password *'}
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder={invite?.existingUser ? 'Enter your existing password' : 'Minimum 8 characters'}
+                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(prev => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Confirm Password *
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your password"
-                    className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(prev => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                  >
-                    {showConfirmPassword ? (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    ) : (
-                      <Eye className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+              {!invite?.existingUser && (
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Confirm Password *
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your password"
+                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-teal-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(prev => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <button
                 type="submit"
@@ -362,7 +506,13 @@ function AcceptInviteContent() {
                 ) : (
                   <CheckCircle2 className="w-4 h-4" />
                 )}
-                <span>{isSubmitting ? 'Activating Account...' : 'Accept Invite & Set Password'}</span>
+                <span>
+                  {isSubmitting
+                    ? 'Activating Access...'
+                    : invite?.existingUser
+                    ? 'Join Workspace'
+                    : 'Accept Invite & Set Password'}
+                </span>
               </button>
             </form>
           </>

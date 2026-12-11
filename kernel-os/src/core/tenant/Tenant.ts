@@ -2,6 +2,20 @@ import mongoose, { Schema, Document } from 'mongoose';
 import { invalidateAuthStatusCache, clearTenantAuthStatusCache } from '../auth/authStatusCache';
 
 export type WhatsAppConnectionMode = 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
+export type TenantVertical =
+  | 'dental'
+  | 'salon'
+  | 'clinic'
+  | 'real_estate'
+  | 'developer_os'
+  | 'broker_os'
+  | 'wedding'
+  | 'retail'
+  | 'general';
+export type TenantBillingStatus = 'active' | 'past_due' | 'cancelled';
+export type TenantSubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'cancelled' | 'paused';
+export type TenantSubscriptionProvider = 'cashfree' | 'razorpay' | 'stripe' | 'manual';
+
 export type CoexHistorySyncStatus =
   | 'not_requested'
   | 'pending'
@@ -14,6 +28,28 @@ export type ChannelHealthStatus = 'active' | 'needs_reauth' | 'disconnected';
 export function isCoexConnectionMode(mode?: string | null): boolean {
   const m = String(mode || '').trim().toLowerCase();
   return m === 'coex' || m === 'coexistence';
+}
+
+export function normalizeConnectionMode(mode?: string | null): 'coexistence' | 'cloud_api_only' {
+  return isCoexConnectionMode(mode) ? 'coexistence' : 'cloud_api_only';
+}
+
+export function toLegacyConnectionMode(mode?: string | null): 'coex' | 'cloud_api' {
+  return isCoexConnectionMode(mode) ? 'coex' : 'cloud_api';
+}
+
+export function mapSubscriptionStatusToBillingStatus(subStatus?: string | null): TenantBillingStatus {
+  const s = String(subStatus || '').trim().toLowerCase();
+  if (s === 'cancelled') return 'cancelled';
+  if (s === 'past_due' || s === 'paused') return 'past_due';
+  return 'active';
+}
+
+export function mapBillingStatusToSubscriptionStatus(billStatus?: string | null): TenantSubscriptionStatus {
+  const b = String(billStatus || '').trim().toLowerCase();
+  if (b === 'cancelled') return 'cancelled';
+  if (b === 'past_due') return 'past_due';
+  return 'active';
 }
 
 export interface IWhatsAppChannel {
@@ -98,7 +134,7 @@ export interface IWebhookEndpoint {
 export interface ITenant extends Document {
   name: string;
   slug: string;
-  vertical: 'dental' | 'salon' | 'clinic' | 'real_estate' | 'retail' | 'general';
+  vertical: TenantVertical;
   demoSeedState?: {
     dental?: DemoDatasetSize;
     salon?: DemoDatasetSize;
@@ -106,7 +142,11 @@ export interface ITenant extends Document {
     broker_os?: DemoDatasetSize;
   };
   planTier: 'standard_pro' | 'enterprise';
-  billingStatus: 'active' | 'past_due' | 'cancelled';
+  billingStatus: TenantBillingStatus;
+  subscriptionStatus?: TenantSubscriptionStatus;
+  subscriptionProvider?: TenantSubscriptionProvider;
+  subscriptionExternalId?: string;
+  metaBusinessPortfolioId?: string;
   
   // Entitlements based on subscription
   entitlements: {
@@ -490,10 +530,10 @@ const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
 const TenantSchema = new Schema<ITenant>({
   name: { type: String, required: true },
   slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  vertical: { 
-    type: String, 
-    enum: ['dental', 'salon', 'clinic', 'real_estate', 'retail', 'general'], 
-    default: 'general' 
+  vertical: {
+    type: String,
+    enum: ['dental', 'salon', 'clinic', 'real_estate', 'developer_os', 'broker_os', 'wedding', 'retail', 'general'],
+    default: 'general'
   },
   demoSeedState: {
     dental: { type: String, enum: ['no_data', 'medium', 'large'] },
@@ -501,16 +541,27 @@ const TenantSchema = new Schema<ITenant>({
     developer_os: { type: String, enum: ['no_data', 'medium', 'large'] },
     broker_os: { type: String, enum: ['no_data', 'medium', 'large'] }
   },
-  planTier: { 
-    type: String, 
-    enum: ['standard_pro', 'enterprise'], 
-    default: 'standard_pro' 
+  planTier: {
+    type: String,
+    enum: ['standard_pro', 'enterprise'],
+    default: 'standard_pro'
   },
-  billingStatus: { 
-    type: String, 
-    enum: ['active', 'past_due', 'cancelled'], 
-    default: 'active' 
+  billingStatus: {
+    type: String,
+    enum: ['active', 'past_due', 'cancelled'],
+    default: 'active'
   },
+  subscriptionStatus: {
+    type: String,
+    enum: ['trialing', 'active', 'past_due', 'cancelled', 'paused'],
+    default: 'active'
+  },
+  subscriptionProvider: {
+    type: String,
+    enum: ['cashfree', 'razorpay', 'stripe', 'manual']
+  },
+  subscriptionExternalId: { type: String, trim: true },
+  metaBusinessPortfolioId: { type: String, trim: true },
   entitlements: {
     maxWhatsAppNumbers: { type: Number, default: 1 },
     maxAgentSeats: { type: Number, default: 5 },
@@ -874,6 +925,57 @@ const TenantSchema = new Schema<ITenant>({
   dbClusterUriKey: { type: String, trim: true },
   active: { type: Boolean, default: true }
 }, { timestamps: true });
+
+// Keep legacy billingStatus and normalized subscriptionStatus synchronized so
+// requireActiveBilling checks and Cashfree/SaaS subscription lifecycles never drift.
+TenantSchema.pre('save', function (next) {
+  if (this.isModified('subscriptionStatus') && this.subscriptionStatus) {
+    const derivedBilling = mapSubscriptionStatusToBillingStatus(this.subscriptionStatus);
+    if (!this.isModified('billingStatus')) {
+      this.billingStatus = derivedBilling;
+    }
+  } else if (this.isModified('billingStatus') && this.billingStatus) {
+    if (!this.isModified('subscriptionStatus')) {
+      this.subscriptionStatus = mapBillingStatusToSubscriptionStatus(this.billingStatus);
+    }
+  } else if (this.isNew) {
+    if (this.subscriptionStatus && this.subscriptionStatus !== 'active' && this.billingStatus === 'active') {
+      this.billingStatus = mapSubscriptionStatusToBillingStatus(this.subscriptionStatus);
+    } else if (!this.subscriptionStatus && this.billingStatus) {
+      this.subscriptionStatus = mapBillingStatusToSubscriptionStatus(this.billingStatus);
+    }
+  }
+  next();
+});
+
+function syncUpdateSubscriptionBilling(query: any) {
+  const upd = query?.getUpdate?.();
+  if (!upd || typeof upd !== 'object' || Array.isArray(upd)) return;
+
+  const setTarget = upd.$set && typeof upd.$set === 'object' ? upd.$set : null;
+  const subVal = setTarget?.subscriptionStatus ?? upd.subscriptionStatus;
+  const billVal = setTarget?.billingStatus ?? upd.billingStatus;
+
+  if (subVal && !billVal) {
+    const derivedBilling = mapSubscriptionStatusToBillingStatus(String(subVal));
+    if (setTarget) setTarget.billingStatus = derivedBilling;
+    else upd.billingStatus = derivedBilling;
+  } else if (billVal && !subVal) {
+    const derivedSub = mapBillingStatusToSubscriptionStatus(String(billVal));
+    if (setTarget) setTarget.subscriptionStatus = derivedSub;
+    else upd.subscriptionStatus = derivedSub;
+  }
+}
+
+TenantSchema.pre('findOneAndUpdate', function () {
+  syncUpdateSubscriptionBilling(this);
+});
+TenantSchema.pre('updateOne', function () {
+  syncUpdateSubscriptionBilling(this);
+});
+TenantSchema.pre('updateMany', function () {
+  syncUpdateSubscriptionBilling(this);
+});
 
 TenantSchema.post('save', function (doc: any) {
   if (doc?._id) invalidateAuthStatusCache({ tenantId: String(doc._id) });

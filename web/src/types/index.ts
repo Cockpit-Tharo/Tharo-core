@@ -2,6 +2,7 @@ export type TabType = 'chats' | 'contacts' | 'templates' | 'simulator' | 'calend
 
 export interface Channel {
   channelId: string;
+  wabaId?: string;
   phoneNumberId?: string;
   label: string;
   displayPhoneNumber: string;
@@ -220,6 +221,7 @@ export interface TemplateComponent {
 
 export interface MetaTemplate {
   _id: string;
+  wabaId?: string;
   name: string;
   displayName?: string;
   language: string;

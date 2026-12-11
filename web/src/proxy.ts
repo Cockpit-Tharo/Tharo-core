@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveVerticalFromHostname } from './lib/verticalHostConfig';
 
 const WEDDING_HOSTS = new Set([
   'weds.tharo.tech',
@@ -70,7 +71,14 @@ export function proxy(request: NextRequest) {
   }
 
   if (!isWeddingHost && !isDirectWedsPath) {
-    return NextResponse.next();
+    const resolvedVertical = resolveVerticalFromHostname(hostname);
+    if (!resolvedVertical) {
+      return NextResponse.next();
+    }
+    const headers = new Headers(request.headers);
+    headers.set('x-vertical-host', hostname || 'app.tharo.tech');
+    headers.set('x-resolved-vertical', resolvedVertical);
+    return NextResponse.next({ request: { headers } });
   }
 
   // Block bot/scanner probes immediately with 404 (never touch backend/DB)

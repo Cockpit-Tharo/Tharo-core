@@ -193,9 +193,37 @@ export function applyCustomerPrivacyMask<T extends Record<string, any>>(
   return plain as T;
 }
 
+export function resolveBoundPhoneNumberIdsForUser(
+  user?: (Pick<IUser, '_id' | 'assignedChannelId'> & { assignedChannelIds?: string[] }) | null,
+  tenant?: Pick<ITenant, 'channels'> | null
+): string[] {
+  if (!user || !tenant?.channels?.length) return [];
+  const ids = new Set<string>();
+  const userIdStr = user._id?.toString();
+  const explicitIds = new Set<string>(
+    [user.assignedChannelId, ...(Array.isArray(user.assignedChannelIds) ? user.assignedChannelIds : [])]
+      .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+  );
+
+  for (const c of tenant.channels) {
+    if (!c.phoneNumberId) continue;
+    if (
+      explicitIds.has(c.channelId) ||
+      explicitIds.has(c.phoneNumberId) ||
+      (userIdStr && c.assignedAgentId && c.assignedAgentId.toString() === userIdStr)
+    ) {
+      ids.add(c.phoneNumberId);
+    }
+  }
+  return Array.from(ids);
+}
+
 export function resolveEffectiveVisibilityMode(
-  user?: Pick<IUser, 'role' | 'chatVisibilityOverride'> | null,
-  tenant?: Pick<ITenant, 'settings'> | null
+  user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride'> & {
+    membershipRole?: string | null;
+    assignedChannelIds?: string[];
+  }) | null,
+  tenant?: Pick<ITenant, 'channels' | 'settings'> | null
 ): EffectiveVisibilityMode {
   if (!user || isAdminRole(user.role)) {
     return 'all_team';
@@ -204,28 +232,22 @@ export function resolveEffectiveVisibilityMode(
   if (override && override !== 'inherit') {
     return override;
   }
-  return tenant?.settings?.chatVisibilityMode || 'all_team';
+  const baseMode = tenant?.settings?.chatVisibilityMode || 'all_team';
+  if (
+    user.membershipRole === 'sales_rep' ||
+    user.membershipRole === 'event_host' ||
+    (baseMode === 'all_team' && resolveBoundPhoneNumberIdsForUser(user, tenant).length > 0)
+  ) {
+    return baseMode === 'assigned_and_collaborating' ? 'assigned_and_collaborating' : 'channel_only';
+  }
+  return baseMode;
 }
 
 export function resolveBoundPhoneNumberIdForUser(
-  user?: Pick<IUser, '_id' | 'assignedChannelId'> | null,
+  user?: (Pick<IUser, '_id' | 'assignedChannelId'> & { assignedChannelIds?: string[] }) | null,
   tenant?: Pick<ITenant, 'channels'> | null
 ): string | null {
-  if (!user || !tenant?.channels?.length) return null;
-  if (user.assignedChannelId) {
-    const byId = tenant.channels.find(
-      (c) => c.channelId === user.assignedChannelId || c.phoneNumberId === user.assignedChannelId
-    );
-    if (byId?.phoneNumberId) return byId.phoneNumberId;
-  }
-  const userIdStr = user._id?.toString();
-  if (userIdStr) {
-    const byOwner = tenant.channels.find(
-      (c) => c.assignedAgentId && c.assignedAgentId.toString() === userIdStr
-    );
-    if (byOwner?.phoneNumberId) return byOwner.phoneNumberId;
-  }
-  return null;
+  return resolveBoundPhoneNumberIdsForUser(user, tenant)[0] || null;
 }
 
 /**
@@ -237,7 +259,11 @@ export function buildVisibilityFilterForUser({
   tenant,
   podUserIds,
 }: {
-  user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride'> & { _id: any }) | null;
+  user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride'> & {
+    _id: any;
+    membershipRole?: string | null;
+    assignedChannelIds?: string[];
+  }) | null;
   tenant?: Pick<ITenant, 'channels' | 'settings'> | null;
   podUserIds?: mongoose.Types.ObjectId[];
 }): Record<string, any> {
@@ -274,11 +300,20 @@ export function buildVisibilityFilterForUser({
   }
 
   if (mode === 'channel_only') {
-    const boundPhoneId = resolveBoundPhoneNumberIdForUser(user, tenant);
-    if (boundPhoneId) {
+    const boundPhoneIds = resolveBoundPhoneNumberIdsForUser(user, tenant);
+    if (boundPhoneIds.length === 1) {
       return {
         $or: [
-          { lastChannelPhoneNumberId: boundPhoneId },
+          { lastChannelPhoneNumberId: boundPhoneIds[0] },
+          { assignedTo: userObjectId },
+          { collaborators: userObjectId },
+        ],
+      };
+    }
+    if (boundPhoneIds.length > 1) {
+      return {
+        $or: [
+          { lastChannelPhoneNumberId: { $in: boundPhoneIds } },
           { assignedTo: userObjectId },
           { collaborators: userObjectId },
         ],
@@ -301,7 +336,11 @@ export function canUserViewCustomer({
   customer,
   podUserIds,
 }: {
-  user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride' | 'assignedQueues'> & { _id: any }) | null;
+  user?: (Pick<IUser, '_id' | 'role' | 'assignedChannelId' | 'chatVisibilityOverride' | 'assignedQueues'> & {
+    _id: any;
+    membershipRole?: string | null;
+    assignedChannelIds?: string[];
+  }) | null;
   tenant?: Pick<ITenant, 'channels' | 'settings'> | null;
   customer: Pick<ICustomer, 'assignedTo' | 'collaborators' | 'lastChannelPhoneNumberId' | 'chatQueue'>;
   podUserIds?: mongoose.Types.ObjectId[];
@@ -349,8 +388,8 @@ export function canUserViewCustomer({
     return isAssignedToMe || isCollaborator || !assignedToId;
   }
   if (mode === 'channel_only') {
-    const boundPhoneId = resolveBoundPhoneNumberIdForUser(user, tenant);
-    if (boundPhoneId && customer.lastChannelPhoneNumberId === boundPhoneId) {
+    const boundPhoneIds = resolveBoundPhoneNumberIdsForUser(user, tenant);
+    if (customer.lastChannelPhoneNumberId && boundPhoneIds.includes(customer.lastChannelPhoneNumberId)) {
       return true;
     }
     return isAssignedToMe || isCollaborator;

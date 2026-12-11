@@ -289,6 +289,22 @@ export const paymentLinkLimiter = rateLimit({
   }
 });
 
+/**
+ * Strict per-IP rate limiter for public self-serve user signup (`POST /api/auth/register`).
+ */
+export const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  store: new HybridRedisRateLimitStore('auth_register'),
+  max: () => (process.env.NODE_ENV === 'production' ? 20 : 120),
+  keyGenerator: (req: Request) => `register:${normalizeRateLimitIp(req.ip)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many signup attempts from this IP. Please try again later.',
+    code: 'REGISTER_RATE_LIMIT',
+  },
+});
+
 // ── 4. AUDIO / GROQ WHISPER TRANSCRIPTION RATE GUARD ────────────────────────
 
 interface IAudioCounter {

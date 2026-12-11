@@ -54,6 +54,8 @@ import {
 
 // Auth & Security
 import authRouter from './core/auth/authRouter';
+import { teamRouter, smartMatchInvitesRouter } from './core/auth/invitesRouter';
+import saasCheckoutRouter from './core/billing/saasCheckoutRouter';
 import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
@@ -68,6 +70,7 @@ import groupRouter from './core/messaging/groupRouter';
 import flowRouter from './core/messaging/flowRouter';
 import channelRouter from './core/messaging/channelRouter';
 import User from './core/auth/User';
+import { backfillExistingUsersMemberships } from './core/auth/Membership';
 import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
@@ -242,9 +245,12 @@ app.get('/health', (_req, res) => {
   });
 });
 
-// ── 5. AUTHENTICATION & SESSION ROUTES ─────────────────────────────────────────
+// ── 5. AUTHENTICATION, INVITES & SAAS PROVISIONING ROUTES ──────────────────────
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth', authRouter);
+app.use('/api/team', tenantApiLimiter, teamRouter);
+app.use('/api/invites', tenantApiLimiter, smartMatchInvitesRouter);
+app.use('/api/saas', saasCheckoutRouter);
 
 // ── 6. META CLOUD API WEBHOOK ENDPOINTS ───────────────────────────────────────
 // Challenge Verification (GET) :  Public for Meta handshake
@@ -881,6 +887,7 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
         channelsCount: tenant.channels.length,
         channels: tenant.channels.map(c => ({
           channelId: c.channelId,
+          wabaId: c.wabaId || undefined,
           phoneNumberId: c.phoneNumberId,
           label: c.label,
           displayPhoneNumber: c.displayPhoneNumber,
@@ -3529,6 +3536,11 @@ async function bootstrap() {
     // Ensure idempotent WABA-scoped MetaTemplate unique index migration
     await ensureMetaTemplateWabaIndexMigration().catch((migErr: any) => {
       console.warn('[MetaTemplate Migration Warning]', migErr?.message || migErr);
+    });
+
+    // Ensure every existing tenant user (including tharo-demo & Salon users) has an active Membership row
+    await backfillExistingUsersMemberships().catch((memErr: any) => {
+      console.warn('[Membership Backfill Warning]', memErr?.message || memErr);
     });
 
     // Initialize isolated Wedding OS DB (`tharo_wedding_os`) & system presets (non-fatal if standalone Wedding URI unreachable)

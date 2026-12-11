@@ -29,7 +29,16 @@ export interface IIntentParseResult {
 }
 
 export interface IVerticalAdapter {
-  readonly verticalId: 'dental' | 'salon' | 'real_estate' | 'retail' | 'general';
+  readonly verticalId:
+    | 'dental'
+    | 'salon'
+    | 'clinic'
+    | 'real_estate'
+    | 'developer_os'
+    | 'broker_os'
+    | 'wedding'
+    | 'retail'
+    | 'general';
   readonly displayName: string;
 
   /**
