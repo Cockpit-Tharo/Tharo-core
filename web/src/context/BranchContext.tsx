@@ -1410,46 +1410,77 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   }, [refreshStaff, activeVertical, persistStaff]);
 
   const inviteStaff = useCallback(async (data: any) => {
+    const mapRoleToTeamInviteRole = (roleId?: string, roleName?: string): string => {
+      const id = String(roleId || '').toLowerCase();
+      const name = String(roleName || '').toLowerCase();
+      if (id === 'role_super_admin' || name.includes('super admin') || name === 'owner') return 'super_admin';
+      if (name.includes('event') || name.includes('host') || name.includes('planner')) return 'event_host';
+      if (name.includes('sales') || name.includes('rep') || name.includes('broker') || name.includes('advisor')) return 'sales_rep';
+      if (id.includes('manager') || name.includes('manager') || name.includes('director')) return 'manager';
+      if (id.includes('viewer') || name.includes('viewer') || name.includes('read')) return 'viewer';
+      return 'agent';
+    };
+
     try {
+      const teamRes = await apiClient<{
+        success?: boolean;
+        invite?: { id?: string; email?: string; role?: string };
+        inviteUrl?: string;
+      }>('/api/team/invites', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: data?.name,
+          email: data?.email,
+          role: mapRoleToTeamInviteRole(data?.roleId, data?.roleName),
+          branchId: data?.branchId && data.branchId !== 'all' ? data.branchId : undefined,
+          subEntityId: data?.subEntityId || undefined,
+        }),
+      });
+
+      let createdStaff: DentalStaff | null = null;
       if (activeVertical === 'dental') {
-        const res = await apiClient('/api/dental/staff/invite', {
-          method: 'POST',
-          body: JSON.stringify(data)
-        });
-        if (res?.staff) {
-          await refreshStaff();
-          return { success: true, inviteUrl: res.inviteUrl, staff: res.staff };
+        try {
+          const dentalRes = await apiClient('/api/dental/staff/invite', {
+            method: 'POST',
+            body: JSON.stringify(data),
+          });
+          if (dentalRes?.staff) {
+            createdStaff = dentalRes.staff;
+            await refreshStaff();
+          }
+        } catch {
+          // Non-fatal: real Membership Invite is already created on /api/team/invites
         }
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to invite staff member.' };
-      }
-    }
 
-    const inviteUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/accept-invite?token=inv_${Date.now().toString(36)}`;
-    const newStaff: DentalStaff = {
-      id: `stf_${Date.now()}`,
-      staffId: `STF-${String(staff.length + 1).padStart(3, '0')}`,
-      name: data.name,
-      email: data.email,
-      mobile: data.mobile || '',
-      roleId: data.roleId || 'role_super_admin',
-      roleName: data.roleName || 'Super Admin',
-      branchId: data.branchId || 'all',
-      branchName: data.branchName || 'All Branches',
-      accountStatus: 'Pending Invitation',
-      invitationStatus: 'Pending',
-      inviteToken: inviteUrl,
-      accountAccess: true,
-      additionalPrivileges: data.additionalPrivileges || []
-    };
-    setStaff((prev) => {
-      const updated = [...prev, newStaff];
-      persistStaff(updated);
-      return updated;
-    });
-    return { success: true, inviteUrl, staff: newStaff };
+      if (!createdStaff) {
+        createdStaff = {
+          id: teamRes?.invite?.id || `stf_${Date.now()}`,
+          staffId: `STF-${String(staff.length + 1).padStart(3, '0')}`,
+          name: data.name,
+          email: data.email,
+          mobile: data.mobile || '',
+          roleId: data.roleId || 'role_super_admin',
+          roleName: data.roleName || teamRes?.invite?.role || 'Member',
+          branchId: data.branchId || 'all',
+          branchName: data.branchName || 'All Branches',
+          accountStatus: 'Pending Invitation',
+          invitationStatus: 'Pending',
+          inviteToken: teamRes?.inviteUrl || '',
+          accountAccess: true,
+          additionalPrivileges: data.additionalPrivileges || [],
+        };
+        setStaff((prev) => {
+          const updated = [...prev, createdStaff as DentalStaff];
+          persistStaff(updated);
+          return updated;
+        });
+      }
+
+      return { success: true, inviteUrl: teamRes?.inviteUrl, staff: createdStaff };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to invite staff member.' };
+    }
   }, [refreshStaff, staff.length, activeVertical, persistStaff]);
 
   // Role CRUD Operations (MongoDB-backed across all 4 OS verticals)

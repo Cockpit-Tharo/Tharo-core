@@ -450,9 +450,13 @@ export function SectionRolesPermissions() {
     });
 
     if (res.success) {
-      const baseOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://app.tharo.tech';
-      setGeneratedInviteLink(res.inviteUrl || `${baseOrigin}/accept-invite?token=demo`);
-      showToastBanner(`Invitation link generated for ${inviteName.trim()}`);
+      if (res.inviteUrl) {
+        setGeneratedInviteLink(res.inviteUrl);
+        showToastBanner(`Invitation link generated for ${inviteName.trim()}`);
+      } else {
+        setIsInviteStaffModalOpen(false);
+        showToastBanner(`Invitation sent to ${inviteName.trim()}`);
+      }
       setInviteName('');
       setInviteEmail('');
       setInviteMobile('');

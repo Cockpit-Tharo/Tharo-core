@@ -25,6 +25,7 @@ export interface Channel {
 
 export interface TenantSettings {
   multiNumberEnabled?: boolean;
+  allowMemberSelfConnectWhatsapp?: boolean;
   leadAssignmentEnabled?: boolean;
   chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
   autoAssignPolicy?: 'round_robin' | 'manual' | 'skill_based';

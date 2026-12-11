@@ -4,8 +4,9 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
-import Tenant, { invalidateTenantCache, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
+import Tenant, { ITenant, invalidateTenantCache, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
 import User from '../auth/User';
+import Membership from '../auth/Membership';
 import { syncTenantTemplates } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
 import { encryptSecret, resolveChannelAccessToken } from '../security/secretCrypto';
@@ -151,18 +152,240 @@ async function syncAgentChannelBinding(
   channelId: string,
   newAgentId?: string | null
 ) {
-  // Clear previous user bound to this channelId
-  await User.updateMany(
-    { tenantId, assignedChannelId: channelId },
-    { $unset: { assignedChannelId: 1 } }
-  );
+  // Clear previous user & membership bindings to this channelId
+  await Promise.all([
+    User.updateMany(
+      { tenantId, assignedChannelId: channelId },
+      { $unset: { assignedChannelId: 1 } }
+    ),
+    Membership.updateMany(
+      { tenantId, assignedChannelIds: channelId },
+      { $pull: { assignedChannelIds: channelId } }
+    ),
+  ]);
 
   if (newAgentId && mongoose.Types.ObjectId.isValid(newAgentId)) {
-    await User.updateOne(
-      { _id: new mongoose.Types.ObjectId(newAgentId), tenantId, isActive: true },
-      { $set: { assignedChannelId: channelId } }
+    const agentObjId = new mongoose.Types.ObjectId(newAgentId);
+    await Promise.all([
+      User.updateOne(
+        { _id: agentObjId, tenantId, isActive: true },
+        { $set: { assignedChannelId: channelId } }
+      ),
+      Membership.updateOne(
+        { userId: agentObjId, tenantId, status: 'active' },
+        { $addToSet: { assignedChannelIds: channelId } }
+      ),
+    ]);
+  }
+}
+
+export async function connectEmbeddedSignupChannelToTenant(params: {
+  tenant: ITenant;
+  code: string;
+  label: string;
+  assignedAgentId?: string | null;
+  isDefault?: boolean;
+  skipQuotaCheck?: boolean;
+  enforceOneChannelForMemberId?: string;
+  sessionMeta?: {
+    sessionId?: string;
+    wabaId?: string;
+    phoneNumberId?: string;
+    messagingAccountIds?: string[];
+    isOnBizApp?: boolean;
+    event?: string;
+  };
+}): Promise<{
+  channel: ReturnType<typeof serializeChannel>;
+  channels: Array<ReturnType<typeof serializeChannel>>;
+  multiNumberEnabled: boolean;
+  detectedMode: 'coex' | 'cloud_api';
+  reauthenticated: boolean;
+}> {
+  const {
+    tenant,
+    code,
+    label,
+    assignedAgentId,
+    isDefault = false,
+    skipQuotaCheck = false,
+    enforceOneChannelForMemberId,
+    sessionMeta,
+  } = params;
+
+  const appId = process.env.META_APP_ID || '';
+  const appSecret = process.env.META_APP_SECRET || '';
+  if (!appId || !appSecret) {
+    throw Object.assign(
+      new Error('META_APP_ID and META_APP_SECRET must be configured on Kernel OS to complete Meta Embedded Signup.'),
+      { status: 400 }
     );
   }
+
+  const maxNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
+
+  const signupRes = await exchangeEmbeddedSignupOAuth({
+    code,
+    appId,
+    appSecret,
+    sessionMeta,
+  });
+
+  const {
+    accessToken,
+    targetWabaId,
+    primaryPhone,
+    detectedMode,
+    webhookSubscribed,
+  } = signupRes;
+
+  const crossTenantExisting = await Tenant.findOne({
+    _id: { $ne: tenant._id },
+    'channels.phoneNumberId': primaryPhone.id,
+  })
+    .select('_id')
+    .lean();
+  if (crossTenantExisting) {
+    throw Object.assign(new Error('This WhatsApp number is already connected to another workspace.'), { status: 409 });
+  }
+
+  const existingChannelIdx = (tenant.channels || []).findIndex(
+    (c) => c.phoneNumberId === primaryPhone.id
+  );
+  const now = new Date();
+  let finalChannelDoc: IWhatsAppChannel;
+  let reauthenticated = false;
+
+  let validAgentObjectId: mongoose.Types.ObjectId | undefined;
+  if (assignedAgentId && mongoose.Types.ObjectId.isValid(assignedAgentId)) {
+    const agent = await User.findOne({
+      _id: new mongoose.Types.ObjectId(assignedAgentId),
+      isActive: true,
+    })
+      .select('_id tenantId')
+      .lean();
+    if (agent) {
+      const hasActiveMember =
+        (agent.tenantId && String(agent.tenantId) === String(tenant._id)) ||
+        Boolean(await Membership.exists({ userId: agent._id, tenantId: tenant._id, status: 'active' }));
+      if (hasActiveMember) {
+        validAgentObjectId = agent._id as mongoose.Types.ObjectId;
+      }
+    }
+  }
+
+  if (existingChannelIdx >= 0) {
+    const existingCh = tenant.channels[existingChannelIdx];
+    if (
+      enforceOneChannelForMemberId &&
+      existingCh.assignedAgentId &&
+      String(existingCh.assignedAgentId) !== enforceOneChannelForMemberId
+    ) {
+      throw Object.assign(new Error('This WhatsApp number is already assigned to another team member.'), { status: 403 });
+    }
+    existingCh.wabaId = targetWabaId;
+    existingCh.accessToken = encryptSecret(accessToken);
+    existingCh.displayPhoneNumber = primaryPhone.display_phone_number || existingCh.displayPhoneNumber || primaryPhone.id;
+    existingCh.connectionMode = detectedMode;
+    existingCh.throughputMps = detectedMode === 'coex' ? 15 : 80;
+    existingCh.coexStatus = 'active';
+    existingCh.status = 'CONNECTED';
+    existingCh.healthStatus = 'active';
+    existingCh.webhookSubscribed = webhookSubscribed;
+    existingCh.lastAppActivityAt = detectedMode === 'coex' ? now : existingCh.lastAppActivityAt;
+    if (label.trim()) existingCh.label = label.trim();
+    if (validAgentObjectId && !existingCh.assignedAgentId) {
+      existingCh.assignedAgentId = validAgentObjectId;
+    }
+    tenant.markModified('channels');
+    finalChannelDoc = existingCh;
+    reauthenticated = true;
+  } else {
+    if (!skipQuotaCheck && tenant.channels.length >= maxNumbers) {
+      throw Object.assign(
+        new Error(`Plan limit reached (${maxNumbers} WhatsApp numbers). Upgrade to add another number.`),
+        { status: 403, code: 'PLAN_CHANNEL_LIMIT_REACHED' }
+      );
+    }
+
+    if (enforceOneChannelForMemberId) {
+      const memberHasOther = (tenant.channels || []).some(
+        (c) => c.assignedAgentId && String(c.assignedAgentId) === enforceOneChannelForMemberId
+      );
+      if (memberHasOther) {
+        throw Object.assign(
+          new Error('You already have a WhatsApp number connected to your profile. Ask a workspace admin to add extra lines or reassign yours.'),
+          { status: 403, code: 'MEMBER_CHANNEL_LIMIT_REACHED' }
+        );
+      }
+    }
+
+    if (isDefault) {
+      tenant.channels.forEach((c) => {
+        c.isDefault = false;
+      });
+    }
+
+    const channelId = `${detectedMode}_${Date.now().toString(36)}`;
+    finalChannelDoc = {
+      channelId,
+      label: label.trim(),
+      wabaId: targetWabaId,
+      phoneNumberId: primaryPhone.id,
+      displayPhoneNumber: primaryPhone.display_phone_number || primaryPhone.id,
+      accessToken: encryptSecret(accessToken),
+      webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
+      qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
+      messagingLimitTier: (primaryPhone.throughput?.level || 'TIER_250') as any,
+      isDefault: isDefault || tenant.channels.length === 0,
+      assignedQueues: [],
+      status: 'CONNECTED',
+      connectionMode: detectedMode,
+      assignedAgentId: validAgentObjectId,
+      throughputMps: detectedMode === 'coex' ? 15 : 80,
+      coexStatus: 'active',
+      webhookSubscribed,
+      historySyncStatus: detectedMode === 'coex' ? 'pending' : 'not_requested',
+      healthStatus: 'active',
+      lastAppActivityAt: detectedMode === 'coex' ? now : undefined,
+      connectedAt: now,
+      signupSessionId: sessionMeta?.sessionId,
+    };
+
+    tenant.channels.push(finalChannelDoc);
+    if (tenant.channels.length > 1) {
+      tenant.settings.multiNumberEnabled = true;
+    }
+  }
+
+  await tenant.save();
+  await syncAgentChannelBinding(
+    tenant._id,
+    finalChannelDoc.channelId,
+    finalChannelDoc.assignedAgentId ? String(finalChannelDoc.assignedAgentId) : null
+  );
+  await invalidateTenantCache(tenant);
+  if (tenant.vertical === 'wedding') {
+    await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
+  }
+  syncTenantTemplates(tenant._id.toString()).catch(() => {});
+
+  if (detectedMode === 'coex' && !reauthenticated) {
+    await scheduleCoexHistorySyncJob({
+      tenantId: tenant._id,
+      channelId: finalChannelDoc.channelId,
+      phoneNumberId: primaryPhone.id,
+      delayMs: 2000,
+    }).catch((err) => console.warn('[CoEx Sync Schedule Warning]', err?.message));
+  }
+
+  return {
+    channel: serializeChannel(finalChannelDoc),
+    channels: tenant.channels.map(serializeChannel),
+    multiNumberEnabled: Boolean(tenant.settings.multiNumberEnabled),
+    detectedMode,
+    reauthenticated,
+  };
 }
 
 // ── 1. GET /api/channels : List Tenant Channels & Multi-Number Config ────────
@@ -176,10 +399,32 @@ router.get('/', async (req: Request, res: Response) => {
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
+    const maxWhatsAppNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
+    const allowMemberSelfConnectWhatsapp = tenant.settings?.allowMemberSelfConnectWhatsapp !== false;
+    const isAdminUser = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+    let canSelfConnectChannel = isAdminUser;
+    if (!canSelfConnectChannel && req.user?.role === 'AGENT' && allowMemberSelfConnectWhatsapp) {
+      const mem = await Membership.findOne({
+        userId: req.user.userId,
+        tenantId: tenant._id,
+        status: 'active',
+      })
+        .select('role')
+        .lean();
+      if (mem && ['sales_rep', 'event_host', 'agent', 'manager', 'owner', 'super_admin'].includes(mem.role)) {
+        const alreadyOwns = (tenant.channels || []).some(
+          (c) => c.assignedAgentId && String(c.assignedAgentId) === String(req.user!.userId)
+        );
+        canSelfConnectChannel = !alreadyOwns && tenant.channels.length < maxWhatsAppNumbers;
+      }
+    }
+
     return res.status(200).json({
       channels: (tenant.channels || []).map(serializeChannel),
-      maxWhatsAppNumbers: tenant.entitlements?.maxWhatsAppNumbers ?? 1,
+      maxWhatsAppNumbers,
       multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+      allowMemberSelfConnectWhatsapp,
+      canSelfConnectChannel,
       metaAppId: process.env.META_APP_ID || null,
       metaConfigId:
         process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
@@ -673,19 +918,14 @@ const EmbeddedSignupSchema = z.object({
 
 router.post(
   '/embedded-signup',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
   async (req: Request, res: Response) => {
     const parse = EmbeddedSignupSchema.safeParse(req.body);
     if (!parse.success) {
       return res.status(400).json({ error: 'Invalid Embedded Signup payload.' });
     }
 
-    const appId = process.env.META_APP_ID || '';
-    const appSecret = process.env.META_APP_SECRET || '';
-    if (!appId || !appSecret) {
-      return res.status(400).json({
-        error: 'META_APP_ID and META_APP_SECRET must be configured on Kernel OS to complete Meta Embedded Signup.',
-      });
+    if (req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only viewers cannot connect WhatsApp numbers.' });
     }
 
     try {
@@ -693,107 +933,58 @@ router.post(
       const tenant = await Tenant.findById(tenantId);
       if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-      const maxNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
-      if (req.user?.role !== 'SUPER_ADMIN' && tenant.channels.length >= maxNumbers) {
-        return res.status(403).json({
-          error: `Plan limit reached (${maxNumbers} WhatsApp numbers). Upgrade to add another number.`,
-        });
+      const isAdminCaller = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+      let enforceOneChannelForMemberId: string | undefined;
+      let resolvedAssignedAgentId = parse.data.assignedAgentId || undefined;
+      let resolvedIsDefault = parse.data.isDefault;
+
+      if (!isAdminCaller) {
+        if (tenant.settings?.allowMemberSelfConnectWhatsapp === false) {
+          return res.status(403).json({
+            error: 'Workspace admin has restricted WhatsApp number onboarding to admins only.',
+            code: 'SELF_CONNECT_DISABLED',
+          });
+        }
+
+        const membership = await Membership.findOne({
+          userId: req.user!.userId,
+          tenantId: tenant._id,
+          status: 'active',
+        })
+          .select('role')
+          .lean();
+        if (!membership || membership.role === 'viewer') {
+          return res.status(403).json({ error: 'Active team membership required to connect a WhatsApp number.' });
+        }
+
+        const isPrivMember = ['owner', 'super_admin', 'manager'].includes(membership.role);
+        if (!isPrivMember) {
+          // Non-admin reps / hosts always auto-bind strictly to their own user ID and cannot overwrite default line
+          resolvedAssignedAgentId = req.user!.userId;
+          resolvedIsDefault = false;
+          enforceOneChannelForMemberId = req.user!.userId;
+        }
       }
 
-      const signupRes = await exchangeEmbeddedSignupOAuth({
+      const result = await connectEmbeddedSignupChannelToTenant({
+        tenant,
         code: parse.data.code,
-        appId,
-        appSecret,
+        label: parse.data.label,
+        assignedAgentId: resolvedAssignedAgentId,
+        isDefault: resolvedIsDefault,
+        skipQuotaCheck: req.user?.role === 'SUPER_ADMIN',
+        enforceOneChannelForMemberId,
         sessionMeta: parse.data.sessionMeta,
       });
 
-      const {
-        accessToken,
-        targetWabaId,
-        primaryPhone,
-        detectedMode,
-        webhookSubscribed,
-      } = signupRes;
-
-      const existing = await Tenant.findOne({ 'channels.phoneNumberId': primaryPhone.id }).select('_id').lean();
-      if (existing) {
-        return res.status(409).json({ error: 'This WhatsApp number is already connected.' });
-      }
-
-      if (parse.data.isDefault) {
-        tenant.channels.forEach((c) => {
-          c.isDefault = false;
-        });
-      }
-
-      let validAgentObjectId: mongoose.Types.ObjectId | undefined;
-      if (parse.data.assignedAgentId && mongoose.Types.ObjectId.isValid(parse.data.assignedAgentId)) {
-        const agent = await User.findOne({
-          _id: new mongoose.Types.ObjectId(parse.data.assignedAgentId),
-          tenantId: tenant._id,
-          isActive: true,
-        }).select('_id');
-        if (agent) validAgentObjectId = agent._id;
-      }
-
-      const now = new Date();
-      const channelId = `${detectedMode}_${Date.now().toString(36)}`;
-      const channelDoc: IWhatsAppChannel = {
-        channelId,
-        label: parse.data.label.trim(),
-        wabaId: targetWabaId,
-        phoneNumberId: primaryPhone.id,
-        displayPhoneNumber: primaryPhone.display_phone_number || primaryPhone.id,
-        accessToken: encryptSecret(accessToken),
-        webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
-        qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
-        messagingLimitTier: (primaryPhone.throughput?.level || 'TIER_250') as any,
-        isDefault: parse.data.isDefault || tenant.channels.length === 0,
-        assignedQueues: [],
-        status: 'CONNECTED',
-        connectionMode: detectedMode,
-        assignedAgentId: validAgentObjectId,
-        throughputMps: detectedMode === 'coex' ? 15 : 80,
-        coexStatus: 'active',
-        webhookSubscribed,
-        historySyncStatus: detectedMode === 'coex' ? 'pending' : 'not_requested',
-        healthStatus: 'active',
-        lastAppActivityAt: detectedMode === 'coex' ? now : undefined,
-        connectedAt: now,
-        signupSessionId: parse.data.sessionMeta?.sessionId,
-      };
-
-      tenant.channels.push(channelDoc);
-      if (tenant.channels.length > 1) {
-        tenant.settings.multiNumberEnabled = true;
-      }
-
-      await tenant.save();
-      await syncAgentChannelBinding(tenant._id, channelId, validAgentObjectId?.toString() || null);
-      await invalidateTenantCache(tenant);
-      if (tenant.vertical === 'wedding') {
-        await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
-      }
-      syncTenantTemplates(tenant._id.toString()).catch(() => {});
-
-      if (detectedMode === 'coex') {
-        await scheduleCoexHistorySyncJob({
-          tenantId: tenant._id,
-          channelId,
-          phoneNumberId: primaryPhone.id,
-          delayMs: 2000,
-        }).catch((err) => console.warn('[CoEx Sync Schedule Warning]', err?.message));
-      }
-
-      return res.status(201).json({
-        channel: serializeChannel(channelDoc),
-        channels: tenant.channels.map(serializeChannel),
-        multiNumberEnabled: Boolean(tenant.settings.multiNumberEnabled),
-        detectedMode,
-      });
+      return res.status(result.reauthenticated ? 200 : 201).json(result);
     } catch (err: any) {
+      const status = Number(err?.status) || Number(err?.response?.status) || 400;
       const metaMessage = err?.response?.data?.error?.message;
-      return res.status(400).json({ error: metaMessage || err.message || 'Embedded Signup failed.' });
+      return res.status(status >= 400 && status < 600 ? status : 400).json({
+        error: metaMessage || err.message || 'Embedded Signup failed.',
+        ...(typeof err?.code === 'string' ? { code: err.code } : {}),
+      });
     }
   }
 );
@@ -801,15 +992,23 @@ router.post(
 // ── 3B. POST /api/channels/:channelId/retry-history-sync : Manual 24h Coex Sync ──
 router.post(
   '/:channelId/retry-history-sync',
-  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
   async (req: Request, res: Response) => {
     try {
+      if (req.user?.role === 'VIEWER') {
+        return res.status(403).json({ error: 'Read-only viewers cannot trigger history sync.' });
+      }
       const tenantId = resolveTenantId(req);
       const tenant = await Tenant.findById(tenantId);
       if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
       const ch = (tenant.channels || []).find((c) => c.channelId === req.params.channelId);
       if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+
+      const isAdminCaller = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+      const isAssignedOwner = ch.assignedAgentId && String(ch.assignedAgentId) === String(req.user?.userId);
+      if (!isAdminCaller && !isAssignedOwner) {
+        return res.status(403).json({ error: 'Only workspace admins or the assigned line owner can retry history sync.' });
+      }
       if (!isCoexConnectionMode(ch.connectionMode)) {
         return res.status(400).json({ error: 'History sync applies only to WhatsApp Coexistence numbers.' });
       }

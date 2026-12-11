@@ -29,6 +29,9 @@ export interface WeddingSenderConfig {
   wabaConnected: boolean;
   coExHandReply: boolean;
   wabaPool?: WeddingWabaPoolItem[];
+  metaAppId?: string | null;
+  metaConfigId?: string | null;
+  metaAppIdConfigured?: boolean;
 }
 
 export interface WeddingTemplateButton {
@@ -127,6 +130,9 @@ export function mapApiWabaConfig(apiCfg: any): WeddingSenderConfig {
     wabaConnected: mode === 'platform_shared' ? true : Boolean(apiCfg.phoneNumberId),
     coExHandReply: apiCfg.coExEnabled !== false,
     wabaPool: Array.isArray(apiCfg.wabaPool) ? apiCfg.wabaPool : [],
+    metaAppId: apiCfg.metaAppId ? String(apiCfg.metaAppId) : null,
+    metaConfigId: apiCfg.metaConfigId ? String(apiCfg.metaConfigId) : null,
+    metaAppIdConfigured: Boolean(apiCfg.metaAppIdConfigured),
   };
 }
 

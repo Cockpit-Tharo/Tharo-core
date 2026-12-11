@@ -15,6 +15,60 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.6.0-dev (11 December 2026)
+
+### Multi-Number Self-Serve Invites, Rep/Host Meta Embedded Signup v5 (Coex QR) & Core Settings Unification (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **Core Backend Self-Serve Multi-Number & Rep Onboarding (`kernel-os/src/core/`):**
+     * **Self-Serve Toggle (`Tenant.ts`, `server.ts`, `channelRouter.ts`):** Added `settings.allowMemberSelfConnectWhatsapp` (`default: true`), exposed it on `GET /api/tenants/:slug/metadata`, `GET /api/tenants/:slug/settings`, and `PUT /api/tenants/:slug/settings`, and returned `canSelfConnectChannel` on `GET /api/channels`.
+     * **Shared Meta v5 Service & Rep/Host RBAC (`channelRouter.ts`):** Extracted shared `connectEmbeddedSignupChannelToTenant(...)` helper (preserving cross-tenant `phoneNumberId` conflict checks, in-place same-tenant `needs_reauth` re-authentication, `maxWhatsAppNumbers` caps, `Membership.assignedChannelIds` + `User.assignedChannelId` syncing, and Wedding `Agency` channel sync). Opened `POST /api/channels/embedded-signup` to active non-`VIEWER` `Membership` holders (`sales_rep`, `event_host`, `agent`, `manager`), strictly auto-binding `assignedAgentId = req.user.userId`, capping non-admin members to 1 dedicated WhatsApp line, forwarding structured `MEMBER_CHANNEL_LIMIT_REACHED` / `PLAN_CHANNEL_LIMIT_REACHED` codes, and allowing line owners to run `POST /api/channels/:channelId/retry-history-sync`.
+  2. **Wedding Backend Planner & Host Embedded Signup v5 (`kernel-os/src/wedding/routes/`):**
+     * **Planner (`plannerRoutes.ts`):** Exposed `metaAppId`, `metaConfigId`, and `metaAppIdConfigured` on `GET /api/wedding/planner/waba-config` and added `POST /api/wedding/planner/embedded-signup` (`requireWeddingSuperAdmin`, syncing `Tenant.channels`, `Agency.wabaPool`, and optional active `wedding.wabaOverride`).
+     * **Host (`hostRoutes.ts`):** Exposed `senderStatus.metaAppId`, `senderStatus.metaConfigId`, and `senderStatus.metaAppIdConfigured` on `GET /api/wedding/host/weddings/:weddingId/dashboard`, and added `POST /api/wedding/host/weddings/:weddingId/embedded-signup` (`loadHostScopedWedding`, enforcing `allowMemberSelfConnectWhatsapp !== false`) so couples/family hosts can self-connect their own WhatsApp Business App number (Name & DP) for their wedding.
+  3. **Core Settings Invites & Member CoEx UI (`web/src/components/profile/`, `web/src/context/BranchContext.tsx`, `web/src/lib/metaEmbeddedSignup.ts`, `web/src/types/index.ts`):**
+     * **Shared Meta v5 Launcher (`metaEmbeddedSignup.ts`):** Added shared `launchMetaEmbeddedSignupV5({ metaAppId, metaConfigId })` helper wrapping Facebook SDK v22, `FB.login(..., { extras: { version: 'v5', setup: {} } })`, and `WA_EMBEDDED_SIGNUP` `postMessage` collection.
+     * **Team Invites, Self-Serve CoEx & Offboarding (`TeamRoutingChannelsCard.tsx`, `UserProfileModal.tsx`, `BranchContext.tsx`, `RolesPermissionsSection.tsx`):** Added the `Allow Invited Reps & Hosts to Connect Own WhatsApp` toggle, opened `Connected WhatsApp Numbers & CoEx Hub` to `isWorkspaceAdmin || canSelfConnectChannel || channels.length === 0` (`Connect My WhatsApp` for reps/hosts hiding manual/admin-only fields), allowed line owners to `Re-authenticate` / `Retry History Sync`, added real **Team Invites & Active Members** management (`POST /api/team/invites`, `DELETE /api/team/invites/:id`, `GET /api/team/members`, `POST /api/team/members/:userId/revoke` with `TahoeConfirmPopover`), gated admin-only developer cards in `SectionIntegrations` to workspace admins, and wired `BranchContext.inviteStaff()` across all verticals to `POST /api/team/invites` (removing synthetic `inv_*` / `token=demo` localStorage links).
+     * **Salon OS Isolation Preserved:** Zero files under `web/src/components/salon/` were modified.
+  4. **Wedding Planner & Host Meta v5 QR UI (`web/src/components/weds/`):**
+     * Updated `weddingTopBarShared.ts`, `WeddingTopBarViews.tsx`, `HostCelebrationView.tsx`, and `HostConciergeSheets.tsx` with 1-click **Connect via Meta v5 (Coex QR)** + Pre-Flight CoEx Checklist, `"Invite Couple / Family Host to Connect Own WhatsApp"` (`role: 'event_host'`), optional collapsed `"Manual Setup (Advanced)"` inputs, and Host VIP Pass **WhatsApp Sender (Own Name & DP)** QR onboarding.
+* **Verification**:
+  * **New Test Suite:** Added `kernel-os/src/scripts/testMultiNumberInvitesAndCoexOnboarding.ts` covering Broker OS rep invite + self-serve CoEx spoof guard + 1-line cap + in-place re-auth + admin toggle + member revoke (`401`), Salon multi-number onboarding, and Wedding planner + host CoEx override sync.
+  * **Backend Build & Full Tests:** `cd kernel-os && npx tsc --noEmit && npm run build && npm test` (all 23 suites) + `npx ts-node src/wedding/scripts/stressTestWeddingBackend.ts` passed (`exit 0`).
+  * **Frontend Lint, Typecheck & Build:** `cd web && npx eslint src/lib/metaEmbeddedSignup.ts src/components/profile/TeamRoutingChannelsCard.tsx --quiet && npx next typegen && npx tsc --noEmit && npm run build` passed (`exit 0`).
+* **Why Added / Business Necessity**: Enables true end-to-end self-serve multi-number WhatsApp Coexistence onboarding for 15+ sales reps, multi-branch clinics/salons, and event/wedding hosts after workspace payment or invitation—eliminating manual WABA ID/token copy-paste while preventing cross-rep line spoofing or billing bypass.
+* **Decision Rationale & Architecture**: Centralizing Meta v5 signup inside `connectEmbeddedSignupChannelToTenant(...)` on the backend and `launchMetaEmbeddedSignupV5(...)` on the frontend ensures identical token encryption, CoEx auto-detection, history sync scheduling, and Wedding pool sync across Core Settings and Wedding OS without touching Salon operational UI.
+
+---
+
+## Release: v3.6.0-dev (11 December 2026)
+
+### Multi-Number Self-Serve Invites, Rep/Host Meta Embedded Signup v5 (Coex QR) & Core Settings Unification (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 11 December 2026
+* **Feature / Modification**:
+  1. **Core Backend Self-Serve Multi-Number & Rep Onboarding (`kernel-os/src/core/`):**
+     * **Self-Serve Toggle (`Tenant.ts`, `server.ts`, `channelRouter.ts`):** Added `settings.allowMemberSelfConnectWhatsapp` (`default: true`), exposed it on `GET /api/tenants/:slug/metadata`, `GET /api/tenants/:slug/settings`, and `PUT /api/tenants/:slug/settings`, and returned `canSelfConnectChannel` on `GET /api/channels`.
+     * **Shared Meta v5 Service & Rep/Host RBAC (`channelRouter.ts`):** Extracted shared `connectEmbeddedSignupChannelToTenant(...)` helper (preserving cross-tenant `phoneNumberId` conflict checks, in-place same-tenant `needs_reauth` re-authentication, `maxWhatsAppNumbers` caps, `Membership.assignedChannelIds` + `User.assignedChannelId` syncing, and Wedding `Agency` channel sync). Opened `POST /api/channels/embedded-signup` to active non-`VIEWER` `Membership` holders (`sales_rep`, `event_host`, `agent`, `manager`), strictly auto-binding `assignedAgentId = req.user.userId`, capping non-admin members to 1 dedicated WhatsApp line, forwarding structured `MEMBER_CHANNEL_LIMIT_REACHED` / `PLAN_CHANNEL_LIMIT_REACHED` codes, and allowing line owners to run `POST /api/channels/:channelId/retry-history-sync`.
+  2. **Wedding Backend Planner & Host Embedded Signup v5 (`kernel-os/src/wedding/routes/`):**
+     * **Planner (`plannerRoutes.ts`):** Exposed `metaAppId`, `metaConfigId`, and `metaAppIdConfigured` on `GET /api/wedding/planner/waba-config` and added `POST /api/wedding/planner/embedded-signup` (`requireWeddingSuperAdmin`, syncing `Tenant.channels`, `Agency.wabaPool`, and optional active `wedding.wabaOverride`).
+     * **Host (`hostRoutes.ts`):** Exposed `senderStatus.metaAppId`, `senderStatus.metaConfigId`, and `senderStatus.metaAppIdConfigured` on `GET /api/wedding/host/weddings/:weddingId/dashboard`, and added `POST /api/wedding/host/weddings/:weddingId/embedded-signup` (`loadHostScopedWedding`, enforcing `allowMemberSelfConnectWhatsapp !== false`) so couples/family hosts can self-connect their own WhatsApp Business App number (Name & DP) for their wedding.
+  3. **Core Settings Invites & Member CoEx UI (`web/src/components/profile/`, `web/src/context/BranchContext.tsx`, `web/src/lib/metaEmbeddedSignup.ts`, `web/src/types/index.ts`):**
+     * **Shared Meta v5 Launcher (`metaEmbeddedSignup.ts`):** Added shared `launchMetaEmbeddedSignupV5({ metaAppId, metaConfigId })` helper wrapping Facebook SDK v22, `FB.login(..., { extras: { version: 'v5', setup: {} } })`, and `WA_EMBEDDED_SIGNUP` `postMessage` collection.
+     * **Team Invites, Self-Serve CoEx & Offboarding (`TeamRoutingChannelsCard.tsx`, `UserProfileModal.tsx`, `BranchContext.tsx`, `RolesPermissionsSection.tsx`):** Added the `Allow Invited Reps & Hosts to Connect Own WhatsApp` toggle, opened `Connected WhatsApp Numbers & CoEx Hub` to `isWorkspaceAdmin || canSelfConnectChannel || channels.length === 0` (`Connect My WhatsApp` for reps/hosts hiding manual/admin-only fields), allowed line owners to `Re-authenticate` / `Retry History Sync`, added real **Team Invites & Active Members** management (`POST /api/team/invites`, `DELETE /api/team/invites/:id`, `GET /api/team/members`, `POST /api/team/members/:userId/revoke` with `TahoeConfirmPopover`), gated admin-only developer cards in `SectionIntegrations` to workspace admins, and wired `BranchContext.inviteStaff()` across all verticals to `POST /api/team/invites` (removing synthetic `inv_*` / `token=demo` localStorage links).
+     * **Salon OS Isolation Preserved:** Zero files under `web/src/components/salon/` were modified.
+  4. **Wedding Planner & Host Meta v5 QR UI (`web/src/components/weds/`):**
+     * Updated `weddingTopBarShared.ts`, `WeddingTopBarViews.tsx`, `HostCelebrationView.tsx`, and `HostConciergeSheets.tsx` with 1-click **Connect via Meta v5 (Coex QR)** + Pre-Flight CoEx Checklist, `"Invite Couple / Family Host to Connect Own WhatsApp"` (`role: 'event_host'`), optional collapsed `"Manual Setup (Advanced)"` inputs, and Host VIP Pass **WhatsApp Sender (Own Name & DP)** QR onboarding.
+* **Verification**:
+  * **New Test Suite:** Added `kernel-os/src/scripts/testMultiNumberInvitesAndCoexOnboarding.ts` covering Broker OS rep invite + self-serve CoEx spoof guard + 1-line cap + in-place re-auth + admin toggle + member revoke (`401`), Salon multi-number onboarding, and Wedding planner + host CoEx override sync.
+  * **Backend Build & Full Tests:** `cd kernel-os && npx tsc --noEmit && npm run build && npm test` (all 23 suites) + `npx ts-node src/wedding/scripts/stressTestWeddingBackend.ts` passed (`exit 0`).
+  * **Frontend Lint, Typecheck & Build:** `cd web && npx eslint src/lib/metaEmbeddedSignup.ts src/components/profile/TeamRoutingChannelsCard.tsx --quiet && npx next typegen && npx tsc --noEmit && npm run build` passed (`exit 0`).
+* **Why Added / Business Necessity**: Enables true end-to-end self-serve multi-number WhatsApp Coexistence onboarding for 15+ sales reps, multi-branch clinics/salons, and event/wedding hosts after workspace payment or invitation—eliminating manual WABA ID/token copy-paste while preventing cross-rep line spoofing or billing bypass.
+* **Decision Rationale & Architecture**: Centralizing Meta v5 signup inside `connectEmbeddedSignupChannelToTenant(...)` on the backend and `launchMetaEmbeddedSignupV5(...)` on the frontend ensures identical token encryption, CoEx auto-detection, history sync scheduling, and Wedding pool sync across Core Settings and Wedding OS without touching Salon operational UI.
+
+---
+
 ## Release: v3.5.0-dev (11 December 2026)
 
 ### Mobile & Tablet Bottom-Sheet Parity, Soft-Keyboard Smoothness, Toolbar Search Choreography, Atlas Pinch-to-Zoom, Anchored Widget Popovers, Bento Pill Unification & POS Quantity Steppers (`web/`)

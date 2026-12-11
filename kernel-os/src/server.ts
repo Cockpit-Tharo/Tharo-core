@@ -912,6 +912,7 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
         })),
         settings: {
           multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+          allowMemberSelfConnectWhatsapp: tenant.settings?.allowMemberSelfConnectWhatsapp !== false,
           leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
           chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
           autoAssignPolicy: tenant.settings?.autoAssignPolicy || 'round_robin',
@@ -2050,6 +2051,7 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         autoAssignPolicy: tenant.settings?.autoAssignPolicy ?? 'round_robin',
         roundRobinOnlineOnly: Boolean(tenant.settings?.roundRobinOnlineOnly),
         multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+        allowMemberSelfConnectWhatsapp: tenant.settings?.allowMemberSelfConnectWhatsapp !== false,
         leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
         chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
         slaAutoReassignEnabled: Boolean(tenant.settings?.slaAutoReassignEnabled),
@@ -2192,6 +2194,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       if (settings.autoAssignPolicy !== undefined) tenant.settings.autoAssignPolicy = settings.autoAssignPolicy;
       if (settings.roundRobinOnlineOnly !== undefined) tenant.settings.roundRobinOnlineOnly = Boolean(settings.roundRobinOnlineOnly);
       if (settings.multiNumberEnabled !== undefined) tenant.settings.multiNumberEnabled = Boolean(settings.multiNumberEnabled);
+      if (settings.allowMemberSelfConnectWhatsapp !== undefined) {
+        tenant.settings.allowMemberSelfConnectWhatsapp = Boolean(settings.allowMemberSelfConnectWhatsapp);
+      }
       if (settings.leadAssignmentEnabled !== undefined) tenant.settings.leadAssignmentEnabled = Boolean(settings.leadAssignmentEnabled);
       if (
         settings.chatVisibilityMode !== undefined &&

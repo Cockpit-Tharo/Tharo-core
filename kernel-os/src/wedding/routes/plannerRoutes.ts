@@ -18,6 +18,7 @@ import {
   syncAgencyToCoreTenant,
   syncWeddingUserToCoreMembership,
 } from '../services/coreBridgeService';
+import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
 import getWeddingModelDef, { WeddingCommunity, WeddingVenueSetting } from '../models/Wedding';
 import getAgencyModel from '../models/Agency';
 import getEditAccessRequestModel from '../models/EditAccessRequest';
@@ -2834,6 +2835,12 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPoo
     accessTokenMask: decryptedToken ? `••••${decryptedToken.slice(-4)}` : '',
     coExEnabled: wc.coExEnabled !== false,
     wabaPool: pool,
+    metaAppId: process.env.META_APP_ID || null,
+    metaConfigId:
+      process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
+      process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID ||
+      null,
+    metaAppIdConfigured: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
   };
 }
 
@@ -3514,6 +3521,71 @@ router.delete('/waba-pool/:entryId', requireWeddingSuperAdmin, async (req: Reque
     return res.json(formatSafeWabaConfig(agency));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+    const weddingId = typeof req.body?.weddingId === 'string' ? req.body.weddingId.trim() : '';
+    const isDefault = Boolean(req.body?.isDefault);
+    if (code.length < 5 || !label) {
+      return res.status(400).json({ error: 'Valid authorization code and channel label are required.' });
+    }
+
+    const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+
+    const coreTenant = await syncAgencyToCoreTenant(agency);
+    if (!coreTenant) {
+      return res.status(503).json({ error: 'Core workspace synchronization unavailable.' });
+    }
+
+    const result = await connectEmbeddedSignupChannelToTenant({
+      tenant: coreTenant,
+      code,
+      label,
+      isDefault,
+      sessionMeta: req.body?.sessionMeta,
+    });
+
+    if (weddingId && Types.ObjectId.isValid(weddingId)) {
+      const Wedding = getWeddingModelDef();
+      const targetWedding = await Wedding.findOne({ _id: weddingId, agencyId: agency._id });
+      if (targetWedding) {
+        const prevPid = targetWedding.wabaOverride?.phoneNumberId;
+        targetWedding.wabaOverride = {
+          useAgencyDefault: false,
+          wabaEntryId: result.channel.channelId,
+          label: result.channel.label,
+          displayPhoneNumber: result.channel.displayPhoneNumber,
+          phoneNumberId: result.channel.phoneNumberId,
+          wabaId: result.channel.wabaId,
+          coExEnabled: result.detectedMode === 'coex',
+        };
+        targetWedding.markModified('wabaOverride');
+        await targetWedding.save();
+        await Promise.all([
+          invalidateWeddingPhoneCache(prevPid),
+          invalidateWeddingPhoneCache(result.channel.phoneNumberId),
+          cacheDel(`wed:slug:${targetWedding.subdomainSlug}`),
+        ]);
+      }
+    }
+
+    const refreshedAgency = await getAgencyModel().findById(agency._id).lean();
+    return res.status(result.reauthenticated ? 200 : 201).json({
+      channel: result.channel,
+      detectedMode: result.detectedMode,
+      wabaConfig: refreshedAgency ? formatSafeWabaConfig(refreshedAgency) : formatSafeWabaConfig(agency),
+    });
+  } catch (err: any) {
+    const status = Number(err?.status) || Number(err?.response?.status) || 400;
+    const metaMessage = err?.response?.data?.error?.message;
+    return res.status(status >= 400 && status < 600 ? status : 400).json({
+      error: metaMessage || err.message || 'Wedding Embedded Signup failed.',
+    });
   }
 });
 

@@ -2472,6 +2472,10 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const { activeDemoSize } = useBranch();
+  const [userRole, setUserRole] = useState<string>(() =>
+    (typeof window !== 'undefined' ? window.localStorage.getItem('tharo_user_role') : null) || 'TENANT_ADMIN'
+  );
+  const isWorkspaceAdmin = userRole === 'SUPER_ADMIN' || userRole === 'TENANT_ADMIN';
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [connectedChannels, setConnectedChannels] = useState<Array<{
     channelId: string;
@@ -2538,11 +2542,23 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const loadDeveloperHub = useCallback(async () => {
     if (!tenant?.id) return;
     try {
-      const [keysRes, hooksRes, slaRes, channelsRes] = await Promise.all([
-        apiClient<{ keys?: typeof apiKeys }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] })),
-        apiClient<{ webhooks?: typeof webhooks; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] })),
-        apiClient<{ breachedCount?: number; breachedCustomers?: typeof slaBreachedCustomers }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] })),
+      const meRes = await apiClient<{ user?: { role?: string } }>('/api/agents/me').catch(() => ({ user: null }));
+      const resolvedRole = meRes?.user?.role || userRole;
+      if (meRes?.user?.role) {
+        setUserRole(meRes.user.role);
+      }
+      const canLoadAdminHub = resolvedRole === 'SUPER_ADMIN' || resolvedRole === 'TENANT_ADMIN';
+      const [channelsRes, keysRes, hooksRes, slaRes] = await Promise.all([
         apiClient<{ channels?: typeof connectedChannels }>('/api/channels').catch(() => ({ channels: [] })),
+        canLoadAdminHub
+          ? apiClient<{ keys?: typeof apiKeys }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] }))
+          : Promise.resolve({ keys: [] }),
+        canLoadAdminHub
+          ? apiClient<{ webhooks?: typeof webhooks; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] }))
+          : Promise.resolve({ webhooks: [], availableEvents: [] }),
+        canLoadAdminHub
+          ? apiClient<{ breachedCount?: number; breachedCustomers?: typeof slaBreachedCustomers }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] }))
+          : Promise.resolve({ breachedCount: 0, breachedCustomers: [] }),
       ]);
       setConnectedChannels(Array.isArray(channelsRes?.channels) ? channelsRes.channels : []);
       setApiKeys(Array.isArray(keysRes?.keys) ? keysRes.keys : []);
@@ -2555,7 +2571,7 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     } catch {
       // Ignore background developer hub fetch errors
     }
-  }, [tenant?.id]);
+  }, [tenant?.id, userRole]);
 
   useEffect(() => {
     loadDeveloperHub();
@@ -2691,11 +2707,13 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
 
   return (
     <div className="space-y-4">
-      {/* Meta WhatsApp Production Identifiers Card */}
-      <div
-        data-settings-anchor="integrations-waba"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
-      >
+      {isWorkspaceAdmin && (
+        <>
+          {/* Meta WhatsApp Production Identifiers Card */}
+          <div
+            data-settings-anchor="integrations-waba"
+            className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
+          >
         {(() => {
           const liveCh =
             connectedChannels.find((c) => c.isDefault && c.wabaId && !String(c.wabaId).startsWith('waba_mock')) ||
@@ -3224,6 +3242,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {/* Opt-In Team Routing, Chat Visibility & Multi-Number CoEx */}
       <div data-settings-anchor="integrations-routing-channels">
