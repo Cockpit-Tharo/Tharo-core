@@ -311,7 +311,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
             </span>
           </label>
         </div>
-        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+        <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
           <SalonSemanticAtlas
           layoutId="salon-inventory-atlas"
           domainLabel="Category"
@@ -370,7 +370,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           </label>
         </div>
 
-        <div className={SALON_MOBILE_CARD_GRID_CLASS}>
+        <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas`}>
           {paginatedProducts.map((p) => (
             <InventoryCatalogCard
               key={`mob_${p._id}`}
@@ -389,7 +389,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
       {/* ── DESKTOP TABLE VIEW (md+) ── */}
       {viewMode === 'table' ? (
         <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -458,13 +458,14 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
                   return (
                     <tr
                       key={p._id}
+                      data-salon-selected={isActive ? 'true' : undefined}
                       onClick={() => onInspectProduct(p)}
-                      className={`cursor-pointer transition ${
+                      className={`cursor-pointer ${
                         isActive
-                          ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                          ? 'salon-row-selected'
                           : isChecked
-                          ? 'bg-slate-50/80 dark:bg-white/[0.05]'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                          ? 'bg-slate-900/[0.035] dark:bg-white/[0.05]'
+                          : ''
                       }`}
                     >
                       <td
@@ -641,7 +642,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
               )}
             </div>
           </div>
-          <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+          <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
             <SalonZoomCanvas modeKey="inventory-catalog-grid">
               <div className={`${SALON_STANDARD_GRID_COLS_CLASS} pb-1`}>
                 {paginatedProducts.map((p) => (

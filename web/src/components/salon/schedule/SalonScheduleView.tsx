@@ -737,7 +737,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   const filterController = useSalonFilterController(
     'salon_schedule_left_rail_open',
-    true,
+    false,
     isAnyPanelOpen
   );
   const [toolbarWidth, setToolbarWidth] = useState<number>(0);
@@ -762,7 +762,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const scheduleCanvasRef = useRef<HTMLDivElement>(null);
   const dynamicPageSize = useSalonDynamicPageSize({
     layoutKey: 'schedule',
-    viewMode: 'table',
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
@@ -4976,9 +4976,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                             openDetailsPanel(appt);
                                           }}
                                           title={`${statusTheme.label} · ${rangeLabel} (${dur}m) · ${appt.clientName} · ${appt.serviceName} · ₹${appt.price}`}
-                                          className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                          className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)] dark:hover:shadow-[0_8px_20px_-4px_rgba(0,0,0,0.65)] ${getEventCardStyles(
                                             appt.status
-                                          )} ${layout.density === 'micro'
+                                          )} ${appt._id === selectedAppointment?._id && activeSidePanel === 'details' ? 'ring-[1.5px] ring-slate-900/60 dark:ring-white/65 shadow-md' : ''} ${layout.density === 'micro'
                                             ? 'px-2 py-0.5'
                                             : layout.density === 'compact'
                                               ? 'px-2.5 py-1'
@@ -5515,10 +5515,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                               openDetailsPanel(a);
                                             }}
                                             data-tahoe-tooltip={weekTooltip}
+                                            data-tahoe-always="true"
                                             aria-label={weekTooltip}
-                                            className={`h-full w-full rounded-lg border text-center cursor-pointer transition overflow-hidden flex flex-col items-center justify-start px-0.5 py-1 shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                            className={`h-full w-full rounded-lg border text-center cursor-pointer transition overflow-hidden flex flex-col items-center justify-start px-0.5 py-1 shadow-2xs hover:brightness-95 dark:hover:brightness-110 hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)] dark:hover:shadow-[0_8px_20px_-4px_rgba(0,0,0,0.65)] ${getEventCardStyles(
                                               a.status
-                                            )}`}
+                                            )} ${a._id === selectedAppointment?._id && activeSidePanel === 'details' ? 'ring-[1.5px] ring-slate-900/60 dark:ring-white/65 shadow-md' : ''}`}
                                           >
                                             {layout.heightPx >= 34 && (
                                               <span className="text-[10px] font-bold leading-none tracking-tight select-none opacity-95">
@@ -5538,10 +5539,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                               openDetailsPanel(a);
                                             }}
                                             data-tahoe-tooltip={weekTooltip}
+                                            data-tahoe-always="true"
                                             aria-label={weekTooltip}
-                                            className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-start px-1.5 py-1 shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                            className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-start px-1.5 py-1 shadow-2xs hover:brightness-95 dark:hover:brightness-110 hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)] dark:hover:shadow-[0_8px_20px_-4px_rgba(0,0,0,0.65)] ${getEventCardStyles(
                                               a.status
-                                            )}`}
+                                            )} ${a._id === selectedAppointment?._id && activeSidePanel === 'details' ? 'ring-[1.5px] ring-slate-900/60 dark:ring-white/65 shadow-md' : ''}`}
                                           >
                                             <span className="w-full min-w-0 truncate text-[11px] font-bold leading-tight">
                                               {firstName}
@@ -5563,10 +5565,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                             openDetailsPanel(a);
                                           }}
                                           data-tahoe-tooltip={weekTooltip}
+                                          data-tahoe-always="true"
                                           aria-label={weekTooltip}
-                                          className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-start px-1.5 py-1 shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                          className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-start px-1.5 py-1 shadow-2xs hover:brightness-95 dark:hover:brightness-110 hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)] dark:hover:shadow-[0_8px_20px_-4px_rgba(0,0,0,0.65)] ${getEventCardStyles(
                                             a.status
-                                          )}`}
+                                          )} ${a._id === selectedAppointment?._id && activeSidePanel === 'details' ? 'ring-[1.5px] ring-slate-900/60 dark:ring-white/65 shadow-md' : ''}`}
                                         >
                                           <span className="w-full min-w-0 truncate text-[11px] font-bold leading-tight">
                                             {a.clientName}
@@ -5834,7 +5837,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
 
                 {/* Desktop Table */}
-                <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#16171e]/80 border-b border-slate-100 dark:border-white/[0.08] text-[11px] text-slate-500 dark:text-zinc-400 font-semibold">
@@ -5891,10 +5894,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           return (
                             <tr
                               key={appt._id}
-                              className={`cursor-pointer transition ${
-                                isSelected
-                                  ? 'bg-teal-50/60 dark:bg-teal-950/25'
-                                  : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                              data-salon-selected={isSelected ? 'true' : undefined}
+                              className={`cursor-pointer ${
+                                isSelected ? 'salon-row-selected' : ''
                               }`}
                               onClick={() => openDetailsPanel(appt)}
                             >

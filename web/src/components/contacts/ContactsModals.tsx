@@ -720,7 +720,7 @@ export const AddContactDrawerBody: React.FC<AddContactDrawerBodyProps> = ({
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-slate-900/[0.06] dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
             <UserPlus className="w-3.5 h-3.5" />
@@ -751,7 +751,7 @@ export const AddContactDrawerBody: React.FC<AddContactDrawerBodyProps> = ({
         onCancel={onClose}
         topBanner={error ? <div className={CALM_ALERT_BANNER}>{error}</div> : undefined}
         submitLabel="Save Contact"
-        submittingLabel="Saving..."
+        submittingLabel="Saving"
         isSubmitting={isSaving}
         footerClassName="!bg-transparent !border-t-0"
       />
@@ -1132,7 +1132,7 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-slate-900/[0.06] dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
             <Upload className="w-3.5 h-3.5" />
@@ -1164,7 +1164,7 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
         cancelLabel="Close"
         topBanner={importBanner}
         submitLabel="Import Contacts"
-        submittingLabel="Importing..."
+        submittingLabel="Importing"
         isSubmitting={isImporting}
         submitDisabled={previewRowCount === 0}
         footerClassName="!bg-transparent !border-t-0"
@@ -1253,7 +1253,7 @@ export const ManageLabelsDrawerBody: React.FC<ManageLabelsDrawerBodyProps> = ({
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-slate-900/[0.06] dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -1418,11 +1418,9 @@ export interface ContactDetailDrawerBodyProps {
   teamAgents?: TeamAgentOption[];
   canExportDossier?: boolean;
   onClose: () => void;
-  onEdit: () => void;
   onOpenChat: (customer: Customer) => void;
   onOpenTemplate: (customer: Customer) => void;
   onContactUpdated: (updated: Customer, message: string) => void;
-  onContactDeleted: (deletedId: string, message: string) => void;
   onNotice?: (message: string, tone?: 'info' | 'success' | 'error') => void;
   onError: (message: string) => void;
 }
@@ -1433,11 +1431,9 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
   teamAgents = [],
   canExportDossier = true,
   onClose,
-  onEdit,
   onOpenChat,
   onOpenTemplate,
   onContactUpdated,
-  onContactDeleted,
   onNotice,
   onError,
 }) => {
@@ -1453,9 +1449,6 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
   const [isExportingDossier, setIsExportingDossier] = useState(false);
 
   const [isTogglingOptOut, setIsTogglingOptOut] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
-  const [deleteBtnEl, setDeleteBtnEl] = useState<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!tenant?.id || !contact._id) return;
@@ -1626,30 +1619,6 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!tenant) return;
-    setIsDeleting(true);
-    try {
-      const res = await apiClient<{ message?: string }>(
-        `/api/customers/${fullContact._id}?tenantId=${tenant.id}`,
-        { method: 'DELETE' }
-      );
-      setIsDeleteConfirmOpen(false);
-      onContactDeleted(fullContact._id, res?.message || 'Contact deleted');
-    } catch (err: unknown) {
-      onError(getErrorMessage(err, 'Could not delete contact'));
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const initials = (fullContact.name || 'UC')
-    .split(/\s+/)
-    .map((part) => part[0] || '')
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-
   const cleanTelHref = isMaskedPhoneValue(fullContact.phone)
     ? undefined
     : `tel:${String(fullContact.phone || '').replace(/\s+/g, '')}`;
@@ -1670,33 +1639,28 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
       <div className="px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2 shrink-0">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-white/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-xs font-semibold shrink-0 mt-0.5">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-              {fullContact.name || 'Unnamed Contact'}
-            </h2>
-            {fullContact.whatsappName && fullContact.whatsappName !== fullContact.name && (
-              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-                WhatsApp: {fullContact.whatsappName}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-1 mt-1.5">
-              <span className={getChatStatusBentoClass(fullContact.chatStatus)}>
-                {formatChatStatusLabel(fullContact.chatStatus)}
-              </span>
-              <span className={getWindowBentoClass(open24h)}>
-                {open24h ? '24h Active' : 'Template Only'}
-              </span>
-              {fullContact.slaBreached && (
-                <span className={getSlaBreachedBentoClass()}>SLA Breached</span>
-              )}
-              {fullContact.optOut && (
-                <span className={getOptOutBentoClass()}>Opted Out</span>
-              )}
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+            {fullContact.name || 'Unnamed Contact'}
+          </h2>
+          {fullContact.whatsappName && fullContact.whatsappName !== fullContact.name && (
+            <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+              WhatsApp: {fullContact.whatsappName}
             </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1 mt-1.5">
+            <span className={getChatStatusBentoClass(fullContact.chatStatus)}>
+              {formatChatStatusLabel(fullContact.chatStatus)}
+            </span>
+            <span className={getWindowBentoClass(open24h)}>
+              {open24h ? '24h Active' : 'Template Only'}
+            </span>
+            {fullContact.slaBreached && (
+              <span className={getSlaBreachedBentoClass()}>SLA Breached</span>
+            )}
+            {fullContact.optOut && (
+              <span className={getOptOutBentoClass()}>Opted Out</span>
+            )}
           </div>
         </div>
 
@@ -2203,65 +2167,6 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
           </>
         )}
       </div>
-
-      {/* Aligned Single-Row Action Bar: Chat, Template, Edit, Delete */}
-      <div className="px-3.5 py-2.5 border-t border-slate-200/75 dark:border-white/10 flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          onClick={() => onOpenChat(fullContact)}
-          className="flex-1 h-8 px-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap"
-        >
-          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-          <span>Chat</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenTemplate(fullContact)}
-          className="flex-1 h-8 px-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap"
-        >
-          <Send className="w-3.5 h-3.5 shrink-0" />
-          <span>Template</span>
-        </button>
-
-        <RoleGuard allowed={WRITE_ROLES}>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="h-8 px-2.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-800 dark:text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Edit2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Edit</span>
-          </button>
-        </RoleGuard>
-
-        <RoleGuard allowed={ADMIN_ROLES}>
-          <button
-            ref={setDeleteBtnEl}
-            type="button"
-            disabled={isDeleting}
-            onClick={() => setIsDeleteConfirmOpen(true)}
-            aria-label="Delete contact"
-            data-tahoe-tooltip="Delete contact"
-            className="h-8 w-8 rounded-xl border border-rose-200/80 dark:border-rose-500/25 bg-rose-50/75 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center transition cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </RoleGuard>
-      </div>
-
-      <TahoeConfirmPopover
-        open={isDeleteConfirmOpen}
-        title="Delete Contact"
-        description={`Remove ${fullContact.name || fullContact.phone} from your directory? Linked conversations will be archived.`}
-        confirmLabel="Delete Contact"
-        tone="danger"
-        accentTheme="teal"
-        isBusy={isDeleting}
-        anchorEl={deleteBtnEl}
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setIsDeleteConfirmOpen(false)}
-      />
     </div>
   );
 };
@@ -2922,7 +2827,7 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
                         }
                         className={INPUT_CLASS}
                       >
-                        <option value="">Select {attr.label}...</option>
+                        <option value="">Select {attr.label}</option>
                         {attr.options!.map((opt) => (
                           <option key={opt} value={opt}>
                             {opt}
@@ -3004,7 +2909,7 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -3041,7 +2946,7 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
         onCancel={onBack}
         topBanner={error ? <div className={CALM_ALERT_BANNER}>{error}</div> : undefined}
         submitLabel="Save Changes"
-        submittingLabel="Saving..."
+        submittingLabel="Saving"
         isSubmitting={isSaving}
         footerClassName="!bg-transparent !border-t-0"
       />
@@ -3158,7 +3063,7 @@ export const ManageAttributesDrawerBody: React.FC<ManageAttributesDrawerBodyProp
 
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
             Custom Contact Attributes
@@ -3391,7 +3296,7 @@ export const MergeDuplicatesDrawerBody: React.FC<MergeDuplicatesDrawerBodyProps>
 
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-      <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate">
             Duplicate Contact Cleanup
@@ -3413,7 +3318,7 @@ export const MergeDuplicatesDrawerBody: React.FC<MergeDuplicatesDrawerBodyProps>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-3">
         {isLoading ? (
           <div className="text-xs text-slate-500 py-8 text-center">
-            Scanning directory for duplicates...
+            Scanning directory for duplicates
           </div>
         ) : groups.length === 0 ? (
           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-200 text-center">
@@ -3438,7 +3343,7 @@ export const MergeDuplicatesDrawerBody: React.FC<MergeDuplicatesDrawerBodyProps>
                     onClick={() => void handleMergeGroup(gKey, grp.contacts)}
                     className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {mergingKey === gKey ? 'Merging...' : 'Merge Selected'}
+                    {mergingKey === gKey ? 'Merging' : 'Merge Selected'}
                   </button>
                 </div>
                 <div className="space-y-1">

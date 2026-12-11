@@ -86,11 +86,12 @@ export function useSalonFilterController(
   isRightInspectorOpen: boolean = false,
   workspaceId: WorkspaceId = 'salon-os-workspace'
 ) {
+  const persistedKey = `${storageKey}_v2`;
   const isDockedOpen = useSyncExternalStore(
     subscribeSalonRailStorage,
     () => {
       try {
-        const saved = window.localStorage.getItem(storageKey);
+        const saved = window.localStorage.getItem(persistedKey);
         if (saved === 'true') return true;
         if (saved === 'false') return false;
       } catch {
@@ -136,12 +137,12 @@ export function useSalonFilterController(
   const toggleDocked = useCallback(() => {
     const next = !isDockedOpen;
     try {
-      window.localStorage.setItem(storageKey, String(next));
+      window.localStorage.setItem(persistedKey, String(next));
       window.dispatchEvent(new Event(SALON_RAIL_STORAGE_EVENT));
     } catch {
       // Ignore storage errors
     }
-  }, [storageKey, isDockedOpen]);
+  }, [persistedKey, isDockedOpen]);
 
   const closeOverlay = useCallback(() => setIsOverlayOpen(false), []);
 
@@ -1160,9 +1161,9 @@ export const SALON_STANDARD_GRID_BREAKPOINTS: readonly SalonGridBreakpointRule[]
   { minWidth: 1060, cols: 4 },
 ];
 
-/** Canonical Tailwind `@container` classes matching `SALON_STANDARD_GRID_BREAKPOINTS` with perimeter ring clearance. */
+/** Canonical Tailwind `@container` classes matching `SALON_STANDARD_GRID_BREAKPOINTS` with perimeter ring & hover shadow clearance. */
 export const SALON_STANDARD_GRID_COLS_CLASS =
-  'grid grid-cols-1 @[460px]:grid-cols-2 @[700px]:grid-cols-3 @[1060px]:grid-cols-4 gap-2.5 p-0.5';
+  'grid grid-cols-1 @[460px]:grid-cols-2 @[700px]:grid-cols-3 @[1060px]:grid-cols-4 gap-2.5 px-0.5 pt-1 pb-2.5';
 
 /** Compact `< md` mobile stack grid stepping from 1 column on phones to 2 columns at `>= 500px`. */
 export const SALON_MOBILE_CARD_GRID_CLASS =
@@ -1525,16 +1526,6 @@ function sampleCanvasDomMetrics(
             Math.max(40, medianRowH)
           );
         }
-      } else {
-        tableHeaderHeight = 0;
-        const divRows = Array.from(container.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && node.offsetHeight > 0)
-          .map((node) => Math.round(node.getBoundingClientRect().height))
-          .filter((h) => h >= 44 && h <= 180);
-        const medianDivH = getMedianNumber(divRows);
-        if (medianDivH !== null) {
-          itemHeight = Math.min(180, Math.max(44, medianDivH));
-        }
       }
     }
   }
@@ -1574,7 +1565,7 @@ export function useSalonDynamicPageSize({
   mobileCardHeight = 128,
   minRows = 2,
   rowFillTolerance = 0.75,
-  tableFillTolerance = 0.06,
+  tableFillTolerance = 0.85,
   footerReservePx = 12,
   layoutKey,
   deterministicTransition = false,
@@ -1676,17 +1667,52 @@ export function useSalonDynamicPageSize({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const viewport = document.getElementById('tharo-bento-viewport');
-    const container = containerRef?.current ?? null;
+    let observedContainer: HTMLElement | null = containerRef?.current ?? null;
+    let observedTable: HTMLElement | null = null;
     let rafId: number | null = null;
     let debounceTimer: number | null = null;
     let settleTimer: number | null = null;
     let hasSampledCurrentMode = false;
+    let lastSampledTotalItems: number | null = null;
+    let adjustedForTotalItems: number | null = null;
+
+    const readPaginationMeta = (root: HTMLElement | null) => {
+      const scope =
+        root?.closest<HTMLElement>('[id$="-workspace"]') ||
+        document.getElementById(workspaceId) ||
+        document.getElementById('salon-os-workspace');
+      const el = scope?.querySelector<HTMLElement>('[data-salon-current-page]');
+      if (!el) return { currentPage: null as number | null, totalItems: null as number | null };
+      const pg = Number(el.getAttribute('data-salon-current-page'));
+      const tot = Number(el.getAttribute('data-salon-total-items'));
+      return {
+        currentPage: Number.isFinite(pg) && pg > 0 ? pg : null,
+        totalItems: Number.isFinite(tot) && tot >= 0 ? tot : null,
+      };
+    };
 
     const commitMeasurement = () => {
       rafId = null;
+      const liveContainer = containerRef?.current ?? null;
+      if (liveContainer && liveContainer !== observedContainer && observer) {
+        observer.observe(liveContainer);
+        observedContainer = liveContainer;
+      }
+      const liveTable = !isGridView
+        ? Array.from(liveContainer?.querySelectorAll<HTMLElement>('table') ?? []).find(
+            (t) => t.offsetHeight > 0
+          ) ?? null
+        : null;
+      if (liveTable !== observedTable && observer) {
+        if (observedTable) observer.unobserve(observedTable);
+        if (liveTable) observer.observe(liveTable);
+        observedTable = liveTable;
+      }
+      const { currentPage: activeDomPage, totalItems: activeDomTotal } =
+        readPaginationMeta(liveContainer);
       const rightOpenNow = isRightInspectorOpenRef.current;
       const nextRaw = sampleCanvasDomMetrics(
-        containerRef?.current ?? null,
+        liveContainer,
         isGridView,
         tableRowHeight,
         gridCardHeight,
@@ -1742,11 +1768,15 @@ export function useSalonDynamicPageSize({
         const cached = prevCache[colCacheKey] ?? prevCache[itemCacheKey];
         let stabilizedItemH = resolvedItemH;
         let nextCache = prevCache;
-        const driftTolerance = nextRaw.viewportWidth >= 768 ? 28 : 8;
+        const driftTolerance = nextRaw.viewportWidth >= 768 ? 8 : 6;
 
         if (stabilizedItemH !== null) {
           hasSampledCurrentMode = true;
           const quantized = Math.round(stabilizedItemH / 4) * 4;
+          const isPageOne = activeDomPage === null || activeDomPage === 1;
+          const canAdjustForDataset =
+            isPageOne &&
+            (activeDomTotal === null || adjustedForTotalItems !== activeDomTotal);
           if (cached === undefined) {
             stabilizedItemH = quantized;
             nextCache = {
@@ -1754,7 +1784,11 @@ export function useSalonDynamicPageSize({
               [itemCacheKey]: prevCache[itemCacheKey] ?? quantized,
               [colCacheKey]: quantized,
             };
-          } else if (Math.abs(quantized - cached) <= driftTolerance) {
+            if (activeDomTotal !== null) lastSampledTotalItems = activeDomTotal;
+          } else if (
+            Math.abs(quantized - cached) <= driftTolerance ||
+            !canAdjustForDataset
+          ) {
             // Lock sampled baseline across page turns so multi-line card content never flips pageSize
             stabilizedItemH = cached;
             if (prevCache[colCacheKey] === undefined) {
@@ -1767,6 +1801,10 @@ export function useSalonDynamicPageSize({
               [itemCacheKey]: quantized,
               [colCacheKey]: quantized,
             };
+            if (activeDomTotal !== null) {
+              adjustedForTotalItems = activeDomTotal;
+              lastSampledTotalItems = activeDomTotal;
+            }
           }
         } else if (cached !== undefined) {
           stabilizedItemH = cached;
@@ -1915,16 +1953,32 @@ export function useSalonDynamicPageSize({
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(scheduleDebounced);
       if (viewport) observer.observe(viewport);
-      if (container) observer.observe(container);
+      if (observedContainer) {
+        observer.observe(observedContainer);
+        if (!isGridView) {
+          const initialTable =
+            Array.from(observedContainer.querySelectorAll<HTMLElement>('table')).find(
+              (t) => t.offsetHeight > 0
+            ) ?? null;
+          if (initialTable) {
+            observer.observe(initialTable);
+            observedTable = initialTable;
+          }
+        }
+      }
       const workspaceShell =
-        container?.closest<HTMLElement>('[id$="-workspace"]') ||
+        observedContainer?.closest<HTMLElement>('[id$="-workspace"]') ||
         document.getElementById(workspaceId) ||
         document.getElementById('salon-os-workspace');
       if (workspaceShell && workspaceShell !== viewport) observer.observe(workspaceShell);
     }
 
     let mutationObs: MutationObserver | null = null;
-    if (container && typeof MutationObserver !== 'undefined') {
+    const mutationTarget =
+      observedContainer ||
+      document.getElementById(workspaceId) ||
+      document.getElementById('salon-os-workspace');
+    if (mutationTarget && typeof MutationObserver !== 'undefined') {
       mutationObs = new MutationObserver(() => {
         if (!hasSampledCurrentMode) {
           scheduleDebounced();
@@ -1932,7 +1986,7 @@ export function useSalonDynamicPageSize({
           mutationObs?.disconnect();
         }
       });
-      mutationObs.observe(container, { childList: true, subtree: true });
+      mutationObs.observe(mutationTarget, { childList: true, subtree: true });
     }
 
     window.addEventListener('resize', scheduleDebounced);
@@ -2291,6 +2345,8 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
   return (
     <div
       ref={paginationRootRef}
+      data-salon-current-page={safePage}
+      data-salon-total-items={totalItems}
       className={`inline-flex items-center gap-0.5 text-xs text-slate-600 dark:text-zinc-300 tabular-nums shrink-0 ${className}`}
     >
       {totalPages > 1 ? (

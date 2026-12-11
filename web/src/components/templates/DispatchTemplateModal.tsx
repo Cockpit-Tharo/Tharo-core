@@ -837,7 +837,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
     return (
       <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden select-none">
         {/* Header Bar */}
-        <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
               Dispatch WhatsApp Template

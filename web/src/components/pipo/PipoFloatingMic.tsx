@@ -132,6 +132,7 @@ export const PipoFloatingMic: React.FC<PipoFloatingMicProps> = ({
             <button
               type="submit"
               disabled={isTextSubmitting || !textCommand.trim()}
+              aria-label="Send command"
               className="p-1.5 rounded-xl bg-[#008069] text-white hover:bg-[#00725c] transition disabled:opacity-40 cursor-pointer"
             >
               {isTextSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}

@@ -344,7 +344,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSavingService, setIsSavingService] = useState<boolean>(false);
   const [serviceFormError, setServiceFormError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<SalonViewMode>('grid');
+  const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   useEffect(() => {
@@ -952,7 +952,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const servicesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     'tharo_salon_services_rail_open',
-    true,
+    false,
     isAnyServicePanelOpen
   );
   useSalonGridZoomGesture({
@@ -1689,7 +1689,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container animate-in fade-in duration-200 relative">
+    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200 relative">
       {/* ── RICH TOAST NOTIFICATION WITH SCHEDULE & CHATS CTA ── */}
       {toastMessage && (
         <div className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-md p-3.5 rounded-2xl bg-slate-900 text-white text-xs shadow-2xl border border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-3 duration-200">
@@ -1836,7 +1836,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       </SalonKpiStrip>
 
       {/* Split Layout: Adaptive Left Filters Drawer + Main Catalog Column + Right Inspector */}
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         {/* Column A: Unified Adaptive Filter Drawer (Docked / Floating Glass Overlay / Mobile Sheet) */}
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
@@ -2016,7 +2016,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </SalonAdaptiveFilterDrawer>
 
         {/* Column B: Main Catalog Column */}
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar compact={isAnyServicePanelOpen ? true : undefined} className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2109,7 +2109,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
               viewMode === 'table' && paginatedServices.length > 0
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
-                : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    filteredServices.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
             }`}
           >
             {filteredServices.length === 0 ? (
@@ -2152,7 +2156,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               />
             ) : viewMode === 'table' ? (
               <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2199,11 +2203,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         return (
                           <tr
                             key={`tbl_${srv._id}`}
+                            data-salon-selected={isSelected ? 'true' : undefined}
                             onClick={() => handleOpenViewService(srv)}
-                            className={`transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                                : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                            className={`cursor-pointer ${
+                              isSelected ? 'salon-row-selected' : ''
                             }`}
                           >
                             <td className="py-2.5 px-3 text-left align-middle">

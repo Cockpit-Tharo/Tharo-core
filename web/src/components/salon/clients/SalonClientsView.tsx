@@ -285,7 +285,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
 
   useEffect(() => {
     if (searchQuery.trim() === '') {
@@ -1106,7 +1106,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const clientsCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     'tharo_salon_clients_rail_open',
-    true,
+    false,
     isAnyPanelOpen
   );
   useSalonGridZoomGesture({
@@ -1677,7 +1677,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+      <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
         {/* Portaled ⋮ Header Actions Menu (Liquid Glass) */}
         {isHeaderMenuOpen &&
           headerMenuCoords &&
@@ -1879,7 +1879,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         </SalonKpiStrip>
 
         {/* ── WORKSPACE BELOW KPIS: ADAPTIVE LEFT FILTER DRAWER + TOOLBAR/LIST + RIGHT INSPECTOR ── */}
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
             isDockedOpen={filterController.isDockedOpen}
@@ -1976,7 +1976,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           {/* Main Catalog Column (Toolbar + List/Grid) */}
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
             {/* Unified Full-Width Controls Toolbar (Pinned & Never Shifts) */}
             <SalonToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2077,7 +2077,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
               viewMode === 'list' && pagedClients.length > 0
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
-                : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    visibleClients.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
             }`}
           >
 
@@ -2247,7 +2251,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               /* ── LIST / TABLE VIEW (Apple HIG Sortable Desktop Table + Zero-Scroll Mobile Rows) ── */
               <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                 {/* Desktop Sortable Table */}
-                <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-[11px] font-semibold text-slate-600 dark:text-zinc-400">
@@ -2310,11 +2314,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         return (
                           <tr
                             key={client._id}
+                            data-salon-selected={isSelected ? 'true' : undefined}
                             onClick={() => handleSelectClient(client)}
-                            className={`cursor-pointer transition ${
-                              isSelected
-                                ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                                : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                            className={`cursor-pointer ${
+                              isSelected ? 'salon-row-selected' : ''
                             }`}
                           >
                             <td className="py-2 px-3 @[960px]:px-3.5 text-left align-middle">

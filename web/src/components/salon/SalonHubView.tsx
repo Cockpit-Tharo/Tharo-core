@@ -114,7 +114,7 @@ export interface SalonScopeData {
   points: SalonChartPoint[];
 }
 
-const SALON_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_salon_widgets_visible';
+const SALON_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_salon_widgets_visible_v2';
 const SALON_WIDGETS_STORAGE_EVENT = 'tharo-salon-widgets-visible-change';
 const SALON_MODULE_DESCRIPTIONS: Record<string, string> = {
   schedule: 'Manage stylist chair bookings, walk-ins, live status, and turnarounds across stations',

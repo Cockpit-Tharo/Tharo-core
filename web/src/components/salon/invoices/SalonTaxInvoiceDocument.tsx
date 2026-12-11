@@ -743,7 +743,7 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
 
       {/* ── ITEMIZED LINE ITEMS TABLE ── */}
       <div className="hidden @[420px]:block print:block overflow-x-auto border-b border-slate-200/80 dark:border-white/10">
-        <table className="w-full text-left border-collapse text-[11px]">
+        <table className="no-grid-lines salon-no-hover-table w-full text-left border-collapse text-[11px]">
           <thead>
             <tr className="bg-slate-50/80 dark:bg-white/[0.03] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
               <th className="py-2 pl-3.5 pr-1.5 font-semibold text-center w-7">#</th>

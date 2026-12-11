@@ -71,6 +71,7 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
             disabled={!canGoBack}
             aria-label="Go Back"
             aria-disabled={!canGoBack}
+            data-no-tahoe-pill="true"
             data-testid="utility-back-btn"
             className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
               isDarkMode ? 'focus-visible:ring-white/40' : 'focus-visible:ring-slate-900/30'
@@ -97,6 +98,7 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
             onClick={() => onTogglePanel('profile')}
             aria-label={`Profile (${selectedPersona.name})`}
             aria-expanded={activePanel === 'profile'}
+            data-no-tahoe-pill="true"
             data-testid="utility-profile-btn"
             className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold transition-colors duration-150 cursor-pointer ring-2 ${presenceRingClass} focus-visible:outline-none focus-visible:ring-offset-2 ${
               activePanel === 'profile'
@@ -122,6 +124,7 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
             onClick={onOpenEditWidgets}
             aria-label="Edit Widgets"
             aria-expanded={isEditWidgetsOpen}
+            data-no-tahoe-pill="true"
             data-testid="utility-widgets-btn"
             className={`${iconButtonBase} ${isEditWidgetsOpen ? activeTone : inactiveTone}`}
           >
@@ -137,11 +140,12 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
             type="button"
             onClick={onToggleDarkMode}
             aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            data-no-tahoe-pill="true"
             data-testid="utility-appearance-btn"
             className={`${iconButtonBase} ${inactiveTone}`}
           >
             {isDarkMode ? (
-              <Moon className="w-[18px] h-[18px] text-amber-400" />
+              <Moon className="w-[18px] h-[18px] text-blue-400" />
             ) : (
               <Sun className="w-[18px] h-[18px] text-amber-500" />
             )}
@@ -157,6 +161,7 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
             onClick={() => onTogglePanel('settings')}
             aria-label="Settings, Branches, Switch OS & Language"
             aria-expanded={activePanel === 'settings'}
+            data-no-tahoe-pill="true"
             data-testid="utility-settings-btn"
             className={`${iconButtonBase} ${activePanel === 'settings' ? activeTone : inactiveTone}`}
           >

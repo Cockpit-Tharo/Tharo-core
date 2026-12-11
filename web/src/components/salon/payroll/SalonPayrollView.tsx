@@ -675,7 +675,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   const payrollCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     PAYROLL_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isRightInspectorOpen
   );
   useSalonGridZoomGesture({
@@ -960,7 +960,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   }, [staffScopedRecords, effectiveSummary]);
 
   return (
-    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
       <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
 
       {/* 4 Indian Payroll & Statutory Bento KPI Cards */}
@@ -1032,7 +1032,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       </SalonKpiStrip>
 
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible w-full min-w-0">
           {/* Left Adaptive Filter Rail (Tahoe Month/Year picker — ZERO native input type="month") */}
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
@@ -1329,7 +1329,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           {/* Center Payroll Workspace */}
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             <SalonToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
@@ -1407,7 +1407,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
             </SalonToolbarBar>
 
             {/* Payroll Table or Grid (Unified Persistent Container Ref) */}
-            <div ref={payrollCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+            <div ref={payrollCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
             {isLoading ? (
               <div className="p-12 text-center text-xs text-slate-400">
                 <span className="salon-active-shimmer">Reconciling attendance, commissions &amp; taxes</span>
@@ -1420,7 +1420,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 </p>
               </div>
             ) : viewMode === 'atlas' ? (
-              <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+              <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                 <SalonSemanticAtlas
                   layoutId="salon-payroll-atlas"
                   domainLabel="Status"
@@ -1474,7 +1474,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
             ) : viewMode === 'table' ? (
               <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+                <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
                   {pagedItems.map((rec) => {
                     const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
                     const statusMeta = getPayrollStatusBadge(rec.status);
@@ -1556,7 +1556,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   })}
                 </div>
                 <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
@@ -1608,12 +1608,9 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         return (
                           <tr
                             key={rec._id}
+                            data-salon-selected={isSel ? 'true' : undefined}
                             onClick={() => handleOpenInspector(rec)}
-                            className={`cursor-pointer transition ${
-                              isSel
-                                ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
-                            }`}
+                            className={`cursor-pointer ${isSel ? 'salon-row-selected' : ''}`}
                           >
                             <td className="px-3 py-2.5 text-left align-middle">
                               <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
@@ -1709,7 +1706,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
               </div>
             ) : (
-              <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+              <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                 <SalonZoomCanvas modeKey="payroll-grid">
                 <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                   {pagedItems.map((rec) => {

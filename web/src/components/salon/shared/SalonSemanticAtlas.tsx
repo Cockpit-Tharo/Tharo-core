@@ -870,7 +870,7 @@ export const SalonZoomCanvas: React.FC<SalonZoomCanvasProps> = ({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0.9, scale: 0.985 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className={className}
+        className={`@container ${className}`.trim()}
       >
         {children}
       </motion.div>

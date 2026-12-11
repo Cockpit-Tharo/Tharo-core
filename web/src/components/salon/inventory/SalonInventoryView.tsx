@@ -2073,7 +2073,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
       {/* ── 2. Workspace Row: Adaptive Filter Rail + Main Canvas + Split Inspector ── */}
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
           {/* Adaptive Left Filter Drawer */}
           <SalonAdaptiveFilterDrawer
             mode={filterCtrl.mode}
@@ -2477,7 +2477,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           {/* Main Operations Column */}
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             {/* Unified Single-Row Toolbar */}
             <SalonToolbarBar compactThreshold={980} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2591,7 +2591,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             </SalonToolbarBar>
 
           {/* Active Sub-Page Content (Unified Persistent Canvas Ref) */}
-          <div ref={canvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+          <div ref={canvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
           {activeSubPage === 'catalog' && (
             <InventoryCatalogView
               loading={loading}

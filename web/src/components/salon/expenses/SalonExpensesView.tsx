@@ -218,7 +218,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   const expensesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     EXPENSES_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isAnyExpensePanelOpen
   );
   useSalonGridZoomGesture({
@@ -733,7 +733,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       <SalonConfirmDialog
         open={Boolean(deleteTargetExpense)}
         title="Delete Expense Record"
@@ -838,7 +838,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + MAIN EXPENSE LEDGER ── */}
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -1048,7 +1048,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1132,10 +1132,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         data-salon-scroll-canvas="true"
         className={`flex-1 min-w-0 lg:min-h-0 @container ${
           viewMode === 'table' && !isLoading && paginatedExpenses.length > 0
-            ? 'h-fit max-h-full lg:flex lg:flex-col lg:overflow-hidden rounded-2xl salon-tahoe-table-shell'
+            ? 'lg:flex lg:flex-col lg:overflow-hidden'
             : isLoading || filteredExpenses.length === 0
             ? 'h-fit rounded-2xl salon-tahoe-table-shell'
-            : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+            : 'salon-grid-shadow-canvas lg:overflow-y-auto overscroll-contain scrollbar-none'
         }`}
       >
         {isLoading ? (
@@ -1212,7 +1212,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             />
           </div>
         ) : viewMode === 'grid' ? (
-          <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div className="@container">
             <SalonZoomCanvas modeKey="expenses-grid">
             <div className={SALON_STANDARD_GRID_COLS_CLASS}>
             {paginatedExpenses.map(expense => {
@@ -1338,9 +1338,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
             {/* Desktop / Tablet Table View */}
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-white/[0.09]">
@@ -1396,12 +1396,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   return (
                     <tr
                       key={expense._id}
+                      data-salon-selected={isSelected ? 'true' : undefined}
                       onClick={() => handleOpenViewExpense(expense)}
-                      className={`cursor-pointer transition-colors ${
-                        isSelected
-                          ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                          : 'hover:bg-slate-50/50 dark:hover:bg-white/[0.04]'
-                      }`}
+                      className={`cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                     >
                       {/* Expense & Ref */}
                       <td className="py-2.5 px-3 text-left align-middle">

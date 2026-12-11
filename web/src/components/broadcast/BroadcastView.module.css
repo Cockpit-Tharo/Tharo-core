@@ -28,23 +28,16 @@
   mask-image: linear-gradient(to bottom, transparent 0px, #000 12px, #000 100%);
 }
 
-/* Custom Minimal Scrollbar */
+/* Scrollbarless Scroll Container */
+.tahoeScrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 .tahoeScrollbar::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-
-.tahoeScrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.tahoeScrollbar::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.28);
-  border-radius: 9999px;
-}
-
-.tahoeScrollbar:hover::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.48);
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

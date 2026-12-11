@@ -172,7 +172,7 @@ type StatusFilter = 'ALL' | 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED' | 'DI
 type HeaderTypeFilter = 'ALL' | 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION' | 'NONE';
 type QualityScoreFilter = 'ALL' | 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
 type TemplateViewMode = 'grid' | 'table' | 'atlas';
-type TemplateSortField = 'default' | 'name' | 'category' | 'language' | 'status' | 'fee' | 'syncedAt';
+type TemplateSortField = 'default' | 'name' | 'language' | 'status' | 'fee' | 'syncedAt';
 type InspectorTab = 'preview' | 'open_window' | 'details' | 'parameters';
 type NoticeTone = 'success' | 'error' | 'warning';
 
@@ -239,7 +239,6 @@ const STANDARD_LANGUAGE_LABELS: Record<string, string> = {
 const TEMPLATE_SORT_OPTIONS: ReadonlyArray<{ value: TemplateSortField; label: string }> = [
   { value: 'default', label: 'Default Order' },
   { value: 'name', label: 'Template Name' },
-  { value: 'category', label: 'Category' },
   { value: 'language', label: 'Language' },
   { value: 'status', label: 'Status' },
   { value: 'fee', label: 'Est. Fee' },
@@ -256,7 +255,7 @@ const ACCORDION_TRANSITION = {
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
-const KPI_STORAGE_KEY = 'tharo_templates_kpi_visible';
+const KPI_STORAGE_KEY = 'tharo_templates_kpi_visible_v2';
 const KPI_STORAGE_EVENT = 'tharo-templates-kpi-storage';
 
 const subscribeKpiStorage = (callback: () => void) => {
@@ -618,6 +617,15 @@ function formatLanguageLabel(code: string): string {
   return STANDARD_LANGUAGE_LABELS[code] || code;
 }
 
+function formatTemplateCardLanguage(code?: string): string {
+  const clean = String(code || '').trim();
+  if (!clean) return '—';
+  const mapped = STANDARD_LANGUAGE_LABELS[clean];
+  if (!mapped) return clean;
+  const match = mapped.match(/^(.+?)\s*\(([^)]+)\)$/);
+  return match ? `${match[2]} (${match[1]})` : mapped;
+}
+
 export const TemplatesView: React.FC<TemplatesViewProps> = ({
   tenant,
   activeCustomer,
@@ -678,7 +686,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [viewMode, setViewMode] = useState<TemplateViewMode>('grid');
+  const [viewMode, setViewMode] = useState<TemplateViewMode>('table');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -1124,9 +1132,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     return [...filteredTemplates].sort((a, b) => {
       let cmp = 0;
       switch (sortState.field) {
-        case 'category':
-          cmp = (a.category || '').localeCompare(b.category || '');
-          break;
         case 'language':
           cmp = (a.language || '').localeCompare(b.language || '');
           break;
@@ -1188,7 +1193,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     isRightInspectorOpen: filterController.isRightDocked,
     rightInspectorSize: 'wide',
     hasKpiRow: showKpiWidgets,
-    tableRowHeight: 62,
+    tableRowHeight: 74,
     gridCardHeight: 214,
     mobileCardHeight: 162,
     rowFillTolerance: 0.75,
@@ -1789,7 +1794,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     </option>
                   );
                 })}
-                <option value="__custom__">Enter custom WABA ID…</option>
+                <option value="__custom__">Enter custom WABA ID</option>
               </SalonSelect>
               {migrateSourceWaba === '__custom__' && (
                 <input
@@ -1827,7 +1832,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         </option>
                       );
                     })}
-                    <option value="__custom__">Enter custom target WABA ID…</option>
+                    <option value="__custom__">Enter custom target WABA ID</option>
                   </SalonSelect>
                   {migrateTargetWaba === '__custom__' && (
                     <input
@@ -1989,6 +1994,58 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     const isFixed = Boolean(tpl.isFixedSystemTemplate);
     const isMock = isOfflineFallback || tpl._id.startsWith('mock_tpl_');
     const deleteDisabled = isFixed || isMock;
+
+    if (mode === 'grid') {
+      return (
+        <div
+          className="flex items-center gap-1.5 w-full"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={(e) => handleCloneTemplate(tpl, e)}
+            aria-label={`Clone ${tpl.displayName || tpl.name}`}
+            data-tahoe-tooltip="Clone template"
+            className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+          >
+            <span>Clone</span>
+          </button>
+
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <button
+              type="button"
+              onClick={(e) => handleEditTemplate(tpl, e)}
+              aria-label={`Edit ${tpl.displayName || tpl.name}`}
+              data-tahoe-tooltip="Edit template"
+              className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:border-sky-300/85 hover:bg-sky-50/85 hover:text-sky-700 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/15 dark:hover:text-sky-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+            >
+              <span>Edit</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={deleteDisabled}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (deleteDisabled) return;
+                setDeleteTarget({ template: tpl, anchorEl: e.currentTarget });
+              }}
+              aria-label={`Delete ${tpl.displayName || tpl.name}`}
+              data-tahoe-tooltip={
+                isFixed
+                  ? 'System workflow templates cannot be deleted'
+                  : isMock
+                  ? 'Offline sample template (read-only)'
+                  : 'Delete template'
+              }
+              className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-rose-600 dark:text-rose-400 hover:border-rose-300/85 hover:bg-rose-50/90 hover:text-rose-700 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <span>Delete</span>
+            </button>
+          </RoleGuard>
+        </div>
+      );
+    }
 
     return (
       <div
@@ -2290,7 +2347,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             </SalonKpiStrip>
 
             {/* Lower Adaptive 3-Column Row */}
-            <div className="relative flex-1 min-h-0 overflow-hidden flex items-start lg:items-stretch">
+            <div className="relative flex-1 min-h-0 overflow-y-clip overflow-x-visible flex items-start lg:items-stretch">
               {/* LEFT: Adaptive Tahoe Filter Drawer */}
               <SalonAdaptiveFilterDrawer
                 mode={filterController.mode}
@@ -2548,7 +2605,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
               </SalonAdaptiveFilterDrawer>
 
               {/* CENTER: Detached Toolbar + Templates Grid / Table / Atlas */}
-              <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
+              <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-y-clip overflow-x-visible gap-3">
                 {/* Detached macOS 26 Tahoe Toolbar */}
                 <SalonToolbarBar workspaceId="templates-workspace" className="shrink-0">
                   {/* Leading: Filters Toggle + Category Segmented Control + Search */}
@@ -2689,7 +2746,9 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                   className={`@container flex-1 min-w-0 min-h-0 ${
                     viewMode === 'table' && sortedTemplates.length > 0
                       ? 'flex flex-col overflow-hidden'
-                      : 'overflow-y-auto overscroll-contain scrollbar-none pb-2'
+                      : `overflow-y-auto overscroll-contain scrollbar-none pb-2${
+                          viewMode !== 'table' ? ' salon-grid-shadow-canvas' : ''
+                        }`
                   }`}
                 >
                   {isLoading && sortedTemplates.length === 0 ? (
@@ -2762,7 +2821,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         onScroll={handleScrollUpdate}
                         data-scroll-top={hasScrollTop}
                         data-scroll-bottom={hasScrollBottom}
-                        className={`hidden md:block overflow-x-auto flex-1 min-h-0 ${styles.scrollViewport}`}
+                        className="hidden md:block overflow-x-auto overscroll-contain scrollbar-none flex-initial min-h-0 md:overflow-y-auto"
                       >
                         <table
                           data-tahoe-grid-table="true"
@@ -2781,14 +2840,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                 />
                               </th>
                               <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[920px]:px-4 text-center align-middle whitespace-nowrap">
-                                <SalonSortableHeader
-                                  label="Category"
-                                  direction={
-                                    sortState.field === 'category' ? sortState.direction : null
-                                  }
-                                  active={sortState.field === 'category'}
-                                  onClick={() => handleToggleSort('category')}
-                                />
+                                Category
                               </th>
                               <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[920px]:px-4 text-center align-middle whitespace-nowrap">
                                 <SalonSortableHeader
@@ -2843,11 +2895,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                               return (
                                 <tr
                                   key={tpl._id}
+                                  data-salon-selected={isSelected ? 'true' : undefined}
                                   onClick={() => selectTemplate(tpl, true)}
-                                  className={`transition-colors duration-150 cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-teal-500/[0.07] dark:bg-teal-400/[0.09]'
-                                      : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.035]'
+                                  className={`cursor-pointer ${
+                                    isSelected ? 'salon-row-selected' : ''
                                   }`}
                                 >
                                   <td className="py-2.5 px-3 text-left align-middle">
@@ -3014,29 +3065,42 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   selectTemplate(tpl, true);
                                 }
                               }}
-                              className={`h-full rounded-2xl p-3 flex flex-col justify-between gap-2.5 min-w-0 transition-all duration-150 cursor-pointer text-left salon-tahoe-grid-card focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                              className={`h-full rounded-2xl p-3 flex flex-col justify-between gap-2.5 min-w-0 transition-[background-color,border-color,box-shadow,transform] duration-150 cursor-pointer text-left salon-tahoe-grid-card focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                                 styles.cardWrapper
                               } ${isSelected ? 'salon-card-selected' : ''} ${
                                 highlightedAtlasId === tpl._id ? 'salon-atlas-target-ring' : ''
                               }`}
                             >
-                              <div className="space-y-2.5 min-w-0">
-                                <div className="space-y-2 min-w-0">
-                                  {/* Card Top Bar */}
-                                  <div className="min-w-0">
-                                    <h3 className="font-semibold text-[13.5px] text-slate-900 dark:text-white leading-snug">
-                                      {tpl.displayName || tpl.name}
-                                    </h3>
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 [overflow-wrap:anywhere] leading-snug mt-0.5 tabular-nums">
-                                      {tpl.name} · {tpl.language}
-                                    </div>
-                                  </div>
+                              <div className="space-y-2 min-w-0 flex-1">
+                                {/* Card Header: Display Name + Status Pill */}
+                                <div className="pb-2 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 min-w-0">
+                                  <h3 className="font-semibold text-[13px] text-slate-900 dark:text-white leading-snug whitespace-normal break-words min-w-0 flex-1">
+                                    {tpl.displayName || tpl.name}
+                                  </h3>
+                                  <span className={`shrink-0 mt-0.5 ${statusMeta.badgeClass}`}>
+                                    {statusMeta.label}
+                                  </span>
+                                </div>
 
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className={statusMeta.badgeClass}>
-                                      {statusMeta.label}
+                                {/* Structured Metadata Lines */}
+                                <div className="space-y-0.5 text-[11.5px] min-w-0">
+                                  <div className="text-slate-700 dark:text-zinc-300 [overflow-wrap:anywhere] leading-snug">
+                                    <span className="font-medium text-slate-500 dark:text-zinc-400">
+                                      Template:{' '}
                                     </span>
-                                    <span className={catMeta.badgeClass}>{catMeta.label}</span>
+                                    {tpl.name}
+                                  </div>
+                                  <div className="text-slate-700 dark:text-zinc-300 leading-snug">
+                                    <span className="font-medium text-slate-500 dark:text-zinc-400">
+                                      Category:{' '}
+                                    </span>
+                                    {catMeta.label}
+                                  </div>
+                                  <div className="text-slate-700 dark:text-zinc-300 leading-snug tabular-nums">
+                                    <span className="font-medium text-slate-500 dark:text-zinc-400">
+                                      Language:{' '}
+                                    </span>
+                                    {formatTemplateCardLanguage(tpl.language)}
                                   </div>
                                 </div>
 
@@ -3072,29 +3136,34 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                                   </div>
                                 )}
 
-                                {/* Body Preview Well */}
-                                <div className="text-xs text-slate-700 dark:text-zinc-300 salon-tahoe-inset-well p-2.5 rounded-xl leading-relaxed font-sans line-clamp-3 break-words">
-                                  {renderFormattedCardBody(body?.text || '')}
+                                {/* Body Preview Well (padding on wrapper prevents line-clamp ascender slicing) */}
+                                <div className="salon-tahoe-inset-well p-2.5 rounded-xl">
+                                  <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed font-sans line-clamp-4 break-words m-0">
+                                    {renderFormattedCardBody(body?.text || '')}
+                                  </p>
                                 </div>
-                              </div>
 
-                              {/* Card Footer */}
-                              <div className="flex items-center justify-between gap-2 mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] text-xs">
-                                <div className="flex items-center gap-2 text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums min-w-0 flex-wrap">
-                                  <span>{varCount} vars</span>
-                                  <span>
-                                    Est.{' '}
-                                    <strong className="text-slate-800 dark:text-zinc-100 font-semibold">
-                                      {estimatedFee}
-                                    </strong>
-                                  </span>
+                                {/* Vars, Estimated Fee & Quality */}
+                                <div className="flex items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums pt-0.5">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span>{varCount} vars</span>
+                                    <span>
+                                      Est.{' '}
+                                      <strong className="text-slate-800 dark:text-zinc-100 font-semibold">
+                                        {estimatedFee}
+                                      </strong>
+                                    </span>
+                                  </div>
                                   {tpl.qualityScore && tpl.qualityScore !== 'UNKNOWN' && (
                                     <span className={qualityMeta.badgeClass}>
                                       {qualityMeta.label}
                                     </span>
                                   )}
                                 </div>
+                              </div>
 
+                              {/* Card Footer: Equal-Width Curved-Corner Action Row */}
+                              <div className="mt-auto pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
                                 {renderCardActions(tpl, isSelected, 'grid')}
                               </div>
                             </div>
@@ -3431,7 +3500,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                   ) : simulatorTab === 'details' ? (
                     /* ── TAB 2: COMPLETE DETAILS & META INSPECTOR ── */
                     <div
-                      className={`flex-1 p-3.5 overflow-y-auto min-h-0 space-y-3 ${styles.chatCanvas}`}
+                      className="flex-1 p-3.5 overflow-y-auto overscroll-contain scrollbar-none min-h-0 space-y-3"
                     >
                       {!activeTemplate ? (
                         <div className="p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
@@ -3792,7 +3861,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                   ) : (
                     /* ── TAB 3: PARAMETERS TEST BENCH ── */
                     <div
-                      className={`flex-1 p-4 overflow-y-auto flex flex-col justify-between min-h-0 space-y-4 ${styles.chatCanvas}`}
+                      className="flex-1 p-4 overflow-y-auto overscroll-contain scrollbar-none flex flex-col justify-between min-h-0 space-y-4"
                     >
                       <div className="space-y-3.5">
                         <div className="flex items-center justify-between gap-2">
@@ -3917,7 +3986,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                   )}
 
                   {/* Inspector Footer */}
-                  <div className="px-3.5 py-3 bg-white/80 dark:bg-[#14161c] border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+                  <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 !bg-transparent !border-t-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -3988,7 +4057,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 workspaceId="templates-workspace"
               >
                 <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden select-none">
-                  <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+                  <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
                         Migrate Templates Between WABAs
@@ -4014,7 +4083,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     onSubmit={handleRunWabaMigration}
                     onCancel={() => setIsMigrateModalOpen(false)}
                     submitLabel="Migrate Templates"
-                    submittingLabel="Migrating..."
+                    submittingLabel="Migrating"
                     isSubmitting={isMigratingWaba}
                     submitDisabled={!resolvedTargetWaba}
                     submitIcon={<ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />}
@@ -4183,7 +4252,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 </div>
 
                 {/* Library Catalog Grid */}
-                <div className="p-6 overflow-y-auto overscroll-contain space-y-4 text-xs min-h-0 flex-1">
+                <div className="p-6 overflow-y-auto overscroll-contain scrollbar-none space-y-4 text-xs min-h-0 flex-1">
                   {isLoadingLibrary && libraryItems.length === 0 ? (
                     <div className="py-12 flex items-center justify-center gap-2 text-slate-500 dark:text-zinc-400">
                       <RotateCw className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-400" />

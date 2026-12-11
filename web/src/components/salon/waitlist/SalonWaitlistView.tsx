@@ -698,7 +698,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   const waitlistCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     WAITLIST_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isWaitlistInspectorOpen
   );
   useSalonGridZoomGesture({
@@ -936,7 +936,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       {/* ── Bento Micro-Visual KPI Strip (4 Cards) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
@@ -1015,7 +1015,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + WAITLIST WORKSPACE ── */}
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -1181,7 +1181,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
           {/* Unified Responsive Toolbar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1267,7 +1267,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
           viewMode === 'table' && paginatedWaitlist.length > 0
             ? 'lg:flex lg:flex-col lg:overflow-hidden'
-            : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+            : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                sortedWaitlist.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                  ? 'salon-grid-shadow-canvas'
+                  : ''
+              }`
         }`}
       >
         {sortedWaitlist.length === 0 ? (
@@ -1425,7 +1429,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         ) : (
           <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
             {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-slate-600 dark:text-zinc-400 font-semibold text-[11px]">
@@ -1476,11 +1480,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     return (
                       <tr
                         key={entry._id}
+                        data-salon-selected={isSelected ? 'true' : undefined}
                         onClick={() => handleOpenViewDrawer(entry)}
-                        className={`cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                        className={`cursor-pointer ${
+                          isSelected ? 'salon-row-selected' : ''
                         }`}
                       >
                         {/* Client */}

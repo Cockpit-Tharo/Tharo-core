@@ -191,7 +191,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
         <>
 
         {/* Mobile Active Count Cards */}
-        <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+        <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
           {paginatedAuditEntries.map((entry) => {
             const v = Number(entry.varianceQty || 0);
             const isCardSelected = activeInspectEntryProductId === entry.productId;
@@ -268,7 +268,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
 
         {/* Desktop Interactive Count Sheet */}
         <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="overflow-x-auto flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+          <div className="overflow-x-auto flex-initial min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -322,11 +322,8 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
                   return (
                     <tr
                       key={entry.productId}
-                      className={`transition ${
-                        isEntrySelected
-                          ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                          : 'hover:bg-slate-50/60 dark:hover:bg-white/[0.03]'
-                      }`}
+                      data-salon-selected={isEntrySelected ? 'true' : undefined}
+                      className={isEntrySelected ? 'salon-row-selected' : undefined}
                     >
                       <td className="py-2.5 px-3 text-left align-middle">
                         <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words">
@@ -482,7 +479,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
       ) : (
         <>
           {/* Mobile Audit Session Cards */}
-          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
             {paginatedAudits.map((aud) => {
               const isCardSelected = activeInspectAuditId === aud._id;
               return (
@@ -553,7 +550,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
           </div>
 
           <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -599,12 +596,9 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
                   return (
                   <tr
                     key={aud._id}
+                    data-salon-selected={isSessionSelected ? 'true' : undefined}
                     onClick={() => onInspectAudit(aud)}
-                    className={`cursor-pointer transition ${
-                      isSessionSelected
-                        ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                        : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
-                    }`}
+                    className={`cursor-pointer ${isSessionSelected ? 'salon-row-selected' : ''}`}
                   >
                     <td className="py-2.5 px-3 text-left align-middle">
                       <div className="font-semibold text-[13px] text-slate-900 dark:text-white tabular-nums">

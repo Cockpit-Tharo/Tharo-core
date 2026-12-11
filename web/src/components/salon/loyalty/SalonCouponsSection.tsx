@@ -165,13 +165,13 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
   };
 
   return (
-    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-      <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || coupons.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
+      <div className={`${coupons.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
         {viewMode === 'atlas' && coupons.length > 0 ? (
           <div
             ref={canvasRef}
             data-salon-scroll-canvas="true"
-            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container"
+            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container"
           >
             <SalonSemanticAtlas
               layoutId="salon-loyalty-coupons-atlas"
@@ -227,7 +227,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
           <div
             ref={canvasRef}
             data-salon-scroll-canvas="true"
-            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container"
+            className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container"
           >
             <SalonZoomCanvas modeKey="loyalty-coupons-grid">
               <div className={SALON_STANDARD_GRID_COLS_CLASS}>
@@ -321,8 +321,9 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <div ref={canvasRef} data-salon-scroll-canvas="true" className="@container flex-1 min-h-0 flex flex-col">
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={canvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -381,11 +382,8 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                       return (
                         <tr
                           key={c._id}
-                          className={`transition ${
-                            isSelected
-                              ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.05]'
-                          }`}
+                          data-salon-selected={isSelected ? 'true' : undefined}
+                          className={isSelected ? 'salon-row-selected' : undefined}
                         >
                           <td className="py-2.5 px-3 text-left align-middle">
                             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-[11px] tabular-nums tracking-wide">
@@ -568,6 +566,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                 })}
               </div>
             )}
+          </div>
           </div>
         )}
       </div>

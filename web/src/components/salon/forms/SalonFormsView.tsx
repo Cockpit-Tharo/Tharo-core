@@ -133,7 +133,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'signed' | 'pending' | 'flagged'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<SalonViewMode>('grid');
+  const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [submissionsPage, setSubmissionsPage] = useState<number>(1);
   const [templatesPage, setTemplatesPage] = useState<number>(1);
   const [allergiesPage, setAllergiesPage] = useState<number>(1);
@@ -799,7 +799,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const formsCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     FORMS_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isFormsInspectorOpen
   );
   useSalonGridZoomGesture({
@@ -974,7 +974,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       {/* ── 4 COMPLIANCE & SAFETY BENTO KPI CARDS ── */}
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
@@ -1066,7 +1066,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
       {/* ── COLLAPSIBLE LEFT FILTERS RAIL + FORMS WORKSPACE ── */}
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
             isDockedOpen={filterController.isDockedOpen}
@@ -1262,7 +1262,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             {/* Unified Forms Top Command Bar */}
             <SalonToolbarBar compactThreshold={980} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1406,7 +1406,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             (activeTab === 'templates' && paginatedTemplates.length > 0) ||
             (activeTab === 'allergies' && paginatedAllergies.length > 0))
             ? 'lg:flex lg:flex-col lg:overflow-hidden'
-            : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+            : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                activeTab === 'submissions' &&
+                !loading &&
+                submissions.length > 0 &&
+                (viewMode === 'grid' || viewMode === 'atlas')
+                  ? 'salon-grid-shadow-canvas'
+                  : ''
+              }`
         }`}
       >
         {/* ── TAB 1: SUBMISSIONS FEED (GRID OR STICKY TABLE) ── */}
@@ -1473,7 +1480,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             />
           ) : viewMode === 'table' ? (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-              <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1553,11 +1560,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       return (
                         <tr
                           key={`tbl_${sub._id}`}
+                          data-salon-selected={isSelected ? 'true' : undefined}
                           onClick={() => handleToggleViewSubmission(sub)}
-                          className={`transition cursor-pointer ${
-                            isSelected
-                              ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                          className={`cursor-pointer ${
+                            isSelected ? 'salon-row-selected' : ''
                           }`}
                         >
                           <td className="py-2 px-3 text-left align-middle">
@@ -1926,7 +1932,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
           ) : (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-            <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1993,13 +1999,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     return (
                     <tr
                       key={`tbl_tpl_${tpl._id}`}
+                      data-salon-selected={isRowActive ? 'true' : undefined}
                       onClick={() =>
                         isMobileOrTablet ? handleToggleFillTemplate(tpl) : handleToggleDispatchTemplate(tpl)
                       }
-                      className={`transition cursor-pointer ${
-                        isRowActive
-                          ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                      className={`cursor-pointer ${
+                        isRowActive ? 'salon-row-selected' : ''
                       }`}
                     >
                       <td className="py-2.5 px-3 text-left align-middle">
@@ -2213,7 +2218,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
           ) : (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-              <div className="hidden md:block overflow-x-auto overscroll-x-contain lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2265,7 +2270,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       return (
                         <tr
                           key={`tbl_allergy_${s._id}`}
-                          className="transition hover:bg-slate-50/70 dark:hover:bg-white/[0.04]"
                         >
                           <td className="py-2 px-3 text-left align-middle">
                             <div className="whitespace-normal break-words leading-snug">

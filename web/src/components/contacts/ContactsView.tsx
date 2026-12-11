@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  Grid3x3,
   IndianRupee,
   LayoutGrid,
   List,
@@ -31,6 +32,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   PanelLeftClose,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -95,7 +97,6 @@ import {
   SalonAtlasItem,
   SalonSemanticAtlas,
   SalonZoomCanvas,
-  appendAtlasViewOption,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
   useSalonScrollSelectedIntoView,
@@ -112,6 +113,7 @@ import {
 } from '@/components/salon/shared/SalonStatusTheme';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import {
+  getSalonTableIconBtnClass,
   SALON_TABLE_ACTION_GROUP_CLASS,
   SalonViewActionButton,
 } from '@/components/salon/shared/SalonInspectorPrimitives';
@@ -134,7 +136,7 @@ import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover'
 const WRITE_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'];
 const ADMIN_ROLES = ['TENANT_ADMIN', 'SUPER_ADMIN'];
 
-const KPI_WIDGETS_STORAGE_KEY = 'tharo_contacts_show_kpi_widgets';
+const KPI_WIDGETS_STORAGE_KEY = 'tharo_contacts_show_kpi_widgets_v2';
 const KPI_WIDGETS_STORAGE_EVENT = 'tharo-contacts-widgets-storage';
 
 type ContactViewMode = 'table' | 'grid' | 'atlas';
@@ -433,6 +435,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   // Dispatch Template Inspector
   const [selectedTemplateCustomer, setSelectedTemplateCustomer] = useState<Customer | null>(null);
   const [approvedTemplates, setApprovedTemplates] = useState<MetaTemplate[]>([]);
+  const [gridDeleteTarget, setGridDeleteTarget] = useState<{
+    contact: Customer;
+    anchorEl: HTMLButtonElement;
+  } | null>(null);
+  const [isDeletingGridContact, setIsDeletingGridContact] = useState<boolean>(false);
 
   const contactsCanvasRef = useRef<HTMLDivElement>(null);
   const fetchSeqRef = useRef(0);
@@ -443,7 +450,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   const filterController = useSalonFilterController(
     'tharo_contacts_filter_rail',
-    true,
+    false,
     isRightInspectorOpen,
     'contacts-workspace'
   );
@@ -456,7 +463,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     extraTopOffset: selectedIds.size > 0 ? 56 : 0,
-    tableRowHeight: 62,
+    tableRowHeight: 70,
     gridCardHeight: 204,
     mobileCardHeight: 128,
     rowFillTolerance: 0.75,
@@ -801,7 +808,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     (inactiveDays.trim() !== '' ? 1 : 0) +
     (slaBreachedOnly ? 1 : 0) +
     (leadAssignmentEnabled && selectedOwner !== 'all' ? 1 : 0) +
-    (smartSegment.conditions.length > 0 || kpiTaggedOnly ? 1 : 0);
+    (smartSegment.conditions.length > 0 || kpiTaggedOnly ? 1 : 0) +
+    (sessionWindow !== 'all' ? 1 : 0);
 
   const hasAnyActiveFilter =
     activeSidebarFilterCount > 0 ||
@@ -913,6 +921,41 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const handleOpenTemplateInspector = (cust: Customer) => {
     setInspectorMode(null);
     setSelectedTemplateCustomer(cust);
+  };
+
+  const handleConfirmGridDelete = async () => {
+    if (!tenant || !gridDeleteTarget) return;
+    const deletedId = gridDeleteTarget.contact._id;
+    setIsDeletingGridContact(true);
+    try {
+      const res = await apiClient<{ message?: string }>(
+        `/api/customers/${deletedId}?tenantId=${tenant.id}`,
+        { method: 'DELETE' }
+      );
+      if (inspectedContact?._id === deletedId) {
+        setInspectedContact(null);
+        if (inspectorMode === 'detail' || inspectorMode === 'edit') {
+          setInspectorMode(null);
+        }
+      }
+      if (selectedTemplateCustomer?._id === deletedId) {
+        setSelectedTemplateCustomer(null);
+      }
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(deletedId);
+        return next;
+      });
+      setGridDeleteTarget(null);
+      showNotice(res?.message || 'Contact deleted', 'success');
+      void fetchContacts();
+      void fetchTags();
+      void fetchSummary();
+    } catch (err: unknown) {
+      showNotice(getErrorText(err, 'Could not delete contact'), 'error');
+    } finally {
+      setIsDeletingGridContact(false);
+    }
   };
 
   const openPanel = (mode: Exclude<InspectorMode, 'detail' | 'edit'>) => {
@@ -1249,7 +1292,6 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           teamAgents={teamAgents}
           canExportDossier={isAdmin || canExportCsv}
           onClose={closeInspector}
-          onEdit={() => setInspectorMode('edit')}
           onOpenChat={onOpenChat}
           onOpenTemplate={(cust) => handleOpenTemplateInspector(cust)}
           onContactUpdated={(updated, message) => {
@@ -1259,19 +1301,6 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             );
             showNotice(message, 'success');
             void fetchContacts();
-            void fetchSummary();
-          }}
-          onContactDeleted={(deletedId, message) => {
-            setInspectedContact(null);
-            setInspectorMode(null);
-            setSelectedIds((prev) => {
-              const next = new Set(prev);
-              next.delete(deletedId);
-              return next;
-            });
-            showNotice(message, 'success');
-            void fetchContacts();
-            void fetchTags();
             void fetchSummary();
           }}
           onNotice={showNotice}
@@ -1420,7 +1449,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       <div
         id="contacts-workspace"
         data-tahoe-tooltip-scope="true"
-        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden scrollbar-none salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
       >
         <SalonNoticeToast notice={notice} onDismiss={dismissNotice} />
 
@@ -1612,7 +1641,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           </SalonKpiStrip>
 
           {/* Tri-Pane Split Workspace */}
-          <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+          <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
             {/* 1. Adaptive Left Filter Drawer */}
             <SalonAdaptiveFilterDrawer
               mode={filterController.mode}
@@ -2022,7 +2051,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             </SalonAdaptiveFilterDrawer>
 
             {/* 2. Center Main Column (Upper Toolbar + Compact Bulk Bar + Directory Viewport) */}
-            <div className="flex-1 min-w-0 space-y-2.5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-2.5">
+            <div className="flex-1 min-w-0 space-y-2.5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-2.5">
               {/* Upper Tahoe Toolbar */}
               <SalonToolbarBar workspaceId="contacts-workspace" className="shrink-0">
                 {/* Leading Controls */}
@@ -2138,26 +2167,44 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         disabled: selectedIds.size === 0 && totalCount === 0,
                       },
                     ]}
-                    viewToggle={{
-                      layoutId: 'contacts-view-mode',
-                      ariaLabel: 'View layout',
-                      value: viewMode,
-                      onChange: (next) => setViewMode(next as ContactViewMode),
-                      options: appendAtlasViewOption([
-                        {
-                          value: 'table',
-                          label: 'Table View',
-                          title: 'Table View',
-                          icon: <List className="w-3.5 h-3.5 shrink-0" />,
-                        },
-                        {
-                          value: 'grid',
-                          label: 'Grid View',
-                          title: 'Grid View',
-                          icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
-                        },
-                      ]),
+                  />
+
+                  <SalonSegmentedControl
+                    layoutId="contacts-view-mode"
+                    ariaLabel="View layout"
+                    compact={false}
+                    equalWidth={false}
+                    className="w-fit self-start shrink-0"
+                    buttonClassName="w-7 px-0"
+                    value={viewMode === 'atlas' ? 'grid' : viewMode}
+                    onChange={(next) => {
+                      if (next === 'grid' && viewMode === 'atlas') return;
+                      setViewMode(next as ContactViewMode);
                     }}
+                    options={[
+                      {
+                        value: 'table',
+                        label: <List className="w-3.5 h-3.5 shrink-0" />,
+                        ariaLabel: 'Table View',
+                        title: 'Table View',
+                      },
+                      {
+                        value: 'grid',
+                        label:
+                          viewMode === 'atlas' ? (
+                            <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                          ),
+                        ariaLabel: 'Grid View',
+                        title:
+                          viewMode === 'atlas'
+                            ? 'Atlas Zoom View (Double-click for Card Grid)'
+                            : 'Grid View (Double-click for Atlas Zoom)',
+                        onDoubleClick: () =>
+                          setViewMode((prev) => (prev === 'atlas' ? 'grid' : 'atlas')),
+                      },
+                    ]}
                   />
 
                   <RoleGuard allowed={WRITE_ROLES}>
@@ -2264,8 +2311,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                 data-salon-scroll-canvas="true"
                 className={`flex-1 min-w-0 lg:min-h-0 pb-1 @container ${
                   viewMode === 'table' && contacts.length > 0
-                    ? 'lg:flex lg:flex-col lg:overflow-hidden'
-                    : 'lg:overflow-y-auto overscroll-contain scrollbar-none'
+                    ? 'md:flex md:flex-col md:overflow-hidden'
+                    : `lg:overflow-y-auto overscroll-contain scrollbar-none${
+                        viewMode !== 'table' && contacts.length > 0
+                          ? ' salon-grid-shadow-canvas'
+                          : ''
+                      }`
                 }`}
               >
                 {isLoading && contacts.length === 0 ? (
@@ -2397,7 +2448,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                 ) : viewMode === 'table' ? (
                   /* ── LIST / TABLE VIEW (Sortable Desktop Table + Zero-Overflow Mobile Cards) ── */
                   <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                    <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 md:overflow-y-auto overscroll-contain scrollbar-none">
                       <table
                         data-tahoe-grid-table="true"
                         className="w-full text-xs border-collapse"
@@ -2501,23 +2552,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                     tags.length > 4 ? ` +${tags.length - 4}` : ''
                                   }`;
                             const lastActiveLabel = formatContactDate(cust.lastInteraction);
-                            const initials = (cust.name || 'UC')
-                              .split(/\s+/)
-                              .map((part) => part[0] || '')
-                              .join('')
-                              .toUpperCase()
-                              .slice(0, 2);
 
                             return (
                               <tr
                                 key={cust._id}
+                                data-salon-selected={isInspected ? 'true' : undefined}
                                 onClick={() => handleInspectContact(cust)}
-                                className={`cursor-pointer transition-colors ${
+                                className={`cursor-pointer ${
                                   isInspected
-                                    ? 'bg-teal-50/75 dark:bg-teal-950/30'
+                                    ? 'salon-row-selected'
                                     : checked
                                     ? 'bg-slate-900/[0.045] dark:bg-white/[0.06]'
-                                    : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.03]'
+                                    : ''
                                 }`}
                               >
                                 {/* Selection Checkbox */}
@@ -2541,11 +2587,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                                 {/* Primary Contact Cell */}
                                 <td className="py-2.5 px-2.5 @[920px]:px-3 text-left align-middle">
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    <div className="w-7 h-7 rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
-                                      {initials}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
+                                  <div className="min-w-0">
                                       <div className="flex flex-wrap items-center gap-1.5">
                                         <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                           {cust.name || 'Unnamed Contact'}
@@ -2602,11 +2644,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                           <span className="font-semibold text-slate-600 dark:text-zinc-300">
                                             Owner:
                                           </span>{' '}
-                                          {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
-                                            'Unassigned'}
-                                        </div>
-                                      )}
+                                      {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
+                                        'Unassigned'}
                                     </div>
+                                  )}
                                   </div>
                                 </td>
 
@@ -2689,6 +2730,40 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                       <Send className="w-3 h-3 shrink-0" />
                                       <span className="hidden @[520px]:inline">Template</span>
                                     </button>
+
+                                    {canWrite && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedTemplateCustomer(null);
+                                          setInspectedContact(cust);
+                                          setInspectorMode('edit');
+                                        }}
+                                        aria-label={`Edit ${cust.name || cust.phone}`}
+                                        data-tahoe-tooltip="Edit Contact"
+                                        className={getSalonTableIconBtnClass('sky')}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+
+                                    {isAdmin && (
+                                      <button
+                                        type="button"
+                                        disabled={isDeletingGridContact}
+                                        onClick={(e) =>
+                                          setGridDeleteTarget({
+                                            contact: cust,
+                                            anchorEl: e.currentTarget,
+                                          })
+                                        }
+                                        aria-label={`Delete ${cust.name || cust.phone}`}
+                                        data-tahoe-tooltip="Delete Contact"
+                                        className={getSalonTableIconBtnClass('rose')}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -2730,12 +2805,6 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           selectedTemplateCustomer?._id === cust._id;
                         const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
                         const tags = extractTags(cust.tags);
-                        const initials = (cust.name || 'UC')
-                          .split(/\s+/)
-                          .map((part) => part[0] || '')
-                          .join('')
-                          .toUpperCase()
-                          .slice(0, 2);
 
                         return (
                           <div
@@ -2754,7 +2823,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               isSelected
                                 ? 'salon-card-selected'
                                 : checked
-                                ? 'border-teal-600/45 dark:border-teal-400/45 bg-teal-50/40 dark:bg-teal-950/20'
+                                ? 'border-slate-400/75 dark:border-white/30 bg-slate-900/[0.035] dark:bg-white/[0.06]'
                                 : ''
                             }`}
                           >
@@ -2776,9 +2845,6 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                       <Square className="w-4 h-4" />
                                     )}
                                   </button>
-                                  <div className="w-7 h-7 rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
-                                    {initials}
-                                  </div>
                                   <div className="min-w-0">
                                     <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                                       {cust.name || 'Unnamed Contact'}
@@ -2835,7 +2901,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
                                 {formatContactDate(cust.lastInteraction)}
                               </span>
-                              <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                                 <SalonViewActionButton
                                   isSelected={isSelected}
                                   onClick={() => handleInspectContact(cust)}
@@ -2859,6 +2925,38 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   <Send className="w-3 h-3 shrink-0" />
                                   <span>Template</span>
                                 </button>
+                                {canWrite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTemplateCustomer(null);
+                                      setInspectedContact(cust);
+                                      setInspectorMode('edit');
+                                    }}
+                                    aria-label={`Edit ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Edit Contact"
+                                    className={getSalonTableIconBtnClass('sky')}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingGridContact}
+                                    onClick={(e) =>
+                                      setGridDeleteTarget({
+                                        contact: cust,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                    aria-label={`Delete ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Delete Contact"
+                                    className={getSalonTableIconBtnClass('rose')}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -2901,12 +2999,6 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           selectedTemplateCustomer?._id === cust._id;
                         const open24h = isContactWindowActive(cust.lastMessageReceivedAt);
                         const tags = extractTags(cust.tags);
-                        const initials = (cust.name || 'UC')
-                          .split(/\s+/)
-                          .map((part) => part[0] || '')
-                          .join('')
-                          .toUpperCase()
-                          .slice(0, 2);
 
                         return (
                           <div
@@ -2921,11 +3013,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 handleInspectContact(cust);
                               }
                             }}
-                            className={`rounded-2xl p-3 salon-tahoe-grid-card flex flex-col gap-2.5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                            className={`rounded-2xl p-3 salon-tahoe-grid-card flex flex-col gap-2 min-w-0 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                               isSelected
                                 ? 'salon-card-selected'
                                 : checked
-                                ? 'border-teal-600/45 dark:border-teal-400/45 bg-teal-50/40 dark:bg-teal-950/20'
+                                ? 'border-slate-400/75 dark:border-white/30 bg-slate-900/[0.035] dark:bg-white/[0.06]'
                                 : ''
                             } ${
                               highlightedContactId === cust._id
@@ -2933,45 +3025,36 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 : ''
                             }`}
                           >
-                            {/* Card Top Row */}
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-start gap-2 min-w-0">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleRowSelection(cust._id);
-                                  }}
-                                  aria-label={`Select ${cust.name || cust.phone}`}
-                                  className="relative w-7 h-7 -ml-1 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-teal-700 dark:text-zinc-500 dark:hover:text-teal-400 shrink-0 cursor-pointer after:content-[''] after:absolute after:-inset-1.5"
-                                >
-                                  {checked ? (
-                                    <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                                  ) : (
-                                    <Square className="w-4 h-4" />
-                                  )}
-                                </button>
-                                <div className="w-7 h-7 rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-teal-700 dark:text-teal-300 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
-                                  {initials}
-                                </div>
-                                <div className="min-w-0">
-                                  <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                            {/* Card Header: Checkbox + Name + Window Pill + Status Badges */}
+                            <div className="pb-2 border-b border-slate-200/70 dark:border-white/[0.08] space-y-1.5 min-w-0">
+                              <div className="flex items-start justify-between gap-2 min-w-0">
+                                <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleRowSelection(cust._id);
+                                    }}
+                                    aria-label={`Select ${cust.name || cust.phone}`}
+                                    className="relative w-6 h-6 -ml-0.5 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-teal-700 dark:text-zinc-500 dark:hover:text-teal-400 shrink-0 cursor-pointer after:content-[''] after:absolute after:-inset-1.5"
+                                  >
+                                    {checked ? (
+                                      <CheckSquare className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                                    ) : (
+                                      <Square className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                  <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug min-w-0 pt-0.5">
                                     {cust.name || 'Unnamed Contact'}
                                   </h3>
-                                  <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                    <SalonPhoneInline phone={cust.phone} />
-                                  </div>
                                 </div>
+
+                                <span className={`${getWindowBentoClass(open24h)} shrink-0 mt-0.5`}>
+                                  {open24h ? '24h Active' : 'Template Only'}
+                                </span>
                               </div>
 
-                              <span className={getWindowBentoClass(open24h)}>
-                                {open24h ? '24h Active' : 'Template Only'}
-                              </span>
-                            </div>
-
-                            {/* Secondary Metadata & Bento Pills */}
-                            <div className="space-y-2">
-                              <div className="flex flex-wrap items-center gap-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={getChatStatusBentoClass(cust.chatStatus)}>
                                   {formatChatStatusLabel(cust.chatStatus)}
                                 </span>
@@ -2982,6 +3065,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   <span className={getSlaBreachedBentoClass()}>SLA Breached</span>
                                 )}
                               </div>
+                            </div>
+
+                            {/* Body Details: Phone, Email, Labels, Owner (if enabled), Last Active */}
+                            <div className="space-y-1.5 min-w-0 flex-1">
+                              <div className="text-xs text-slate-800 dark:text-zinc-100 font-medium tabular-nums min-w-0">
+                                <SalonPhoneInline phone={cust.phone} />
+                              </div>
 
                               {cust.email && (
                                 <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 min-w-0">
@@ -2990,7 +3080,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                               )}
 
                               {tags.length > 0 && (
-                                <div className="px-2.5 py-1.5 rounded-xl salon-tahoe-inset-well text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
+                                <div className="text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
                                   <span className="font-medium text-slate-500 dark:text-zinc-400">
                                     Labels:{' '}
                                   </span>
@@ -3011,33 +3101,25 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 </div>
                               )}
 
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                                <span className="font-medium">Last: </span>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal leading-snug">
+                                <span className="font-medium">Last Active: </span>
                                 {formatContactDate(cust.lastInteraction)}
                               </div>
                             </div>
 
-                            {/* Pinned Bottom Footer */}
-                            <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-end gap-2">
-                              <div
-                                className="flex items-center justify-end gap-2 w-full"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <SalonViewActionButton
-                                  isSelected={isSelected}
-                                  onClick={() => handleInspectContact(cust)}
-                                  label={`View dossier for ${cust.name || cust.phone}`}
-                                  tooltip="View dossier"
-                                  variant="boxed"
-                                />
+                            {/* Pinned Bottom Footer: Aligned Curved-Corner Text Buttons */}
+                            <div
+                              className="mt-auto pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex items-center gap-1.5 w-full">
                                 <button
                                   type="button"
                                   onClick={() => onOpenChat(cust)}
                                   aria-label={`Chat with ${cust.name || cust.phone}`}
                                   data-tahoe-tooltip="Open Chat"
-                                  className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+                                  className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-sky-50/85 hover:border-sky-300/85 hover:text-sky-700 dark:hover:bg-sky-500/15 dark:hover:border-sky-500/40 dark:hover:text-sky-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
                                 >
-                                  <MessageSquare className="w-3 h-3 shrink-0" />
                                   <span>Chat</span>
                                 </button>
                                 <button
@@ -3045,11 +3127,42 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   onClick={() => handleOpenTemplateInspector(cust)}
                                   aria-label={`Send template to ${cust.name || cust.phone}`}
                                   data-tahoe-tooltip="Send Template"
-                                  className="h-7 px-2 rounded-lg border border-teal-700/20 dark:border-teal-400/25 bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                                  className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-teal-50/85 hover:border-teal-300/85 hover:text-teal-700 dark:hover:bg-teal-500/15 dark:hover:border-teal-500/40 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
                                 >
-                                  <Send className="w-3 h-3 shrink-0" />
                                   <span>Template</span>
                                 </button>
+                                {canWrite && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTemplateCustomer(null);
+                                      setInspectedContact(cust);
+                                      setInspectorMode('edit');
+                                    }}
+                                    aria-label={`Edit ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Edit Contact"
+                                    className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:bg-slate-100/90 hover:border-slate-300 dark:hover:bg-white/[0.11] text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+                                  >
+                                    <span>Edit</span>
+                                  </button>
+                                )}
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingGridContact}
+                                    onClick={(e) =>
+                                      setGridDeleteTarget({
+                                        contact: cust,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                    aria-label={`Delete ${cust.name || cust.phone}`}
+                                    data-tahoe-tooltip="Delete Contact"
+                                    className="flex-1 min-w-0 h-7 px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-rose-600 dark:text-rose-400 hover:bg-rose-50/90 hover:border-rose-300/85 dark:hover:bg-rose-500/15 dark:hover:border-rose-500/40 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-45"
+                                  >
+                                    <span>Delete</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -3062,13 +3175,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               </div>
             </div>
 
-            {/* 3. Adaptive Right Split Inspector (Slate for Details, Glass for Forms/Edit/Import/Labels) */}
+            {/* 3. Adaptive Right Split Inspector (Unified Slate across Details, Forms, Edit, Import, Labels, Attributes, Duplicates) */}
             <SalonSplitInspector
               isOpen={inspectorMode !== null}
               panelKey={inspectorPanelKey}
               onClose={closeInspector}
               ariaLabel={inspectorAriaLabel}
-              surface={inspectorMode === 'detail' ? 'slate' : 'glass'}
+              surface="slate"
               size="standard"
               workspaceId="contacts-workspace"
             >
@@ -3274,6 +3387,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             </div>
           </TahoeAnchoredPopover>
         )}
+
+        {/* Anchored Admin Single Contact Delete Confirmation */}
+        <TahoeConfirmPopover
+          open={Boolean(gridDeleteTarget)}
+          title="Delete Contact"
+          description={
+            gridDeleteTarget
+              ? `Permanently delete "${gridDeleteTarget.contact.name || gridDeleteTarget.contact.phone}"? Linked conversations will be archived.`
+              : ''
+          }
+          confirmLabel="Delete Contact"
+          tone="danger"
+          accentTheme="teal"
+          isBusy={isDeletingGridContact}
+          anchorEl={gridDeleteTarget?.anchorEl || null}
+          onConfirm={handleConfirmGridDelete}
+          onCancel={() => setGridDeleteTarget(null)}
+        />
 
         {/* Anchored Admin Bulk Delete Confirmation */}
         <TahoeConfirmPopover

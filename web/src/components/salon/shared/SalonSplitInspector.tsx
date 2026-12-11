@@ -85,6 +85,10 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
     const rafId = window.requestAnimationFrame(syncDark);
     const obs = new MutationObserver(syncDark);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const bentoViewport = document.getElementById('tharo-bento-viewport');
+    if (bentoViewport && bentoViewport !== document.documentElement) {
+      obs.observe(bentoViewport, { attributes: true, attributeFilter: ['class'] });
+    }
     return () => {
       window.cancelAnimationFrame(rafId);
       obs.disconnect();

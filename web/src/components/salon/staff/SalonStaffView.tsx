@@ -141,7 +141,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [attendanceStatusFilter, setAttendanceStatusFilter] = useState<'all' | SalonAttendanceStatus>('all');
   const [complianceFilter, setComplianceFilter] = useState<'all' | 'compliant' | 'overtime'>('all');
 
-  const [rosterViewMode, setRosterViewMode] = useState<SalonViewMode>('grid');
+  const [rosterViewMode, setRosterViewMode] = useState<SalonViewMode>('table');
   const [rosterSort, setRosterSort] = useState<SalonSortState<'name' | 'role' | 'salary' | 'status'>>({
     field: 'name',
     direction: 'asc',
@@ -804,7 +804,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const staffCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     STAFF_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isRightInspectorOpen
   );
   useSalonGridZoomGesture({
@@ -977,7 +977,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   }, [totalStaffCount, kycVerifiedCount, staffList, compliantStaffCount, attendanceRecords]);
 
   return (
-    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+    <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
       <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
 
       {/* Context-Aware Staff & Attendance Bento KPI Row */}
@@ -1152,7 +1152,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
       {/* Tri-Pane Workspace */}
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible w-full min-w-0">
           {/* Left Adaptive Filter Rail (NO search inside drawer per ui-design-rules) */}
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
@@ -1457,7 +1457,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           {/* Center Main Area */}
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             <SalonToolbarBar compactThreshold={840} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
@@ -1558,11 +1558,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             <div
               ref={staffCanvasRef}
               data-salon-scroll-canvas="true"
-              className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container"
+              className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container"
             >
             {/* TAB 1: STAFF DIRECTORY & STATUTORY ROSTER */}
             {activeTab === 'roster' && (
-              <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+              <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
                 {isLoading ? (
                   <div className="p-12 text-center text-xs text-slate-400">
                     <span className="salon-active-shimmer">Loading staff roster</span>
@@ -1575,7 +1575,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     </p>
                   </div>
                 ) : rosterViewMode === 'atlas' ? (
-                  <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+                  <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonSemanticAtlas
                       layoutId="salon-staff-atlas"
                       domainLabel="Role"
@@ -1621,7 +1621,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </div>
                 ) : rosterViewMode === 'table' ? (
                   <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
-                    <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+                    <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
                         const floorMeta = getFloorStatusDisplay(st.status);
@@ -1731,8 +1731,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         );
                       })}
                     </div>
-                    <div className="hidden md:flex h-fit max-h-full lg:flex-1 lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                    <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                           <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1781,12 +1781,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             return (
                               <tr
                                 key={st._id}
+                                data-salon-selected={isSelected ? 'true' : undefined}
                                 onClick={() => handleOpenDossier(st)}
-                                className={`cursor-pointer transition ${
-                                  isSelected
-                                    ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                    : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
-                                }`}
+                                className={`cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                               >
                                 <td className="px-3 py-2.5 text-left align-middle">
                                   <div className="min-w-0">
@@ -1916,7 +1913,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   </div>
                   </div>
                 ) : (
-                  <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+                  <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonZoomCanvas modeKey="staff-roster-grid">
                     <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                       {paginatedStaff.map((st) => {
@@ -2070,13 +2067,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
             {/* TAB 2: ATTENDANCE, SHIFTS & LEAVE LEDGER */}
             {activeTab === 'attendance' && (
-              <div className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+              <div className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
                 {filteredAttendance.length === 0 ? (
                   <div className="md:hidden px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
                     No attendance records match the selected date or filters
                   </div>
                 ) : (
-                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+                  <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
                     {paginatedAttendance.map((rec) => {
                       const isOff =
                         rec.status === 'Absent' ||
@@ -2201,8 +2198,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     })}
                   </div>
                 )}
-                <div className="hidden md:flex h-fit max-h-full lg:flex-1 lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                  <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                  <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                         <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
@@ -2280,12 +2277,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               ? 0
                               : Number(rec.overtimeHours ?? Math.max(0, Math.round((effectiveHours - 9) * 10) / 10));
                             const statusMeta = getAttendanceStatusDisplay(rec.status, rec.leaveType);
+                            const isSelected = panelMode === 'attendance' && selectedAttendance?._id === rec._id;
 
                             return (
                               <tr
                                 key={rec._id}
+                                data-salon-selected={isSelected ? 'true' : undefined}
                                 onClick={() => handleOpenAttendanceInspector(rec)}
-                                className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition cursor-pointer"
+                                className={`cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                               >
                                 <td className="px-3 py-2.5 text-left align-middle">
                                   <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">

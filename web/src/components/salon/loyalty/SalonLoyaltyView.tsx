@@ -198,7 +198,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [passesPage, setPassesPage] = useState<number>(1);
   const [couponsPage, setCouponsPage] = useState<number>(1);
   const [membersViewMode, setMembersViewMode] = useState<SalonViewMode>('table');
-  const [templatesViewMode, setTemplatesViewMode] = useState<SalonViewMode>('grid');
+  const [templatesViewMode, setTemplatesViewMode] = useState<SalonViewMode>('table');
   const [passesViewMode, setPassesViewMode] = useState<SalonViewMode>('table');
   const [couponsViewMode, setCouponsViewMode] = useState<SalonViewMode>('table');
   const [memberSort, setMemberSort] = useState<SalonSortState<'name' | 'tier' | 'points' | 'wallet' | 'spent'>>({
@@ -1281,7 +1281,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       : 0;
   const filterController = useSalonFilterController(
     LOYALTY_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isLoyaltyInspectorOpen
   );
   const dynamicPageSize = useSalonDynamicPageSize({
@@ -1489,7 +1489,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   }, [activePackages, templates, summary.tierCounts, isPassExpired, nowRefMs]);
 
   return (
-    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       {/* ── Context-Aware Loyalty Bento KPI Strip (Adapts to Templates vs Members/Passes) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         {activeTab === 'templates' ? (
@@ -1766,7 +1766,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + LOYALTY WORKSPACE ── */}
       <MotionConfig reducedMotion="user">
-        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
             isDockedOpen={filterController.isDockedOpen}
@@ -2173,7 +2173,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
             {/* Unified Responsive Loyalty Toolbar */}
             <SalonToolbarBar compactThreshold={980} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2312,11 +2312,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 1: MEMBERS & LOYALTY TIERS ── */}
       {activeTab === 'members' && (
-        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
           {/* Members Table / Grid */}
-          <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${membersViewMode === 'table' || sortedMembers.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+          <div className={`${sortedMembers.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
             {membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
-              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
                 <SalonSemanticAtlas
                   layoutId="salon-loyalty-members-atlas"
                   domainLabel="Tier"
@@ -2369,7 +2369,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 />
               </div>
             ) : membersViewMode === 'grid' && sortedMembers.length > 0 ? (
-              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+              <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container">
                 <SalonZoomCanvas modeKey="loyalty-members-grid">
                 <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                 {paginatedMembers.map(client => {
@@ -2449,8 +2449,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 </SalonZoomCanvas>
               </div>
             ) : (
-            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container flex-1 min-h-0 flex flex-col">
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2517,11 +2518,16 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </tr>
                   ) : (
                     paginatedMembers.map(client => {
+                      const isMemberSelected = activeMemberId === client._id;
                       const tierBadgeCls =
                         getClientTierNameClass(client.membershipTier) ||
                         'inline-block px-2 py-0.5 rounded-md bg-[linear-gradient(125deg,#f8fafc_0%,#edf2f7_52%,#e2e8f0_100%)] text-slate-700 border border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-[linear-gradient(125deg,rgba(255,255,255,0.14)_0%,rgba(255,255,255,0.06)_55%,rgba(148,163,184,0.12)_100%)] dark:text-zinc-200 dark:border-white/15';
                       return (
-                      <tr key={client._id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
+                      <tr
+                        key={client._id}
+                        data-salon-selected={isMemberSelected ? 'true' : undefined}
+                        className={isMemberSelected ? 'salon-row-selected' : undefined}
+                      >
                         <td className="py-2.5 px-3 text-left align-middle">
                           <div className="text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-white whitespace-normal break-words">
                             {client.name}
@@ -2664,6 +2670,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </div>
             )}
             </div>
+            </div>
             )}
           </div>
         </div>
@@ -2672,7 +2679,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {/* ── TAB 2: PACKAGE TEMPLATES ── */}
       {activeTab === 'templates' && (
         templatesViewMode === 'atlas' ? (
-          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
             <SalonSemanticAtlas
               layoutId="salon-loyalty-templates-atlas"
               domainLabel="Category"
@@ -2724,8 +2731,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             />
           </div>
         ) : templatesViewMode === 'table' ? (
-          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container h-fit max-h-full lg:flex-1 lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2783,11 +2791,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     return (
                     <tr
                       key={`tbl_${tmpl._id}`}
+                      data-salon-selected={isTplSelected ? 'true' : undefined}
                       onClick={() => handleToggleViewTemplate(tmpl)}
-                      className={`cursor-pointer transition ${
-                        isTplSelected
-                          ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.05]'
+                      className={`cursor-pointer ${
+                        isTplSelected ? 'salon-row-selected' : ''
                       }`}
                     >
                       <td className="py-2.5 px-3 text-left align-middle">
@@ -2912,8 +2919,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               )}
             </div>
           </div>
+          </div>
         ) : (
-        <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+        <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
         <SalonZoomCanvas modeKey="loyalty-templates-grid">
         <div className={SALON_STANDARD_GRID_COLS_CLASS}>
           {paginatedTemplates.map(tmpl => {
@@ -2991,10 +2999,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 3: ACTIVE CLIENT PACKAGES & PASSES ── */}
       {activeTab === 'active_packages' && (
-        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-        <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${passesViewMode === 'table' || filteredActivePackages.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+        <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
+        <div className={`${filteredActivePackages.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
           {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
-            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
               <SalonSemanticAtlas
                 layoutId="salon-loyalty-passes-atlas"
                 domainLabel="Status"
@@ -3047,7 +3055,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               />
             </div>
           ) : passesViewMode === 'grid' && filteredActivePackages.length > 0 ? (
-            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+            <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas @container">
               <SalonZoomCanvas modeKey="loyalty-passes-grid">
               <div className={SALON_STANDARD_GRID_COLS_CLASS}>
               {paginatedActivePackages.map((pkg, idx) => {
@@ -3134,8 +3142,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </SalonZoomCanvas>
             </div>
           ) : (
-          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container flex-1 min-h-0 flex flex-col">
-          <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+          <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -3206,12 +3215,17 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     const expired = isPassExpired(pkg);
                     const exhausted = pkg.remainingSessions <= 0;
                     const active = !expired && !exhausted;
+                    const isPassSelected = Boolean(activePassId && pkg.packageId === activePassId);
                     const tier = resolveClientMembershipTier(clientDirectory, {
                       clientId: pkg.clientId,
                       clientPhone: pkg.clientPhone,
                     });
                     return (
-                    <tr key={pkg.packageId || idx} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.05] transition">
+                    <tr
+                      key={pkg.packageId || idx}
+                      data-salon-selected={isPassSelected ? 'true' : undefined}
+                      className={isPassSelected ? 'salon-row-selected' : undefined}
+                    >
                       <td className="py-2.5 px-3 text-left align-middle">
                         <SalonClientTierName name={pkg.clientName} tier={tier} variant="table" />
                         <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">{pkg.clientPhone}</div>
@@ -3355,6 +3369,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               })}
             </div>
           )}
+          </div>
           </div>
           )}
         </div>

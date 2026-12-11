@@ -1093,7 +1093,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const invoicesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     INVOICES_LEFT_RAIL_STORAGE_KEY,
-    true,
+    false,
     isInvoiceInspectorOpen
   );
   useSalonGridZoomGesture({
@@ -1166,7 +1166,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -1274,7 +1274,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + MAIN INVOICES WORKSPACE ── */}
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -1442,7 +1442,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container">
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1522,7 +1522,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </SalonToolbarBar>
 
       {/* ── INVOICES TABLE & LIST VIEW ── */}
-      <div className={`h-fit max-h-full lg:flex-1 lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || isLoading || filteredInvoices.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
+      <div className={`${isLoading || filteredInvoices.length === 0 ? 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden' : 'lg:flex-1 lg:min-h-0'} flex flex-col rounded-2xl`}>
 
         {isLoading ? (
           <div className="py-16 text-center space-y-3">
@@ -1540,7 +1540,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </p>
           </div>
         ) : viewMode === 'atlas' ? (
-          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
             <SalonSemanticAtlas
               layoutId="salon-invoices-atlas"
               domainLabel="Status"
@@ -1602,7 +1602,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             />
           </div>
         ) : viewMode === 'grid' ? (
-          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none @container">
             <SalonZoomCanvas modeKey="invoices-grid">
             <div className={SALON_STANDARD_GRID_COLS_CLASS}>
             {paginatedInvoices.map(inv => {
@@ -1747,9 +1747,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </SalonZoomCanvas>
           </div>
         ) : (
-          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="@container flex-1 min-h-0 flex flex-col">
+          <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="@container flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
             {/* Desktop / Tablet Table View */}
-            <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1802,10 +1803,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   return (
                     <tr
                       key={inv._id || inv.invoiceId}
+                      data-salon-selected={isSelected ? 'true' : undefined}
                       onClick={() => handleToggleInvoiceDetail(inv)}
-                      className={`hover:bg-slate-50/80 dark:hover:bg-white/[0.04] transition group cursor-pointer ${
-                        isSelected ? 'bg-teal-50/70 dark:bg-teal-950/30' : ''
-                      }`}
+                      className={`group cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                     >
                       {/* Invoice ID & Date */}
                       <td className="py-2.5 px-3 text-center align-middle">
@@ -2063,6 +2063,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
       )}

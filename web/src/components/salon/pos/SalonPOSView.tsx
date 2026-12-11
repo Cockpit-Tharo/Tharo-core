@@ -126,7 +126,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 }) => {
   // State
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('all');
-  const [catalogViewMode, setCatalogViewMode] = useState<SalonViewMode>('grid');
+  const [catalogViewMode, setCatalogViewMode] = useState<SalonViewMode>('table');
   const [catalogPage, setCatalogPage] = useState<number>(1);
   const [catalogSort, setCatalogSort] = useState<SalonSortState<'name' | 'details' | 'price'>>({
     field: 'name',
@@ -1224,7 +1224,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container">
+    <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container">
       {/* Toast Notification */}
       {actionSuccessMsg && (
         <div className="fixed top-[max(1.25rem,env(safe-area-inset-top))] right-4 left-4 sm:left-auto sm:right-5 sm:w-auto max-w-sm z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
@@ -1377,8 +1377,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         />
       </SalonKpiStrip>
 
-      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container/pos">
+      <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
+      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3 @container/pos">
 
       {/* Mobile Tab Switcher (Catalog vs Cart) */}
       <SalonSegmentedControl
@@ -1418,10 +1418,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
       <div
         data-salon-fold-split="true"
-        className="grid grid-cols-1 @[820px]/pos:grid-cols-12 lg:@[820px]/pos:grid-rows-[minmax(0,1fr)] gap-4 items-start @[820px]/pos:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:@[820px]/pos:overflow-hidden overscroll-contain scrollbar-none"
+        className="grid grid-cols-1 @[820px]/pos:grid-cols-12 lg:@[820px]/pos:grid-rows-[minmax(0,1fr)] gap-4 items-start @[820px]/pos:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:@[820px]/pos:overflow-y-clip lg:@[820px]/pos:overflow-x-visible overscroll-contain scrollbar-none"
       >
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} @[820px]/pos:flex @[820px]/pos:flex-col [@media(horizontal-viewport-segments:2)]:flex [@media(horizontal-viewport-segments:2)]:flex-col [@media(horizontal-viewport-segments:2)]:col-span-1 lg:@[820px]/pos:h-full lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-hidden @[820px]/pos:col-span-7 gap-3 @container min-w-0`}>
+        <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} @[820px]/pos:flex @[820px]/pos:flex-col [@media(horizontal-viewport-segments:2)]:flex [@media(horizontal-viewport-segments:2)]:flex-col [@media(horizontal-viewport-segments:2)]:col-span-1 lg:@[820px]/pos:h-full lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-clip lg:@[820px]/pos:overflow-x-visible @[820px]/pos:col-span-7 gap-3 @container min-w-0`}>
           {/* Search & Category Filter Bar */}
           <SalonToolbarBar
             compact={isPosToolbarCompact}
@@ -1540,7 +1540,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               <span className="salon-active-shimmer">Loading salon catalog...</span>
             </div>
           ) : catalogViewMode === 'atlas' ? (
-            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
               <SalonSemanticAtlas
                 layoutId="salon-pos-atlas"
                 domainLabel="Catalog"
@@ -1645,8 +1645,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               />
             </div>
           ) : catalogViewMode === 'table' ? (
-            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="@container h-fit max-h-full lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-              <div className="hidden md:block overflow-x-auto lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
+            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="@container lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 flex flex-col lg:@[820px]/pos:overflow-hidden">
+              <div className="h-fit max-h-full lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+              <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1691,8 +1692,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         return (
                           <tr
                             key={`tbl_srv_${srv._id}`}
+                            data-salon-selected={inCart ? 'true' : undefined}
                             onClick={() => handleAddToCart(srv, 'service')}
-                            className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition cursor-pointer"
+                            className={`cursor-pointer ${inCart ? 'salon-row-selected' : ''}`}
                           >
                             <td className="py-2.5 px-3 @[700px]:px-3.5 text-left align-middle">
                               <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{srv.name}</div>
@@ -1727,8 +1729,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         return (
                           <tr
                             key={`tbl_pkg_${pkg._id}`}
+                            data-salon-selected={inCart ? 'true' : undefined}
                             onClick={() => handleAddToCart(pkg, 'package')}
-                            className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition cursor-pointer"
+                            className={`cursor-pointer ${inCart ? 'salon-row-selected' : ''}`}
                           >
                             <td className="py-2.5 px-3 @[700px]:px-3.5 text-left align-middle">
                               <div className="font-bold text-slate-900 dark:text-zinc-100 break-words leading-snug">{pkg.name}</div>
@@ -1770,12 +1773,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       return (
                         <tr
                           key={`tbl_prod_${prod._id}`}
+                          data-salon-selected={!isOutOfStock && inCart ? 'true' : undefined}
                           onClick={() => !isOutOfStock && handleAddToCart(prod, 'product')}
-                          className={`transition ${
+                          className={
                             isOutOfStock
-                              ? 'opacity-55 cursor-not-allowed'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04] cursor-pointer'
-                          }`}
+                              ? 'opacity-55 cursor-not-allowed salon-row-static'
+                              : `cursor-pointer ${inCart ? 'salon-row-selected' : ''}`
+                          }
                         >
                           <td className="py-2.5 px-3 @[700px]:px-3.5 text-left align-middle">
                             <div className="font-bold text-slate-900 dark:text-zinc-100 break-words leading-snug">{prod.name}</div>
@@ -1945,11 +1949,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   })}
                 </div>
               )}
+              </div>
             </div>
           ) : (
-            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
             <SalonZoomCanvas modeKey="pos-catalog-grid">
-            <div className="grid grid-cols-1 @[420px]:grid-cols-2 @[680px]:grid-cols-3 gap-2.5 p-0.5">
+            <div className="grid grid-cols-1 @[420px]:grid-cols-2 @[680px]:grid-cols-3 gap-2.5 px-0.5 pt-1 pb-2.5">
               {paginatedCatalogItems.map(entry => {
                 if (entry.kind === 'service') {
                   const srv = entry.item;

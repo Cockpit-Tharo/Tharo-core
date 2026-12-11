@@ -515,7 +515,7 @@ function HomeContent() {
       const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const urlTheme = params?.get('theme');
       const saved = urlTheme || localStorage.getItem('tharo_theme');
-      if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      if (saved !== 'light') {
         setIsDarkMode(true);
         document.documentElement.classList.add('dark');
       } else {

@@ -134,6 +134,7 @@ export const PipoActionToast: React.FC<PipoActionToastProps> = ({
             <button
               type="button"
               onClick={onDismiss}
+              aria-label="Dismiss"
               className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />

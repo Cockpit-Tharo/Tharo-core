@@ -154,7 +154,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
         ) : (
           <>
             {/* Mobile PO Cards */}
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
               {paginatedOrders.map((po) => {
                 const statusMeta = getPoStatusMeta(po.status);
                 const orderedUnits = po.items.reduce((s, i) => s + Number(i.orderedQty || 0), 0);
@@ -231,7 +231,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
 
             {/* Desktop PO Table */}
             <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
-              <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -284,11 +284,10 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                       return (
                         <tr
                           key={po._id}
+                          data-salon-selected={activeOrderId === po._id ? 'true' : undefined}
                           onClick={() => onInspectOrder(po)}
-                          className={`cursor-pointer transition ${
-                            activeOrderId === po._id
-                              ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                          className={`cursor-pointer ${
+                            activeOrderId === po._id ? 'salon-row-selected' : ''
                           }`}
                         >
                           <td className="py-2.5 px-3 text-left align-middle">
@@ -433,7 +432,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
       ) : (
         <>
           {/* Mobile Supplier Cards */}
-          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+          <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
             {paginatedSuppliers.map((sup) => {
               const isCardSelected = activeSupplierId === sup._id;
               return (
@@ -520,7 +519,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
           </div>
 
           <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -552,12 +551,9 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                   return (
                   <tr
                     key={sup._id}
+                    data-salon-selected={isSelected ? 'true' : undefined}
                     onClick={() => onInspectSupplier(sup)}
-                    className={`cursor-pointer transition ${
-                      isSelected
-                        ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                        : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
-                    }`}
+                    className={`cursor-pointer ${isSelected ? 'salon-row-selected' : ''}`}
                   >
                     <td className="py-2.5 px-3 text-left align-middle">
                       <div className="font-semibold text-[13px] text-slate-900 dark:text-white whitespace-normal break-words">
