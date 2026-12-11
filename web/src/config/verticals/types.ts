@@ -27,6 +27,7 @@ export interface VerticalNavPage {
   icon: React.ReactNode;
   badge?: string;
   href?: string;
+  requiresActiveWedding?: boolean;
 }
 
 export interface VerticalNavGroup {

@@ -14,7 +14,8 @@ export default async function WeddingHomePage() {
   return (
     <WeddingThemeProvider presetKey="royal_rajasthani">
       <WeddingLocaleProvider defaultLocale="en" enabledLocales={['en', 'hi']}>
-        <main className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-10 sm:px-6">
+        <div className="weds-viewport-shell">
+          <main className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-10 sm:px-6">
           <div className="w-full max-w-lg weds-ornamental-card rounded-3xl p-6 sm:p-10 text-center space-y-6">
             <div className="flex justify-center">
               <LocalePillSwitcher />
@@ -45,6 +46,7 @@ export default async function WeddingHomePage() {
             </div>
           </div>
         </main>
+        </div>
       </WeddingLocaleProvider>
     </WeddingThemeProvider>
   );

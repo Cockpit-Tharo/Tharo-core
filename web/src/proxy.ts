@@ -15,6 +15,9 @@ const HQ_HOSTS = new Set([
 const BOT_SCANNER_PATTERN =
   /\.(php|env|xml|sql|bak|ini|cgi|asp|aspx|jsp)$|\/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|\.git|\.env)/i;
 
+const STATIC_ASSET_EXT_RE =
+  /\.(?:js|mjs|cjs|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|txt|xml|json)$/i;
+
 const BYPASS_PREFIXES = ['/_next', '/api', '/favicon.ico', '/robots.txt', '/sw.js', '/manifest.json'];
 
 function normalizeHost(rawHost: string | null): string {
@@ -78,8 +81,12 @@ export function proxy(request: NextRequest) {
     return attachNoIndexHeaders(new NextResponse('Not Found', { status: 404 }));
   }
 
-  // Let API routes and Next.js internals pass through untouched
-  if (BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
+  // Let API routes, Next.js internals, and real static assets pass through untouched
+  // (ensuring dot-slugs like `/rahul.priya` rewrite cleanly while `.js/.css/.png/.woff2` never rewrite)
+  if (
+    BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)) ||
+    STATIC_ASSET_EXT_RE.test(pathname)
+  ) {
     return NextResponse.next();
   }
 
@@ -87,15 +94,71 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-wedding-host', hostname || 'localhost');
 
-  if (isWeddingHost && !isDirectWedsPath) {
-    const rewrittenUrl = request.nextUrl.clone();
-    rewrittenUrl.pathname = pathname === '/' ? '/weds' : `/weds${pathname}`;
-    rewrittenUrl.search = search;
-    return attachNoIndexHeaders(
-      NextResponse.rewrite(rewrittenUrl, {
-        request: { headers: requestHeaders },
-      })
-    );
+  // Unified Full Tharo OS Wedding Planner routing (rewrites internally to `/` keeping URL bar clean):
+  // - `weds.*` + `/` or `/planner` or `/weds` or `/weds/planner` -> Agency Overview Mode
+  // - `weds.*` + `/<slug>/planner` or `/<slug>/planner-live` -> Active Wedding Context
+  // - `localhost:3000` + `/weds/planner` or `/weds/<slug>/planner(-live)` -> Unified Shell
+  if (isWeddingHost) {
+    if (
+      pathname === '/' ||
+      pathname === '/planner' ||
+      pathname === '/weds' ||
+      pathname === '/weds/planner'
+    ) {
+      const plannerUrl = request.nextUrl.clone();
+      plannerUrl.pathname = '/';
+      plannerUrl.searchParams.set('vertical', 'wedding_os');
+      return attachNoIndexHeaders(
+        NextResponse.rewrite(plannerUrl, {
+          request: { headers: requestHeaders },
+        })
+      );
+    }
+    const slugPlannerMatch = pathname.match(/^\/(?:weds\/)?([^/]+)\/planner(?:-live)?$/i);
+    if (slugPlannerMatch?.[1]) {
+      const plannerUrl = request.nextUrl.clone();
+      plannerUrl.pathname = '/';
+      plannerUrl.searchParams.set('vertical', 'wedding_os');
+      plannerUrl.searchParams.set('wedding', slugPlannerMatch[1]);
+      return attachNoIndexHeaders(
+        NextResponse.rewrite(plannerUrl, {
+          request: { headers: requestHeaders },
+        })
+      );
+    }
+    if (!isDirectWedsPath) {
+      const rewrittenUrl = request.nextUrl.clone();
+      rewrittenUrl.pathname = `/weds${pathname}`;
+      rewrittenUrl.search = search;
+      return attachNoIndexHeaders(
+        NextResponse.rewrite(rewrittenUrl, {
+          request: { headers: requestHeaders },
+        })
+      );
+    }
+  } else if (isDirectWedsPath) {
+    if (pathname === '/weds/planner') {
+      const plannerUrl = request.nextUrl.clone();
+      plannerUrl.pathname = '/';
+      plannerUrl.searchParams.set('vertical', 'wedding_os');
+      return attachNoIndexHeaders(
+        NextResponse.rewrite(plannerUrl, {
+          request: { headers: requestHeaders },
+        })
+      );
+    }
+    const directPlannerMatch = pathname.match(/^\/weds\/([^/]+)\/planner(?:-live)?$/i);
+    if (directPlannerMatch?.[1]) {
+      const plannerUrl = request.nextUrl.clone();
+      plannerUrl.pathname = '/';
+      plannerUrl.searchParams.set('vertical', 'wedding_os');
+      plannerUrl.searchParams.set('wedding', directPlannerMatch[1]);
+      return attachNoIndexHeaders(
+        NextResponse.rewrite(plannerUrl, {
+          request: { headers: requestHeaders },
+        })
+      );
+    }
   }
 
   return attachNoIndexHeaders(

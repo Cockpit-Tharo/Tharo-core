@@ -121,6 +121,7 @@ const COMMUNITY_OPTIONS: Array<{
 
 interface WeddingPortfolioViewProps {
   agency: any;
+  currentUser?: any;
   isDevMode?: boolean;
   weddings: any[];
   activeWeddingId: string | null;
@@ -143,6 +144,7 @@ const PLAN_LABELS: Record<string, string> = {
 
 export function WeddingPortfolioView({
   agency,
+  currentUser,
   isDevMode = false,
   weddings,
   activeWeddingId,
@@ -154,6 +156,8 @@ export function WeddingPortfolioView({
   onRefresh,
   onNavigateSubTab,
 }: WeddingPortfolioViewProps) {
+  const isAgencySuperAdmin =
+    !currentUser || (currentUser.agencyRole || 'super_admin') === 'super_admin';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'live' | 'demo'>('all');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('grid');
@@ -286,7 +290,7 @@ export function WeddingPortfolioView({
     const yr = (dateStr || startDate || '').slice(0, 4);
     const yearSuffix = /^\d{4}$/.test(yr) ? `-${yr}` : '';
     if (!c1 && !c2) return '';
-    return c1 && c2 ? `${c1}-weds-${c2}${yearSuffix}` : `${c1 || c2}-wedding${yearSuffix}`;
+    return c1 && c2 ? `${c1}.${c2}${yearSuffix}` : `${c1 || c2}${yearSuffix}`;
   };
 
   const openCreateDrawer = () => {
@@ -1084,15 +1088,19 @@ export function WeddingPortfolioView({
                   ],
                 }}
                 items={[
-                  {
-                    id: 'manage-plan-credits',
-                    label: 'Plan & Custom Credits',
-                    title: 'Select plan or add custom wedding credits',
-                    icon: <CreditCard className="w-3.5 h-3.5 shrink-0" />,
-                    isActive: rightDrawer === 'plan',
-                    onClick: () => setRightDrawer(rightDrawer === 'plan' ? null : 'plan'),
-                  },
-                  ...(demoVisibility?.demoVisible
+                  ...(isAgencySuperAdmin
+                    ? [
+                        {
+                          id: 'manage-plan-credits',
+                          label: 'Plan & Custom Credits',
+                          title: 'Select plan or add custom wedding credits',
+                          icon: <CreditCard className="w-3.5 h-3.5 shrink-0" />,
+                          isActive: rightDrawer === 'plan',
+                          onClick: () => setRightDrawer(rightDrawer === 'plan' ? null : 'plan'),
+                        },
+                      ]
+                    : []),
+                  ...(isAgencySuperAdmin && demoVisibility?.demoVisible
                     ? [
                         {
                           id: 'reset-demo-wedding',
@@ -1106,17 +1114,19 @@ export function WeddingPortfolioView({
                     : []),
                 ]}
               />
-              <button
-                type="button"
-                onClick={() => setRightDrawer(rightDrawer === 'plan' ? null : 'plan')}
-                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
-              >
-                <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span className="hidden @[720px]:inline">
-                  {credits} {credits === 1 ? 'Credit' : 'Credits'}
-                </span>
-              </button>
-              {rightDrawer !== 'create' && (
+              {isAgencySuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setRightDrawer(rightDrawer === 'plan' ? null : 'plan')}
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span className="hidden @[720px]:inline">
+                    {credits} {credits === 1 ? 'Credit' : 'Credits'}
+                  </span>
+                </button>
+              )}
+              {isAgencySuperAdmin && rightDrawer !== 'create' && (
                 <SalonToolbarPrimaryButton
                   label="New Wedding"
                   icon={<Plus className="w-3.5 h-3.5" />}
@@ -1195,9 +1205,14 @@ export function WeddingPortfolioView({
                           })}
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
-                          <span className="text-xs font-semibold capitalize text-teal-700 dark:text-teal-300">
-                            {w.isDemo ? 'Demo Sandbox' : w.status}
-                          </span>
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span className="text-xs font-semibold capitalize text-teal-700 dark:text-teal-300">
+                              {w.isDemo ? 'Demo Sandbox' : w.status}
+                            </span>
+                            <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                              {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <div className="inline-flex items-center justify-center gap-1">
@@ -1213,6 +1228,7 @@ export function WeddingPortfolioView({
                               <span>Invite</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
                             </a>
+                            {(isAgencySuperAdmin || w.myAccess === 'edit') && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1225,6 +1241,7 @@ export function WeddingPortfolioView({
                             >
                               <ListChecks className="w-3.5 h-3.5" />
                             </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1257,9 +1274,14 @@ export function WeddingPortfolioView({
                               weds.tharo.tech/{w.subdomainSlug}
                             </p>
                           </div>
-                          <span className="shrink-0 text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize">
-                            {w.isDemo ? 'Demo' : w.status}
-                          </span>
+                          <div className="text-right shrink-0 space-y-0.5">
+                            <span className="block text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize">
+                              {w.isDemo ? 'Demo' : w.status}
+                            </span>
+                            <span className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                              {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-zinc-400">
@@ -1316,6 +1338,7 @@ export function WeddingPortfolioView({
                               <ExternalLink className="w-3 h-3 opacity-70" />
                             </a>
                           </div>
+                          {(isAgencySuperAdmin || w.myAccess === 'edit') && (
                           <button
                             type="button"
                             onClick={() => openEditDrawer(w)}
@@ -1325,6 +1348,7 @@ export function WeddingPortfolioView({
                           >
                             <ListChecks className="w-3.5 h-3.5" />
                           </button>
+                          )}
                         </div>
                       </div>
                     </article>

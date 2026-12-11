@@ -336,15 +336,21 @@ export function isDarkHexColor(hex?: string | null): boolean {
  */
 export function buildWeddingThemeCssVars(tokens: WeddingThemeTokens): CSSProperties {
   const dark = isDarkHexColor(tokens.background);
+  const primaryIsDark = isDarkHexColor(tokens.primary);
   return {
     ['--wed-bg' as string]: tokens.background,
     ['--wed-surface' as string]: tokens.surface,
     ['--wed-primary' as string]: tokens.primary,
+    ['--wed-primary-ink' as string]: primaryIsDark ? '#FFFDF9' : '#16110D',
     ['--wed-accent' as string]: tokens.accent,
     ['--wed-ink' as string]: tokens.ink,
     ['--wed-muted-ink' as string]: tokens.mutedInk,
     ['--wed-motif' as string]: tokens.motifAsset,
     ['--wed-color-scheme' as string]: dark ? 'dark' : 'light',
+    ['--wed-border-subtle' as string]: dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(24, 24, 27, 0.10)',
+    ['--wed-glass-bg' as string]: dark
+      ? 'color-mix(in srgb, var(--wed-bg) 84%, transparent)'
+      : 'color-mix(in srgb, var(--wed-bg) 88%, transparent)',
     ['--wed-badge-ok-bg' as string]: dark ? 'rgba(16, 185, 129, 0.22)' : 'rgba(5, 150, 105, 0.12)',
     ['--wed-badge-ok-ink' as string]: dark ? '#A7F3D0' : '#065F46',
     ['--wed-badge-warn-bg' as string]: dark ? 'rgba(245, 158, 11, 0.24)' : 'rgba(245, 158, 11, 0.14)',

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Upload,
   Download,
@@ -40,7 +40,17 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
+import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+
+type GuestOriginKey = 'local' | 'outstation' | 'nri';
+
+function formatGuestOriginLabel(origin?: string): string {
+  if (origin === 'local') return 'Local';
+  if (origin === 'nri') return 'NRI';
+  return 'Outstation';
+}
 
 interface PlannerHouseholdsTabProps {
   wedding: any;
@@ -67,6 +77,7 @@ export function PlannerHouseholdsTab({
   const [search, setSearch] = useState('');
   const [rsvpFilter, setRsvpFilter] = useState<string>('all');
   const [sideFilter, setSideFilter] = useState<string>('all');
+  const [originFilter, setOriginFilter] = useState<'all' | GuestOriginKey>('all');
   const [tierFilter, setTierFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>(() =>
@@ -78,9 +89,11 @@ export function PlannerHouseholdsTab({
     anchorEl: HTMLElement;
   } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Disclosure sections inside Left Filter Drawer (#1 & Sort open by default)
   const [sideOpen, setSideOpen] = useState(true);
+  const [originOpen, setOriginOpen] = useState(false);
   const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
@@ -101,11 +114,14 @@ export function PlannerHouseholdsTab({
   const [hostPhone, setHostPhone] = useState('');
   const [hostEmail, setHostEmail] = useState('');
 
-  // Manual Add Household inline form
+  // Manual Add Household inline form (SalonPagedForm)
   const [newHhName, setNewHhName] = useState('');
   const [newHhSalutation, setNewHhSalutation] = useState('Shri & Smt.');
   const [newHhPhone, setNewHhPhone] = useState('');
   const [newHhSide, setNewHhSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
+  const [newHhOrigin, setNewHhOrigin] = useState<GuestOriginKey>('outstation');
+  const [newHhEarlyArrival, setNewHhEarlyArrival] = useState(false);
+  const [newHhLateCheckout, setNewHhLateCheckout] = useState(false);
   const [newHhTierId, setNewHhTierId] = useState<string>('');
   const [newHhScope, setNewHhScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
   const [newHhSeatCap, setNewHhSeatCap] = useState<number>(6);
@@ -122,6 +138,7 @@ export function PlannerHouseholdsTab({
     const list = households.filter((h) => {
       if (rsvpFilter !== 'all' && h.rsvpStatus !== rsvpFilter) return false;
       if (sideFilter !== 'all' && h.side !== sideFilter) return false;
+      if (originFilter !== 'all' && (h.guestOrigin || 'outstation') !== originFilter) return false;
       if (tierFilter !== 'all' && String(h.vipTier || '').toLowerCase() !== tierFilter) return false;
       if (!q) return true;
       const inName = String(h.householdName || '').toLowerCase().includes(q);
@@ -140,11 +157,11 @@ export function PlannerHouseholdsTab({
       if (sortBy === 'rooms') return (b.roomIds?.length || 0) - (a.roomIds?.length || 0);
       return String(a.householdName || '').localeCompare(String(b.householdName || ''));
     });
-  }, [households, search, rsvpFilter, sideFilter, tierFilter, sortBy]);
+  }, [households, search, rsvpFilter, sideFilter, originFilter, tierFilter, sortBy]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, rsvpFilter, sideFilter, tierFilter, sortBy]);
+  }, [search, rsvpFilter, sideFilter, originFilter, tierFilter, sortBy]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -426,6 +443,9 @@ export function PlannerHouseholdsTab({
             salutation: newHhSalutation.trim() || 'Dear',
             primaryPhoneE164: newHhPhone.trim(),
             side: newHhSide,
+            guestOrigin: newHhOrigin,
+            earlyArrivalRequested: newHhOrigin !== 'local' && newHhEarlyArrival,
+            lateCheckoutRequested: newHhOrigin !== 'local' && newHhLateCheckout,
             inviteTierId: newHhTierId || undefined,
             inviteScope: newHhScope,
             invitedSeatCap: newHhSeatCap,
@@ -435,6 +455,9 @@ export function PlannerHouseholdsTab({
       setStatusMsg(`Added household "${newHhName.trim()}"`);
       setNewHhName('');
       setNewHhPhone('');
+      setNewHhOrigin('outstation');
+      setNewHhEarlyArrival(false);
+      setNewHhLateCheckout(false);
       setSortBy('newest');
       await onRefresh();
       if (created?.household?._id) {
@@ -455,6 +478,7 @@ export function PlannerHouseholdsTab({
     (activeDrawer === 'importer' ||
       activeDrawer === 'invite_host' ||
       activeDrawer === 'add_household' ||
+      activeDrawer === 'host_requests' ||
       (activeDrawer === 'inspector' && Boolean(selectedHousehold)));
 
   const filterController = useSalonFilterController(
@@ -472,6 +496,7 @@ export function PlannerHouseholdsTab({
     tableRowHeight: 58,
     gridCardHeight: 200,
     maxGridCols: 3,
+    containerRef: listContainerRef,
   });
 
   const { pagedItems: pagedHouseholds, safePage } = useMemo(
@@ -482,16 +507,199 @@ export function PlannerHouseholdsTab({
   const activeFiltersCount =
     (rsvpFilter !== 'all' ? 1 : 0) +
     (sideFilter !== 'all' ? 1 : 0) +
+    (originFilter !== 'all' ? 1 : 0) +
     (tierFilter !== 'all' ? 1 : 0) +
     (sortBy !== 'name' ? 1 : 0);
 
   const resetAllFilters = () => {
     setRsvpFilter('all');
     setSideFilter('all');
+    setOriginFilter('all');
     setTierFilter('all');
     setSortBy('name');
     setSearch('');
   };
+
+  const addHouseholdBlocks: SalonPagedFormBlock[] = [
+    {
+      id: 'hh-identity',
+      pageGroup: 0,
+      content: (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Salutation</span>
+              <input
+                type="text"
+                value={newHhSalutation}
+                onChange={(e) => setNewHhSalutation(e.target.value)}
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="col-span-2 block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Household / Family Name
+              </span>
+              <input
+                type="text"
+                required
+                value={newHhName}
+                onChange={(e) => setNewHhName(e.target.value)}
+                placeholder="Verma Parivar"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                WhatsApp Number
+              </span>
+              <input
+                type="tel"
+                required
+                value={newHhPhone}
+                onChange={(e) => setNewHhPhone(e.target.value)}
+                placeholder="+91 98200 12345"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+            <div className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
+              <SalonSelect
+                aria-label="Household Side"
+                value={newHhSide}
+                onChange={(e) => setNewHhSide(e.target.value as any)}
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="bride">Bride Side</option>
+                <option value="groom">Groom Side</option>
+                <option value="both">Both / Common</option>
+                <option value="vip">VIP Circle</option>
+              </SalonSelect>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+              Guest Geography Tier (Controls Travel &amp; Stay Prompts)
+            </span>
+            <SalonSegmentedControl
+              layoutId="new-hh-origin"
+              ariaLabel="Guest geography tier"
+              value={newHhOrigin}
+              onChange={(v) => setNewHhOrigin(v as GuestOriginKey)}
+              options={[
+                { value: 'local', label: 'Local' },
+                { value: 'outstation', label: 'Outstation' },
+                { value: 'nri', label: 'NRI / Int’l' },
+              ]}
+            />
+            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+              {newHhOrigin === 'local'
+                ? 'Hides airport flight & hotel room prompts for local city guests.'
+                : 'Requests arrival details and hotel stay preferences on RSVP.'}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'hh-tier-stay',
+      pageGroup: 1,
+      strictPageBreak: true,
+      content: (
+        <div className="space-y-2.5">
+          {(wedding?.inviteTiers || []).length > 0 && (
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                Invite Tier Preset
+              </span>
+              <SalonSelect
+                aria-label="Invite Tier Preset"
+                value={newHhTierId}
+                onChange={(e) => {
+                  const tid = e.target.value;
+                  setNewHhTierId(tid);
+                  const found = (wedding?.inviteTiers || []).find((t: any) => t.tierId === tid);
+                  if (found) {
+                    setNewHhScope(found.defaultInviteScope || 'sahparivar');
+                    setNewHhSeatCap(found.defaultSeatCap || 4);
+                  }
+                }}
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="">All Ceremonies (Custom)</option>
+                {(wedding?.inviteTiers || []).map((t: any) => (
+                  <option key={t.tierId} value={t.tierId}>
+                    {t.label}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                Invite Scope
+              </span>
+              <SalonSelect
+                aria-label="Invite Scope"
+                value={newHhScope}
+                onChange={(e) => {
+                  const sc = e.target.value as any;
+                  setNewHhScope(sc);
+                  if (sc === 'individual') setNewHhSeatCap(1);
+                  else if (sc === 'couple') setNewHhSeatCap(2);
+                }}
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="sahparivar">Sahparivar (Family)</option>
+                <option value="couple">Couple (2)</option>
+                <option value="individual">Individual (1)</option>
+                <option value="named_only">Named Only</option>
+              </SalonSelect>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Invited Seat Cap
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                disabled={newHhScope === 'individual' || newHhScope === 'couple'}
+                value={newHhScope === 'individual' ? 1 : newHhScope === 'couple' ? 2 : newHhSeatCap}
+                onChange={(e) => setNewHhSeatCap(Math.max(1, Number(e.target.value) || 4))}
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums disabled:opacity-60`}
+              />
+            </label>
+          </div>
+
+          {newHhOrigin !== 'local' && (
+            <div className="space-y-2 pt-1">
+              <WeddingTahoeToggle
+                compact
+                checked={newHhEarlyArrival}
+                onChange={setNewHhEarlyArrival}
+                label="Early Arrival Room Needed"
+                description="Flags family for manual early-check-in room assignment (never auto-assigned)"
+              />
+              <WeddingTahoeToggle
+                compact
+                checked={newHhLateCheckout}
+                onChange={setNewHhLateCheckout}
+                label="Late Check-Out Requested"
+                description="Marks room coordination desk for extended departure hold"
+              />
+            </div>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -623,6 +831,46 @@ export function PlannerHouseholdsTab({
                   onClick={() => setSideFilter(opt.value)}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
                     sideFilter === opt.value
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                </button>
+              ))}
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Guest Geography"
+              isOpen={originOpen}
+              onToggle={() => setOriginOpen((v) => !v)}
+              summary={originFilter === 'all' ? 'All Origins' : formatGuestOriginLabel(originFilter)}
+            >
+              {[
+                { value: 'all', label: 'All Guests', count: households.length },
+                {
+                  value: 'local',
+                  label: 'Local City',
+                  count: households.filter((h) => h.guestOrigin === 'local').length,
+                },
+                {
+                  value: 'outstation',
+                  label: 'Outstation',
+                  count: households.filter((h) => (h.guestOrigin || 'outstation') === 'outstation').length,
+                },
+                {
+                  value: 'nri',
+                  label: 'NRI / Int’l',
+                  count: households.filter((h) => h.guestOrigin === 'nri').length,
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setOriginFilter(opt.value as 'all' | GuestOriginKey)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    originFilter === opt.value
                       ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                   }`}
@@ -844,7 +1092,7 @@ export function PlannerHouseholdsTab({
           )}
 
           {viewMode === 'table' ? (
-            <div className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
+            <div ref={listContainerRef} className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -882,9 +1130,27 @@ export function PlannerHouseholdsTab({
                         }`}
                       >
                         <td className="py-2.5 px-3 align-middle text-left">
-                          <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                            {hh.salutation} {hh.householdName}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                              {hh.salutation} {hh.householdName}
+                            </p>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                                hh.guestOrigin === 'nri'
+                                  ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+                                  : hh.guestOrigin === 'local'
+                                  ? 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                  : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                              }`}
+                            >
+                              {formatGuestOriginLabel(hh.guestOrigin)}
+                            </span>
+                            {hh.earlyArrivalRequested && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                                Early Check-In
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
                             {(hh.members || []).length} members · {hh.primaryPhoneE164}
                           </p>
@@ -948,7 +1214,7 @@ export function PlannerHouseholdsTab({
               </table>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
+            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
               <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2">
                 {pagedHouseholds.map((hh) => {
                   const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
@@ -969,7 +1235,7 @@ export function PlannerHouseholdsTab({
                               {hh.salutation} {hh.householdName}
                             </h3>
                             <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                              {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> side
+                              {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
                             </p>
                           </div>
                           <span
@@ -1157,22 +1423,20 @@ export function PlannerHouseholdsTab({
           )}
 
           {activeDrawer === 'add_household' && (
-            <form
-              onSubmit={handleCreateManualHousehold}
-              className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none"
-            >
-              <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Add Invited Household
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Pick a Planner Invite Tier to auto-fill ceremony access, Sahparivar scope &amp; seat cap
+                    Set geography tier, Invite Tier &amp; seat cap across zero-scroll steps
                   </p>
                 </div>
                 <button
                   type="button"
                   aria-label="Close drawer"
+                  data-tahoe-tooltip="Close"
                   onClick={closeDrawer}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
@@ -1180,142 +1444,20 @@ export function PlannerHouseholdsTab({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Salutation</span>
-                  <input
-                    type="text"
-                    value={newHhSalutation}
-                    onChange={(e) => setNewHhSalutation(e.target.value)}
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                  />
-                </label>
-                <label className="col-span-2 block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Household / Guest Name
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={newHhName}
-                    onChange={(e) => setNewHhName(e.target.value)}
-                    placeholder="Verma Parivar"
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    WhatsApp Number
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={newHhPhone}
-                    onChange={(e) => setNewHhPhone(e.target.value)}
-                    placeholder="+91 98200 12345"
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
-                  <SalonSelect
-                    value={newHhSide}
-                    onChange={(e) => setNewHhSide(e.target.value as any)}
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    <option value="bride">Bride</option>
-                    <option value="groom">Groom</option>
-                    <option value="both">Common</option>
-                    <option value="vip">VIP Circle</option>
-                  </SalonSelect>
-                </label>
-              </div>
-
-              {(wedding?.inviteTiers || []).length > 0 && (
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Assign Invite Tier Preset
-                  </span>
-                  <SalonSelect
-                    value={newHhTierId}
-                    onChange={(e) => {
-                      const tid = e.target.value;
-                      setNewHhTierId(tid);
-                      const found = (wedding?.inviteTiers || []).find((t: any) => t.tierId === tid);
-                      if (found) {
-                        setNewHhScope(found.defaultInviteScope || 'sahparivar');
-                        setNewHhSeatCap(found.defaultSeatCap || 4);
-                      }
-                    }}
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    <option value="">All Ceremonies (Custom)</option>
-                    {(wedding?.inviteTiers || []).map((t: any) => (
-                      <option key={t.tierId} value={t.tierId}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </label>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Invite Scope
-                  </span>
-                  <SalonSelect
-                    value={newHhScope}
-                    onChange={(e) => {
-                      const sc = e.target.value as any;
-                      setNewHhScope(sc);
-                      if (sc === 'individual') setNewHhSeatCap(1);
-                      else if (sc === 'couple') setNewHhSeatCap(2);
-                    }}
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    <option value="sahparivar">Sahparivar (Family)</option>
-                    <option value="couple">Couple (2)</option>
-                    <option value="individual">Individual (1)</option>
-                    <option value="named_only">Named Only</option>
-                  </SalonSelect>
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Invited Seat Cap
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    disabled={newHhScope === 'individual' || newHhScope === 'couple'}
-                    value={newHhScope === 'individual' ? 1 : newHhScope === 'couple' ? 2 : newHhSeatCap}
-                    onChange={(e) => setNewHhSeatCap(Math.max(1, Number(e.target.value) || 4))}
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-3 text-xs tabular-nums disabled:opacity-60"
-                  />
-                </label>
-              </div>
-
-              <div className="mt-auto pt-3 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={closeDrawer}
-                  className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionBusy}
-                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
-                >
-                  {actionBusy ? 'Saving...' : 'Create Household'}
-                </button>
-              </div>
-            </form>
+              <SalonPagedForm
+                resetKey={`add-hh-${activeDrawer}`}
+                blocks={addHouseholdBlocks}
+                onSubmit={handleCreateManualHousehold}
+                onCancel={closeDrawer}
+                cancelLabel="Cancel"
+                submitLabel="Create Household"
+                submittingLabel="Saving..."
+                isSubmitting={actionBusy}
+                submitDisabled={!newHhName.trim() || !newHhPhone.trim()}
+                bodyClassName="px-4 py-2"
+                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
+              />
+            </div>
           )}
 
           {activeDrawer === 'invite_host' && (
@@ -1461,10 +1603,64 @@ export function PlannerHouseholdsTab({
                 <button
                   type="button"
                   onClick={closeDrawer}
+                  aria-label="Close household inspector"
+                  data-tahoe-tooltip="Close"
                   className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
+              </div>
+
+              {/* Guest Geography Tier & Early/Late Stay Flags */}
+              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                  Guest Geography &amp; Stay Flags
+                </span>
+                <SalonSegmentedControl
+                  layoutId={`inspector-origin-${selectedHousehold._id}`}
+                  ariaLabel="Update guest geography tier"
+                  value={(selectedHousehold.guestOrigin || 'outstation') as GuestOriginKey}
+                  onChange={(nextOrigin) =>
+                    void handlePatchHousehold(
+                      String(selectedHousehold._id),
+                      { guestOrigin: nextOrigin },
+                      `Updated guest geography to ${formatGuestOriginLabel(nextOrigin)}`
+                    )
+                  }
+                  options={[
+                    { value: 'local', label: 'Local' },
+                    { value: 'outstation', label: 'Outstation' },
+                    { value: 'nri', label: 'NRI / Int’l' },
+                  ]}
+                />
+                {(selectedHousehold.guestOrigin || 'outstation') !== 'local' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <WeddingTahoeToggle
+                      compact
+                      checked={Boolean(selectedHousehold.earlyArrivalRequested)}
+                      onChange={(checked) =>
+                        void handlePatchHousehold(
+                          String(selectedHousehold._id),
+                          { earlyArrivalRequested: checked },
+                          checked ? 'Marked Early Arrival Requested (manual room assign)' : 'Cleared Early Arrival flag'
+                        )
+                      }
+                      label="Early Arrival"
+                    />
+                    <WeddingTahoeToggle
+                      compact
+                      checked={Boolean(selectedHousehold.lateCheckoutRequested)}
+                      onChange={(checked) =>
+                        void handlePatchHousehold(
+                          String(selectedHousehold._id),
+                          { lateCheckoutRequested: checked },
+                          checked ? 'Marked Late Check-Out Requested' : 'Cleared Late Check-Out flag'
+                        )
+                      }
+                      label="Late Check-Out"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Invite Tier, Scope & Strict Seat Cap Override */}

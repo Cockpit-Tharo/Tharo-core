@@ -83,3 +83,24 @@ export async function fetchTokenPortalServer(slug: string, accessToken: string):
     return null;
   }
 }
+
+export async function resolveTokenSlugServer(
+  accessToken: string
+): Promise<{ slug: string; weddingId: string; householdId: string } | null> {
+  try {
+    const cookieHeader = await buildForwardCookieHeader();
+    const res = await fetch(
+      `${KERNEL_API_URL}/api/wedding/guest/portal/resolve-token/${encodeURIComponent(accessToken)}`,
+      {
+        method: 'GET',
+        headers: cookieHeader ? { Cookie: cookieHeader } : {},
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}

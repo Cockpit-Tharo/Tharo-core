@@ -27,6 +27,7 @@ import {
   buildSettingsSearchItems
 } from '@/config/settingsCatalog';
 import { SectionRolesPermissions } from './RolesPermissionsSection';
+import { WeddingTeamAccessSettingsSection } from '@/components/weds/planner/WeddingTeamAccessSettingsSection';
 import { TeamRoutingChannelsCard } from './TeamRoutingChannelsCard';
 import { AiAgentsSettingsSection } from './AiAgentsSettingsSection';
 import {
@@ -935,7 +936,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* Render Selected Section */}
                 {activeSection === 'roles' && (
                   <div data-settings-anchor="roles-permissions">
-                    <SectionRolesPermissions />
+                    {activeVertical === 'wedding_os' ? (
+                      <WeddingTeamAccessSettingsSection />
+                    ) : (
+                      <SectionRolesPermissions />
+                    )}
                   </div>
                 )}
                 {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}

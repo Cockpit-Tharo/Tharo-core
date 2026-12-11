@@ -460,14 +460,20 @@ export function PlannerLiveWorkspace({ slug, host }: PlannerLiveWorkspaceProps) 
                 ))}
               </SalonSelect>
 
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 h-8 rounded-xl cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cascadeDelay}
-                  onChange={(e) => setCascadeDelay(e.target.checked)}
-                />
+              <button
+                type="button"
+                role="switch"
+                aria-checked={cascadeDelay}
+                onClick={() => setCascadeDelay((v) => !v)}
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 h-8 rounded-xl border cursor-pointer transition ${
+                  cascadeDelay
+                    ? 'bg-teal-50 border-teal-500/40 text-teal-800'
+                    : 'bg-slate-100 border-slate-200 text-slate-600'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${cascadeDelay ? 'bg-teal-600' : 'bg-slate-400'}`} />
                 <span>{cascadeDelay ? 'Cascade Later Events' : 'Isolate Delay'}</span>
-              </label>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -524,23 +530,34 @@ export function PlannerLiveWorkspace({ slug, host }: PlannerLiveWorkspaceProps) 
               >
                 Mark Ended
               </button>
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer ml-1">
-                <input
-                  type="checkbox"
-                  checked={notifyWhatsApp}
-                  onChange={(e) => setNotifyWhatsApp(e.target.checked)}
-                />
-                <span>WhatsApp Confirmed</span>
-              </label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={notifyWhatsApp}
+                onClick={() => setNotifyWhatsApp((v) => !v)}
+                className={`h-8 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ml-1 ${
+                  notifyWhatsApp
+                    ? 'bg-teal-50 border-teal-500/40 text-teal-800'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${notifyWhatsApp ? 'bg-teal-600' : 'bg-slate-400'}`} />
+                <span>Instant Alert: {notifyWhatsApp ? 'On' : 'Off'}</span>
+              </button>
               {notifyWhatsApp && (
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includePendingVenue}
-                    onChange={(e) => setIncludePendingVenue(e.target.checked)}
-                  />
-                  <span>+Pending on Venue Switch</span>
-                </label>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={includePendingVenue}
+                  onClick={() => setIncludePendingVenue((v) => !v)}
+                  className={`h-8 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                    includePendingVenue
+                      ? 'bg-amber-50 border-amber-500/40 text-amber-800'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <span>+Pending Venue Alert: {includePendingVenue ? 'On' : 'Off'}</span>
+                </button>
               )}
             </div>
           </div>
@@ -548,7 +565,13 @@ export function PlannerLiveWorkspace({ slug, host }: PlannerLiveWorkspaceProps) 
           {barNotice && (
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-medium text-emerald-900 flex items-center justify-between">
               <span>{barNotice}</span>
-              <button type="button" onClick={() => setBarNotice(null)} className="cursor-pointer">
+              <button
+                type="button"
+                aria-label="Dismiss status notice"
+                data-tahoe-tooltip="Dismiss"
+                onClick={() => setBarNotice(null)}
+                className="cursor-pointer"
+              >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>

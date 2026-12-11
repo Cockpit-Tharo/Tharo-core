@@ -29,21 +29,44 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 
 export const RESERVED_WEDDING_SLUGS = new Set([
   'planner',
+  'planner-live',
   'host',
   'crew',
+  'g',
+  'weds',
   'api',
   'login',
+  'logout',
   'auth',
+  'hq',
   'admin',
+  'settings',
   'demo',
   'assets',
   '_next',
+  'static',
+  'favicon',
+  'manifest',
+  'robots',
+  'sitemap',
 ]);
+
+const ASSET_EXTENSION_SLUG_RE =
+  /\.(?:js|mjs|cjs|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|json|xml|txt|pdf|mp4|webm|mov|zip)$/i;
 
 export function assertValidWeddingSlug(slug: string): string {
   const clean = String(slug || '').toLowerCase().trim();
-  if (!clean || !/^[a-z0-9-]+$/.test(clean) || RESERVED_WEDDING_SLUGS.has(clean)) {
-    const err: any = new Error('Reserved or invalid wedding slug.');
+  if (
+    !clean ||
+    clean.length < 2 ||
+    clean.length > 80 ||
+    !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(clean) ||
+    ASSET_EXTENSION_SLUG_RE.test(clean) ||
+    RESERVED_WEDDING_SLUGS.has(clean)
+  ) {
+    const err: any = new Error(
+      'Invalid or reserved wedding slug. Use lowercase letters, numbers, hyphens, or single dots (e.g., rahul.priya).'
+    );
     err.status = 400;
     err.code = 'RESERVED_SLUG';
     throw err;
@@ -86,13 +109,19 @@ export async function devBootstrapPlannerSession() {
     user = await WeddingUser.create({
       agencyId: agency._id,
       role: 'planner',
+      agencyRole: 'super_admin',
       name: 'Riya Kapoor (Lead Planner)',
       phoneE164: devPhone,
       email: 'planner@tharoevents.dev',
       allowedWeddingIds: [],
+      weddingPermissions: [],
       isActive: true,
     });
   } else {
+    if (user.agencyRole !== 'super_admin') {
+      user.agencyRole = 'super_admin';
+      await user.save();
+    }
     // Ensure pre-existing dev studios trapped on old schema typo fields get valid dev credits
     const existingAgency = await Agency.findById(user.agencyId);
     if (
@@ -121,7 +150,12 @@ export async function devBootstrapPlannerSession() {
     userId: String(user._id),
     agencyId: String(user.agencyId),
     role: 'planner' as const,
+    agencyRole: (user.agencyRole === 'admin' ? 'admin' : 'super_admin') as 'super_admin' | 'admin',
     allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
+    weddingPermissions: (user.weddingPermissions || []).map((p) => ({
+      weddingId: String(p.weddingId),
+      access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+    })),
     name: user.name,
   };
   const token = signWeddingUserJwt(payload);
@@ -428,11 +462,13 @@ export async function verifyPlannerOrHostOtp(input: {
     user = await WeddingUser.create({
       agencyId: agency._id,
       role: 'planner',
+      agencyRole: 'super_admin',
       name: input.name?.trim() || 'Lead Wedding Planner',
       ...(challenge.identifierType === 'phone'
         ? { phoneE164: challenge.identifier }
         : { email: challenge.identifier }),
       allowedWeddingIds: [],
+      weddingPermissions: [],
       lastLoginAt: new Date(),
     });
 
@@ -449,6 +485,15 @@ export async function verifyPlannerOrHostOtp(input: {
     userId: String(user._id),
     agencyId: String(user.agencyId),
     role: user.role,
+    ...(user.role === 'planner'
+      ? {
+          agencyRole: (user.agencyRole === 'admin' ? 'admin' : 'super_admin') as 'super_admin' | 'admin',
+          weddingPermissions: (user.weddingPermissions || []).map((p) => ({
+            weddingId: String(p.weddingId),
+            access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+          })),
+        }
+      : {}),
     allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
     name: user.name,
   };
@@ -1113,7 +1158,12 @@ export async function verifyUnifiedSlugOtp(input: {
       userId: String(planner._id),
       agencyId: String(planner.agencyId),
       role: 'planner' as const,
+      agencyRole: (planner.agencyRole === 'admin' ? 'admin' : 'super_admin') as 'super_admin' | 'admin',
       allowedWeddingIds: (planner.allowedWeddingIds || []).map(String),
+      weddingPermissions: (planner.weddingPermissions || []).map((p) => ({
+        weddingId: String(p.weddingId),
+        access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+      })),
       name: planner.name,
     };
     return {

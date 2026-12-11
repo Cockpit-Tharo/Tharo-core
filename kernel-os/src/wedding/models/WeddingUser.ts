@@ -2,14 +2,25 @@ import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export type WeddingUserRole = 'planner' | 'host';
+export type WeddingAgencyRole = 'super_admin' | 'admin';
+export type WeddingAccessLevel = 'view' | 'edit';
+
+export interface IWeddingPermissionEntry {
+  weddingId: Types.ObjectId;
+  access: WeddingAccessLevel;
+  grantedAt?: Date;
+  grantedByUserId?: Types.ObjectId;
+}
 
 export interface IWeddingUser extends Document {
   agencyId: Types.ObjectId;
   role: WeddingUserRole;
+  agencyRole?: WeddingAgencyRole;
   name: string;
   phoneE164?: string;
   email?: string;
   allowedWeddingIds: Types.ObjectId[];
+  weddingPermissions?: IWeddingPermissionEntry[];
   invitedByUserId?: Types.ObjectId;
   preferredLocale: string;
   lastLoginAt?: Date;
@@ -18,14 +29,30 @@ export interface IWeddingUser extends Document {
   updatedAt: Date;
 }
 
+const WeddingPermissionSubSchema = new Schema<IWeddingPermissionEntry>(
+  {
+    weddingId: { type: Schema.Types.ObjectId, required: true },
+    access: { type: String, enum: ['view', 'edit'], default: 'view' },
+    grantedAt: { type: Date, default: Date.now },
+    grantedByUserId: { type: Schema.Types.ObjectId },
+  },
+  { _id: false }
+);
+
 const WeddingUserSchema = new Schema<IWeddingUser>(
   {
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
     role: { type: String, enum: ['planner', 'host'], required: true, index: true },
+    agencyRole: {
+      type: String,
+      enum: ['super_admin', 'admin'],
+      default: 'super_admin',
+    },
     name: { type: String, required: true, trim: true },
     phoneE164: { type: String, trim: true, sparse: true },
     email: { type: String, trim: true, lowercase: true, sparse: true },
     allowedWeddingIds: { type: [Schema.Types.ObjectId], default: [] },
+    weddingPermissions: { type: [WeddingPermissionSubSchema], default: [] },
     invitedByUserId: { type: Schema.Types.ObjectId },
     preferredLocale: { type: String, default: 'en' },
     lastLoginAt: { type: Date },
@@ -33,6 +60,27 @@ const WeddingUserSchema = new Schema<IWeddingUser>(
   },
   { timestamps: true }
 );
+
+WeddingUserSchema.pre('save', function (next) {
+  if (this.role === 'planner') {
+    if (!this.agencyRole) this.agencyRole = 'super_admin';
+    if (Array.isArray(this.weddingPermissions) && this.weddingPermissions.length > 0) {
+      const seen = new Map<string, IWeddingPermissionEntry>();
+      for (const entry of this.weddingPermissions) {
+        if (!entry?.weddingId) continue;
+        seen.set(String(entry.weddingId), {
+          weddingId: entry.weddingId,
+          access: entry.access === 'edit' ? 'edit' : 'view',
+          grantedAt: entry.grantedAt || new Date(),
+          ...(entry.grantedByUserId ? { grantedByUserId: entry.grantedByUserId } : {}),
+        });
+      }
+      this.weddingPermissions = Array.from(seen.values());
+      this.allowedWeddingIds = this.weddingPermissions.map((p) => p.weddingId);
+    }
+  }
+  next();
+});
 
 WeddingUserSchema.index({ role: 1, phoneE164: 1 }, { sparse: true });
 WeddingUserSchema.index({ role: 1, email: 1 }, { sparse: true });

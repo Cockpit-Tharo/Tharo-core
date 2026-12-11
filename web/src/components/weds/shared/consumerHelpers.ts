@@ -1,0 +1,361 @@
+'use client';
+
+export interface HospitalityDirectoryEntry {
+  id: string;
+  category: 'planner' | 'hotel' | 'transport' | 'medical' | 'other';
+  label: string;
+  subtitle: string;
+  phoneE164: string;
+  telHref: string;
+  whatsappHref: string;
+}
+
+export function cleanDigits(phone?: string | null): string {
+  return String(phone || '').replace(/[^0-9]/g, '');
+}
+
+export function buildWhatsAppHref(phone?: string | null, message = ''): string {
+  const digits = cleanDigits(phone);
+  if (!digits) return '';
+  return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
+}
+
+export function buildHospitalityEntries(
+  wedding: any,
+  contextLabel = ''
+): HospitalityDirectoryEntry[] {
+  if (!wedding) return [];
+  const entries: HospitalityDirectoryEntry[] = [];
+  const seen = new Set<string>();
+  const dir = wedding.hospitalityDirectory || {};
+  const weddingTitle = wedding.title || `${wedding.coupleNames?.partner1 || ''} & ${wedding.coupleNames?.partner2 || ''}`.trim();
+
+  const pushEntry = (
+    id: string,
+    category: HospitalityDirectoryEntry['category'],
+    label: string,
+    subtitle: string,
+    rawPhone?: string | null
+  ) => {
+    const phone = String(rawPhone || '').trim();
+    const digits = cleanDigits(phone);
+    if (!digits) return;
+    const dedupeKey = `${category}:${digits}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    const intro = contextLabel
+      ? `Namaste! Regarding ${contextLabel} (${weddingTitle}): `
+      : `Namaste! Regarding ${weddingTitle}: `;
+    entries.push({
+      id,
+      category,
+      label,
+      subtitle,
+      phoneE164: phone,
+      telHref: `tel:${phone}`,
+      whatsappHref: buildWhatsAppHref(phone, intro),
+    });
+  };
+
+  pushEntry(
+    'planner_concierge',
+    'planner',
+    'Wedding Concierge',
+    wedding.leadPartnerName ? `Lead Planner · ${wedding.leadPartnerName}` : 'Direct event & celebration helpdesk',
+    dir.plannerConciergePhone || wedding.leadPartnerPhoneE164 || wedding.hospitalityDeskPhoneE164
+  );
+  pushEntry(
+    'hotel_desk',
+    'hotel',
+    'Hotel Front Desk',
+    wedding.venueName ? `${wedding.venueName} · Rooms & Check-in` : 'Rooms, keys & early check-in support',
+    dir.hotelDeskPhone
+  );
+  pushEntry(
+    'transport_desk',
+    'transport',
+    'Transport & Pickups',
+    'Airport transfers, cars & shuttles',
+    dir.transportDeskPhone
+  );
+  pushEntry(
+    'medical_desk',
+    'medical',
+    'Medical & Mobility',
+    'On-call doctor, wheelchair & elder care',
+    dir.medicalDeskPhone
+  );
+
+  const extraContacts: any[] = Array.isArray(wedding.helpdeskContacts) ? wedding.helpdeskContacts : [];
+  for (const c of extraContacts) {
+    if (!c?.phoneE164) continue;
+    const cat: HospitalityDirectoryEntry['category'] =
+      c.category === 'hotel_desk'
+        ? 'hotel'
+        : c.category === 'transport'
+        ? 'transport'
+        : c.category === 'medical_wheelchair' || c.category === 'emergency'
+        ? 'medical'
+        : c.category === 'planner_desk'
+        ? 'planner'
+        : 'other';
+    pushEntry(
+      String(c.contactId || `${cat}-${c.phoneE164}`),
+      cat,
+      c.label || 'Hospitality Desk',
+      [c.contactName, c.deskLocation].filter(Boolean).join(' · ') || 'Celebration support desk',
+      c.phoneE164
+    );
+  }
+
+  return entries;
+}
+
+export function getWeddingParentsLine(wedding: any): string {
+  const bride = String(wedding?.parentsNames?.brideParents || '').trim();
+  const groom = String(wedding?.parentsNames?.groomParents || '').trim();
+  if (bride && groom) return `${bride} & ${groom}`;
+  return bride || groom || '';
+}
+
+export function getCountdownBadgeLabel(
+  startDate?: string | Date | null,
+  endDate?: string | Date | null,
+  status?: string,
+  timeZone = 'Asia/Kolkata'
+): string {
+  if (status === 'post_wedding' || status === 'archived') return 'Celebration Memories';
+  if (!startDate) return 'Upcoming Celebration';
+  const start = new Date(startDate);
+  const end = endDate ? new Date(endDate) : start;
+  if (Number.isNaN(start.getTime())) return 'Upcoming Celebration';
+
+  const toDayNumber = (dt: Date) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(dt);
+    const y = Number(parts.find((p) => p.type === 'year')?.value || 0);
+    const m = Number(parts.find((p) => p.type === 'month')?.value || 1);
+    const d = Number(parts.find((p) => p.type === 'day')?.value || 1);
+    return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+  };
+
+  const todayNum = toDayNumber(new Date());
+  const startNum = toDayNumber(start);
+  const endNum = toDayNumber(end);
+
+  if (todayNum < startNum) {
+    const diff = startNum - todayNum;
+    return diff === 1 ? 'Tomorrow' : `${diff} Days to Go`;
+  }
+  if (todayNum <= endNum) {
+    const dayIdx = todayNum - startNum + 1;
+    return `Day ${dayIdx} · Live`;
+  }
+  return 'Celebration Complete';
+}
+
+export function getDateKeyInTz(dateInput: Date | string | undefined | null, timeZone = 'Asia/Kolkata'): string {
+  if (!dateInput) return '';
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+export function formatCeremonyTimeRange(
+  startIso?: string | Date | null,
+  endIso?: string | Date | null,
+  delayMinutes = 0,
+  timeZone = 'Asia/Kolkata'
+): { dayLabel: string; shortDate: string; startLabel: string; rangeLabel: string } {
+  if (!startIso) {
+    return { dayLabel: 'Schedule TBD', shortDate: 'TBD', startLabel: 'TBD', rangeLabel: 'Timing TBD' };
+  }
+  const shiftMs = (Number(delayMinutes) || 0) * 60 * 1000;
+  const s = new Date(new Date(startIso).getTime() + shiftMs);
+  const e = endIso ? new Date(new Date(endIso).getTime() + shiftMs) : null;
+  if (Number.isNaN(s.getTime())) {
+    return { dayLabel: 'Schedule TBD', shortDate: 'TBD', startLabel: 'TBD', rangeLabel: 'Timing TBD' };
+  }
+  const dayLabel = s.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone,
+  });
+  const shortDate = s.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone,
+  });
+  const tf = (dt: Date) =>
+    dt.toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      timeZone,
+    });
+  const startLabel = tf(s);
+  const rangeLabel = e && !Number.isNaN(e.getTime()) ? `${startLabel} – ${tf(e)}` : startLabel;
+  return { dayLabel, shortDate, startLabel, rangeLabel };
+}
+
+export function formatShortVenueTime(iso?: string | Date | null, timeZone = 'Asia/Kolkata'): string {
+  if (!iso) return 'Timing TBD';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return 'Timing TBD';
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      timeZone,
+    }).format(dt);
+  } catch {
+    return dt.toLocaleString('en-IN');
+  }
+}
+
+export function formatHour12(hour?: number): string {
+  const h = Number.isFinite(Number(hour)) ? Math.max(0, Math.min(23, Math.floor(Number(hour)))) : 14;
+  if (h === 0) return '12:00 AM';
+  if (h < 12) return `${h}:00 AM`;
+  if (h === 12) return '12:00 PM';
+  return `${h - 12}:00 PM`;
+}
+
+export function groupCeremoniesByDay(ceremonies: any[], timeZone = 'Asia/Kolkata') {
+  const groups: Array<{
+    dateKey: string;
+    dayIndex: number;
+    pillLabel: string;
+    fullDateLabel: string;
+    ceremonies: any[];
+  }> = [];
+  const map = new Map<string, number>();
+
+  for (const c of ceremonies || []) {
+    const key = getDateKeyInTz(c.startTime, timeZone) || 'tbd';
+    const existingIdx = map.get(key);
+    if (existingIdx !== undefined) {
+      groups[existingIdx].ceremonies.push(c);
+    } else {
+      const idx = groups.length;
+      map.set(key, idx);
+      const dt = c.startTime ? new Date(c.startTime) : null;
+      const shortDate =
+        dt && !Number.isNaN(dt.getTime())
+          ? dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone })
+          : 'TBD';
+      const fullDateLabel =
+        dt && !Number.isNaN(dt.getTime())
+          ? dt.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone })
+          : 'Date to be announced';
+      groups.push({
+        dateKey: key,
+        dayIndex: idx + 1,
+        pillLabel: `Day ${idx + 1} · ${shortDate}`,
+        fullDateLabel,
+        ceremonies: [c],
+      });
+    }
+  }
+  return groups;
+}
+
+export interface DressSwatchItem {
+  hex: string;
+  label: string;
+}
+
+const PHASE_FALLBACK_SWATCHES: Record<string, DressSwatchItem[]> = {
+  haldi: [
+    { hex: '#F59E0B', label: 'Marigold' },
+    { hex: '#FDE047', label: 'Mustard' },
+    { hex: '#FEF3C7', label: 'Ivory' },
+  ],
+  mehendi: [
+    { hex: '#15803D', label: 'Emerald' },
+    { hex: '#86EFAC', label: 'Mint' },
+    { hex: '#D97706', label: 'Antique Gold' },
+  ],
+  sangeet: [
+    { hex: '#1E293B', label: 'Midnight' },
+    { hex: '#D4AF37', label: 'Gold' },
+    { hex: '#9D174D', label: 'Berry' },
+  ],
+  pheras: [
+    { hex: '#9F1239', label: 'Crimson' },
+    { hex: '#F59E0B', label: 'Saffron' },
+    { hex: '#FDF2F8', label: 'Blush' },
+  ],
+  reception: [
+    { hex: '#18181B', label: 'Noir' },
+    { hex: '#D4AF37', label: 'Champagne' },
+    { hex: '#E2E8F0', label: 'Pearl' },
+  ],
+};
+
+export function resolveCeremonyDressSwatches(ceremony: any): DressSwatchItem[] {
+  const raw = ceremony?.dressColorSwatches;
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw
+      .map((s: any, idx: number) => {
+        if (typeof s === 'string' && s.trim()) {
+          return { hex: s.trim(), label: `Palette ${idx + 1}` };
+        }
+        if (s && typeof s === 'object' && s.hex) {
+          return { hex: String(s.hex).trim(), label: String(s.label || s.name || `Tone ${idx + 1}`) };
+        }
+        return null;
+      })
+      .filter(Boolean) as DressSwatchItem[];
+  }
+  const phase = String(ceremony?.phaseKey || '').toLowerCase();
+  if (PHASE_FALLBACK_SWATCHES[phase]) {
+    return PHASE_FALLBACK_SWATCHES[phase];
+  }
+  return [
+    { hex: '#8B1E2B', label: 'Royal Wine' },
+    { hex: '#C68B2C', label: 'Gold' },
+    { hex: '#F5EFE6', label: 'Ivory' },
+  ];
+}
+
+export function formatOriginLabel(origin?: string | null): string {
+  const v = String(origin || '').toLowerCase();
+  if (v === 'local') return 'Local';
+  if (v === 'nri') return 'NRI';
+  return 'Outstation';
+}
+
+export function isLocalGuestOrigin(household: any): boolean {
+  return String(household?.guestOrigin || '').toLowerCase() === 'local';
+}
+
+export function formatUnitLabel(room: any): string {
+  const rawType = String(room?.unitType || 'room').toLowerCase();
+  const typeLabel =
+    rawType === 'villa'
+      ? 'Villa'
+      : rawType === 'cottage'
+      ? 'Cottage'
+      : rawType === 'suite'
+      ? 'Suite'
+      : rawType === 'tent'
+      ? 'Tent'
+      : 'Room';
+  return `${typeLabel} ${room?.roomNumber || ''}`.trim();
+}

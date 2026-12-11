@@ -25,14 +25,14 @@ export default async function WeddingPublicCoverPage({
 
   const authenticatedDefaultSubpath = session?.authenticated
     ? session.role === 'PLANNER'
-      ? 'timetable'
+      ? 'home'
       : session.role === 'HOST'
       ? 'host'
       : session.role === 'CREW'
       ? 'crew'
       : session.role === 'MOMENTS_VIEWER'
       ? 'moments'
-      : 'timetable'
+      : 'home'
     : null;
 
   return (

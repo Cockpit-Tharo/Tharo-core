@@ -30,5 +30,5 @@ export default function WeddingRootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <div className="weds-viewport-shell">{children}</div>;
+  return <div className="min-h-full w-full">{children}</div>;
 }

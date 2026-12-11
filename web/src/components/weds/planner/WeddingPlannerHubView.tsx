@@ -22,6 +22,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
+import { WEDDING_ACTIVE_CHANGED_EVENT } from './weddingTopBarShared';
 import { WeddingPortfolioView } from './WeddingPortfolioView';
 import { WeddingLiveControlView } from './WeddingLiveControlView';
 import { WeddingCeremoniesView } from './WeddingCeremoniesView';
@@ -32,6 +33,10 @@ import { PlannerCommsAndTriageTab } from './PlannerCommsAndTriageTab';
 import { PlannerLogisticsTab } from './PlannerLogisticsTab';
 import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
 import { WeddingShareLinksDrawer } from './WeddingShareLinksDrawer';
+import {
+  AgencyOverviewPayload,
+  WeddingAgencyOverviewDashboard,
+} from './WeddingAgencyOverviewDashboard';
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
@@ -51,6 +56,8 @@ interface WeddingPlannerHubViewProps {
   tenant?: Tenant | null;
   isDarkMode: boolean;
   controlledSubTab?: string;
+  controlledWeddingSlug?: string | null;
+  onWeddingSlugChange?: (slug: string | null) => void;
   onSubTabChange?: (subTab: string) => void;
   onNavigateToChats?: () => void;
   initialSlug?: string;
@@ -136,6 +143,8 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
 export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   isDarkMode,
   controlledSubTab = 'dashboard',
+  controlledWeddingSlug,
+  onWeddingSlugChange,
   onSubTabChange,
   initialSlug,
   standaloneMode = false,
@@ -202,12 +211,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   // Agency & Portfolio state
   const [agency, setAgency] = useState<any>(null);
+  const [plannerUser, setPlannerUser] = useState<any>(null);
+  const [pendingEditRequestsCount, setPendingEditRequestsCount] = useState(0);
+  const [agencyOverview, setAgencyOverview] = useState<AgencyOverviewPayload | null>(null);
   const [isDevMode, setIsDevMode] = useState(false);
   const [weddings, setWeddings] = useState<any[]>([]);
   const [demoVisibility, setDemoVisibility] = useState<any>(null);
   const [themes, setThemes] = useState<any[]>([]);
   const [tonePacks, setTonePacks] = useState<any[]>([]);
   const [activeWeddingId, setActiveWeddingId] = useState<string | null>(null);
+
+  // View-only Edit Access Request UI state
+  const [editReqModalOpen, setEditReqModalOpen] = useState(false);
+  const [editReqNote, setEditReqNote] = useState('');
+  const [editReqSentWeddingIds, setEditReqSentWeddingIds] = useState<Record<string, boolean>>({});
+  const [editReqBusy, setEditReqBusy] = useState(false);
 
   // Active Wedding Live Telemetry state
   const [overview, setOverview] = useState<any>(null);
@@ -242,6 +260,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     [onSubTabChange]
   );
 
+  const loadAgencyOverview = useCallback(async () => {
+    try {
+      const ov = await weddingApiFetch('/planner/agency-overview');
+      setAgencyOverview(ov || null);
+    } catch {
+      // Safe fallback
+    }
+  }, []);
+
   const loadPortfolio = useCallback(async () => {
     const [agencyRes, weddingsRes, presetsRes] = await Promise.all([
       weddingApiFetch('/planner/agency'),
@@ -251,26 +278,77 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
     const list: any[] = weddingsRes.weddings || [];
     setAgency(agencyRes.agency || null);
+    setPlannerUser(agencyRes.user || null);
+    setPendingEditRequestsCount(Number(agencyRes.pendingEditRequestsCount || 0));
     setIsDevMode(Boolean(agencyRes.isDevMode));
     setWeddings(list);
     setDemoVisibility(weddingsRes.demoVisibility || null);
     setThemes(presetsRes.themes || []);
     setTonePacks(presetsRes.tonePacks || []);
 
-    setActiveWeddingId((prev) => {
-      if (initialSlug) {
-        const bySlug = list.find((w) => w.subdomainSlug === initialSlug);
-        if (bySlug?._id) return String(bySlug._id);
+    const targetSlug =
+      controlledWeddingSlug !== undefined ? controlledWeddingSlug : initialSlug || undefined;
+
+    if (targetSlug === null) {
+      setActiveWeddingId(null);
+    } else if (typeof targetSlug === 'string' && targetSlug.trim()) {
+      const bySlug = list.find(
+        (w) => String(w.subdomainSlug || '').toLowerCase() === targetSlug.trim().toLowerCase()
+      );
+      setActiveWeddingId(bySlug?._id ? String(bySlug._id) : null);
+    } else {
+      setActiveWeddingId((prev) => {
+        if (prev && list.some((w) => String(w._id) === prev)) return prev;
+        try {
+          const stored = window.localStorage.getItem(ACTIVE_WEDDING_STORAGE_KEY);
+          if (stored && list.some((w) => String(w._id) === stored)) return stored;
+        } catch {}
+        const preferred = list.find((w) => !w.isDemo) || list[0];
+        return preferred?._id ? String(preferred._id) : null;
+      });
+    }
+  }, [controlledWeddingSlug, initialSlug]);
+
+  const selectWeddingContext = useCallback(
+    (nextWeddingId: string | null) => {
+      if (!nextWeddingId) {
+        setActiveWeddingId(null);
+        setOverview(null);
+        try {
+          window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
+          window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
+        } catch {}
+        onWeddingSlugChange?.(null);
+        void loadAgencyOverview();
+        return;
       }
-      if (prev && list.some((w) => String(w._id) === prev)) return prev;
+      const match = weddings.find((w) => String(w._id) === String(nextWeddingId));
+      setActiveWeddingId(String(nextWeddingId));
       try {
-        const stored = window.localStorage.getItem(ACTIVE_WEDDING_STORAGE_KEY);
-        if (stored && list.some((w) => String(w._id) === stored)) return stored;
+        window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, String(nextWeddingId));
+        window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
       } catch {}
-      const preferred = list.find((w) => !w.isDemo) || list[0];
-      return preferred?._id ? String(preferred._id) : null;
-    });
-  }, [initialSlug]);
+      if (match?.subdomainSlug) {
+        onWeddingSlugChange?.(match.subdomainSlug);
+      }
+    },
+    [weddings, onWeddingSlugChange, loadAgencyOverview]
+  );
+
+  // Sync controlledWeddingSlug prop changes cleanly without flashing bootstrapping spinner
+  useEffect(() => {
+    if (controlledWeddingSlug === undefined || weddings.length === 0) return;
+    if (controlledWeddingSlug === null) {
+      if (activeWeddingId !== null) setActiveWeddingId(null);
+      return;
+    }
+    const target = weddings.find(
+      (w) => String(w.subdomainSlug || '').toLowerCase() === controlledWeddingSlug.trim().toLowerCase()
+    );
+    if (target?._id && String(target._id) !== activeWeddingId) {
+      setActiveWeddingId(String(target._id));
+    }
+  }, [controlledWeddingSlug, weddings, activeWeddingId]);
 
   const loadActiveWeddingDetails = useCallback(async (weddingId: string | null) => {
     if (!weddingId) {
@@ -337,12 +415,31 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   }, [loadPortfolio]);
 
   useEffect(() => {
-    if (!activeWeddingId || needsOtpLogin) return;
+    if (needsOtpLogin) return;
+    if (!activeWeddingId) {
+      try {
+        window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
+      } catch {}
+      void loadAgencyOverview();
+      return;
+    }
     try {
       window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, activeWeddingId);
     } catch {}
     loadActiveWeddingDetails(activeWeddingId);
-  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails]);
+  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails, loadAgencyOverview]);
+
+  // Refresh portfolio + access state whenever Settings -> Team & Wedding Access mutates roles/personas
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSessionUpdated = () => {
+      void loadPortfolio();
+      void loadAgencyOverview();
+      if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
+    };
+    window.addEventListener('tharo:wedding-session-updated', onSessionUpdated);
+    return () => window.removeEventListener('tharo:wedding-session-updated', onSessionUpdated);
+  }, [loadPortfolio, loadAgencyOverview, loadActiveWeddingDetails, activeWeddingId]);
 
   // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
   useEffect(() => {
@@ -370,6 +467,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     es.addEventListener('wedding.theme_published', refresh);
     es.addEventListener('guest.blessing_posted', refresh);
     es.addEventListener('media.moderated', refresh);
+    es.addEventListener('edit_access.requested', () => {
+      void loadPortfolio();
+      void loadAgencyOverview();
+    });
+    es.addEventListener('edit_access.resolved', () => {
+      void loadPortfolio();
+      refresh();
+    });
     es.addEventListener('host.guest_suggested', (ev: any) => {
       try {
         const parsed = JSON.parse(ev.data || '{}');
@@ -441,6 +546,38 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const activeWedding = overview?.wedding || weddings.find((w) => String(w._id) === activeWeddingId) || null;
   const ceremonies = overview?.ceremonies || [];
   const catering = overview?.catering || null;
+
+  const isAgencySuperAdmin =
+    !plannerUser || (plannerUser.agencyRole || 'super_admin') === 'super_admin';
+  const currentWeddingAccess: 'edit' | 'view' = useMemo(() => {
+    if (!activeWeddingId) return isAgencySuperAdmin ? 'edit' : 'view';
+    if (isAgencySuperAdmin) return 'edit';
+    const listed = weddings.find((w) => String(w._id) === String(activeWeddingId));
+    if (listed?.myAccess === 'edit' || listed?.myAccess === 'view') return listed.myAccess;
+    const perm = (plannerUser?.weddingPermissions || []).find(
+      (p: any) => String(p.weddingId) === String(activeWeddingId)
+    );
+    return perm?.access === 'edit' ? 'edit' : 'view';
+  }, [activeWeddingId, isAgencySuperAdmin, weddings, plannerUser]);
+
+  const handleRequestEditAccess = async () => {
+    if (!activeWeddingId) return;
+    setEditReqBusy(true);
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(activeWeddingId)}/request-edit-access`, {
+        method: 'POST',
+        body: JSON.stringify({ note: editReqNote.trim() || undefined }),
+      });
+      setEditReqSentWeddingIds((prev) => ({ ...prev, [activeWeddingId]: true }));
+      setEditReqModalOpen(false);
+      setEditReqNote('');
+      setLiveToastNotice(`Edit access request sent to your Super Admin for ${activeWedding?.title || 'this wedding'}.`);
+    } catch (err: any) {
+      setLiveToastNotice(err?.message || 'Unable to submit edit access request.');
+    } finally {
+      setEditReqBusy(false);
+    }
+  };
 
   // Greeting message matching Salon OS calm typography
   const greetingText = useMemo(() => {
@@ -878,7 +1015,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     >
                       {activeWedding
                         ? `${activeWedding.title} · ${activeWedding.venueCity} · ${sseConnected ? 'Live SSE synced' : 'Synced'}`
-                        : moduleMeta.subtitle}
+                        : `Agency Overview · ${weddings.length} accessible wedding${weddings.length === 1 ? '' : 's'}${
+                            isAgencySuperAdmin && pendingEditRequestsCount > 0
+                              ? ` · ${pendingEditRequestsCount} pending edit request${pendingEditRequestsCount === 1 ? '' : 's'}`
+                              : ''
+                          }`}
                     </motion.p>
                   </motion.div>
                 </AnimatePresence>
@@ -896,20 +1037,33 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Active Wedding Switcher (Tahoe SalonSelect) */}
+            {/* Two-Mode Switcher: Agency Overview vs Active Wedding Context */}
             {weddings.length > 0 && (
-              <SalonSelect
-                value={activeWeddingId || ''}
-                onChange={(e) => setActiveWeddingId(e.target.value)}
-                aria-label="Select active wedding"
-                className="h-8 min-w-[196px] max-w-[260px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
-              >
-                {weddings.map((w) => (
-                  <option key={String(w._id)} value={String(w._id)}>
-                    {w.title} ({w.venueCity}){w.isDemo ? ' · Demo' : ''}
-                  </option>
-                ))}
-              </SalonSelect>
+              <div className="inline-flex items-center gap-1.5">
+                {activeWeddingId && (
+                  <button
+                    type="button"
+                    onClick={() => selectWeddingContext(null)}
+                    data-tahoe-tooltip="Return to Agency Overview Mode"
+                    className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:text-slate-950 cursor-pointer shrink-0"
+                  >
+                    ← Overview
+                  </button>
+                )}
+                <SalonSelect
+                  value={activeWeddingId || ''}
+                  onChange={(e) => selectWeddingContext(e.target.value || null)}
+                  aria-label="Select active wedding or Agency Overview"
+                  className="h-8 min-w-[200px] max-w-[268px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
+                >
+                  <option value="">Agency Overview (All Weddings)</option>
+                  {weddings.map((w) => (
+                    <option key={String(w._id)} value={String(w._id)}>
+                      {w.title} ({w.venueCity}){w.isDemo ? ' · Demo' : ''}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
             )}
 
             {/* Dashboard Time Scope Switcher */}
@@ -1090,6 +1244,56 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               </div>
             )}
 
+            {activeWedding && currentWeddingAccess === 'view' && (
+              <div className="shrink-0 mb-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/85 dark:border-amber-500/30 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+                  <span className="font-medium">
+                    <strong>View-Only Access:</strong> You can inspect all guests, rooms, and chats for{' '}
+                    {activeWedding.title}. Only your Super Admin can authorize edits.
+                  </span>
+                </div>
+                {editReqSentWeddingIds[String(activeWeddingId)] ? (
+                  <span className="h-7 px-2.5 rounded-lg bg-amber-200/70 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center">
+                    Edit Request Pending
+                  </span>
+                ) : editReqModalOpen ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={editReqNote}
+                      onChange={(e) => setEditReqNote(e.target.value)}
+                      placeholder="Optional note for Super Admin..."
+                      className="h-7 w-48 px-2.5 rounded-lg bg-white dark:bg-[#14151a] border border-amber-300 dark:border-amber-500/30 text-[11px] text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={editReqBusy}
+                      onClick={handleRequestEditAccess}
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      {editReqBusy ? 'Sending...' : 'Send Request'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditReqModalOpen(false)}
+                      className="h-7 px-2 rounded-lg text-[11px] text-amber-900 dark:text-amber-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEditReqModalOpen(true)}
+                    className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    Request Edit Access
+                  </button>
+                )}
+              </div>
+            )}
+
             {liveToastNotice && (
               <div className="shrink-0 mb-2.5 rounded-xl bg-amber-50/95 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-500/30 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-100 flex items-center justify-between gap-2">
                 <span>{liveToastNotice}</span>
@@ -1131,7 +1335,20 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             ) : (
               /* Main Active Module Canvas */
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {currentSubTab === 'dashboard' && (
+                {currentSubTab === 'dashboard' && !activeWedding && (
+                  <WeddingAgencyOverviewDashboard
+                    isDarkMode={isDarkMode}
+                    isSuperAdmin={isAgencySuperAdmin}
+                    timeScope={timeScope}
+                    host={host}
+                    overview={agencyOverview}
+                    fallbackWeddings={weddings}
+                    onSelectWedding={(wid) => selectWeddingContext(wid)}
+                    onNavigateSubTab={navigateSubTab}
+                  />
+                )}
+
+                {currentSubTab === 'dashboard' && activeWedding && (
                   <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-2">
                     {/* Calm Actionable Readiness Alerts Strip (only shown when blockers exist) */}
                     {readinessAlerts.length > 0 && (
@@ -1178,6 +1395,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {currentSubTab === 'weddings' && (
               <WeddingPortfolioView
                 agency={agency}
+                currentUser={plannerUser}
                 isDevMode={isDevMode}
                 weddings={weddings}
                 activeWeddingId={activeWeddingId}
@@ -1186,7 +1404,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 host={host}
                 showKpiWidgets={showKpiWidgets}
                 onSelectWedding={(id) => {
-                  setActiveWeddingId(id);
+                  selectWeddingContext(id);
                   navigateSubTab('dashboard');
                 }}
                 onRefresh={async () => {

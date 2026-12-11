@@ -27,8 +27,49 @@ export interface WeddingUserJwtPayload {
   userId: string;
   agencyId: string;
   role: 'planner' | 'host';
+  agencyRole?: 'super_admin' | 'admin';
   allowedWeddingIds: string[];
+  weddingPermissions?: Array<{
+    weddingId: string;
+    access: 'view' | 'edit';
+  }>;
   name: string;
+}
+
+export function normalizeWeddingUserPayload(user: {
+  _id: any;
+  agencyId: any;
+  role: 'planner' | 'host';
+  agencyRole?: string;
+  allowedWeddingIds?: any[];
+  weddingPermissions?: Array<{ weddingId: any; access?: string }>;
+  name: string;
+}): WeddingUserJwtPayload {
+  const perms = Array.isArray(user.weddingPermissions)
+    ? user.weddingPermissions
+        .filter((p) => Boolean(p?.weddingId))
+        .map((p) => ({
+          weddingId: String(p.weddingId),
+          access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+        }))
+    : [];
+  const allowedIds = Array.from(
+    new Set([
+      ...(user.allowedWeddingIds || []).map(String),
+      ...perms.map((p) => p.weddingId),
+    ])
+  );
+  return {
+    userId: String(user._id),
+    agencyId: String(user.agencyId),
+    role: user.role,
+    ...(user.role === 'planner'
+      ? { agencyRole: user.agencyRole === 'admin' ? 'admin' : 'super_admin' }
+      : {}),
+    allowedWeddingIds: allowedIds,
+    ...(user.role === 'planner' ? { weddingPermissions: perms } : {}),
+    name: user.name,
+  };
 }
 
 export interface ScopedWeddingSessionContext {
@@ -66,12 +107,22 @@ export function verifyWeddingUserJwt(token: string): WeddingUserJwtPayload {
 
 export function buildFirstPartyCookieOptions(expiresAt: Date) {
   const isProd = process.env.NODE_ENV === 'production';
+  const configuredDomain = (
+    process.env.WEDDING_COOKIE_DOMAIN ||
+    process.env.COOKIE_DOMAIN ||
+    ''
+  ).trim();
+  const domainOpt =
+    configuredDomain && !configuredDomain.includes('localhost')
+      ? { domain: configuredDomain }
+      : {};
   return {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax' as const,
     expires: expiresAt,
     path: '/',
+    ...domainOpt,
   };
 }
 
@@ -101,17 +152,13 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
       return res.status(403).json({ error: 'Planner role required.' });
     }
     const WeddingUser = getWeddingUserModel();
-    const user = await WeddingUser.findById(decoded.userId).select('_id agencyId role allowedWeddingIds name isActive').lean();
+    const user = await WeddingUser.findById(decoded.userId)
+      .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+      .lean();
     if (!user || !user.isActive) {
       return res.status(401).json({ error: 'Planner account is inactive or missing.' });
     }
-    req.weddingUser = {
-      userId: String(user._id),
-      agencyId: String(user.agencyId),
-      role: 'planner',
-      allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
-      name: user.name,
-    };
+    req.weddingUser = normalizeWeddingUserPayload(user);
     return next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired planner session.' });
@@ -133,16 +180,10 @@ export async function resolvePlannerSessionFromRequest(
     if (decoded.role !== 'planner') return null;
     const WeddingUser = getWeddingUserModel();
     const user = await WeddingUser.findById(decoded.userId)
-      .select('_id agencyId role allowedWeddingIds name isActive')
+      .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
       .lean();
     if (!user || !user.isActive) return null;
-    return {
-      userId: String(user._id),
-      agencyId: String(user.agencyId),
-      role: 'planner',
-      allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
-      name: user.name,
-    };
+    return normalizeWeddingUserPayload(user);
   } catch {
     return null;
   }
@@ -163,16 +204,10 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
       const decoded = verifyWeddingUserJwt(token);
       const WeddingUser = getWeddingUserModel();
       const user = await WeddingUser.findById(decoded.userId)
-        .select('_id agencyId role allowedWeddingIds name isActive')
+        .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
         .lean();
       if (user && user.isActive) {
-        req.weddingUser = {
-          userId: String(user._id),
-          agencyId: String(user.agencyId),
-          role: user.role,
-          allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
-          name: user.name,
-        };
+        req.weddingUser = normalizeWeddingUserPayload(user);
         return next();
       }
     } catch {
@@ -200,6 +235,30 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
 };
 
 /**
+ * Resolves effective per-wedding permission ('edit' | 'view' | 'none') for a Planner or Host user.
+ */
+export function getUserWeddingAccessLevel(
+  user: WeddingUserJwtPayload,
+  weddingAgencyId: string,
+  weddingId: string
+): 'edit' | 'view' | 'none' {
+  if (user.agencyId !== String(weddingAgencyId)) return 'none';
+  const targetId = String(weddingId);
+  if (user.role === 'planner') {
+    const agencyRole = user.agencyRole === 'admin' ? 'admin' : 'super_admin';
+    if (agencyRole === 'super_admin') return 'edit';
+    const perms = user.weddingPermissions || [];
+    const match = perms.find((p) => String(p.weddingId) === targetId);
+    if (match) return match.access === 'edit' ? 'edit' : 'view';
+    if (perms.length === 0 && Array.isArray(user.allowedWeddingIds) && user.allowedWeddingIds.includes(targetId)) {
+      return 'edit';
+    }
+    return 'none';
+  }
+  return user.allowedWeddingIds.includes(targetId) ? 'edit' : 'none';
+}
+
+/**
  * Checks whether the current `req.weddingUser` is permitted to access `weddingId` & `agencyId`.
  */
 export function canUserAccessWedding(
@@ -207,14 +266,51 @@ export function canUserAccessWedding(
   weddingAgencyId: string,
   weddingId: string
 ): boolean {
-  if (user.agencyId !== String(weddingAgencyId)) return false;
-  if (user.role === 'planner') {
-    if (Array.isArray(user.allowedWeddingIds) && user.allowedWeddingIds.length > 0) {
-      return user.allowedWeddingIds.includes(String(weddingId));
-    }
-    return true;
+  return getUserWeddingAccessLevel(user, weddingAgencyId, weddingId) !== 'none';
+}
+
+/**
+ * Checks whether the current `req.weddingUser` holds write (`edit`) access on `weddingId`.
+ */
+export function canUserEditWedding(
+  user: WeddingUserJwtPayload,
+  weddingAgencyId: string,
+  weddingId: string
+): boolean {
+  return getUserWeddingAccessLevel(user, weddingAgencyId, weddingId) === 'edit';
+}
+
+export const requireWeddingSuperAdmin = (req: Request, res: Response, next: NextFunction) => {
+  const user = req.weddingUser;
+  if (!user || user.role !== 'planner' || (user.agencyRole || 'super_admin') !== 'super_admin') {
+    return res.status(403).json({
+      code: 'SUPER_ADMIN_REQUIRED',
+      error: 'Only the Agency Super Admin can perform this action.',
+    });
   }
-  return user.allowedWeddingIds.includes(String(weddingId));
+  return next();
+};
+
+export function assertUserCanEditWedding(
+  res: Response,
+  user: WeddingUserJwtPayload,
+  weddingAgencyId: string,
+  weddingId: string
+): boolean {
+  if (canUserEditWedding(user, weddingAgencyId, weddingId)) return true;
+  const level = getUserWeddingAccessLevel(user, weddingAgencyId, weddingId);
+  if (level === 'view') {
+    res.status(403).json({
+      code: 'WEDDING_EDIT_ACCESS_REQUIRED',
+      error: 'You currently have view-only access to this wedding. Request edit access from your Super Admin.',
+    });
+  } else {
+    res.status(403).json({
+      code: 'WEDDING_ACCESS_DENIED',
+      error: 'You do not have access to modify this wedding.',
+    });
+  }
+  return false;
 }
 
 /**

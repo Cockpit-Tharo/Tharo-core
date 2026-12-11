@@ -14,9 +14,23 @@ export interface IAgencyEntitlements {
   eventCreditsRemaining: number;
   maxActiveWeddings: number;
   maxGuestsPerWedding: number;
+  maxAdminSeats?: number;
   enabledModules: WeddingModuleKey[];
   whatsappCreditBalance: number;
   updatedAt: Date;
+}
+
+export interface IAgencyWabaPoolEntry {
+  entryId: string;
+  label: string;
+  brandName?: string;
+  wabaId: string;
+  phoneNumberId: string;
+  displayPhoneNumber: string;
+  accessToken?: string;
+  coExEnabled?: boolean;
+  isDefault?: boolean;
+  connectedAt?: Date;
 }
 
 export interface IAgencyWabaConfig {
@@ -35,6 +49,7 @@ export interface IWeddingAgency extends Document {
   brandLogoUrl?: string;
   brandAccentHex?: string;
   wabaConfig: IAgencyWabaConfig;
+  wabaPool?: IAgencyWabaPoolEntry[];
   entitlements: IAgencyEntitlements;
   processedEntitlementKeys: string[];
   isActive: boolean;
@@ -57,6 +72,24 @@ const AgencySchema = new Schema<IWeddingAgency>(
       accessToken: { type: String },
       coExEnabled: { type: Boolean, default: true },
     },
+    wabaPool: {
+      type: [
+        {
+          _id: false,
+          entryId: { type: String, required: true, trim: true },
+          label: { type: String, required: true, trim: true },
+          brandName: { type: String, trim: true },
+          wabaId: { type: String, required: true, trim: true },
+          phoneNumberId: { type: String, required: true, trim: true },
+          displayPhoneNumber: { type: String, required: true, trim: true },
+          accessToken: { type: String },
+          coExEnabled: { type: Boolean, default: true },
+          isDefault: { type: Boolean, default: false },
+          connectedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
     entitlements: {
       planType: {
         type: String,
@@ -66,6 +99,7 @@ const AgencySchema = new Schema<IWeddingAgency>(
       eventCreditsRemaining: { type: Number, default: 0, min: 0 },
       maxActiveWeddings: { type: Number, default: 0, min: 0 },
       maxGuestsPerWedding: { type: Number, default: 250, min: 1 },
+      maxAdminSeats: { type: Number, min: 1 },
       enabledModules: {
         type: [String],
         default: ['bts', 'games', 'crew_pwa'],
@@ -80,6 +114,7 @@ const AgencySchema = new Schema<IWeddingAgency>(
 );
 
 AgencySchema.index({ 'wabaConfig.phoneNumberId': 1 }, { sparse: true });
+AgencySchema.index({ 'wabaPool.phoneNumberId': 1 }, { sparse: true });
 AgencySchema.pre('save', function (next) {
   if (Array.isArray(this.processedEntitlementKeys) && this.processedEntitlementKeys.length > 500) {
     this.processedEntitlementKeys = this.processedEntitlementKeys.slice(-500);

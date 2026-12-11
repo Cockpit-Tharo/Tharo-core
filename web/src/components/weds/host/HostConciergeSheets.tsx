@@ -1,0 +1,613 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  BedDouble,
+  Building2,
+  CalendarDays,
+  Car,
+  Check,
+  Eye,
+  HeartPulse,
+  Home,
+  LogOut,
+  MessageCircle,
+  Palette,
+  Phone,
+  ShieldCheck,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react';
+import { GuestBottomSheet } from '../guest/GuestBottomSheet';
+import { WeddingQrCode } from '@/weds/lib/qrSvg';
+import { buildWeddingAbsoluteUrl, buildWeddingHref, buildWeddingPlannerHref } from '@/weds/lib/routing';
+import {
+  buildHospitalityEntries,
+  formatCeremonyTimeRange,
+  HospitalityDirectoryEntry,
+} from '../shared/consumerHelpers';
+import {
+  normalizeThemeKey,
+  WEDDING_THEME_CATALOG,
+} from '@/weds/lib/themeEngine';
+
+function getDeskIcon(cat: HospitalityDirectoryEntry['category']) {
+  if (cat === 'hotel') return Building2;
+  if (cat === 'transport') return Car;
+  if (cat === 'medical') return HeartPulse;
+  return Sparkles;
+}
+
+/* ============================================================================
+ * 1. Center [Planner] Concierge Sheet (Host VIP Gate QR + 1-Tap Directory)
+ * ========================================================================== */
+interface HostPlannerConciergeSheetProps {
+  open: boolean;
+  onClose: () => void;
+  slug: string;
+  host: string;
+  wedding: any;
+}
+
+export function HostPlannerConciergeSheet({
+  open,
+  onClose,
+  slug,
+  host,
+  wedding,
+}: HostPlannerConciergeSheetProps) {
+  const coupleTitle = `${wedding?.coupleNames?.partner1 || ''} & ${wedding?.coupleNames?.partner2 || ''}`.trim();
+  const qrValue = buildWeddingAbsoluteUrl(slug, 'host', host);
+  const directoryEntries = buildHospitalityEntries(wedding, `${coupleTitle} (Host)`);
+
+  return (
+    <GuestBottomSheet
+      open={open}
+      onClose={onClose}
+      title="Planner Concierge"
+      subtitle="Host VIP Gate Pass & direct support desks"
+      maxWidth="md"
+    >
+      <section className="rounded-[24px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 p-4 sm:p-5 flex flex-col items-center text-center gap-3.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          <span>Host VIP Gate Pass</span>
+        </span>
+        <h4 className="weds-editorial-heading text-xl font-semibold text-[color:var(--wed-ink)]">
+          {coupleTitle || wedding?.title}
+        </h4>
+        <div className="rounded-2xl bg-white p-3 shadow-sm border border-black/10">
+          <WeddingQrCode
+            value={qrValue}
+            size={152}
+            fgColor="#18181b"
+            bgColor="#ffffff"
+            ariaLabel={`VIP Host Gate QR Pass for ${coupleTitle}`}
+          />
+        </div>
+        <p className="text-xs text-[color:var(--wed-muted-ink)]">
+          Priority venue &amp; backstage access for Couple &amp; Parents
+        </p>
+      </section>
+
+      <section className="space-y-2.5">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-muted-ink)] px-1">
+          Direct Contacts
+        </p>
+
+        {directoryEntries.length === 0 ? (
+          <div className="rounded-2xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 text-center text-sm text-[color:var(--wed-muted-ink)]">
+            Your Lead Planner &amp; hospitality desk numbers will appear here once added in Wedding Setup.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {directoryEntries.map((entry) => {
+              const Icon = getDeskIcon(entry.category);
+              const label = entry.category === 'planner' ? 'Lead Planner' : entry.label;
+              return (
+                <div
+                  key={entry.id}
+                  className="rounded-2xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-3.5 flex flex-col gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="w-9 h-9 rounded-full bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0 mt-0.5">
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[color:var(--wed-ink)] leading-snug">
+                        {label}
+                      </p>
+                      <p className="text-xs text-[color:var(--wed-muted-ink)] leading-snug mt-0.5">
+                        {entry.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={entry.telHref}
+                      className="min-h-[44px] px-3 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5 shrink-0" />
+                      <span>Call</span>
+                    </a>
+                    <a
+                      href={entry.whatsappHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </GuestBottomSheet>
+  );
+}
+
+/* ============================================================================
+ * 2. Top-Right "My Pass & Info" Sheet (Host VIP QR + Personal Schedule + Sign Out)
+ * ========================================================================== */
+interface HostMyPassSheetProps {
+  open: boolean;
+  onClose: () => void;
+  slug: string;
+  host: string;
+  wedding: any;
+  ceremonies: any[];
+  isPlannerPreview: boolean;
+  onSignOut: () => Promise<void>;
+}
+
+export function HostMyPassSheet({
+  open,
+  onClose,
+  slug,
+  host,
+  wedding,
+  ceremonies,
+  isPlannerPreview,
+  onSignOut,
+}: HostMyPassSheetProps) {
+  const [signingOut, setSigningOut] = useState(false);
+  const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
+  const coupleTitle = `${wedding?.coupleNames?.partner1 || ''} & ${wedding?.coupleNames?.partner2 || ''}`.trim();
+  const qrValue = buildWeddingAbsoluteUrl(slug, 'host', host);
+
+  const upcoming = ceremonies.slice(0, 3);
+
+  return (
+    <GuestBottomSheet
+      open={open}
+      onClose={onClose}
+      title="My Pass & Info"
+      subtitle="Host VIP Gate Pass & personal overview"
+      maxWidth="md"
+    >
+      {/* VIP QR Pass */}
+      <section className="rounded-[24px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 p-4 flex items-center gap-4">
+        <div className="rounded-xl bg-white p-2 border border-black/10 shrink-0">
+          <WeddingQrCode
+            value={qrValue}
+            size={84}
+            fgColor="#18181b"
+            bgColor="#ffffff"
+            ariaLabel="Host VIP Pass QR"
+          />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
+            VIP Host Pass
+          </span>
+          <p className="weds-editorial-heading text-lg font-semibold leading-snug truncate">
+            {coupleTitle || wedding?.title}
+          </p>
+          <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
+            {[wedding?.venueName, wedding?.venueCity].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+      </section>
+
+      {/* Personal Upcoming Schedule */}
+      {upcoming.length > 0 && (
+        <section className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
+            <CalendarDays className="w-4 h-4 shrink-0" />
+            <span>Upcoming Ceremonies</span>
+          </div>
+          <div className="space-y-2">
+            {upcoming.map((c) => {
+              const fmt = formatCeremonyTimeRange(c.startTime, c.endTime, c.delayMinutes || 0, venueTz);
+              return (
+                <div
+                  key={String(c._id)}
+                  className="rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">{c.title}</p>
+                    <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
+                      {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
+                    </p>
+                  </div>
+                  <span className="text-xs font-medium text-[color:var(--wed-primary)] weds-tabular shrink-0">
+                    {fmt.shortDate} · {fmt.startLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Calm Quick Views & Sign Out */}
+      <div className="space-y-2.5 pt-1">
+        <Link
+          href={buildWeddingHref(host, slug, 'home')}
+          className="w-full min-h-[46px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
+        >
+          <Eye className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+          <span>Preview as Guest</span>
+        </Link>
+
+        {isPlannerPreview ? (
+          <a
+            href={buildWeddingPlannerHref(host, slug)}
+            className="w-full min-h-[46px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
+          >
+            <Home className="w-4 h-4 shrink-0" />
+            <span>Return to Planner View</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={async () => {
+              setSigningOut(true);
+              try {
+                await onSignOut();
+              } finally {
+                setSigningOut(false);
+              }
+            }}
+            className="w-full min-h-[46px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>{signingOut ? 'Signing Out...' : 'Sign Out'}</span>
+          </button>
+        )}
+      </div>
+    </GuestBottomSheet>
+  );
+}
+
+/* ============================================================================
+ * 3. "+ Request VIP / Special Note" Sheet (Submits to Planner Host Requests)
+ * ========================================================================== */
+interface HostRequestVipSheetProps {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (payload: {
+    householdName: string;
+    primaryPhoneE164: string;
+    side: 'bride' | 'groom' | 'both' | 'vip';
+    estimatedSeats: number;
+    notes: string;
+  }) => Promise<void>;
+  submitting: boolean;
+  error: string | null;
+}
+
+export function HostRequestVipSheet({
+  open,
+  onClose,
+  onSubmit,
+  submitting,
+  error,
+}: HostRequestVipSheetProps) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [side, setSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('vip');
+  const [seats, setSeats] = useState(2);
+  const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setName('');
+    setPhone('');
+    setSide('vip');
+    setSeats(2);
+    setNotes('');
+  }, [open]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSubmit({
+      householdName: name.trim(),
+      primaryPhoneE164: phone.trim(),
+      side,
+      estimatedSeats: seats,
+      notes: notes.trim(),
+    });
+  };
+
+  return (
+    <GuestBottomSheet
+      open={open}
+      onClose={onClose}
+      title="Request VIP / Special Note"
+      subtitle="Sent directly to your Wedding Planner's Host Requests queue"
+      maxWidth="md"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+            Family / VIP Guest Name *
+          </span>
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Dr. Mehta & Family"
+            className="w-full min-h-[44px] rounded-xl px-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+              WhatsApp Number *
+            </span>
+            <input
+              type="tel"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98XXXXXXXX"
+              className="w-full min-h-[44px] rounded-xl px-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] weds-tabular"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+              Guests Count
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={seats}
+              onChange={(e) => setSeats(Math.max(1, Number(e.target.value) || 1))}
+              className="w-full min-h-[44px] rounded-xl px-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] weds-tabular"
+            />
+          </label>
+        </div>
+
+        <div className="space-y-1.5">
+          <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] block">Side / Priority</span>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { key: 'vip', label: 'VIP' },
+                { key: 'bride', label: 'Bride Side' },
+                { key: 'groom', label: 'Groom Side' },
+                { key: 'both', label: 'Common' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setSide(opt.key)}
+                className={`min-h-[38px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${side === opt.key
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                  : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                  }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+            Special Note for Planner (Room, Elder Care, VIP Protocol)
+          </span>
+          <textarea
+            rows={3}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="e.g. Ground-floor suite near lift, early check-in around 10 AM..."
+            className="w-full rounded-xl p-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+          />
+        </label>
+
+        {error && (
+          <p className="rounded-xl px-3 py-2 text-xs font-semibold bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)]">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full min-h-[46px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+        >
+          <UserPlus className="w-4 h-4 shrink-0" />
+          <span>{submitting ? 'Sending to Planner...' : 'Send Request to Planner'}</span>
+        </button>
+      </form>
+    </GuestBottomSheet>
+  );
+}
+
+/* ============================================================================
+ * 4. "Request Early Check-in / Room Note" Sheet
+ * ========================================================================== */
+interface HostRoomNoteSheetProps {
+  target: {
+    roomId?: string;
+    householdName: string;
+    roomLabel?: string;
+    existingNote?: string;
+  } | null;
+  onClose: () => void;
+  onSave: (note: string) => Promise<void>;
+  saving: boolean;
+}
+
+export function HostRoomNoteSheet({ target, onClose, onSave, saving }: HostRoomNoteSheetProps) {
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (!target) return;
+    setNote(target.existingNote || 'Early check-in requested for this family');
+  }, [target]);
+
+  if (!target) return null;
+
+  return (
+    <GuestBottomSheet
+      open={Boolean(target)}
+      onClose={onClose}
+      title="Early Check-in / Room Note"
+      subtitle={`${target.householdName}${target.roomLabel ? ` · ${target.roomLabel}` : ''}`}
+      maxWidth="md"
+    >
+      <div className="space-y-3.5">
+        <div className="flex flex-wrap gap-2">
+          {[
+            'Early check-in requested',
+            'Near lift / elder friendly',
+            'Adjoining room with family',
+            'Welcome hamper + extra bed',
+          ].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setNote(preset)}
+              className="min-h-[36px] px-3 rounded-full text-xs font-semibold bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] cursor-pointer"
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
+            Note for Wedding Planner
+          </span>
+          <textarea
+            rows={3}
+            maxLength={240}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Write a calm note for the hospitality team..."
+            className="w-full rounded-xl p-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+          />
+        </label>
+
+        <button
+          type="button"
+          disabled={saving || !note.trim()}
+          onClick={() => onSave(note.trim())}
+          className="w-full min-h-[46px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+        >
+          <BedDouble className="w-4 h-4 shrink-0" />
+          <span>{saving ? 'Sending to Planner...' : 'Send Room Note to Planner'}</span>
+        </button>
+      </div>
+    </GuestBottomSheet>
+  );
+}
+
+/* ============================================================================
+ * 5. Calm Theme Selection & 1-Tap Confirmation Sheet
+ * ========================================================================== */
+interface HostThemeConfirmSheetProps {
+  open: boolean;
+  onClose: () => void;
+  currentThemeKey: string;
+  onConfirmTheme: (themeKey: string) => Promise<void>;
+  saving: boolean;
+}
+
+export function HostThemeConfirmSheet({
+  open,
+  onClose,
+  currentThemeKey,
+  onConfirmTheme,
+  saving,
+}: HostThemeConfirmSheetProps) {
+  const [picked, setPicked] = useState(() => normalizeThemeKey(currentThemeKey));
+
+  useEffect(() => {
+    if (open) setPicked(normalizeThemeKey(currentThemeKey));
+  }, [open, currentThemeKey]);
+
+  return (
+    <GuestBottomSheet
+      open={open}
+      onClose={onClose}
+      title="Invitation Theme & Palette"
+      subtitle="Select & confirm the design guests see across the portal"
+      maxWidth="lg"
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {WEDDING_THEME_CATALOG.map((theme) => {
+          const skin = theme.ceremonySkins.pre_wedding;
+          const selected = picked === theme.key;
+          return (
+            <button
+              key={theme.key}
+              type="button"
+              onClick={() => setPicked(theme.key)}
+              className={`rounded-2xl p-3.5 text-left border transition cursor-pointer flex items-center justify-between gap-3 ${selected
+                ? 'border-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10'
+                : 'border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-surface)]'
+                }`}
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
+                  {theme.name}
+                </p>
+                <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">{theme.tradition}</p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <span
+                  className="w-4 h-4 rounded-full border border-black/15"
+                  style={{ backgroundColor: skin.background }}
+                />
+                <span
+                  className="w-4 h-4 rounded-full border border-black/15"
+                  style={{ backgroundColor: skin.primary }}
+                />
+                <span
+                  className="w-4 h-4 rounded-full border border-black/15"
+                  style={{ backgroundColor: skin.accent }}
+                />
+                {selected && <Check className="w-4 h-4 text-[color:var(--wed-primary)] ml-1" />}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => onConfirmTheme(picked)}
+        className="w-full min-h-[46px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+      >
+        <Palette className="w-4 h-4 shrink-0" />
+        <span>{saving ? 'Confirming Theme...' : 'Confirm & Apply Theme'}</span>
+      </button>
+    </GuestBottomSheet>
+  );
+}

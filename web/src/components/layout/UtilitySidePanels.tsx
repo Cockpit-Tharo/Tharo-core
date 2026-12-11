@@ -59,6 +59,8 @@ interface UtilitySidePanelsProps {
   onSelectVertical: (vertical: IndustryVerticalId) => void;
   onSeedDemo: (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => Promise<void>;
   isLoadingDemo: boolean;
+  isWeddingHostLocked?: boolean;
+  weddingHasActiveSlug?: boolean;
 }
 
 const POPOVER_SPRING = { type: 'spring' as const, stiffness: 460, damping: 38, mass: 0.8 };
@@ -73,7 +75,9 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
   onOpenSystemLogs,
   onSelectVertical,
   onSeedDemo,
-  isLoadingDemo
+  isLoadingDemo,
+  isWeddingHostLocked = false,
+  weddingHasActiveSlug = false
 }) => {
   const {
     activeVertical,
@@ -411,6 +415,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                     </span>
                   </button>
 
+                  {!isWeddingHostLocked && (
                   <button
                     type="button"
                     onMouseEnter={() => handleRowHover('os')}
@@ -427,6 +432,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       <ChevronRight className="w-3.5 h-3.5" />
                     </span>
                   </button>
+                  )}
 
                   {process.env.NODE_ENV !== 'production' && (
                     <button
@@ -598,6 +604,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 subtitle: 'Live timetable overrides, contingencies & Host link',
                                 tab: 'wedding_os',
                                 subTab: 'live_control',
+                                requiresWedding: true,
                               },
                               {
                                 id: 'retention',
@@ -605,12 +612,19 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 subtitle: 'DPDP 10d ID purge & 45d keepsake gallery lock',
                                 tab: 'wedding_os',
                                 subTab: 'retention',
+                                requiresWedding: true,
                               },
-                            ].map((item) => (
+                            ].map((item) => {
+                              const toolLocked = Boolean((item as any).requiresWedding && !weddingHasActiveSlug);
+                              return (
                               <button
                                 key={item.id}
                                 type="button"
+                                disabled={toolLocked}
+                                aria-disabled={toolLocked || undefined}
+                                title={toolLocked ? 'Select a wedding from All Weddings to unlock' : undefined}
                                 onClick={() => {
+                                  if (toolLocked) return;
                                   handleClose();
                                   if (typeof window !== 'undefined') {
                                     window.dispatchEvent(
@@ -620,7 +634,11 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                     );
                                   }
                                 }}
-                                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                                className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
+                                  toolLocked
+                                    ? 'opacity-45 cursor-not-allowed'
+                                    : 'hover:bg-slate-900/5 dark:hover:bg-white/8 cursor-pointer'
+                                }`}
                               >
                                 <div className="min-w-0 flex-1">
                                   <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
@@ -632,7 +650,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                                 </div>
                                 <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
                               </button>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                         <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">

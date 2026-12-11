@@ -6,6 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { initWeddingConnection } from '../db/weddingConnection';
 import weddingRouter from '../routes';
 import {
+  assertValidWeddingSlug,
   requestWeddingOtp,
   verifyPlannerOrHostOtp,
   verifyGuestOtpAndIssueSession,
@@ -23,7 +24,7 @@ import { stageHouseholdSpreadsheetImport, commitStagedHouseholds, submitGuestRsv
 import { applyPlannerCeremonyOverride, approveHostESignProof, buildHouseholdIcsCalendar, resolvePortalCeremonyStateForHousehold } from '../services/ceremonyStateService';
 import { autoSuggestRoomAllotment, bulkGenerateHotelRooms, publishAssignedRooms, swapAssignedRooms } from '../services/roomAllocatorService';
 import { autoClusterArrivalBatches, createCrewPass, syncOfflineCrewActions } from '../services/pickupClusterService';
-import { dispatchDueWeddingMessageJobs, isHouseholdEligibleForCeremonyJob, previewCustomGroupDispatch, queueCustomGroupDispatch, queueWeddingInviteCampaign } from '../services/messagingOrchestrator';
+import { buildGuestPortalUrl, dispatchDueWeddingMessageJobs, isHouseholdEligibleForCeremonyJob, previewCustomGroupDispatch, queueCustomGroupDispatch, queueWeddingInviteCampaign } from '../services/messagingOrchestrator';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { applyInboundReplyToOfficialRsvp, getPlannerReplyTriage, processWeddingInboundWebhook } from '../services/inboundReplyService';
 import { buildCeremonyZipArchive, computeRetentionSchedule, getGuestMediaFeed, publishPostWeddingMemories, runWeddingRetentionSweep, submitGameResponse, updateWeddingRetentionPolicy } from '../services/mediaAndArchiveService';
@@ -959,10 +960,17 @@ async function main() {
       assert.equal(updatedCoverJson.sacredCrest, '|| Jai Jinendra ||');
 
       // I. Dynamic Admin ThemePreset Upsert + Dynamic Theme Validation + Designer Overrides
+      const adminThemeKey =
+        (
+          process.env.WEDDING_THEME_ADMIN_KEY ||
+          process.env.WEDDING_INTERNAL_HMAC_SECRET ||
+          'tharo_wedding_dev_internal_secret'
+        ).trim();
       const adminUpsertRes = await fetch(`${baseUrl}/admin/theme-presets`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-wedding-admin-key': adminThemeKey,
           Cookie: `wed_planner_sid=${plannerAuth.token}`,
         },
         body: JSON.stringify({
@@ -2778,7 +2786,7 @@ async function main() {
         authorName: 'Meera Guest',
         mediaType: 'photo',
         mimeType: 'image/jpeg',
-        storageKey: 'test/guest-cam-sample.jpg',
+        storageKey: `wedding/${String(agencyId)}/${String(realWedding._id)}/guest_uploads/guest-cam-sample.jpg`,
         moderationStatus: 'pending_review',
       });
       const modPhotoRes = await fetch(
@@ -3453,7 +3461,7 @@ async function main() {
         authorType: 'content_creator',
         authorName: 'Jodhpur Lens',
         mediaType: 'photo',
-        storageKey: `demo/${String(w2._id)}/sample.jpg`,
+        storageKey: `wedding/${String(w2.agencyId)}/${String(w2._id)}/bts_media/sample.jpg`,
         mimeType: 'image/jpeg',
         moderationStatus: 'published',
       });
@@ -3697,6 +3705,122 @@ async function main() {
       );
 
       console.log('✓ 13p. Trimmed Phase 1.5 Hygiene (Prod OTP Fail-Closed, Prod Plan Gate, viewerHasLiked, Instant Alerts, Crew Scope, Scoped Dispatch & Multi-Agency Inbound) verified');
+
+      // ── Suite 13q: Subdomain Dot-Slug, Agency Overview, Multi-Wedding Chats, Flat RBAC & Request Edit Access ──
+      assert.equal(assertValidWeddingSlug('rahul.priya'), 'rahul.priya');
+      assert.throws(() => assertValidWeddingSlug('rahul.js'));
+      assert.throws(() => assertValidWeddingSlug('g'));
+
+      const portalUrlSample = buildGuestPortalUrl(w2, hhNri.accessToken);
+      assert.ok(
+        portalUrlSample.startsWith('https://weds.') &&
+          portalUrlSample.endsWith(`/${w2.subdomainSlug}/g/${hhNri.accessToken}`),
+        `Expected clean weds subdomain portal link, got ${portalUrlSample}`
+      );
+
+      // Token-direct resolution without slug
+      const resolveTokRes = await fetch(`${baseUrl}/guest/portal/resolve-token/${hhNri.accessToken}`);
+      assert.equal(resolveTokRes.status, 200);
+      const resolveTokJson = (await resolveTokRes.json()) as any;
+      assert.equal(resolveTokJson.slug, w2.subdomainSlug);
+
+      // Agency Overview Rollup & Multi-Wedding Segmented Chats
+      const [agOvRes, multiChatRes] = await Promise.all([
+        fetch(`${baseUrl}/planner/agency-overview`, { headers: { Cookie: plannerCookie } }),
+        fetch(`${baseUrl}/planner/chats/overview?page=1&limit=10`, { headers: { Cookie: plannerCookie } }),
+      ]);
+      assert.equal(agOvRes.status, 200);
+      const agOvJson = (await agOvRes.json()) as any;
+      assert.ok((agOvJson?.totals?.weddingsCount ?? 0) >= 1);
+      assert.ok(typeof agOvJson?.totals?.totalCeremoniesCount === 'number');
+      assert.ok((agOvJson?.agencyResources?.maxAdminSeats ?? 0) >= 1);
+
+      assert.equal(multiChatRes.status, 200);
+      const multiChatJson = (await multiChatRes.json()) as any;
+      assert.ok(Array.isArray(multiChatJson?.weddings) && multiChatJson.weddings.length >= 1);
+      assert.ok(multiChatJson?.pagination?.limit === 10);
+
+      // Invite Flat Admin with VIEW-ONLY access on realWedding (super_admin action)
+      const inviteAdminRes = await fetch(`${baseUrl}/planner/team/admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          name: 'Meera Event Lead',
+          email: 'meera.lead@tharoevents.test',
+          weddingPermissions: [{ weddingId: String(realWedding._id), access: 'view' }],
+        }),
+      });
+      assert.equal(inviteAdminRes.status, 201);
+      const invitedAdmin = ((await inviteAdminRes.json()) as any).admin;
+      const adminToken = (await import('../middleware/weddingAuth')).signWeddingUserJwt({
+        userId: invitedAdmin.userId,
+        agencyId: invitedAdmin.agencyId,
+        role: 'planner',
+        agencyRole: 'admin',
+        allowedWeddingIds: [String(realWedding._id)],
+        weddingPermissions: [{ weddingId: String(realWedding._id), access: 'view' }],
+        name: invitedAdmin.name,
+      });
+
+      // View-only Admin can read overview, but is blocked from writing OR creating agency weddings
+      const viewReadRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/overview`,
+        { headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      assert.equal(viewReadRes.status, 200);
+
+      const viewWriteRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ venueCity: 'Jaipur' }),
+        }
+      );
+      assert.equal(viewWriteRes.status, 403);
+      const viewWriteJson = (await viewWriteRes.json()) as any;
+      assert.equal(viewWriteJson.code, 'WEDDING_EDIT_ACCESS_REQUIRED');
+
+      const adminCreateWedRes = await fetch(`${baseUrl}/planner/weddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ partner1: 'Test', partner2: 'User', venueCity: 'Goa', startDate: '2027-01-10', endDate: '2027-01-12' }),
+      });
+      assert.equal(adminCreateWedRes.status, 403);
+
+      // Admin submits Request Edit Access -> Super Admin approves -> Admin immediately gains Edit access!
+      const reqEditRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/request-edit-access`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ note: 'Need to update reception start time' }),
+        }
+      );
+      assert.equal(reqEditRes.status, 201);
+      const createdEditReq = ((await reqEditRes.json()) as any).editRequest;
+
+      const approveReqRes = await fetch(
+        `${baseUrl}/planner/team/edit-requests/${String(createdEditReq._id)}/resolve`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ decision: 'approved' }),
+        }
+      );
+      assert.equal(approveReqRes.status, 200);
+
+      const upgradedWriteRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ venueCity: realWedding.venueCity }),
+        }
+      );
+      assert.equal(upgradedWriteRes.status, 200, 'Approved Admin must immediately gain live Edit access without re-login');
+
+      console.log('✓ 13q. Unified Subdomain Dot-Slug, Agency Overview, Multi-Wedding Chats, Flat RBAC & Request Edit Access verified');
     } finally {
       httpServer.close();
     }

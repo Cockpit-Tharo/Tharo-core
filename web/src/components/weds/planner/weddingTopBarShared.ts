@@ -5,6 +5,19 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 
 export type WeddingSenderMode = 'platform_shared' | 'agency_waba';
 
+export interface WeddingWabaPoolItem {
+  entryId: string;
+  label: string;
+  brandName: string;
+  displayPhoneNumber: string;
+  phoneNumberId: string;
+  wabaId: string;
+  hasAccessToken: boolean;
+  accessTokenMask: string;
+  coExEnabled: boolean;
+  isDefault: boolean;
+}
+
 export interface WeddingSenderConfig {
   mode: WeddingSenderMode;
   brandName: string;
@@ -15,6 +28,7 @@ export interface WeddingSenderConfig {
   accessTokenMask: string;
   wabaConnected: boolean;
   coExHandReply: boolean;
+  wabaPool?: WeddingWabaPoolItem[];
 }
 
 export interface WeddingTemplateButton {
@@ -79,6 +93,7 @@ export interface WeddingCampaignLogItem {
 }
 
 export const WEDDING_SENDER_EVENT = 'tharo-wedding-sender-updated';
+export const WEDDING_ACTIVE_CHANGED_EVENT = 'tharo:wedding-active-changed';
 
 export const DEFAULT_WEDDING_SENDER_CONFIG: WeddingSenderConfig = {
   mode: 'platform_shared',
@@ -111,6 +126,7 @@ export function mapApiWabaConfig(apiCfg: any): WeddingSenderConfig {
     accessTokenMask: String(apiCfg.accessTokenMask || ''),
     wabaConnected: mode === 'platform_shared' ? true : Boolean(apiCfg.phoneNumberId),
     coExHandReply: apiCfg.coExEnabled !== false,
+    wabaPool: Array.isArray(apiCfg.wabaPool) ? apiCfg.wabaPool : [],
   };
 }
 
@@ -201,10 +217,11 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
         weddingsRes = await weddingApiFetch('/planner/weddings');
       }
       const list: any[] = weddingsRes?.weddings || [];
-      const activeId =
-        (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
-        String((list.find((w) => !w.isDemo) || list[0])?._id || '');
-      const selected = list.find((w) => String(w._id) === activeId) || list[0] || null;
+      const storedId =
+        typeof window !== 'undefined' ? window.localStorage.getItem('tharo_wedding_active_id') : null;
+      const selected = storedId
+        ? list.find((w) => String(w._id) === storedId) || null
+        : null;
       setWedding(selected);
 
       const agencyLevelCalls = Promise.allSettled([
@@ -344,13 +361,18 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
   }, [load]);
 
   // Listen for cross-component sender updates (Connectors -> Broadcast / Templates / Chats)
+  // AND active wedding context transitions (Agency Overview <-> Active Wedding)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onSenderChanged = () => {
       void load(true);
     };
     window.addEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
-    return () => window.removeEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
+    window.addEventListener(WEDDING_ACTIVE_CHANGED_EVENT, onSenderChanged);
+    return () => {
+      window.removeEventListener(WEDDING_SENDER_EVENT, onSenderChanged);
+      window.removeEventListener(WEDDING_ACTIVE_CHANGED_EVENT, onSenderChanged);
+    };
   }, [load]);
 
   // Real-time cross-device WhatsApp chat & webhook updates via Planner SSE + 15s quiet fallback

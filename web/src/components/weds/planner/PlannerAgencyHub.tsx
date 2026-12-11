@@ -18,6 +18,7 @@ import {
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import {
   COMMUNITY_TONE_RECOMMENDATIONS,
   VENUE_SETTING_OPTIONS,
@@ -554,22 +555,22 @@ export function PlannerAgencyHub({ host }: PlannerAgencyHubProps) {
             <div className="grid grid-cols-2 gap-2.5">
               <label className="space-y-1">
                 <span className="text-xs font-semibold text-slate-700">Start Date</span>
-                <input
-                  type="date"
-                  required
+                <SalonDatePicker
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full h-10 rounded-xl bg-white border border-slate-200 px-3 text-xs"
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setStartDate(nextStart);
+                    if (endDate && endDate < nextStart) setEndDate(nextStart);
+                  }}
+                  className="w-full h-10 rounded-xl bg-white border border-slate-200 px-3 text-xs tabular-nums"
                 />
               </label>
               <label className="space-y-1">
                 <span className="text-xs font-semibold text-slate-700">End Date</span>
-                <input
-                  type="date"
-                  required
+                <SalonDatePicker
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full h-10 rounded-xl bg-white border border-slate-200 px-3 text-xs"
+                  onChange={(e) => setEndDate(startDate && e.target.value < startDate ? startDate : e.target.value)}
+                  className="w-full h-10 rounded-xl bg-white border border-slate-200 px-3 text-xs tabular-nums"
                 />
               </label>
             </div>

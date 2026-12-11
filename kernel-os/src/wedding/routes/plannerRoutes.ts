@@ -2,10 +2,20 @@ import { Router, Request, Response } from 'express';
 import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import multer from 'multer';
 import { Types } from 'mongoose';
-import { requireWeddingPlanner } from '../middleware/weddingAuth';
+import {
+  buildFirstPartyCookieOptions,
+  canUserAccessWedding,
+  getUserWeddingAccessLevel,
+  normalizeWeddingUserPayload,
+  PLANNER_COOKIE_NAME,
+  requireWeddingPlanner,
+  requireWeddingSuperAdmin,
+  signWeddingUserJwt,
+} from '../middleware/weddingAuth';
 import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
 import getWeddingModelDef, { WeddingCommunity, WeddingVenueSetting } from '../models/Wedding';
 import getAgencyModel from '../models/Agency';
+import getEditAccessRequestModel from '../models/EditAccessRequest';
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel, { generateFamilyInviteCode, generateMomentsViewerCode } from '../models/Household';
 import getRoomModel from '../models/Room';
@@ -22,6 +32,7 @@ import getGuestSessionModel from '../models/GuestSession';
 import {
   assertCanCreateWedding,
   consumeCreditForWeddingCreation,
+  getAgencyMaxAdminSeats,
   upgradeAgencyPlanOrCustomCredits,
 } from '../services/entitlementService';
 import {
@@ -65,6 +76,7 @@ import {
 import {
   deleteWeddingTemplate,
   dispatchDueWeddingMessageJobs,
+  getMultiWeddingChatsOverview,
   getWeddingCampaignDetail,
   getWeddingChatTimeline,
   getWeddingReminderSummary,
@@ -73,6 +85,7 @@ import {
   previewCustomGroupDispatch,
   queueCustomGroupDispatch,
   queueWeddingInviteCampaign,
+  resolveEffectiveWabaForWedding,
   resolveGroupHouseholds,
   sendWeddingDirectChatMessage,
   syncWeddingAutomatedReminders,
@@ -188,6 +201,47 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 
 router.use(requireWeddingPlanner);
 
+// Centralized per-wedding access & view/edit RBAC enforcement for all `/weddings/:weddingId/*` endpoints.
+router.use('/weddings/:weddingId', async (req: Request, res: Response, next) => {
+  try {
+    const weddingId = String(req.params.weddingId || '');
+    if (!Types.ObjectId.isValid(weddingId)) {
+      return res.status(404).json({ error: 'Wedding not found.' });
+    }
+    const wedding = await getWeddingModelDef()
+      .findOne({ _id: weddingId, agencyId: req.weddingUser!.agencyId })
+      .select('_id agencyId')
+      .lean();
+    if (!wedding) {
+      return res.status(404).json({ error: 'Wedding not found.' });
+    }
+    const access = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    if (access === 'none') {
+      return res.status(403).json({
+        code: 'WEDDING_ACCESS_DENIED',
+        error: 'You do not have access to this wedding.',
+      });
+    }
+    const isReadOnlyMethod =
+      req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
+    const isEditRequestRoute = req.path === '/request-edit-access' && req.method === 'POST';
+    if (!isReadOnlyMethod && !isEditRequestRoute && access !== 'edit') {
+      return res.status(403).json({
+        code: 'WEDDING_EDIT_ACCESS_REQUIRED',
+        error:
+          'You currently have view-only access to this wedding. Request edit access from your Super Admin.',
+      });
+    }
+    return next();
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || 'Invalid wedding scope.' });
+  }
+});
+
 router.get('/agency', async (req: Request, res: Response) => {
   try {
     const agencyId = req.weddingUser!.agencyId;
@@ -205,24 +259,33 @@ router.get('/agency', async (req: Request, res: Response) => {
       agency.entitlements.planType = 'pro_agency';
       agency.entitlements.eventCreditsRemaining = 25;
       agency.entitlements.maxActiveWeddings = 100;
+      agency.entitlements.maxAdminSeats = 10;
       agency.entitlements.maxGuestsPerWedding = 2500;
       agency.entitlements.updatedAt = new Date();
       await agency.save();
     }
 
-    const demoVis = await getAgencyDemoVisibility(agencyId);
+    const isSuperAdmin = (req.weddingUser!.agencyRole || 'super_admin') === 'super_admin';
+    const [demoVis, pendingEditRequestsCount] = await Promise.all([
+      getAgencyDemoVisibility(agencyId),
+      isSuperAdmin
+        ? getEditAccessRequestModel().countDocuments({ agencyId, status: 'pending' })
+        : Promise.resolve(0),
+    ]);
     return res.json({
       agency: agency ? agency.toObject() : null,
       user: req.weddingUser,
       demoVisibility: demoVis,
       isDevMode,
+      maxAdminSeats: getAgencyMaxAdminSeats(agency?.entitlements),
+      pendingEditRequestsCount,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
-router.post('/agency/plan', async (req: Request, res: Response) => {
+router.post('/agency/plan', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
     const agencyId = req.weddingUser!.agencyId;
     const { action, planType, customEventsCount, maxGuestsPerWedding } = req.body || {};
@@ -256,8 +319,298 @@ router.get('/weddings', async (req: Request, res: Response) => {
   if (!demoVis.demoVisible) {
     query.isDemo = false; // Auto-hide Demo Wedding whenever real wedding is active/live
   }
-  const weddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
+  const rawWeddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
+  const weddings = rawWeddings
+    .filter((w) => canUserAccessWedding(req.weddingUser!, String(w.agencyId), String(w._id)))
+    .map((w) => ({
+      ...w,
+      myAccess: getUserWeddingAccessLevel(req.weddingUser!, String(w.agencyId), String(w._id)),
+    }));
   return res.json({ weddings, demoVisibility: demoVis });
+});
+
+router.get('/agency-overview', async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const demoVis = await getAgencyDemoVisibility(agencyId);
+    const query: any = { agencyId };
+    if (!demoVis.demoVisible) {
+      query.isDemo = false;
+    }
+    const allWeddings = await getWeddingModelDef().find(query).sort({ startDate: 1 }).lean();
+    const accessibleWeddings = allWeddings.filter((w) =>
+      canUserAccessWedding(req.weddingUser!, String(w.agencyId), String(w._id))
+    );
+    const accessibleIds = accessibleWeddings.map((w) => w._id);
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfToday = new Date(startOfToday.getTime() + 24 * 60 * 60 * 1000);
+    const endOfWeek = new Date(startOfToday.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    const isSuperAdmin = (req.weddingUser!.agencyRole || 'super_admin') === 'super_admin';
+    const [
+      households,
+      rooms,
+      ceremonies,
+      batches,
+      crewPasses,
+      pendingEditRequestsCount,
+      usedAdminSeats,
+      agency,
+    ] = await Promise.all([
+      accessibleIds.length
+        ? getHouseholdModel()
+            .find({ agencyId, weddingId: { $in: accessibleIds } })
+            .select(
+              'weddingId rsvpStatus members.rsvpStatus members.ceremonyRsvps roomIds hasUnreviewedReply'
+            )
+            .lean()
+        : Promise.resolve([]),
+      accessibleIds.length
+        ? getRoomModel()
+            .find({ agencyId, weddingId: { $in: accessibleIds } })
+            .select('weddingId assignedHouseholdId visibility')
+            .lean()
+        : Promise.resolve([]),
+      accessibleIds.length
+        ? getCeremonyModel()
+            .find({ agencyId, weddingId: { $in: accessibleIds } })
+            .sort({ startTime: 1 })
+            .select('weddingId title startTime endTime venueName isPrivate delayMinutes state')
+            .lean()
+        : Promise.resolve([]),
+      accessibleIds.length
+        ? getTravelBatchModel()
+            .find({ agencyId, weddingId: { $in: accessibleIds } })
+            .select('weddingId status')
+            .lean()
+        : Promise.resolve([]),
+      accessibleIds.length
+        ? getCrewPassModel()
+            .find({
+              agencyId,
+              weddingId: { $in: accessibleIds },
+              revokedAt: { $exists: false },
+              expiresAt: { $gt: now },
+            })
+            .select('weddingId')
+            .lean()
+        : Promise.resolve([]),
+      isSuperAdmin
+        ? getEditAccessRequestModel().countDocuments({ agencyId, status: 'pending' })
+        : Promise.resolve(0),
+      isSuperAdmin
+        ? getWeddingUserModel().countDocuments({
+            agencyId,
+            role: 'planner',
+            agencyRole: 'admin',
+            isActive: true,
+          })
+        : Promise.resolve(0),
+      getAgencyModel().findById(agencyId).lean(),
+    ]);
+
+    const weddingTitleById = new Map<string, string>(
+      accessibleWeddings.map((w) => [String(w._id), w.title])
+    );
+    const weddingSlugById = new Map<string, string>(
+      accessibleWeddings.map((w) => [String(w._id), w.subdomainSlug])
+    );
+    const weddingCityById = new Map<string, string>(
+      accessibleWeddings.map((w) => [String(w._id), w.venueCity])
+    );
+    const weddingTzById = new Map<string, string>(
+      accessibleWeddings.map((w) => [String(w._id), w.venueTimezone || 'Asia/Kolkata'])
+    );
+
+    const countConfirmedPax = (hhList: any[]) => {
+      let pax = 0;
+      for (const h of hhList) {
+        for (const m of h.members || []) {
+          const isAtt =
+            m.rsvpStatus === 'attending' ||
+            (Array.isArray(m.ceremonyRsvps) &&
+              m.ceremonyRsvps.some((r: any) => r.status === 'attending'));
+          if (isAtt) pax += 1;
+        }
+      }
+      return pax;
+    };
+
+    const totalHouseholds = households.length;
+    const confirmedHouseholdsList = households.filter(
+      (h: any) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'
+    );
+    const confirmedHouseholds = confirmedHouseholdsList.length;
+    const pendingHouseholds = households.filter((h: any) => h.rsvpStatus === 'pending').length;
+    const confirmedPax = countConfirmedPax(households);
+    const unassignedConfirmed = confirmedHouseholdsList.filter(
+      (h: any) => !Array.isArray(h.roomIds) || h.roomIds.length === 0
+    ).length;
+    const unreviewedReplies = households.filter((h: any) => Boolean(h.hasUnreviewedReply)).length;
+
+    const totalRooms = rooms.length;
+    const assignedRooms = rooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
+    const publishedRooms = rooms.filter(
+      (r: any) => r.visibility === 'published' || r.visibility === 'checked_in'
+    ).length;
+    const checkedInRooms = rooms.filter((r: any) => r.visibility === 'checked_in').length;
+
+    const todayCeremonies = ceremonies.filter(
+      (c: any) =>
+        new Date(c.startTime).getTime() >= startOfToday.getTime() &&
+        new Date(c.startTime).getTime() < endOfToday.getTime()
+    );
+    const weekCeremonies = ceremonies.filter(
+      (c: any) =>
+        new Date(c.startTime).getTime() >= startOfToday.getTime() &&
+        new Date(c.startTime).getTime() < endOfWeek.getTime()
+    );
+    const upcomingCeremoniesAll = ceremonies.filter((c: any) => {
+      const endMs = c.endTime
+        ? new Date(c.endTime).getTime()
+        : new Date(c.startTime).getTime() + 3 * 60 * 60 * 1000;
+      return endMs >= now.getTime() - 30 * 60 * 1000;
+    });
+    const liveNowCeremonies = ceremonies.filter((c: any) => {
+      const startMs = new Date(c.startTime).getTime() + Number(c.delayMinutes || 0) * 60 * 1000;
+      const endMs = c.endTime
+        ? new Date(c.endTime).getTime() + Number(c.delayMinutes || 0) * 60 * 1000
+        : startMs + 3 * 60 * 60 * 1000;
+      return c.state === 'live' || (now.getTime() >= startMs && now.getTime() <= endMs);
+    });
+
+    const formatCer = (c: any) => ({
+      _id: String(c._id),
+      weddingId: String(c.weddingId),
+      weddingTitle: weddingTitleById.get(String(c.weddingId)) || 'Wedding',
+      weddingSlug: weddingSlugById.get(String(c.weddingId)) || '',
+      venueCity: weddingCityById.get(String(c.weddingId)) || '',
+      venueTimezone: weddingTzById.get(String(c.weddingId)) || 'Asia/Kolkata',
+      title: c.title,
+      startTime: c.startTime,
+      endTime: c.endTime,
+      venueName: c.venueName,
+      isPrivate: Boolean(c.isPrivate),
+      delayMinutes: c.delayMinutes || 0,
+      isLiveNow: liveNowCeremonies.some((lc: any) => String(lc._id) === String(c._id)),
+    });
+
+    let pendingHostApprovals = 0;
+    const weddingsSummary = accessibleWeddings.map((w) => {
+      const wid = String(w._id);
+      const wHh = households.filter((h: any) => String(h.weddingId) === wid);
+      const wConfList = wHh.filter(
+        (h: any) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'
+      );
+      const wRooms = rooms.filter((r: any) => String(r.weddingId) === wid);
+      const wAssigned = wRooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
+      const wPublished = wRooms.filter(
+        (r: any) => r.visibility === 'published' || r.visibility === 'checked_in'
+      ).length;
+      const wCer = ceremonies.filter((c: any) => String(c.weddingId) === wid);
+      const wUnread = wHh.filter((h: any) => Boolean(h.hasUnreviewedReply)).length;
+      const wUnassignedConf = wConfList.filter(
+        (h: any) => !Array.isArray(h.roomIds) || h.roomIds.length === 0
+      ).length;
+      const wHostPend =
+        (w.hostDesignRequest?.status === 'pending' ? 1 : 0) +
+        (w.customInviteMedia?.status === 'host_draft' ? 1 : 0) +
+        (!w.eSignApproval?.approved ? 1 : 0);
+      pendingHostApprovals += wHostPend;
+      const waba = resolveEffectiveWabaForWedding(agency, w);
+      return {
+        _id: wid,
+        title: w.title,
+        subdomainSlug: w.subdomainSlug,
+        venueCity: w.venueCity,
+        startDate: w.startDate,
+        endDate: w.endDate,
+        status: w.status,
+        isDemo: Boolean(w.isDemo),
+        myAccess: getUserWeddingAccessLevel(req.weddingUser!, String(w.agencyId), wid),
+        householdsCount: wHh.length,
+        confirmedHouseholds: wConfList.length,
+        confirmedPax: countConfirmedPax(wHh),
+        roomsTotal: wRooms.length,
+        roomsAssigned: wAssigned,
+        roomsPublished: wPublished,
+        ceremoniesTotal: wCer.length,
+        unreviewedReplies: wUnread,
+        unassignedConfirmed: wUnassignedConf,
+        pendingHostApprovals: wHostPend,
+        wabaLabel: waba.label,
+        wabaPhone: waba.displayPhoneNumber,
+      };
+    });
+
+    return res.json({
+      totals: {
+        weddingsCount: accessibleWeddings.length,
+        liveWeddingsCount: accessibleWeddings.filter((w) => w.status === 'live').length,
+        activeWeddingsCount: accessibleWeddings.filter((w) => w.status === 'active').length,
+        draftWeddingsCount: accessibleWeddings.filter((w) => w.status === 'draft').length,
+        totalCeremoniesCount: ceremonies.length,
+        todayCeremoniesCount: todayCeremonies.length,
+        weekCeremoniesCount: weekCeremonies.length,
+        liveNowCeremoniesCount: liveNowCeremonies.length,
+        totalHouseholds,
+        confirmedHouseholds,
+        pendingHouseholds,
+        confirmedPax,
+        totalRooms,
+        assignedRooms,
+        publishedRooms,
+        checkedInRooms,
+        unassignedConfirmed,
+        totalBatches: batches.length,
+        activeCrewPasses: crewPasses.length,
+        unreviewedReplies,
+        pendingHostApprovals,
+        pendingEditRequestsCount,
+      },
+      agencyResources: isSuperAdmin
+        ? {
+            planType: agency?.entitlements?.planType || 'free_sandbox',
+            eventCreditsRemaining: Number(agency?.entitlements?.eventCreditsRemaining ?? 0),
+            maxAdminSeats: getAgencyMaxAdminSeats(agency?.entitlements),
+            usedAdminSeats,
+            wabaMode: agency?.wabaConfig?.mode || 'platform_shared',
+            wabaBrand: agency?.wabaConfig?.brandName || agency?.name || 'Wedding Invite',
+            wabaPoolCount: Array.isArray(agency?.wabaPool) ? agency.wabaPool.length : 0,
+          }
+        : null,
+      todayCeremonies: todayCeremonies.map(formatCer),
+      weekCeremonies: weekCeremonies.map(formatCer),
+      upcomingCeremonies: upcomingCeremoniesAll.slice(0, 20).map(formatCer),
+      weddingsSummary,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/chats/overview', async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const demoVis = await getAgencyDemoVisibility(agencyId);
+    const query: any = { agencyId };
+    if (!demoVis.demoVisible) query.isDemo = false;
+    const rawWeddings = await getWeddingModelDef().find(query).sort({ createdAt: -1 }).lean();
+    const accessibleWeddings = rawWeddings.filter((w) =>
+      canUserAccessWedding(req.weddingUser!, String(w.agencyId), String(w._id))
+    );
+    const out = await getMultiWeddingChatsOverview({
+      agencyId,
+      accessibleWeddings,
+      weddingId: req.query.weddingId ? String(req.query.weddingId) : undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      limit: req.query.limit ? Number(req.query.limit) : 20,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
 });
 
 router.get('/weddings/by-slug/:slug', async (req: Request, res: Response) => {
@@ -268,13 +621,29 @@ router.get('/weddings/by-slug/:slug', async (req: Request, res: Response) => {
     });
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
     await assertWeddingVisibleForRole(wedding, 'planner');
-    return res.json({ weddingId: String(wedding._id), slug: wedding.subdomainSlug, wedding });
+    const access = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    if (access === 'none') {
+      return res.status(403).json({
+        code: 'WEDDING_ACCESS_DENIED',
+        error: 'You are not assigned to this wedding.',
+      });
+    }
+    return res.json({
+      weddingId: String(wedding._id),
+      slug: wedding.subdomainSlug,
+      myAccess: access,
+      wedding,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
-router.post('/demo/reset', async (req: Request, res: Response) => {
+router.post('/demo/reset', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
     const wedding = await resetDemoWeddingForAgency(req.weddingUser!.agencyId);
     return res.json({ wedding });
@@ -283,7 +652,7 @@ router.post('/demo/reset', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/weddings', async (req: Request, res: Response) => {
+router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   const agencyId = req.weddingUser!.agencyId;
   const {
     title,
@@ -479,17 +848,36 @@ router.post('/weddings', async (req: Request, res: Response) => {
         partnerUser = await WeddingUser.create({
           agencyId,
           role: 'planner',
+          agencyRole: 'admin',
           name: cleanLeadPartnerName || 'Lead Partner',
           phoneE164: cleanLeadPartnerPhone,
           allowedWeddingIds: [wedding._id],
+          weddingPermissions: [
+            {
+              weddingId: wedding._id as Types.ObjectId,
+              access: 'edit',
+              grantedAt: new Date(),
+              grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+            },
+          ],
           invitedByUserId: new Types.ObjectId(req.weddingUser!.userId),
           isActive: true,
         });
       } else if (partnerUser) {
+        const currentPerms = partnerUser.weddingPermissions || [];
+        if (!currentPerms.some((p) => String(p.weddingId) === String(wedding._id))) {
+          currentPerms.push({
+            weddingId: wedding._id as Types.ObjectId,
+            access: 'edit',
+            grantedAt: new Date(),
+            grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+          });
+          partnerUser.weddingPermissions = currentPerms;
+        }
         if (!partnerUser.allowedWeddingIds.some((id) => String(id) === String(wedding._id))) {
           partnerUser.allowedWeddingIds.push(wedding._id as Types.ObjectId);
-          await partnerUser.save();
         }
+        await partnerUser.save();
       }
       if (partnerUser) {
         wedding.leadPartnerUserId = partnerUser._id as Types.ObjectId;
@@ -640,15 +1028,39 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
           partnerUser = await WeddingUser.create({
             agencyId: wedding.agencyId,
             role: 'planner',
+            agencyRole: 'admin',
             name: wedding.leadPartnerName || 'Lead Partner',
             phoneE164: normalized,
             allowedWeddingIds: [wedding._id],
+            weddingPermissions: [
+              {
+                weddingId: wedding._id as Types.ObjectId,
+                access: 'edit',
+                grantedAt: new Date(),
+                grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+              },
+            ],
             invitedByUserId: new Types.ObjectId(req.weddingUser!.userId),
             isActive: true,
           });
-        } else if (!partnerUser.allowedWeddingIds.some((id) => String(id) === String(wedding._id))) {
-          partnerUser.allowedWeddingIds.push(wedding._id as Types.ObjectId);
-          await partnerUser.save();
+        } else {
+          const curPerms = partnerUser.weddingPermissions || [];
+          let dirty = false;
+          if (!curPerms.some((p) => String(p.weddingId) === String(wedding._id))) {
+            curPerms.push({
+              weddingId: wedding._id as Types.ObjectId,
+              access: 'edit',
+              grantedAt: new Date(),
+              grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+            });
+            partnerUser.weddingPermissions = curPerms;
+            dirty = true;
+          }
+          if (!partnerUser.allowedWeddingIds.some((id) => String(id) === String(wedding._id))) {
+            partnerUser.allowedWeddingIds.push(wedding._id as Types.ObjectId);
+            dirty = true;
+          }
+          if (dirty) await partnerUser.save();
         }
         wedding.leadPartnerUserId = partnerUser._id as Types.ObjectId;
       } else {
@@ -2385,9 +2797,26 @@ router.post('/weddings/:weddingId/messages/custom/send', async (req: Request, re
   }
 });
 
-function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any }) {
+function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPool?: any[] }) {
   const wc = agency.wabaConfig || {};
   const decryptedToken = decryptSecret(typeof wc.accessToken === 'string' ? wc.accessToken : '');
+  const pool = Array.isArray(agency.wabaPool)
+    ? agency.wabaPool.map((p: any) => {
+        const t = decryptSecret(typeof p.accessToken === 'string' ? p.accessToken : '');
+        return {
+          entryId: p.entryId,
+          label: p.label,
+          brandName: p.brandName || p.label,
+          displayPhoneNumber: p.displayPhoneNumber || '',
+          phoneNumberId: p.phoneNumberId || '',
+          wabaId: p.wabaId || '',
+          hasAccessToken: Boolean(t),
+          accessTokenMask: t ? `••••${t.slice(-4)}` : '',
+          coExEnabled: p.coExEnabled !== false,
+          isDefault: Boolean(p.isDefault),
+        };
+      })
+    : [];
   return {
     mode: wc.mode || 'platform_shared',
     brandName: wc.brandName || agency.name || 'Wedding Studio',
@@ -2397,6 +2826,7 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any }) {
     hasAccessToken: Boolean(decryptedToken),
     accessTokenMask: decryptedToken ? `••••${decryptedToken.slice(-4)}` : '',
     coExEnabled: wc.coExEnabled !== false,
+    wabaPool: pool,
   };
 }
 
@@ -2410,7 +2840,7 @@ router.get('/waba-config', async (req: Request, res: Response) => {
   }
 });
 
-router.patch('/waba-config', async (req: Request, res: Response) => {
+router.patch('/waba-config', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
     const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
     if (!agency) return res.status(404).json({ error: 'Agency not found.' });
@@ -3015,6 +3445,535 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
     return res.json({ guestRequest: approvedReq, household });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Multi-WABA Number Pool & Per-Wedding WABA Sender Override
+// ---------------------------------------------------------------------------
+router.post('/waba-pool', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+    const phoneNumberId = String(req.body?.phoneNumberId || '').trim();
+    const wabaId = String(req.body?.wabaId || '').trim();
+    const displayPhoneNumber = String(req.body?.displayPhoneNumber || '').trim();
+    const label = String(req.body?.label || req.body?.brandName || displayPhoneNumber || '').trim();
+    if (!phoneNumberId || !wabaId || !displayPhoneNumber) {
+      return res.status(400).json({ error: 'label, displayPhoneNumber, phoneNumberId and wabaId are required.' });
+    }
+    const rawToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
+    const entryId = `waba_${generateUrlToken(6).toLowerCase()}`;
+    const currentPool = Array.isArray(agency.wabaPool) ? agency.wabaPool : [];
+    const makeDefault = Boolean(req.body?.isDefault) || currentPool.length === 0;
+    if (makeDefault) {
+      for (const item of currentPool) item.isDefault = false;
+    }
+    currentPool.push({
+      entryId,
+      label: label || 'Connected WABA',
+      brandName: String(req.body?.brandName || label || agency.name).trim(),
+      displayPhoneNumber,
+      phoneNumberId,
+      wabaId,
+      accessToken: rawToken ? encryptSecret(rawToken) : undefined,
+      coExEnabled: req.body?.coExEnabled !== false,
+      isDefault: makeDefault,
+      connectedAt: new Date(),
+    });
+    agency.wabaPool = currentPool;
+    agency.markModified('wabaPool');
+    await agency.save();
+    await invalidateWeddingPhoneCache(phoneNumberId);
+    return res.status(201).json(formatSafeWabaConfig(agency));
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete('/waba-pool/:entryId', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+    const entryId = String(req.params.entryId);
+    const removed = (agency.wabaPool || []).find((p) => p.entryId === entryId);
+    agency.wabaPool = (agency.wabaPool || []).filter((p) => p.entryId !== entryId);
+    agency.markModified('wabaPool');
+    await agency.save();
+    if (removed?.phoneNumberId) await invalidateWeddingPhoneCache(removed.phoneNumberId);
+    return res.json(formatSafeWabaConfig(agency));
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/waba-override', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const prevPid = wedding.wabaOverride?.phoneNumberId;
+    const useAgencyDefault = req.body?.useAgencyDefault !== false;
+    if (useAgencyDefault) {
+      wedding.wabaOverride = { useAgencyDefault: true };
+    } else {
+      const nextToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
+      const existingToken =
+        wedding.wabaOverride?.accessToken && wedding.wabaOverride.accessToken.trim()
+          ? encryptSecret(decryptSecret(wedding.wabaOverride.accessToken)) || wedding.wabaOverride.accessToken
+          : undefined;
+      wedding.wabaOverride = {
+        useAgencyDefault: false,
+        wabaEntryId: req.body?.wabaEntryId ? String(req.body.wabaEntryId).trim() : undefined,
+        label: req.body?.label ? String(req.body.label).trim() : wedding.title,
+        brandName: req.body?.brandName ? String(req.body.brandName).trim() : undefined,
+        displayPhoneNumber: req.body?.displayPhoneNumber
+          ? String(req.body.displayPhoneNumber).trim()
+          : undefined,
+        phoneNumberId: req.body?.phoneNumberId ? String(req.body.phoneNumberId).trim() : undefined,
+        wabaId: req.body?.wabaId ? String(req.body.wabaId).trim() : undefined,
+        accessToken: nextToken ? encryptSecret(nextToken) : existingToken,
+        coExEnabled: req.body?.coExEnabled !== false,
+      };
+    }
+    wedding.markModified('wabaOverride');
+    await wedding.save();
+    await Promise.all([
+      invalidateWeddingPhoneCache(prevPid),
+      invalidateWeddingPhoneCache(wedding.wabaOverride?.phoneNumberId),
+      cacheDel(`wed:slug:${wedding.subdomainSlug}`),
+    ]);
+    return res.json({ wedding });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Flat Agency RBAC (`1 Super Admin + N Admins`) & `Request Edit Access`
+// ---------------------------------------------------------------------------
+router.get('/team', async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const isSuperAdmin = (req.weddingUser!.agencyRole || 'super_admin') === 'super_admin';
+    const [agency, planners, weddings, editRequests] = await Promise.all([
+      getAgencyModel().findById(agencyId).lean(),
+      getWeddingUserModel()
+        .find({ agencyId, role: 'planner' })
+        .select('_id name phoneE164 email agencyRole weddingPermissions allowedWeddingIds isActive lastLoginAt createdAt')
+        .sort({ createdAt: 1 })
+        .lean(),
+      getWeddingModelDef()
+        .find({ agencyId })
+        .select('_id title subdomainSlug isDemo status startDate')
+        .sort({ createdAt: -1 })
+        .lean(),
+      getEditAccessRequestModel()
+        .find({
+          agencyId,
+          ...(isSuperAdmin ? {} : { requesterUserId: req.weddingUser!.userId }),
+        })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+    ]);
+
+    const maxAdminSeats = getAgencyMaxAdminSeats(agency?.entitlements);
+    const superAdmins = planners.filter((p) => (p.agencyRole || 'super_admin') === 'super_admin');
+    const admins = planners.filter((p) => p.agencyRole === 'admin');
+    const usedAdminSeats = admins.filter((a) => a.isActive !== false).length;
+
+    return res.json({
+      superAdmin: superAdmins[0] ? normalizeWeddingUserPayload(superAdmins[0] as any) : null,
+      admins: admins.map((a) => ({
+        ...normalizeWeddingUserPayload(a as any),
+        phoneE164: a.phoneE164 || '',
+        email: a.email || '',
+        isActive: a.isActive !== false,
+        lastLoginAt: a.lastLoginAt || null,
+      })),
+      maxAdminSeats,
+      usedAdminSeats,
+      weddings: weddings
+        .filter((w) => canUserAccessWedding(req.weddingUser!, String(agencyId), String(w._id)))
+        .map((w) => ({
+          _id: String(w._id),
+          title: w.title,
+          subdomainSlug: w.subdomainSlug,
+          isDemo: Boolean(w.isDemo),
+          status: w.status,
+        })),
+      editRequests: editRequests.map((r) => ({
+        _id: String(r._id),
+        weddingId: String(r.weddingId),
+        weddingTitle: r.weddingTitle,
+        requesterUserId: String(r.requesterUserId),
+        requesterName: r.requesterName,
+        requesterContact: r.requesterContact,
+        note: r.note || '',
+        status: r.status,
+        reviewNote: r.reviewNote || '',
+        reviewedByName: r.reviewedByName || '',
+        reviewedAt: r.reviewedAt || null,
+        createdAt: r.createdAt,
+      })),
+      isDevMode: process.env.NODE_ENV !== 'production',
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/team/admins', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const name = String(req.body?.name || '').trim();
+    const rawPhone = req.body?.phone ? String(req.body.phone).trim() : '';
+    const rawEmail = req.body?.email ? String(req.body.email).trim().toLowerCase() : '';
+    if (!name) return res.status(400).json({ error: 'Admin name is required.' });
+    const phoneE164 = rawPhone ? normalizeToE164(rawPhone, 'IN') || undefined : undefined;
+    if (!phoneE164 && !rawEmail) {
+      return res.status(400).json({ error: 'Provide a valid mobile number or email for this Event Lead.' });
+    }
+
+    const [agency, WeddingUser] = await Promise.all([
+      getAgencyModel().findById(agencyId).lean(),
+      Promise.resolve(getWeddingUserModel()),
+    ]);
+    const maxAdminSeats = getAgencyMaxAdminSeats(agency?.entitlements);
+    const currentActiveAdmins = await WeddingUser.countDocuments({
+      agencyId,
+      role: 'planner',
+      agencyRole: 'admin',
+      isActive: true,
+    });
+    if (currentActiveAdmins >= maxAdminSeats) {
+      return res.status(402).json({
+        code: 'ADMIN_SEAT_LIMIT_REACHED',
+        error: `Admin seat limit reached (${currentActiveAdmins}/${maxAdminSeats}). Upgrade your plan to invite more Event Leads.`,
+      });
+    }
+
+    const existing = await WeddingUser.findOne({
+      agencyId,
+      role: 'planner',
+      $or: [
+        ...(phoneE164 ? [{ phoneE164 }] : []),
+        ...(rawEmail ? [{ email: rawEmail }] : []),
+      ],
+    });
+    if (existing) {
+      return res.status(409).json({ error: 'A team member with this phone or email already exists.' });
+    }
+
+    const permsInput = Array.isArray(req.body?.weddingPermissions)
+      ? req.body.weddingPermissions
+      : [];
+    const perms = permsInput
+      .filter((p: any) => p?.weddingId && Types.ObjectId.isValid(String(p.weddingId)))
+      .map((p: any) => ({
+        weddingId: new Types.ObjectId(String(p.weddingId)),
+        access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+        grantedAt: new Date(),
+        grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+      }));
+
+    const admin = await WeddingUser.create({
+      agencyId,
+      role: 'planner',
+      agencyRole: 'admin',
+      name,
+      ...(phoneE164 ? { phoneE164 } : {}),
+      ...(rawEmail ? { email: rawEmail } : {}),
+      weddingPermissions: perms,
+      allowedWeddingIds: perms.map((p: any) => p.weddingId),
+      invitedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+      isActive: true,
+    });
+
+    return res.status(201).json({
+      admin: {
+        ...normalizeWeddingUserPayload(admin as any),
+        phoneE164: admin.phoneE164 || '',
+        email: admin.email || '',
+        isActive: true,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/team/admins/:userId', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const WeddingUser = getWeddingUserModel();
+    const admin = await WeddingUser.findOne({
+      _id: req.params.userId,
+      agencyId: req.weddingUser!.agencyId,
+      role: 'planner',
+      agencyRole: 'admin',
+    });
+    if (!admin) return res.status(404).json({ error: 'Admin user not found.' });
+
+    if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+      admin.name = req.body.name.trim();
+    }
+    if (typeof req.body?.isActive === 'boolean') {
+      admin.isActive = req.body.isActive;
+    }
+    if (Array.isArray(req.body?.weddingPermissions)) {
+      const nextPerms = req.body.weddingPermissions
+        .filter((p: any) => p?.weddingId && Types.ObjectId.isValid(String(p.weddingId)))
+        .map((p: any) => ({
+          weddingId: new Types.ObjectId(String(p.weddingId)),
+          access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+          grantedAt: new Date(),
+          grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+        }));
+      admin.weddingPermissions = nextPerms;
+      admin.allowedWeddingIds = nextPerms.map((p: any) => p.weddingId);
+    }
+
+    await admin.save();
+    return res.json({ admin: normalizeWeddingUserPayload(admin as any) });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete('/team/admins/:userId', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const result = await getWeddingUserModel().deleteOne({
+      _id: req.params.userId,
+      agencyId: req.weddingUser!.agencyId,
+      role: 'planner',
+      agencyRole: 'admin',
+    });
+    if (!result.deletedCount) return res.status(404).json({ error: 'Admin user not found.' });
+    return res.json({ deleted: true });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/request-edit-access', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const currentAccess = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    if (currentAccess === 'edit') {
+      return res.json({ alreadyHasEdit: true });
+    }
+    const EditAccessRequest = getEditAccessRequestModel();
+    const userDoc = await getWeddingUserModel()
+      .findById(req.weddingUser!.userId)
+      .select('name phoneE164 email')
+      .lean();
+    const contact = userDoc?.phoneE164 || userDoc?.email || req.weddingUser!.name;
+    const note = req.body?.note ? String(req.body.note).trim().slice(0, 400) : '';
+
+    let reqDoc = await EditAccessRequest.findOne({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      requesterUserId: req.weddingUser!.userId,
+      status: 'pending',
+    });
+    if (reqDoc) {
+      if (note) reqDoc.note = note;
+      await reqDoc.save();
+    } else {
+      reqDoc = await EditAccessRequest.create({
+        agencyId: wedding.agencyId,
+        weddingId: wedding._id,
+        weddingTitle: wedding.title,
+        requesterUserId: new Types.ObjectId(req.weddingUser!.userId),
+        requesterName: userDoc?.name || req.weddingUser!.name,
+        requesterContact: contact,
+        note,
+        status: 'pending',
+      });
+    }
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'edit_access.requested',
+      audience: 'planner',
+      data: {
+        requestId: String(reqDoc._id),
+        weddingId: String(wedding._id),
+        weddingTitle: wedding.title,
+        requesterName: reqDoc.requesterName,
+      },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: reqDoc.requesterName,
+        summary: `${reqDoc.requesterName} requested Edit access for ${wedding.title}`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+      },
+    }).catch(() => null);
+
+    return res.status(201).json({ editRequest: reqDoc });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/team/edit-requests/:requestId/resolve',
+  requireWeddingSuperAdmin,
+  async (req: Request, res: Response) => {
+    try {
+      const decision = req.body?.decision === 'approved' ? 'approved' : 'declined';
+      const reviewNote = req.body?.reviewNote ? String(req.body.reviewNote).trim().slice(0, 400) : '';
+      const EditAccessRequest = getEditAccessRequestModel();
+      const requestDoc = await EditAccessRequest.findOne({
+        _id: req.params.requestId,
+        agencyId: req.weddingUser!.agencyId,
+      });
+      if (!requestDoc) return res.status(404).json({ error: 'Edit request not found.' });
+
+      requestDoc.status = decision;
+      requestDoc.reviewedByUserId = new Types.ObjectId(req.weddingUser!.userId);
+      requestDoc.reviewedByName = req.weddingUser!.name;
+      requestDoc.reviewedAt = new Date();
+      if (reviewNote) requestDoc.reviewNote = reviewNote;
+      await requestDoc.save();
+
+      if (decision === 'approved') {
+        const targetAdmin = await getWeddingUserModel().findOne({
+          _id: requestDoc.requesterUserId,
+          agencyId: req.weddingUser!.agencyId,
+          role: 'planner',
+        });
+        if (targetAdmin) {
+          const perms = targetAdmin.weddingPermissions || [];
+          const idx = perms.findIndex((p) => String(p.weddingId) === String(requestDoc.weddingId));
+          if (idx >= 0) {
+            perms[idx].access = 'edit';
+            perms[idx].grantedAt = new Date();
+            perms[idx].grantedByUserId = new Types.ObjectId(req.weddingUser!.userId);
+          } else {
+            perms.push({
+              weddingId: requestDoc.weddingId,
+              access: 'edit',
+              grantedAt: new Date(),
+              grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+            });
+          }
+          targetAdmin.weddingPermissions = perms;
+          if (!targetAdmin.allowedWeddingIds.some((id) => String(id) === String(requestDoc.weddingId))) {
+            targetAdmin.allowedWeddingIds.push(requestDoc.weddingId);
+          }
+          await targetAdmin.save();
+        }
+      }
+
+      await emitWeddingDomainEvent({
+        agencyId: String(requestDoc.agencyId),
+        weddingId: String(requestDoc.weddingId),
+        eventName: 'edit_access.resolved',
+        audience: 'planner',
+        data: {
+          requestId: String(requestDoc._id),
+          decision,
+          requesterUserId: String(requestDoc.requesterUserId),
+          weddingId: String(requestDoc.weddingId),
+        },
+        activity: {
+          actorRole: 'planner',
+          actorId: req.weddingUser!.userId,
+          actorName: req.weddingUser!.name,
+          summary: `${decision === 'approved' ? 'Approved' : 'Declined'} Edit access for ${requestDoc.requesterName} (${requestDoc.weddingTitle})`,
+          entityType: 'wedding',
+          entityId: String(requestDoc.weddingId),
+        },
+      }).catch(() => null);
+
+      return res.json({ editRequest: requestDoc });
+    } catch (err: any) {
+      return res.status(400).json({ error: err.message });
+    }
+  }
+);
+
+/**
+ * Local-Dev-Only RBAC Persona Switcher (`POST /api/wedding/planner/dev/switch-persona`):
+ * Strictly returns 403 in production. Switches between super_admin / admin_edit / admin_view.
+ */
+router.post('/dev/switch-persona', async (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'Dev persona switching is disabled in production.' });
+  }
+  try {
+    const persona = String(req.body?.persona || 'super_admin');
+    const agencyId = req.weddingUser!.agencyId;
+    const WeddingUser = getWeddingUserModel();
+    const weddings = await getWeddingModelDef()
+      .find({ agencyId })
+      .sort({ isDemo: 1, createdAt: -1 })
+      .select('_id')
+      .lean();
+    const allWeddingIds = weddings.map((w) => w._id as Types.ObjectId);
+
+    let targetUser = null as any;
+    if (persona === 'super_admin') {
+      targetUser = await WeddingUser.findOne({
+        agencyId,
+        role: 'planner',
+        $or: [{ agencyRole: 'super_admin' }, { agencyRole: { $exists: false } }],
+      }).sort({ createdAt: 1 });
+    } else if (persona === 'admin_edit' || persona === 'admin_view') {
+      const accessMode = persona === 'admin_edit' ? 'edit' : 'view';
+      const email =
+        persona === 'admin_edit'
+          ? 'lead.edit@tharoevents.dev'
+          : 'coordinator.view@tharoevents.dev';
+      const name =
+        persona === 'admin_edit'
+          ? 'Priya Nair (Event Lead · Edit)'
+          : 'Karan Malhotra (Coordinator · View)';
+      targetUser = await WeddingUser.findOne({ agencyId, role: 'planner', email });
+      if (!targetUser) {
+        targetUser = await WeddingUser.create({
+          agencyId,
+          role: 'planner',
+          agencyRole: 'admin',
+          name,
+          email,
+          weddingPermissions: allWeddingIds.map((wid) => ({
+            weddingId: wid,
+            access: accessMode,
+            grantedAt: new Date(),
+          })),
+          allowedWeddingIds: allWeddingIds,
+          isActive: true,
+        });
+      } else {
+        targetUser.agencyRole = 'admin';
+        targetUser.weddingPermissions = allWeddingIds.map((wid) => ({
+          weddingId: wid,
+          access: accessMode,
+          grantedAt: new Date(),
+        }));
+        targetUser.allowedWeddingIds = allWeddingIds;
+        await targetUser.save();
+      }
+    }
+
+    if (!targetUser) {
+      return res.status(404).json({ error: 'Target dev persona not found.' });
+    }
+    const payload = normalizeWeddingUserPayload(targetUser);
+    const token = signWeddingUserJwt(payload);
+    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    res.cookie(PLANNER_COOKIE_NAME, token, buildFirstPartyCookieOptions(expiresAt));
+    return res.json({ user: payload });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
   }
 });
 

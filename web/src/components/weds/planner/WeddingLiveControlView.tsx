@@ -19,6 +19,7 @@ import { SalonToolbarBar } from '@/components/salon/shared/SalonToolbarPrimitive
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingTahoeToggle } from './WeddingFormControls';
 
 interface WeddingLiveControlViewProps {
   wedding: any;
@@ -328,23 +329,36 @@ export function WeddingLiveControlView({
             <Bell className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
             WhatsApp Automation
           </span>
-          <label className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={notifyWhatsApp}
-              onChange={(e) => setNotifyWhatsApp(e.target.checked)}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={notifyWhatsApp}
+            onClick={() => setNotifyWhatsApp((v) => !v)}
+            className={`h-7 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              notifyWhatsApp
+                ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-500/40 text-teal-800 dark:text-teal-200'
+                : 'bg-white/80 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${notifyWhatsApp ? 'bg-teal-600' : 'bg-slate-400'}`}
             />
-            <span>Notify Confirmed Guests on Delays &amp; Venue Switches</span>
-          </label>
+            <span>Instant Alert to Confirmed Guests: {notifyWhatsApp ? 'On' : 'Off'}</span>
+          </button>
           {notifyWhatsApp && (
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-zinc-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includePendingVenue}
-                onChange={(e) => setIncludePendingVenue(e.target.checked)}
-              />
-              <span>Include Pending RSVPs on Venue Switch</span>
-            </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includePendingVenue}
+              onClick={() => setIncludePendingVenue((v) => !v)}
+              className={`h-7 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                includePendingVenue
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500/40 text-amber-800 dark:text-amber-200'
+                  : 'bg-white/80 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+              }`}
+            >
+              <span>Include Pending on Venue Shift: {includePendingVenue ? 'On' : 'Off'}</span>
+            </button>
           )}
           {reminderStats && (
             <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
@@ -614,14 +628,13 @@ export function WeddingLiveControlView({
                 />
               </label>
 
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifyWhatsApp}
-                  onChange={(e) => setNotifyWhatsApp(e.target.checked)}
-                />
-                <span>Send WhatsApp alert to attending guests ({wedding?.isDemo ? 'Demo Simulated' : 'Live WABA'})</span>
-              </label>
+              <WeddingTahoeToggle
+                compact
+                checked={notifyWhatsApp}
+                onChange={setNotifyWhatsApp}
+                label={`Send Instant Alert to Attending Guests (${wedding?.isDemo ? 'Demo Simulated' : 'Live WABA'})`}
+                description="Immediately dispatches scoped WhatsApp & Guest Portal alert banner for this ceremony"
+              />
 
               <div className="mt-auto pt-3 flex items-center justify-between gap-2">
                 {activeCeremony.usingBackupVenue ? (

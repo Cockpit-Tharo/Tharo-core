@@ -69,7 +69,7 @@ export default async function WeddingSlugLayout({
         enabledLocales={cover.enabledLocales}
         initialDictionary={initialDict}
       >
-        {children}
+        <div className="weds-viewport-shell">{children}</div>
       </WeddingLocaleProvider>
     </WeddingThemeProvider>
   );

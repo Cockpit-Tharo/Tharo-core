@@ -30,13 +30,13 @@ export default async function WeddingTokenInvitePage({
     session?.authenticated || tokenData.isVerifiedSession
       ? session?.role === 'PLANNER'
         ? hhIdParam
-          ? `timetable?householdId=${encodeURIComponent(String(hhIdParam))}`
-          : 'timetable'
+          ? `home?householdId=${encodeURIComponent(String(hhIdParam))}`
+          : 'home'
         : session?.role === 'HOST'
         ? 'host'
         : session?.role === 'MOMENTS_VIEWER'
         ? 'moments'
-        : 'timetable'
+        : 'home'
       : null;
 
   return (

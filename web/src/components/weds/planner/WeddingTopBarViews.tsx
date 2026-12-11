@@ -450,7 +450,7 @@ export function WeddingTemplatesView({
     >
       <TahoeDelegatedTooltips />
 
-      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 shrink-0">
+      <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent shrink-0">
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
           Wedding WhatsApp Templates
         </h1>
@@ -461,7 +461,7 @@ export function WeddingTemplatesView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        className="@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
       >
         <SalonKpiStrip visible columns={4}>
           <SalonKpiCard
@@ -1607,6 +1607,12 @@ export function WeddingConnectorsView({
   const [showAccessToken, setShowAccessToken] = useState(false);
   const [coEx, setCoEx] = useState(true);
   const [savingSender, setSavingSender] = useState(false);
+  const [poolFormOpen, setPoolFormOpen] = useState(false);
+  const [poolLabel, setPoolLabel] = useState('');
+  const [poolPhone, setPoolPhone] = useState('');
+  const [poolPid, setPoolPid] = useState('');
+  const [poolWabaId, setPoolWabaId] = useState('');
+  const [poolToken, setPoolToken] = useState('');
   const [validationErr, setValidationErr] = useState<SalonValidationError | null>(null);
   const [savedNotice, setSavedNotice] = useState<{
     id?: string;
@@ -1848,7 +1854,7 @@ export function WeddingConnectorsView({
     >
       <TahoeDelegatedTooltips />
 
-      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
+      <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shrink-0">
         <div className="min-w-0 py-0.5">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
             Wedding Senders &amp; Connectors
@@ -1859,8 +1865,18 @@ export function WeddingConnectorsView({
         </div>
         <button
           type="button"
-          onClick={() => onNavigateWeddingSubTab('wedding_comms')}
-          className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start md:self-auto shrink-0"
+          disabled={!wedding}
+          onClick={() => {
+            if (wedding) onNavigateWeddingSubTab('wedding_comms');
+          }}
+          data-tahoe-tooltip={
+            !wedding ? 'Select a wedding from All Weddings to compose broadcasts' : undefined
+          }
+          className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 self-start md:self-auto shrink-0 ${
+            !wedding
+              ? 'bg-slate-200 dark:bg-white/10 text-slate-400 cursor-not-allowed opacity-60'
+              : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white cursor-pointer'
+          }`}
         >
           <Send className="w-3.5 h-3.5" />
           <span>Open Broadcast Studio</span>
@@ -1869,7 +1885,7 @@ export function WeddingConnectorsView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
       >
         <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" className="shrink-0">
@@ -2047,6 +2063,201 @@ export function WeddingConnectorsView({
               })}
             </div>
             )}
+
+            {/* Multi-WABA Agency Pool & Per-Wedding Sender Override */}
+            <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Agency Multi-Number WABA Pool
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Connect extra Meta WhatsApp numbers for dedicated high-volume weddings
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPoolFormOpen((v) => !v)}
+                    className="h-7.5 px-2.5 rounded-xl bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    {poolFormOpen ? 'Cancel' : '+ Add WABA'}
+                  </button>
+                </div>
+
+                {poolFormOpen && (
+                  <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] p-3 space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={poolLabel}
+                        onChange={(e) => setPoolLabel(e.target.value)}
+                        placeholder="Label (e.g., VIP Concierge)"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                      />
+                      <input
+                        type="tel"
+                        value={poolPhone}
+                        onChange={(e) => setPoolPhone(e.target.value)}
+                        placeholder="+91 98201 00000"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={poolPid}
+                        onChange={(e) => setPoolPid(e.target.value)}
+                        placeholder="Phone Number ID"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={poolWabaId}
+                        onChange={(e) => setPoolWabaId(e.target.value)}
+                        placeholder="WABA ID"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                      />
+                    </div>
+                    <input
+                      type="password"
+                      value={poolToken}
+                      onChange={(e) => setPoolToken(e.target.value)}
+                      placeholder="Meta Permanent Access Token"
+                      className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingSender}
+                      onClick={async () => {
+                        setSavingSender(true);
+                        try {
+                          await weddingApiFetch('/planner/waba-pool', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              label: poolLabel.trim(),
+                              displayPhoneNumber: poolPhone.trim(),
+                              phoneNumberId: poolPid.trim(),
+                              wabaId: poolWabaId.trim(),
+                              accessToken: poolToken.trim() || undefined,
+                            }),
+                          });
+                          setPoolFormOpen(false);
+                          setPoolLabel('');
+                          setPoolPhone('');
+                          setPoolPid('');
+                          setPoolWabaId('');
+                          setPoolToken('');
+                          await silentReload();
+                          notifyConnector('Added WABA number to agency pool', 'success');
+                        } catch (err: any) {
+                          notifyConnector(err?.message || 'Unable to add WABA number', 'error');
+                        } finally {
+                          setSavingSender(false);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save WABA Number
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  {(senderCfg.wabaPool || []).length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-zinc-400">
+                      No extra WABA pool numbers added yet. Active weddings default to your primary sender above.
+                    </p>
+                  ) : (
+                    (senderCfg.wabaPool || []).map((entry) => (
+                      <div
+                        key={entry.entryId}
+                        className="rounded-xl border border-slate-200/75 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {entry.label} · {entry.displayPhoneNumber}
+                          </div>
+                          <div className="text-[10.5px] font-mono text-slate-500 dark:text-zinc-400">
+                            PID {entry.phoneNumberId}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await weddingApiFetch(
+                                `/planner/waba-pool/${encodeURIComponent(entry.entryId)}`,
+                                { method: 'DELETE' }
+                              );
+                              await silentReload();
+                              notifyConnector('Removed WABA number from pool', 'info');
+                            } catch (err: any) {
+                              notifyConnector(err?.message || 'Failed to remove WABA', 'error');
+                            }
+                          }}
+                          className="h-7 px-2 rounded-lg text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {wedding && (
+                <div className="salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Active Wedding Sender Override ({wedding.title})
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Use Agency Default or route this wedding exclusively through a WABA pool number
+                    </p>
+                  </div>
+                  <SalonSelect
+                    aria-label="Select WABA override for active wedding"
+                    value={
+                      wedding.wabaOverride?.useAgencyDefault === false
+                        ? wedding.wabaOverride?.wabaEntryId || ''
+                        : ''
+                    }
+                    onChange={async (e) => {
+                      const entryId = e.target.value;
+                      try {
+                        await weddingApiFetch(
+                          `/planner/weddings/${encodeURIComponent(wedding._id)}/waba-override`,
+                          {
+                            method: 'PATCH',
+                            body: JSON.stringify(
+                              entryId
+                                ? { useAgencyDefault: false, wabaEntryId: entryId }
+                                : { useAgencyDefault: true }
+                            ),
+                          }
+                        );
+                        await silentReload();
+                        notifyConnector(
+                          entryId
+                            ? `Assigned dedicated WABA sender to ${wedding.title}`
+                            : `${wedding.title} reverted to Agency Default sender`,
+                          'success'
+                        );
+                      } catch (err: any) {
+                        notifyConnector(err?.message || 'Failed to save wedding sender override', 'error');
+                      }
+                    }}
+                    className="h-9 w-full rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] px-3 text-xs"
+                  >
+                    <option value="">Use Agency Default Sender ({senderCfg.brandName})</option>
+                    {(senderCfg.wabaPool || []).map((p) => (
+                      <option key={p.entryId} value={p.entryId}>
+                        {p.label} ({p.displayPhoneNumber})
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -2731,7 +2942,7 @@ export function WeddingAutomationsView({
     >
       <TahoeDelegatedTooltips />
 
-      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2 shrink-0">
+      <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
             Wedding Automation Studio
@@ -2768,7 +2979,7 @@ export function WeddingAutomationsView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
       >
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}

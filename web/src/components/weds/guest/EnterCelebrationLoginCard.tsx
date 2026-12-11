@@ -159,7 +159,7 @@ export function EnterCelebrationLoginCard({
         ? 'crew'
         : role === 'MOMENTS_VIEWER'
         ? 'moments'
-        : 'timetable';
+        : 'home';
 
     router.push(buildWeddingHref(host, slug, subTarget));
     router.refresh();

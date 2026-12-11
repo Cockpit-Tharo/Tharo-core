@@ -34,10 +34,24 @@ export async function isWeddingPhoneNumberId(phoneNumberId: string): Promise<boo
   if (cached === '0') return false;
 
   const Agency = getWeddingAgencyModel();
-  const match = await Agency.findOne({ 'wabaConfig.phoneNumberId': phoneNumberId })
-    .select('_id')
-    .lean();
-  const hit = Boolean(match);
+  const Wedding = getWeddingModelDef();
+  const [agencyMatch, weddingOverrideMatch] = await Promise.all([
+    Agency.findOne({
+      $or: [
+        { 'wabaConfig.phoneNumberId': phoneNumberId },
+        { 'wabaPool.phoneNumberId': phoneNumberId },
+      ],
+    })
+      .select('_id')
+      .lean(),
+    Wedding.findOne({
+      'wabaOverride.useAgencyDefault': false,
+      'wabaOverride.phoneNumberId': phoneNumberId,
+    })
+      .select('_id')
+      .lean(),
+  ]);
+  const hit = Boolean(agencyMatch || weddingOverrideMatch);
   await cacheSet(cacheKey, hit ? '1' : '0', 60).catch(() => null);
   return hit;
 }
@@ -95,10 +109,24 @@ export async function processWeddingInboundWebhook(payload: any) {
       const targetPhone = ev.toPhoneE164 || '';
       if (!targetPhone) continue;
       const echoLast10 = getPhoneLast10Digits(targetPhone);
-      const agencyMatch = await Agency.findOne({ 'wabaConfig.phoneNumberId': ev.phoneNumberId })
-        .select('_id')
-        .lean();
-      if (!agencyMatch) {
+      const [agencyMatch, overrideWeddingEcho] = await Promise.all([
+        Agency.findOne({
+          $or: [
+            { 'wabaConfig.phoneNumberId': ev.phoneNumberId },
+            { 'wabaPool.phoneNumberId': ev.phoneNumberId },
+          ],
+        })
+          .select('_id')
+          .lean(),
+        Wedding.findOne({
+          'wabaOverride.useAgencyDefault': false,
+          'wabaOverride.phoneNumberId': ev.phoneNumberId,
+        })
+          .select('_id agencyId')
+          .lean(),
+      ]);
+      const resolvedEchoAgencyId = agencyMatch?._id || overrideWeddingEcho?.agencyId || null;
+      if (!resolvedEchoAgencyId) {
         // Shared-line echo: only resolve if an active non-demo wedding household matches exact phone
         // or strictly one active agency exists (never cross-route in multi-agency environments).
         const activeWeddings = await Wedding.find({
@@ -155,23 +183,28 @@ export async function processWeddingInboundWebhook(payload: any) {
         continue;
       }
       const activeWeddings = await Wedding.find({
-        agencyId: agencyMatch._id,
+        agencyId: resolvedEchoAgencyId,
         isDemo: false,
         status: { $in: ['draft', 'active', 'live', 'post_wedding'] },
       })
         .select('_id agencyId')
         .lean();
       const targetHh = await Household.findOne({
-        agencyId: agencyMatch._id,
-        weddingId: { $in: activeWeddings.map((w) => w._id) },
+        agencyId: resolvedEchoAgencyId,
+        weddingId: overrideWeddingEcho
+          ? overrideWeddingEcho._id
+          : { $in: activeWeddings.map((w) => w._id) },
         $or: [
           { primaryPhoneE164: targetPhone },
           ...(echoLast10 ? [{ primaryPhoneE164: { $regex: `${echoLast10}$` } }] : []),
           { 'members.phoneE164': targetPhone },
         ],
       }).lean();
-      const targetAgencyId = agencyMatch._id;
-      const targetWeddingId = targetHh?.weddingId || (activeWeddings.length === 1 ? activeWeddings[0]._id : null);
+      const targetAgencyId = resolvedEchoAgencyId;
+      const targetWeddingId =
+        overrideWeddingEcho?._id ||
+        targetHh?.weddingId ||
+        (activeWeddings.length === 1 ? activeWeddings[0]._id : null);
       if (targetAgencyId && targetWeddingId) {
         try {
           await MessageJob.create({
@@ -217,10 +250,24 @@ export async function processWeddingInboundWebhook(payload: any) {
     // Resolve agency strictly: exact agency WABA phoneNumberId first; if shared platform line,
     // match via exact outbound contextWamid or active non-demo household phone; NEVER route
     // an unknown unlinked sender to an arbitrary agency when multiple agencies exist.
-    const exactWabaAgency = await Agency.findOne({ 'wabaConfig.phoneNumberId': ev.phoneNumberId })
-      .select('_id')
-      .lean();
-    let matchedAgency = exactWabaAgency;
+    const [exactWabaAgency, overrideWabaWedding] = await Promise.all([
+      Agency.findOne({
+        $or: [
+          { 'wabaConfig.phoneNumberId': ev.phoneNumberId },
+          { 'wabaPool.phoneNumberId': ev.phoneNumberId },
+        ],
+      })
+        .select('_id')
+        .lean(),
+      Wedding.findOne({
+        'wabaOverride.useAgencyDefault': false,
+        'wabaOverride.phoneNumberId': ev.phoneNumberId,
+      })
+        .select('_id agencyId')
+        .lean(),
+    ]);
+    let matchedAgency: { _id: Types.ObjectId } | null =
+      exactWabaAgency || (overrideWabaWedding ? { _id: overrideWabaWedding.agencyId } : null);
 
     if (!matchedAgency && ev.contextWamid) {
       const originByCtx = await MessageJob.findOne({ wamid: ev.contextWamid })
@@ -268,7 +315,7 @@ export async function processWeddingInboundWebhook(payload: any) {
     const fromPhoneE164 = ev.fromPhoneE164 || '';
     const last10 = getPhoneLast10Digits(fromPhoneE164);
 
-    let resolvedWeddingId: Types.ObjectId | null = null;
+    let resolvedWeddingId: Types.ObjectId | null = overrideWabaWedding?._id || null;
     let resolvedAgencyId: Types.ObjectId = matchedAgency._id as Types.ObjectId;
     let resolvedHouseholdId: Types.ObjectId | null = null;
     let resolvedMemberId: Types.ObjectId | null = null;
@@ -279,13 +326,35 @@ export async function processWeddingInboundWebhook(payload: any) {
     if (ev.contextWamid) {
       const originJob = await MessageJob.findOne({
         wamid: ev.contextWamid,
-        ...(exactWabaAgency ? { agencyId: exactWabaAgency._id } : {}),
+        ...(matchedAgency ? { agencyId: matchedAgency._id } : {}),
       }).lean();
       if (originJob) {
         resolvedAgencyId = originJob.agencyId;
         resolvedWeddingId = originJob.weddingId;
         resolvedHouseholdId = originJob.householdId || null;
         resolvedMemberId = originJob.memberId || null;
+      }
+    }
+
+    // Step 1b: If wedding override WABA directly pinpointed `resolvedWeddingId`, resolve household inside it
+    if (resolvedWeddingId && !resolvedHouseholdId && fromPhoneE164) {
+      const pm = last10
+        ? {
+            $or: [
+              { primaryPhoneE164: fromPhoneE164 },
+              { primaryPhoneE164: { $regex: `${last10}$` } },
+              { 'members.phoneE164': fromPhoneE164 },
+              { 'members.phoneE164': { $regex: `${last10}$` } },
+            ],
+          }
+        : { $or: [{ primaryPhoneE164: fromPhoneE164 }, { 'members.phoneE164': fromPhoneE164 }] };
+      const overrideHh = await Household.findOne({ weddingId: resolvedWeddingId, ...pm })
+        .select('_id')
+        .lean();
+      if (overrideHh) {
+        resolvedHouseholdId = overrideHh._id as Types.ObjectId;
+      } else {
+        isUnlinkedNumber = true;
       }
     }
 

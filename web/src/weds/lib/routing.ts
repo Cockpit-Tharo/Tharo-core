@@ -48,12 +48,30 @@ export function getWeddingBasePath(host: string | null | undefined, slug: string
   return '';
 }
 
+export function isWeddingSubdomainHost(host?: string | null): boolean {
+  return WEDDING_PATH_HOSTS.has(normalizeHost(host));
+}
+
 export function getPlannerBasePath(host?: string | null): string {
   const cleanHost = normalizeHost(host);
   if (WEDDING_PATH_HOSTS.has(cleanHost)) {
-    return '/planner';
+    return '/';
   }
-  return '/weds/planner';
+  return '/?vertical=wedding_os';
+}
+
+export function buildWeddingPlannerHref(
+  host?: string | null,
+  slug?: string | null
+): string {
+  const cleanHost = normalizeHost(host);
+  const cleanSlug = String(slug || '').replace(/^\/+|\/+$/g, '');
+  if (WEDDING_PATH_HOSTS.has(cleanHost)) {
+    return cleanSlug ? `/${cleanSlug}/planner` : '/';
+  }
+  return cleanSlug
+    ? `/?vertical=wedding_os&wedding=${encodeURIComponent(cleanSlug)}`
+    : '/?vertical=wedding_os';
 }
 
 export function buildWeddingHref(
@@ -61,9 +79,13 @@ export function buildWeddingHref(
   slug: string,
   subpath = ''
 ): string {
+  const cleanSub = subpath.replace(/^\/+/, '');
+  if (cleanSub === 'planner' || cleanSub === 'planner-live') {
+    return buildWeddingPlannerHref(host, slug);
+  }
   const base = getWeddingBasePath(host, slug);
-  const cleanSub = subpath ? `/${subpath.replace(/^\/+/, '')}` : '';
-  return `${base}${cleanSub}` || '/';
+  const formattedSub = cleanSub ? `/${cleanSub}` : '';
+  return `${base}${formattedSub}` || '/';
 }
 
 /**

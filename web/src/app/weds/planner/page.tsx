@@ -1,10 +1,10 @@
-import React from 'react';
+import { redirect } from 'next/navigation';
 import { getWeddingRequestHost } from '@/weds/lib/serverSession';
-import { StandaloneTahoePlannerShell } from '@/components/weds/planner/StandaloneTahoePlannerShell';
+import { buildWeddingPlannerHref } from '@/weds/lib/routing';
 
 export const dynamic = 'force-dynamic';
 
-export default async function WeddingPlannerHubPage() {
+export default async function WeddingPlannerUnifiedRedirectPage() {
   const host = await getWeddingRequestHost();
-  return <StandaloneTahoePlannerShell host={host} initialSubTab="weddings" />;
+  redirect(buildWeddingPlannerHref(host));
 }

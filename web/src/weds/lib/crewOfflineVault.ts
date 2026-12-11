@@ -16,6 +16,15 @@ export interface QueuedCrewAction {
   label?: string;
 }
 
+export interface CrewSyncReceipt {
+  clientActionId: string;
+  actionType: CrewOfflineActionType;
+  label: string;
+  status: 'synced' | 'conflict';
+  clientTimestamp: string;
+  syncedAt: string;
+}
+
 export interface CachedCrewManifest {
   passToken: string;
   weddingId: string;
@@ -33,7 +42,6 @@ export async function hashCrewPinClient(passToken: string, pin: string): Promise
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic 64-bit hex digest for non-HTTPS LAN dev contexts
   let h1 = 0xdeadbeef ^ input.length;
   let h2 = 0x41c6ce57 ^ input.length;
   for (let i = 0; i < input.length; i++) {
@@ -46,6 +54,8 @@ export async function hashCrewPinClient(passToken: string, pin: string): Promise
 
 const STORE_MANIFEST = 'crew_manifest';
 const STORE_QUEUE = 'crew_queue';
+const STORE_RECEIPTS = 'crew_receipts';
+const DB_VERSION = 2;
 
 function openCrewDb(weddingId: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -54,7 +64,7 @@ function openCrewDb(weddingId: string): Promise<IDBDatabase> {
       return;
     }
     const dbName = `weds_crew_${weddingId || 'default'}`;
-    const req = window.indexedDB.open(dbName, 1);
+    const req = window.indexedDB.open(dbName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_MANIFEST)) {
@@ -62,6 +72,9 @@ function openCrewDb(weddingId: string): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_QUEUE)) {
         db.createObjectStore(STORE_QUEUE, { keyPath: 'clientActionId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_RECEIPTS)) {
+        db.createObjectStore(STORE_RECEIPTS, { keyPath: 'clientActionId' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -75,11 +88,17 @@ export async function saveCrewManifest(
   manifest: any,
   pinSha256?: string
 ): Promise<void> {
+  let effectivePinHash = pinSha256;
+  if (!effectivePinHash) {
+    const existing = await readCrewManifest(weddingId, passToken).catch(() => null);
+    if (existing?.pinSha256) effectivePinHash = existing.pinSha256;
+  }
+
   const record: CachedCrewManifest = {
     passToken,
     weddingId,
     cachedAt: new Date().toISOString(),
-    ...(pinSha256 ? { pinSha256 } : {}),
+    ...(effectivePinHash ? { pinSha256: effectivePinHash } : {}),
     manifest,
   };
   try {
@@ -190,17 +209,73 @@ export async function removeSyncedCrewActions(weddingId: string, actionIds: stri
   }
 }
 
+export async function recordCrewSyncReceipts(
+  weddingId: string,
+  receipts: CrewSyncReceipt[]
+): Promise<void> {
+  if (receipts.length === 0) return;
+  try {
+    const db = await openCrewDb(weddingId);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+      const store = tx.objectStore(STORE_RECEIPTS);
+      for (const r of receipts) {
+        store.put(r);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    try {
+      const key = `weds_crew_receipts_${weddingId}`;
+      const existing: CrewSyncReceipt[] = JSON.parse(window.localStorage.getItem(key) || '[]');
+      const merged = [...receipts, ...existing].slice(0, 50);
+      window.localStorage.setItem(key, JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function readCrewSyncReceipts(weddingId: string): Promise<CrewSyncReceipt[]> {
+  try {
+    const db = await openCrewDb(weddingId);
+    const items = await new Promise<CrewSyncReceipt[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+      const req = tx.objectStore(STORE_RECEIPTS).getAll();
+      req.onsuccess = () => resolve((req.result as CrewSyncReceipt[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return items
+      .sort((a, b) => b.syncedAt.localeCompare(a.syncedAt))
+      .slice(0, 50);
+  } catch {
+    try {
+      const raw = window.localStorage.getItem(`weds_crew_receipts_${weddingId}`);
+      return raw ? (JSON.parse(raw) as CrewSyncReceipt[]) : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
 /**
- * DPDP Crew Vault Wipe: clears cached manifest & queued actions from IndexedDB and localStorage
- * immediately on 401/403 revocation or 72-hour pass expiry.
+ * DPDP Crew Vault Wipe: clears cached manifest, queued actions & sync receipts
+ * from IndexedDB and localStorage immediately on 401/403 revocation or 72-hour pass expiry.
  */
 export async function clearCrewVault(weddingId: string, passToken: string): Promise<void> {
   try {
     const db = await openCrewDb(weddingId);
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_MANIFEST, STORE_QUEUE], 'readwrite');
-      tx.objectStore(STORE_MANIFEST).delete(passToken);
-      tx.objectStore(STORE_QUEUE).clear();
+      const stores = [STORE_MANIFEST, STORE_QUEUE, STORE_RECEIPTS].filter((s) =>
+        db.objectStoreNames.contains(s)
+      );
+      const tx = db.transaction(stores, 'readwrite');
+      if (db.objectStoreNames.contains(STORE_MANIFEST)) tx.objectStore(STORE_MANIFEST).delete(passToken);
+      if (db.objectStoreNames.contains(STORE_QUEUE)) tx.objectStore(STORE_QUEUE).clear();
+      if (db.objectStoreNames.contains(STORE_RECEIPTS)) tx.objectStore(STORE_RECEIPTS).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -211,6 +286,7 @@ export async function clearCrewVault(weddingId: string, passToken: string): Prom
   try {
     window.localStorage.removeItem(`weds_crew_manifest_${passToken}`);
     window.localStorage.removeItem(`weds_crew_queue_${weddingId}`);
+    window.localStorage.removeItem(`weds_crew_receipts_${weddingId}`);
   } catch {
     // ignore
   }

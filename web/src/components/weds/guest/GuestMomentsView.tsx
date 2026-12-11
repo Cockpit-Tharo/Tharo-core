@@ -1,12 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Camera, Download, Flame, Gamepad2, Heart, HeartHandshake, Lock, MessageSquareHeart, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  ExternalLink,
+  Heart,
+  HeartHandshake,
+  MessageSquareHeart,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { GuestBottomNavShell } from './GuestBottomNavShell';
 import { useGuestPortalData } from './useGuestPortalData';
-import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { GuestBottomSheet } from './GuestBottomSheet';
+import { GuestMomentsGamesPanel } from './GuestMomentsGamesPanel';
+import {
+  formatBytesCompact,
+  prepareMediaForUpload,
+  putFileWithProgress,
+} from '@/weds/lib/mediaUploadHelpers';
+import { formatShortVenueTime } from '../shared/consumerHelpers';
 
 interface GuestMomentsViewProps {
   slug: string;
@@ -15,17 +33,53 @@ interface GuestMomentsViewProps {
   coupleLabel: string;
 }
 
+function computeArchiveDaysRemaining(wedding: any): number | null {
+  if (!wedding) return null;
+  const retentionDays = Number(wedding.galleryRetentionDays ?? 45);
+  let purgeMs: number | null = null;
+  if (wedding.galleryPurgeScheduledFor) {
+    const dt = new Date(wedding.galleryPurgeScheduledFor).getTime();
+    if (!Number.isNaN(dt)) purgeMs = dt;
+  } else if (wedding.endDate) {
+    const endMs = new Date(wedding.endDate).getTime();
+    if (!Number.isNaN(endMs)) {
+      purgeMs = endMs + retentionDays * 24 * 3600 * 1000;
+    }
+  }
+  if (!purgeMs) return retentionDays;
+  const diffDays = Math.ceil((purgeMs - Date.now()) / (24 * 3600 * 1000));
+  return Math.max(0, diffDays);
+}
+
+/**
+ * Phase 3B Luxury Guest Moments (`Feed | Games | Blessings`):
+ * - 100% `--wed-*` theme-token driven (zero hardcoded theme colors)
+ * - Official Photographer Album banner + live 45-day archive countdown pill
+ * - Client-side image compression (<= 2048px) & video guardrails (<= 50MB, <= 60s + poster thumbnail)
+ * - Instant optimistic `:heart` toggles hydrated from backend `viewerHasLiked` (`${householdId}:heart`)
+ * - Tap-to-advance BTS Stories Viewer, Interactive Games + Unified Leaderboard, and Blessings Wall
+ */
 export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMomentsViewProps) {
-  const { t } = useWeddingLocale();
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
 
+  const [momentsTab, setMomentsTab] = useState<'feed' | 'games' | 'blessings'>('feed');
   const [caption, setCaption] = useState('');
   const [uploadingCam, setUploadingCam] = useState(false);
+  const [uploadStage, setUploadStage] = useState<string>('');
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [gameAnswers, setGameAnswers] = useState<Record<string, Record<string, number>>>({});
-  const [gameResult, setGameResult] = useState<Record<string, string>>({});
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [zipLoadingId, setZipLoadingId] = useState<string | null>(null);
 
+  // Optimistic `:heart` state keyed by postId
+  const [optimisticHearts, setOptimisticHearts] = useState<
+    Record<string, { liked: boolean; count: number }>
+  >({});
+
+  // Full-screen BTS Story Viewer state
+  const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
+
+  // Write a Blessing bottom sheet state
   const [blessingSheetOpen, setBlessingSheetOpen] = useState(false);
   const [blessingAuthor, setBlessingAuthor] = useState('');
   const [blessingRelation, setBlessingRelation] = useState('');
@@ -33,53 +87,146 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
   const [submittingBlessing, setSubmittingBlessing] = useState(false);
   const [blessingError, setBlessingError] = useState<string | null>(null);
 
+  const wedding = data?.wedding;
+  const household = data?.household;
+  const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
   const isMomentsViewer = data?.role === 'MOMENTS_VIEWER' || Boolean(data?.isMomentsViewer);
+  const isReadOnlyPreview = Boolean(
+    data?.isPlannerDemoPreview || data?.role === 'HOST' || data?.role === 'PLANNER' || isMomentsViewer
+  );
   const btsFeed: any[] = data?.unlockedDetails?.btsFeed || [];
   const blessingsFeed: any[] = data?.unlockedDetails?.blessingsFeed || [];
   const games: any[] = isMomentsViewer ? [] : (data?.unlockedDetails?.games || []);
   const visibleCeremonies: any[] = isMomentsViewer ? [] : (data?.ceremonyView?.visibleCeremonies || []);
-  const isPostWedding =
-    data?.wedding?.status === 'post_wedding' || data?.wedding?.status === 'archived';
+  const isPostWedding = wedding?.status === 'post_wedding' || wedding?.status === 'archived';
 
-  const stories = btsFeed.filter((p) => p.authorType === 'content_creator' || p.mediaType === 'story_video');
+  const ceremonyTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of visibleCeremonies) {
+      map.set(String(c._id), c.title);
+    }
+    return map;
+  }, [visibleCeremonies]);
 
-  const handleReact = async (postId: string, reaction: 'heart' | 'fire' | 'pray') => {
+  const stories = useMemo(
+    () => btsFeed.filter((p) => p.authorType === 'content_creator' || p.mediaType === 'story_video'),
+    [btsFeed]
+  );
+
+  // Clear stale optimistic heart overrides once fresh portal data arrives
+  useEffect(() => {
+    setOptimisticHearts({});
+  }, [btsFeed]);
+
+  // Escape & arrow keys for Story Viewer
+  useEffect(() => {
+    if (activeStoryIndex === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveStoryIndex(null);
+      if (e.key === 'ArrowRight') {
+        setActiveStoryIndex((idx) =>
+          idx === null ? null : idx + 1 < stories.length ? idx + 1 : null
+        );
+      }
+      if (e.key === 'ArrowLeft') {
+        setActiveStoryIndex((idx) => (idx === null ? null : Math.max(0, idx - 1)));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeStoryIndex, stories.length]);
+
+  const handleToggleHeart = async (post: any) => {
+    if (isReadOnlyPreview) return;
+    const postId = String(post._id);
+    const current = optimisticHearts[postId] || {
+      liked: Boolean(post.viewerHasLiked),
+      count: Number(post.reactions?.heart || 0),
+    };
+    const nextLiked = !current.liked;
+    const nextCount = Math.max(0, current.count + (nextLiked ? 1 : -1));
+
+    setOptimisticHearts((prev) => ({
+      ...prev,
+      [postId]: { liked: nextLiked, count: nextCount },
+    }));
+
     try {
-      await weddingApiFetch(
+      const res = await weddingApiFetch<{ reactions?: { heart?: number }; viewerHasLiked?: boolean }>(
         `/guest/portal/${encodeURIComponent(slug)}/me/media/${encodeURIComponent(postId)}/react`,
-        { method: 'POST', body: JSON.stringify({ reaction }) }
+        { method: 'POST', body: JSON.stringify({ reaction: 'heart' }) }
       );
-      await reload();
+      if (res && typeof res.viewerHasLiked === 'boolean') {
+        setOptimisticHearts((prev) => ({
+          ...prev,
+          [postId]: {
+            liked: res.viewerHasLiked!,
+            count: Number(res.reactions?.heart ?? nextCount),
+          },
+        }));
+      }
     } catch {
-      // ignore offline
+      // Roll back optimistic state on error
+      setOptimisticHearts((prev) => ({
+        ...prev,
+        [postId]: current,
+      }));
     }
   };
 
-  const handleGuestCamUpload = async (file: File | undefined) => {
-    if (!file) return;
+  const handleGuestCamUpload = async (rawFile: File | undefined) => {
+    if (!rawFile || isReadOnlyPreview) return;
     setUploadingCam(true);
+    setUploadProgress(5);
+    setUploadStage('Optimizing on your device...');
     setNotice(null);
+    setErrorBanner(null);
+
     try {
+      const prepared = await prepareMediaForUpload(rawFile);
+      setUploadProgress(20);
+
+      let thumbnailKey: string | undefined;
+      if (prepared.thumbnailFile) {
+        setUploadStage('Uploading video cover...');
+        const thumbSigned = await weddingApiFetch<{ storageKey: string; uploadUrl: string }>(
+          `/guest/portal/${encodeURIComponent(slug)}/me/upload-url`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              category: 'guest_cam',
+              fileName: prepared.thumbnailFile.name,
+              mimeType: 'image/jpeg',
+            }),
+          }
+        );
+        await putFileWithProgress(thumbSigned.uploadUrl, prepared.thumbnailFile, 'image/jpeg');
+        thumbnailKey = thumbSigned.storageKey;
+      }
+
+      setUploadStage(
+        prepared.mediaType === 'reel'
+          ? `Uploading video (${formatBytesCompact(prepared.finalBytes)})...`
+          : `Uploading photo (${formatBytesCompact(prepared.finalBytes)})...`
+      );
       const signed = await weddingApiFetch<{ storageKey: string; uploadUrl: string }>(
         `/guest/portal/${encodeURIComponent(slug)}/me/upload-url`,
         {
           method: 'POST',
           body: JSON.stringify({
             category: 'guest_cam',
-            fileName: file.name,
-            mimeType: file.type || 'image/jpeg',
+            fileName: prepared.file.name,
+            mimeType: prepared.mimeType,
           }),
         }
       );
 
-      const putRes = await fetch(signed.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type || 'image/jpeg' },
-        body: file,
+      await putFileWithProgress(signed.uploadUrl, prepared.file, prepared.mimeType, (pct) => {
+        setUploadProgress(25 + Math.round(pct * 0.65));
       });
-      if (!putRes.ok) {
-        throw new Error('Could not upload photo to storage. Please check your connection and try again.');
-      }
+
+      setUploadStage('Publishing moment...');
+      setUploadProgress(95);
 
       const created = await weddingApiFetch<{ post: { moderationStatus: string } }>(
         `/guest/portal/${encodeURIComponent(slug)}/me/media`,
@@ -87,50 +234,35 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
           method: 'POST',
           body: JSON.stringify({
             storageKey: signed.storageKey,
-            mimeType: file.type || 'image/jpeg',
-            mediaType: file.type.startsWith('video/') ? 'reel' : 'photo',
+            ...(thumbnailKey ? { thumbnailKey } : {}),
+            mimeType: prepared.mimeType,
+            mediaType: prepared.mediaType,
             caption: caption.trim() || undefined,
           }),
         }
       );
 
+      setUploadProgress(100);
       setCaption('');
       setNotice(
         created.post.moderationStatus === 'published'
           ? 'Your moment is now live in the wedding feed!'
-          : 'Moment uploaded! It will appear once approved by the host/planner.'
+          : 'Moment uploaded! It will appear once approved by the host or planner.'
       );
       await reload();
     } catch (err: any) {
-      setNotice(err?.message || 'Could not upload moment.');
+      setErrorBanner(err?.message || 'Could not upload moment right now.');
     } finally {
       setUploadingCam(false);
-    }
-  };
-
-  const handleSubmitGame = async (gameId: string) => {
-    try {
-      const res = await weddingApiFetch<{ score: number }>(
-        `/guest/portal/${encodeURIComponent(slug)}/me/games/${encodeURIComponent(gameId)}/submit`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            memberName: data?.household?.householdName || 'Guest',
-            answers: gameAnswers[gameId] || {},
-          }),
-        }
-      );
-      setGameResult((prev) => ({ ...prev, [gameId]: `Submitted! Score: ${res.score}` }));
-    } catch (err: any) {
-      setGameResult((prev) => ({ ...prev, [gameId]: err?.message || 'Could not submit.' }));
+      setUploadStage('');
+      setUploadProgress(0);
     }
   };
 
   const handleSubmitBlessing = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanMsg = blessingMessage.trim();
-    if (cleanMsg.length < 2) {
-      setBlessingError('Please write a short blessing before sending.');
+    if (!blessingMessage.trim()) {
+      setBlessingError('Please write a short blessing message first.');
       return;
     }
     setSubmittingBlessing(true);
@@ -139,17 +271,15 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/blessings`, {
         method: 'POST',
         body: JSON.stringify({
-          authorName:
-            blessingAuthor.trim() ||
-            `${data?.household?.salutation ? `${data.household.salutation} ` : ''}${data?.household?.householdName || 'Well-Wisher'}`.trim(),
+          authorName: blessingAuthor.trim() || undefined,
           relationshipTag: blessingRelation.trim() || undefined,
-          message: cleanMsg,
+          message: blessingMessage.trim(),
         }),
       });
       setBlessingMessage('');
       setBlessingRelation('');
       setBlessingSheetOpen(false);
-      setNotice('Your blessing is now live in the Couple Guestbook.');
+      setNotice('Your warm blessing has been added to the Couple Guestbook.');
       await reload();
     } catch (err: any) {
       setBlessingError(err?.message || 'Unable to post blessing right now.');
@@ -168,355 +298,534 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
         window.open(res.signedDownloadUrl, '_blank', 'noopener,noreferrer');
       }
     } catch (err: any) {
-      setNotice(err?.message || 'Album ZIP not ready yet.');
+      setErrorBanner(err?.message || 'Ceremony ZIP is not ready yet.');
     } finally {
       setZipLoadingId(null);
     }
   };
+
+  const familyTitle = household?.householdName
+    ? `${household.salutation ? `${household.salutation} ` : ''}${household.householdName}`.trim()
+    : '';
+  const archiveDaysLeft = computeArchiveDaysRemaining(wedding);
+  const activeStory =
+    activeStoryIndex !== null && stories[activeStoryIndex] ? stories[activeStoryIndex] : null;
 
   return (
     <GuestBottomNavShell
       slug={slug}
       host={host}
       activeTab="moments"
-      coupleLabel={data?.wedding?.title || coupleLabel}
+      coupleLabel={coupleLabel}
+      householdName={familyTitle}
       isOffline={isOffline}
-      isPlannerDemoPreview={data?.isPlannerDemoPreview}
       role={data?.role}
       weddingId={weddingId}
+      data={data}
+      reload={reload}
     >
-      {loading ? (
+      {loading && !data ? (
         <div className="space-y-4 animate-pulse">
           <div className="h-24 rounded-3xl bg-[color:var(--wed-surface)]" />
           <div className="h-64 rounded-3xl bg-[color:var(--wed-surface)]" />
         </div>
-      ) : error ? (
-        <div className="weds-ornamental-card rounded-3xl p-6 text-center text-sm text-red-700">
+      ) : error && !data ? (
+        <div className="weds-ornamental-card rounded-3xl p-6 text-center text-sm text-[color:var(--wed-badge-danger-ink)]">
           {error}
         </div>
       ) : (
-        <div className="space-y-6">
-          {/* Virtual Moments Viewer Read-Only Banner */}
-          {isMomentsViewer && (
-            <section className="weds-ornamental-card rounded-[24px] px-4 py-3.5 border border-[color:var(--wed-accent)]/35 flex items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <p className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[color:var(--wed-primary)]">
-                  Moments Viewer Pass
-                </p>
-                <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                  You have read-only access to public celebration Moments &amp; BTS stories.
-                </p>
-              </div>
-            </section>
-          )}
-
-          {/* Post-Wedding Memories Banner & Cached Ceremony ZIP Downloads */}
-          {isPostWedding && !isMomentsViewer && (
-            <section className="weds-ornamental-card rounded-[26px] p-5 sm:p-6 space-y-4">
-              <div className="space-y-1">
-                <p className="text-xs uppercase tracking-[0.2em] font-semibold text-[color:var(--wed-accent)]">
-                  {t('label_post_wedding')}
-                </p>
-                <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">
-                  {data?.toneCopy?.thankYou || 'Thank you for celebrating with us!'}
-                </h1>
-              </div>
-
-              <div className="flex flex-wrap gap-2.5">
-                {visibleCeremonies.map((c) => (
-                  <button
-                    key={String(c._id)}
-                    type="button"
-                    disabled={zipLoadingId === String(c._id)}
-                    onClick={() => handleDownloadCeremonyZip(String(c._id))}
-                    className="min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>
-                      {zipLoadingId === String(c._id) ? 'Preparing ZIP...' : `${c.title} (ZIP)`}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* BTS Stories Horizontal Strip */}
-          {stories.length > 0 && (
-            <section className="space-y-2.5">
-              <div className="flex items-center gap-2 text-xs uppercase tracking-[0.18em] font-semibold text-[color:var(--wed-accent)]">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{t('label_bts_stories')}</span>
-              </div>
-              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 scrollbar-none">
-                {stories.map((s) => (
-                  <div
-                    key={String(s._id)}
-                    className="w-24 shrink-0 snap-start text-center space-y-1.5"
-                  >
-                    <div className="w-20 h-20 mx-auto rounded-full p-0.5 border-2 border-[color:var(--wed-primary)] overflow-hidden bg-[color:var(--wed-surface)] flex items-center justify-center">
-                      {s.signedUrl && s.mimeType?.startsWith('image/') ? (
-                        <img src={s.signedUrl} alt={s.authorName} className="w-full h-full object-cover rounded-full" />
-                      ) : (
-                        <Camera className="w-6 h-6 text-[color:var(--wed-primary)]" />
-                      )}
-                    </div>
-                    <p className="text-xs font-medium leading-tight whitespace-normal break-words">{s.authorName}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Guest Cam Uploader (Hidden for virtual Moments Viewer pass) */}
-          {!isMomentsViewer && (
-            <section className="weds-ornamental-card rounded-3xl p-4 sm:p-5 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-3">
-                <input
-                  type="text"
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Write a warm caption for your candid photo..."
-                  className="flex-1 min-h-[44px] px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/35 text-base"
-                />
-                <label className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
-                  <Camera className="w-4 h-4" />
-                  <span>{uploadingCam ? 'Uploading…' : t('cta_share_moment')}</span>
-                  <input
-                    type="file"
-                    accept="image/*,video/*"
-                    className="hidden"
-                    onChange={(e) => handleGuestCamUpload(e.target.files?.[0])}
-                  />
-                </label>
-              </div>
-              {notice && (
-                <p className="text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30">
-                  {notice}
-                </p>
-              )}
-            </section>
-          )}
-
-          {/* Couple Guestbook & Blessings Wall (Open to Attending Guests & MOMENTS_VIEWER) */}
-          <section className="weds-ornamental-card rounded-[26px] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
-                  <HeartHandshake className="w-4 h-4 text-[color:var(--wed-primary)]" />
-                  <span>Couple Guestbook</span>
-                </div>
-                <h2 className="weds-editorial-heading text-xl font-semibold">
-                  Warm Wishes &amp; Blessings
-                </h2>
-              </div>
-              {!data?.isPlannerDemoPreview && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!blessingAuthor && data?.household?.householdName) {
-                      setBlessingAuthor(
-                        `${data.household.salutation ? `${data.household.salutation} ` : ''}${data.household.householdName}`.trim()
-                      );
-                    }
-                    setBlessingError(null);
-                    setBlessingSheetOpen(true);
-                  }}
-                  className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <MessageSquareHeart className="w-4 h-4" />
-                  <span>Write a Blessing</span>
-                </button>
-              )}
-            </div>
-
-            {blessingsFeed.length === 0 ? (
+        <div className="space-y-5">
+          {/* Calm Moments Header + 3-Pill Switcher (Feed | Games | Blessings) */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="space-y-0.5">
+              <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">Moments</h1>
               <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                Be the first family to leave a blessing for the couple.
+                Stories, candid memories, wedding games &amp; blessings
               </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {blessingsFeed.slice(0, 12).map((b: any) => (
-                  <article
-                    key={b.blessingId || `${b.authorName}-${b.createdAt}`}
-                    className="rounded-2xl p-4 bg-[color:var(--wed-bg)]/85 border border-[color:var(--wed-accent)]/25 space-y-2"
+            </div>
+            <div className="inline-flex self-start rounded-full p-1 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+              {(
+                [
+                  { key: 'feed', label: 'Feed' },
+                  ...(!isMomentsViewer ? [{ key: 'games', label: 'Games' }] : []),
+                  { key: 'blessings', label: 'Blessings' },
+                ] as Array<{ key: 'feed' | 'games' | 'blessings'; label: string }>
+              ).map((pill) => {
+                const active = momentsTab === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setMomentsTab(pill.key)}
+                    className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                        : 'text-[color:var(--wed-ink)]/80 hover:text-[color:var(--wed-ink)]'
+                    }`}
                   >
-                    <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed whitespace-normal break-words">
-                      &ldquo;{b.message}&rdquo;
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {notice && (
+            <div className="rounded-2xl px-4 py-3 bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] text-xs sm:text-sm font-semibold">
+              {notice}
+            </div>
+          )}
+
+          {errorBanner && (
+            <div className="rounded-2xl px-4 py-3 bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)] text-xs sm:text-sm font-semibold">
+              {errorBanner}
+            </div>
+          )}
+
+          {/* ==================================================================
+           * PILL 1: FEED & STORIES
+           * ================================================================ */}
+          {momentsTab === 'feed' && (
+            <div className="space-y-5">
+              {/* Official Photographer Album Banner + 45-Day Archive Countdown */}
+              {(wedding?.officialAlbumUrl || archiveDaysLeft !== null) && (
+                <section className="weds-ornamental-card rounded-[26px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {archiveDaysLeft !== null && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] weds-tabular">
+                          <Clock className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
+                          <span>
+                            {archiveDaysLeft > 0
+                              ? `${archiveDaysLeft} days left to download memories`
+                              : 'Memories archive closing soon'}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    {wedding?.officialAlbumUrl && (
+                      <>
+                        <h2 className="weds-editorial-heading text-xl font-semibold">
+                          {wedding.officialAlbumLabel || 'Official Photographer Album'}
+                        </h2>
+                        <p className="text-xs text-[color:var(--wed-muted-ink)]">
+                          Full-resolution DSLR portraits curated by the wedding photography team
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  {wedding?.officialAlbumUrl && (
+                    <a
+                      href={wedding.officialAlbumUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
+                    >
+                      <span>Open Album</span>
+                      <ExternalLink className="w-4 h-4 shrink-0" />
+                    </a>
+                  )}
+                </section>
+              )}
+
+              {/* Post-Wedding Ceremony ZIP Downloads */}
+              {isPostWedding && !isMomentsViewer && visibleCeremonies.length > 0 && (
+                <section className="weds-ornamental-card rounded-[24px] p-4 sm:p-5 space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                    Download Ceremony Archives
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {visibleCeremonies.map((c) => (
+                      <button
+                        key={String(c._id)}
+                        type="button"
+                        disabled={zipLoadingId === String(c._id)}
+                        onClick={() => handleDownloadCeremonyZip(String(c._id))}
+                        className="min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {zipLoadingId === String(c._id) ? 'Preparing ZIP...' : `${c.title} ZIP`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Horizontal Snap-Scrolling BTS Stories Strip */}
+              {stories.length > 0 && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] font-semibold text-[color:var(--wed-accent)] px-1">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>BTS Stories</span>
+                  </div>
+                  <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 px-1">
+                    {stories.map((s, idx) => {
+                      const previewImg = s.thumbnailSignedUrl || (s.mimeType?.startsWith('image/') ? s.signedUrl : null);
+                      return (
+                        <button
+                          key={String(s._id)}
+                          type="button"
+                          onClick={() => setActiveStoryIndex(idx)}
+                          className="w-20 shrink-0 snap-start text-center space-y-1.5 cursor-pointer group"
+                        >
+                          <div className="w-18 h-18 sm:w-20 sm:h-20 mx-auto rounded-full p-0.5 border-2 border-[color:var(--wed-primary)] overflow-hidden bg-[color:var(--wed-surface)] flex items-center justify-center group-hover:scale-[1.03] transition-transform">
+                            {previewImg ? (
+                              <img
+                                src={previewImg}
+                                alt={s.storyTitle || s.authorName}
+                                className="w-full h-full object-cover rounded-full"
+                              />
+                            ) : (
+                              <Camera className="w-6 h-6 text-[color:var(--wed-primary)]" />
+                            )}
+                          </div>
+                          <p className="text-[11px] font-semibold text-[color:var(--wed-ink)] leading-tight line-clamp-2">
+                            {s.storyTitle || s.authorName}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Photo / Short Video Uploader with Client-Side Compression & Progress */}
+              {!isReadOnlyPreview && (
+                <section className="weds-ornamental-card rounded-[26px] p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      value={caption}
+                      onChange={(e) => setCaption(e.target.value)}
+                      placeholder="Add a warm caption to your photo or short reel..."
+                      className="flex-1 min-h-[44px] px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
+                    />
+                    <label className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span>{uploadingCam ? 'Uploading...' : 'Share Moment'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,video/mp4,video/quicktime,video/webm"
+                        disabled={uploadingCam}
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          handleGuestCamUpload(f);
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {uploadingCam ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs text-[color:var(--wed-muted-ink)] weds-tabular">
+                        <span>{uploadStage || 'Uploading...'}</span>
+                        <span>{uploadProgress}%</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[color:var(--wed-bg)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[color:var(--wed-primary)] transition-all duration-200"
+                          style={{ width: `${uploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[color:var(--wed-muted-ink)] px-1">
+                      Photos auto-optimize on your phone · Short videos up to 60s (50 MB max)
                     </p>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-1">
-                      <span className="font-semibold text-[color:var(--wed-primary)]">
-                        — {b.authorName}
-                      </span>
-                      {b.relationshipTag && (
-                        <span className="rounded-full px-2.5 py-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
-                          {b.relationshipTag}
-                        </span>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
+                  )}
+                </section>
+              )}
 
-          {/* Toggleable Zero-Download Browser Games (Solemn Ritual Lock Aware) */}
-          {games.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Gamepad2 className="w-4 h-4 text-[color:var(--wed-primary)]" />
-                <h2 className="weds-editorial-heading text-xl font-semibold">
-                  {t('label_play_games')}
-                </h2>
-              </div>
+              {/* Editorial Guest Feed with Optimistic `:heart` Reactions */}
+              {btsFeed.length === 0 ? (
+                <div className="weds-ornamental-card rounded-[26px] p-10 text-center space-y-2">
+                  <Camera className="w-8 h-8 mx-auto text-[color:var(--wed-accent)]" />
+                  <p className="weds-editorial-heading text-xl font-semibold">
+                    The Gallery Is Ready
+                  </p>
+                  <p className="text-sm text-[color:var(--wed-muted-ink)]">
+                    Candid photos and BTS clips from your invited celebrations will appear here live.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {btsFeed.map((post) => {
+                    const postId = String(post._id);
+                    const heartState = optimisticHearts[postId] || {
+                      liked: Boolean(post.viewerHasLiked),
+                      count: Number(post.reactions?.heart || 0),
+                    };
+                    const cerName = post.ceremonyId
+                      ? ceremonyTitleById.get(String(post.ceremonyId))
+                      : null;
+                    const initial = String(post.authorName || 'G').trim().charAt(0).toUpperCase();
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {games.map((g) => (
-                  <article key={String(g._id)} className="weds-ornamental-card rounded-3xl p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="weds-editorial-heading text-lg font-semibold">{g.title}</h3>
-                      {g.isPaused && (
-                        <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-500/15 text-amber-800">
-                          <Lock className="w-3 h-3" />
-                          Paused
-                        </span>
-                      )}
-                    </div>
-
-                    {g.isPaused ? (
-                      <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
-                        {t('label_games_paused')}
-                      </p>
-                    ) : (
-                      <div className="space-y-3">
-                        {(g.questions || []).map((q: any) => (
-                          <div key={q.questionId} className="space-y-1.5">
-                            <p className="text-xs sm:text-sm font-medium">{q.prompt}</p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {(q.options || []).map((opt: string, idx: number) => {
-                                const selected = gameAnswers[String(g._id)]?.[q.questionId] === idx;
-                                return (
-                                  <button
-                                    key={idx}
-                                    type="button"
-                                    onClick={() =>
-                                      setGameAnswers((prev) => ({
-                                        ...prev,
-                                        [String(g._id)]: {
-                                          ...(prev[String(g._id)] || {}),
-                                          [q.questionId]: idx,
-                                        },
-                                      }))
-                                    }
-                                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
-                                      selected
-                                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] border-transparent'
-                                        : 'bg-[color:var(--wed-bg)] border-[color:var(--wed-accent)]/35'
-                                    }`}
-                                  >
-                                    {opt}
-                                  </button>
-                                );
-                              })}
+                    return (
+                      <article
+                        key={postId}
+                        className="weds-ornamental-card rounded-[26px] overflow-hidden flex flex-col"
+                      >
+                        {/* Author Header */}
+                        <div className="px-4 py-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-8 h-8 rounded-full bg-[color:var(--wed-primary)]/15 text-[color:var(--wed-primary)] text-xs font-bold inline-flex items-center justify-center shrink-0">
+                              {initial}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
+                                {post.authorName}
+                              </p>
+                              <p className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
+                                {formatShortVenueTime(post.createdAt, venueTz)}
+                              </p>
                             </div>
                           </div>
-                        ))}
+                          {cerName && (
+                            <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] shrink-0">
+                              {cerName}
+                            </span>
+                          )}
+                        </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleSubmitGame(String(g._id))}
-                          className="min-h-[40px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs font-semibold cursor-pointer"
-                        >
-                          Submit Answers
-                        </button>
-                        {gameResult[String(g._id)] && (
-                          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">
-                            {gameResult[String(g._id)]}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                ))}
-              </div>
-            </section>
+                        {/* Media Surface (Poster-Backed Video with preload="none") */}
+                        <div className="aspect-[4/3] bg-[color:var(--wed-bg)] flex items-center justify-center overflow-hidden">
+                          {post.signedUrl && post.mimeType?.startsWith('image/') ? (
+                            <img
+                              src={post.signedUrl}
+                              alt={post.caption || post.authorName}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : post.signedUrl && post.mimeType?.startsWith('video/') ? (
+                            <video
+                              src={post.signedUrl}
+                              poster={post.thumbnailSignedUrl || undefined}
+                              controls
+                              playsInline
+                              preload="none"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Camera className="w-8 h-8 text-[color:var(--wed-muted-ink)]" />
+                          )}
+                        </div>
+
+                        {/* Caption + Optimistic Heart Reaction */}
+                        <div className="p-4 space-y-2.5 flex-1 flex flex-col">
+                          {post.caption && (
+                            <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed whitespace-normal break-words">
+                              {post.caption}
+                            </p>
+                          )}
+                          <div className="mt-auto pt-1 flex items-center justify-between">
+                            <button
+                              type="button"
+                              disabled={isReadOnlyPreview}
+                              onClick={() => handleToggleHeart(post)}
+                              aria-pressed={heartState.liked}
+                              className={`min-h-[40px] px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 weds-tabular transition cursor-pointer disabled:opacity-65 ${
+                                heartState.liked
+                                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                  : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                              }`}
+                            >
+                              <Heart
+                                className="w-4 h-4 shrink-0"
+                                fill={heartState.liked ? 'currentColor' : 'none'}
+                              />
+                              <span>{heartState.count}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
 
-          {/* Ceremony-Filtered Moments Feed */}
-          <section className="space-y-3">
-            <h2 className="weds-editorial-heading text-xl font-semibold">Celebration Feed</h2>
-            {btsFeed.length === 0 ? (
-              <div className="weds-ornamental-card rounded-3xl p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-                Photos &amp; BTS reels from your invited ceremonies will appear here live.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {btsFeed.map((post) => (
-                  <article key={String(post._id)} className="weds-ornamental-card rounded-3xl overflow-hidden flex flex-col">
-                    <div className="aspect-[4/3] bg-[color:var(--wed-bg)] flex items-center justify-center overflow-hidden">
-                      {post.signedUrl && post.mimeType?.startsWith('image/') ? (
-                        <img
-                          src={post.signedUrl}
-                          alt={post.caption || post.authorName}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : post.signedUrl && post.mimeType?.startsWith('video/') ? (
-                        <video
-                          src={post.signedUrl}
-                          controls
-                          preload="none"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Camera className="w-8 h-8 text-[color:var(--wed-muted-ink)]" />
-                      )}
-                    </div>
+          {/* ==================================================================
+           * PILL 2: INTERACTIVE GAMES & UNIFIED FAMILY LEADERBOARD
+           * ================================================================ */}
+          {momentsTab === 'games' && !isMomentsViewer && (
+            <GuestMomentsGamesPanel
+              slug={slug}
+              games={games}
+              householdId={household?.id}
+              householdName={familyTitle || household?.householdName}
+              isReadOnlyPreview={isReadOnlyPreview}
+              reload={reload}
+            />
+          )}
 
-                    <div className="p-4 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold">{post.authorName}</span>
-                        <span className="text-[color:var(--wed-muted-ink)] uppercase tracking-wider text-[10px]">
-                          {post.authorType.replace('_', ' ')}
-                        </span>
-                      </div>
-                      {post.caption && (
-                        <p className="text-xs sm:text-sm text-[color:var(--wed-ink)]/85">{post.caption}</p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleReact(String(post._id), 'heart')}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs sm:text-sm font-semibold weds-tabular cursor-pointer"
-                        >
-                          <Heart className="w-4 h-4 text-rose-600" />
-                          <span>{post.reactions?.heart || 0}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReact(String(post._id), 'fire')}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs sm:text-sm font-semibold weds-tabular cursor-pointer"
-                        >
-                          <Flame className="w-4 h-4 text-amber-600" />
-                          <span>{post.reactions?.fire || 0}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReact(String(post._id), 'pray')}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-xs sm:text-sm font-semibold weds-tabular cursor-pointer"
-                        >
-                          <span>🙏</span>
-                          <span>{post.reactions?.pray || 0}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
+          {/* ==================================================================
+           * PILL 3: BLESSINGS WALL
+           * ================================================================ */}
+          {momentsTab === 'blessings' && (
+            <section className="weds-ornamental-card rounded-[26px] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
+                    <HeartHandshake className="w-4 h-4 text-[color:var(--wed-primary)]" />
+                    <span>Couple Guestbook</span>
+                  </div>
+                  <h2 className="weds-editorial-heading text-xl font-semibold">
+                    Warm Wishes &amp; Blessings
+                  </h2>
+                </div>
+                {!data?.isPlannerDemoPreview && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!blessingAuthor && familyTitle) {
+                        setBlessingAuthor(familyTitle);
+                      }
+                      setBlessingError(null);
+                      setBlessingSheetOpen(true);
+                    }}
+                    className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <MessageSquareHeart className="w-4 h-4 shrink-0" />
+                    <span>Write a Blessing</span>
+                  </button>
+                )}
               </div>
-            )}
-          </section>
+
+              {blessingsFeed.length === 0 ? (
+                <p className="text-sm text-[color:var(--wed-muted-ink)]">
+                  Be the first family to leave a heartfelt blessing for the couple.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {blessingsFeed.slice(0, 20).map((b: any) => (
+                    <article
+                      key={b.blessingId || `${b.authorName}-${b.createdAt}`}
+                      className="rounded-2xl p-4 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 space-y-2.5 flex flex-col"
+                    >
+                      <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed whitespace-normal break-words">
+                        &ldquo;{b.message}&rdquo;
+                      </p>
+                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-1">
+                        <span className="font-semibold text-[color:var(--wed-primary)]">
+                          — {b.authorName}
+                        </span>
+                        {b.relationshipTag && (
+                          <span className="rounded-full px-2.5 py-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+                            {b.relationshipTag}
+                          </span>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 
+      {/* Full-Screen Tap-to-Advance BTS Story Viewer */}
+      {activeStory && activeStoryIndex !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="BTS Story Viewer"
+          className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col items-center justify-center p-3 sm:p-6"
+        >
+          {/* Top Progress Bars + Close */}
+          <div className="w-full max-w-md space-y-3 mb-3">
+            <div className="flex gap-1.5">
+              {stories.map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-1 flex-1 rounded-full ${
+                    i <= activeStoryIndex ? 'bg-white' : 'bg-white/30'
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold truncate">
+                  {activeStory.storyTitle || activeStory.authorName}
+                </p>
+                <p className="text-xs text-white/70">
+                  {formatShortVenueTime(activeStory.createdAt, venueTz)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveStoryIndex(null)}
+                aria-label="Close story"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-white/15 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Story Canvas + Tap-to-Advance Controls */}
+          <div className="relative w-full max-w-md flex-1 max-h-[72dvh] rounded-3xl overflow-hidden bg-black flex items-center justify-center border border-white/15">
+            {activeStory.signedUrl && activeStory.mimeType?.startsWith('video/') ? (
+              <video
+                key={String(activeStory._id)}
+                src={activeStory.signedUrl}
+                poster={activeStory.thumbnailSignedUrl || undefined}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain"
+              />
+            ) : activeStory.signedUrl ? (
+              <img
+                src={activeStory.signedUrl}
+                alt={activeStory.caption || activeStory.authorName}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <Camera className="w-10 h-10 text-white/50" />
+            )}
+
+            {/* Left/Right Navigation Pills */}
+            {activeStoryIndex > 0 && (
+              <button
+                type="button"
+                aria-label="Previous story"
+                onClick={() => setActiveStoryIndex((idx) => (idx ? idx - 1 : 0))}
+                className="absolute left-2 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] rounded-full bg-black/55 text-white inline-flex items-center justify-center cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={activeStoryIndex + 1 < stories.length ? 'Next story' : 'Close story'}
+              onClick={() =>
+                setActiveStoryIndex((idx) =>
+                  idx !== null && idx + 1 < stories.length ? idx + 1 : null
+                )
+              }
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] rounded-full bg-black/55 text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+
+          {activeStory.caption && (
+            <p className="mt-3 max-w-md text-center text-sm text-white/90 leading-snug">
+              {activeStory.caption}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Write a Blessing Bottom Sheet */}
       <GuestBottomSheet
         open={blessingSheetOpen}
         onClose={() => setBlessingSheetOpen(false)}
@@ -536,9 +845,9 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               type="submit"
               form="guest-blessing-form"
               disabled={submittingBlessing}
-              className="flex-1 sm:flex-none min-h-[44px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold cursor-pointer disabled:opacity-50"
+              className="flex-1 sm:flex-none min-h-[44px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold cursor-pointer disabled:opacity-50"
             >
-              {submittingBlessing ? 'Sending…' : 'Send Blessing'}
+              {submittingBlessing ? 'Sending...' : 'Send Blessing'}
             </button>
           </div>
         }
@@ -553,7 +862,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               value={blessingAuthor}
               onChange={(e) => setBlessingAuthor(e.target.value)}
               placeholder="e.g. Sharma Family"
-              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base"
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)]"
             />
           </label>
           <label className="block space-y-1.5">
@@ -565,7 +874,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               value={blessingRelation}
               onChange={(e) => setBlessingRelation(e.target.value)}
               placeholder="e.g. Bride's Mausi · Jaipur"
-              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base"
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)]"
             />
           </label>
           <label className="block space-y-1.5">
@@ -578,11 +887,13 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               value={blessingMessage}
               onChange={(e) => setBlessingMessage(e.target.value)}
               placeholder="Wishing you a lifetime of joy, warmth, and togetherness..."
-              className="w-full p-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base"
+              className="w-full p-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)]"
             />
           </label>
           {blessingError && (
-            <p className="text-sm text-red-700 font-medium">{blessingError}</p>
+            <p className="rounded-xl px-3 py-2 text-xs font-semibold bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)]">
+              {blessingError}
+            </p>
           )}
         </form>
       </GuestBottomSheet>

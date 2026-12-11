@@ -52,6 +52,7 @@ interface HeaderProps {
   isNotificationOpen?: boolean;
   isPipoOpen?: boolean;
   onTogglePipo?: () => void;
+  weddingHasActiveSlug?: boolean;
 }
 
 const WHATSAPP_TABS: { id: TabType; label: string }[] = [
@@ -151,7 +152,8 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigateSubTab,
   isNotificationOpen = false,
   isPipoOpen = false,
-  onTogglePipo
+  onTogglePipo,
+  weddingHasActiveSlug = false
 }) => {
   const [internalWorkspaceOpen, setInternalWorkspaceOpen] = useState(false);
   const setIsWorkspaceOpen = customSetIsWorkspaceOpen || setInternalWorkspaceOpen;
@@ -453,6 +455,10 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   {WHATSAPP_TABS.map((tab) => {
                     const isActive = activeTab === tab.id;
+                    const isWeddingOverviewLocked =
+                      activeVertical === 'wedding_os' &&
+                      !weddingHasActiveSlug &&
+                      (tab.id === 'broadcast' || tab.id === 'contacts' || tab.id === 'templates');
                     const IconComp =
                       tab.id === 'chats'
                         ? MessageSquare
@@ -466,19 +472,29 @@ export const Header: React.FC<HeaderProps> = ({
                         key={tab.id}
                         type="button"
                         role="tab"
+                        disabled={isWeddingOverviewLocked}
+                        aria-disabled={isWeddingOverviewLocked || undefined}
                         aria-selected={isActive}
                         aria-label={tab.label}
-                        data-tahoe-tooltip={tab.label}
-                        onClick={() => onTabChange(tab.id)}
+                        data-tahoe-tooltip={
+                          isWeddingOverviewLocked
+                            ? 'Select a wedding from All Weddings to unlock'
+                            : tab.label
+                        }
+                        onClick={() => {
+                          if (!isWeddingOverviewLocked) onTabChange(tab.id);
+                        }}
                         data-testid={`top-tab-${tab.id}`}
-                        className={`relative w-9 h-8 sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                          isActive
+                        className={`relative w-9 h-8 sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
+                          isWeddingOverviewLocked
+                            ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+                            : isActive
                             ? isDarkMode
-                              ? 'text-white font-semibold'
-                              : 'text-slate-950 font-semibold'
+                              ? 'cursor-pointer text-white font-semibold'
+                              : 'cursor-pointer text-slate-950 font-semibold'
                             : isDarkMode
-                            ? 'text-zinc-400 hover:text-zinc-100'
-                            : 'text-slate-600 hover:text-slate-950'
+                            ? 'cursor-pointer text-zinc-400 hover:text-zinc-100'
+                            : 'cursor-pointer text-slate-600 hover:text-slate-950'
                         }`}
                       >
                         {isActive && (
@@ -517,23 +533,37 @@ export const Header: React.FC<HeaderProps> = ({
             className="w-px h-4 bg-slate-200/90 dark:bg-white/14 mx-1 shrink-0"
           />
 
-          <button
-            type="button"
-            onClick={() => onTabChange('automation')}
-            data-testid="top-tab-automation"
-            className={`h-7.5 px-2.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 cursor-pointer shrink-0 ${
-              activeTab === 'automation'
-                ? isDarkMode
-                  ? 'bg-white/14 text-white font-semibold'
-                  : 'bg-slate-900/8 text-slate-950 font-semibold'
-                : isDarkMode
-                ? 'text-zinc-300 hover:text-white hover:bg-white/8'
-                : 'text-slate-600 hover:text-slate-950 hover:bg-slate-900/5'
-            }`}
-          >
-            <Workflow className="w-3.5 h-3.5 shrink-0" />
-            <span>Automate</span>
-          </button>
+          {(() => {
+            const automateLocked = activeVertical === 'wedding_os' && !weddingHasActiveSlug;
+            return (
+              <button
+                type="button"
+                disabled={automateLocked}
+                aria-disabled={automateLocked || undefined}
+                data-tahoe-tooltip={
+                  automateLocked ? 'Select a wedding from All Weddings to unlock' : undefined
+                }
+                onClick={() => {
+                  if (!automateLocked) onTabChange('automation');
+                }}
+                data-testid="top-tab-automation"
+                className={`h-7.5 px-2.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 shrink-0 ${
+                  automateLocked
+                    ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+                    : activeTab === 'automation'
+                    ? isDarkMode
+                      ? 'cursor-pointer bg-white/14 text-white font-semibold'
+                      : 'cursor-pointer bg-slate-900/8 text-slate-950 font-semibold'
+                    : isDarkMode
+                    ? 'cursor-pointer text-zinc-300 hover:text-white hover:bg-white/8'
+                    : 'cursor-pointer text-slate-600 hover:text-slate-950 hover:bg-slate-900/5'
+                }`}
+              >
+                <Workflow className="w-3.5 h-3.5 shrink-0" />
+                <span>Automate</span>
+              </button>
+            );
+          })()}
 
           <button
             type="button"

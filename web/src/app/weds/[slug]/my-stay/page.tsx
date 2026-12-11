@@ -6,8 +6,12 @@ import {
   getWeddingRequestHost,
 } from '@/weds/lib/serverSession';
 import { buildWeddingHref } from '@/weds/lib/routing';
-import { GuestMyStayView } from '@/components/weds/guest/GuestMyStayView';
+import { GuestHomeView } from '@/components/weds/guest/GuestHomeView';
 
+/**
+ * Legacy `/my-stay` bookmark route — seamlessly renders Guest Home with the
+ * `My Info & Pass` bottom sheet opened to the Stay/RSVP section so zero links break.
+ */
 export default async function GuestMyStayPage({
   params,
 }: {
@@ -29,11 +33,12 @@ export default async function GuestMyStayPage({
   }
 
   return (
-    <GuestMyStayView
+    <GuestHomeView
       slug={slug}
       host={host}
       weddingId={cover.weddingId}
       coupleLabel={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`}
+      initialOpenInfoSection="stay"
     />
   );
 }

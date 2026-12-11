@@ -30,7 +30,7 @@ export default async function WeddingHostPage({
   }
 
   if (session.role !== 'HOST' && session.role !== 'PLANNER' && !session.hasPlannerAccess) {
-    redirect(buildWeddingHref(host, slug, 'timetable'));
+    redirect(buildWeddingHref(host, slug, 'home'));
   }
 
   return (

@@ -51,6 +51,8 @@ interface FloatingNavRailProps {
   onBrokerSubTabChange?: (subTab: string) => void;
   weddingSubTab?: string;
   onWeddingSubTabChange?: (subTab: string) => void;
+  weddingHasActiveSlug?: boolean;
+  isWeddingHostLocked?: boolean;
   onSeedDemo: () => Promise<void>;
   isLoadingDemo: boolean;
   isMobileOpen: boolean;
@@ -164,6 +166,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onBrokerSubTabChange,
   weddingSubTab = 'dashboard',
   onWeddingSubTabChange,
+  weddingHasActiveSlug = false,
+  isWeddingHostLocked = false,
   onSeedDemo,
   isLoadingDemo,
   isMobileOpen,
@@ -344,6 +348,13 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   const handlePageClick = (pageId: string) => {
     handleHideTooltip();
     const targetPage = currentVertical.navPages.find((p) => p.id === pageId);
+    if (
+      activeVertical === 'wedding_os' &&
+      !weddingHasActiveSlug &&
+      targetPage?.requiresActiveWedding
+    ) {
+      return;
+    }
     if (targetPage?.href) {
       try {
         localStorage.setItem('tharo_active_vertical', activeVertical);
@@ -410,27 +421,39 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const renderDesktopNavItem = (page: (typeof currentPages)[number]) => {
     const isActive = isPageActive(page.id);
+    const isLockedOverview =
+      activeVertical === 'wedding_os' &&
+      !weddingHasActiveSlug &&
+      Boolean(page.requiresActiveWedding);
+    const tooltipText = isLockedOverview
+      ? 'Select a wedding from All Weddings to unlock'
+      : page.label;
     return (
       <div key={page.id} className="relative">
         <button
           type="button"
+          disabled={isLockedOverview}
+          aria-disabled={isLockedOverview || undefined}
           onClick={() => handlePageClick(page.id)}
-          onMouseEnter={(e) => handleShowTooltip(page.label, e.currentTarget)}
+          onMouseEnter={(e) => handleShowTooltip(tooltipText, e.currentTarget)}
           onMouseLeave={handleHideTooltip}
           onFocus={(e) => {
             if (e.currentTarget.matches(':focus-visible')) {
-              handleShowTooltip(page.label, e.currentTarget);
+              handleShowTooltip(tooltipText, e.currentTarget);
             }
           }}
           onBlur={handleHideTooltip}
-          aria-label={!isExpanded ? page.label : undefined}
+          data-tahoe-tooltip={isLockedOverview ? tooltipText : undefined}
+          aria-label={!isExpanded ? tooltipText : undefined}
           aria-current={isActive ? 'page' : undefined}
           className={`w-full flex items-center ${
             isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
-          } rounded-xl border transition-colors duration-150 cursor-pointer relative text-left ${
-            isActive
-              ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
-              : 'border-transparent hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
+          } rounded-xl border transition-colors duration-150 relative text-left ${
+            isLockedOverview
+              ? 'border-transparent opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+              : isActive
+              ? 'cursor-pointer bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
+              : 'cursor-pointer border-transparent hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
           }`}
         >
           <span
@@ -481,16 +504,26 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const renderMobileNavItem = (page: (typeof currentPages)[number]) => {
     const isActive = isPageActive(page.id);
+    const isLockedOverview =
+      activeVertical === 'wedding_os' &&
+      !weddingHasActiveSlug &&
+      Boolean(page.requiresActiveWedding);
     return (
       <button
         key={page.id}
         type="button"
+        disabled={isLockedOverview}
+        aria-disabled={isLockedOverview || undefined}
+        title={isLockedOverview ? 'Select a wedding from All Weddings to unlock' : undefined}
         onClick={() => {
+          if (isLockedOverview) return;
           handlePageClick(page.id);
           onCloseMobile();
         }}
         className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border transition-colors text-left relative ${
-          isActive
+          isLockedOverview
+            ? 'border-transparent opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+            : isActive
             ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
             : 'border-transparent hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-zinc-400'
         }`}
@@ -755,7 +788,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               : currentPages.map(renderMobileNavItem)}
           </div>
 
-          {/* Switch OS Verticals (Moved to Settings on desktop; accessible cleanly here on mobile) */}
+          {/* Switch OS Verticals (Moved to Settings on desktop; accessible cleanly here on mobile, hidden when locked to weds.* host) */}
+          {!isWeddingHostLocked && (
           <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 space-y-1.5">
             <button
               type="button"
@@ -821,6 +855,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Mobile Quick System Controls */}
           <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 space-y-1">

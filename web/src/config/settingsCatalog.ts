@@ -44,9 +44,10 @@ export interface SettingsDeepSearchItem {
 
 export function buildSettingsCatalog(
   terminology: VerticalTerminology,
-  verticalConfig?: Pick<VerticalConfig, 'permissionModules'> | null
+  verticalConfig?: Pick<VerticalConfig, 'permissionModules'> & { id?: string } | null
 ): SettingsModuleMeta[] {
   const permCount = verticalConfig?.permissionModules?.length ?? 12;
+  const isWeddingOs = verticalConfig?.id === 'wedding_os';
 
   return [
     {
@@ -73,8 +74,10 @@ export function buildSettingsCatalog(
     {
       id: 'roles',
       groupId: 'team_workspace',
-      title: 'Team, Roles & Permissions',
-      shortSubtitle: `${terminology.staffLabelPlural}, invites & ${permCount}-module access control`,
+      title: isWeddingOs ? 'Team & Wedding Access' : 'Team, Roles & Permissions',
+      shortSubtitle: isWeddingOs
+        ? 'Super Admin, Event Leads, per-wedding View/Edit access & edit requests'
+        : `${terminology.staffLabelPlural}, invites & ${permCount}-module access control`,
       keywords: [
         'team',
         'staff',

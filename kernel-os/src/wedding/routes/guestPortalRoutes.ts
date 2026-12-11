@@ -137,6 +137,47 @@ async function resolveWeddingForGuestOrPlannerPreview(req: Request, slug: string
 }
 
 /**
+ * 0. Token-Direct Slug Resolver (`GET /portal/resolve-token/:accessToken`):
+ *    Allows direct `/g/<token>` links without requiring `slug` in the URL path.
+ */
+router.get('/portal/resolve-token/:accessToken', async (req: Request, res: Response) => {
+  try {
+    const accessToken = String(req.params.accessToken || '').trim();
+    if (!accessToken) {
+      return res.status(400).json({ error: 'Token required.' });
+    }
+    const household = await getHouseholdModel()
+      .findOne({ accessToken })
+      .select('_id weddingId agencyId householdName')
+      .lean();
+    if (!household) {
+      return res.status(404).json({ error: 'Invitation link not found.' });
+    }
+    const wedding = await getWeddingModelDef()
+      .findById(household.weddingId)
+      .select('_id agencyId subdomainSlug isDemo title')
+      .lean();
+    if (!wedding) {
+      return res.status(404).json({ error: 'Wedding not found.' });
+    }
+    if (wedding.isDemo) {
+      const planner = await resolvePlannerSessionFromRequest(req);
+      if (!planner || planner.agencyId !== String(wedding.agencyId)) {
+        return res.status(404).json({ error: 'Invitation link not found.' });
+      }
+    }
+    return res.json({
+      slug: wedding.subdomainSlug,
+      weddingId: String(wedding._id),
+      householdId: String(household._id),
+      householdName: household.householdName,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+/**
  * 1. Opening Guest Portal (`weds.tharo.tech/<slug>/g/<householdToken>`):
  *    Zero Login Wall for invitation card; namespaced `wed_sid_<weddingId>` HttpOnly cookie
  *    automatically unlocks private room/driver/RSVP edits without repeated OTP prompts.

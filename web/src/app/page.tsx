@@ -55,6 +55,7 @@ import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { MobileProfileView } from '@/components/layout/MobileProfileView';
 import { getVerticalConfig } from '@/config/verticals';
 import { IndustryVerticalId } from '@/config/verticals/types';
+import { isWeddingSubdomainHost } from '@/weds/lib/routing';
 import {
   MessageSquare,
   Users,
@@ -108,6 +109,10 @@ function HomeContent() {
   const [brokerSubTab, setBrokerSubTab] = useState<string>('dashboard');
   const [realEstateSubTab, setRealEstateSubTab] = useState<string>('dashboard');
   const [weddingSubTab, setWeddingSubTab] = useState<string>('dashboard');
+  const [isWeddingHostLocked, setIsWeddingHostLocked] = useState(false);
+  const [activeWeddingSlug, setActiveWeddingSlug] = useState<string | null>(null);
+  const activeWeddingSlugRef = useRef<string | null>(null);
+  activeWeddingSlugRef.current = activeWeddingSlug;
   const [tenant, setTenant] = useState<Tenant | null>(null);
   useTenantRealtimeEvents(tenant?.id);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
@@ -215,7 +220,8 @@ function HomeContent() {
   const syncUrlAndStorage = (
     vert: IndustryVerticalId,
     tab: TabType,
-    subTab?: string
+    subTab?: string,
+    weddingSlugOverride?: string | null
   ) => {
     try {
       if (typeof window === 'undefined') return;
@@ -235,7 +241,26 @@ function HomeContent() {
         localStorage.setItem('tharo_dental_subtab', subTab);
       }
 
+      const resolvedSlug =
+        weddingSlugOverride !== undefined ? weddingSlugOverride : activeWeddingSlugRef.current;
+
+      if (vert === 'wedding_os' && isWeddingSubdomainHost(window.location.host)) {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.pathname = resolvedSlug ? `/${resolvedSlug}/planner` : '/';
+        cleanUrl.searchParams.delete('vertical');
+        cleanUrl.searchParams.delete('wedding');
+        if (tab !== 'wedding_os') cleanUrl.searchParams.set('tab', tab);
+        else cleanUrl.searchParams.delete('tab');
+        if (subTab && subTab !== 'dashboard') cleanUrl.searchParams.set('subtab', subTab);
+        else cleanUrl.searchParams.delete('subtab');
+        window.history.replaceState({}, '', cleanUrl.toString());
+        return;
+      }
+
       const url = new URL(window.location.href);
+      if (url.pathname.startsWith('/weds/')) {
+        url.pathname = '/';
+      }
       url.searchParams.set('vertical', vert);
       if (tab !== vert) {
         url.searchParams.set('tab', tab);
@@ -247,9 +272,40 @@ function HomeContent() {
       } else {
         url.searchParams.delete('subtab');
       }
+      if (vert === 'wedding_os' && resolvedSlug) {
+        url.searchParams.set('wedding', resolvedSlug);
+      } else {
+        url.searchParams.delete('wedding');
+      }
       window.history.replaceState({}, '', url.toString());
     } catch {
       // Safe fallback
+    }
+  };
+
+  const handleSelectWeddingSlug = (nextSlug: string | null) => {
+    const normalized = nextSlug ? nextSlug.trim().toLowerCase() : null;
+    setActiveWeddingSlug(normalized);
+    activeWeddingSlugRef.current = normalized;
+    if (!normalized) {
+      try {
+        localStorage.removeItem('tharo_wedding_active_id');
+      } catch {}
+      const keepOverviewTab =
+        weddingSubTab === 'dashboard' || weddingSubTab === 'weddings'
+          ? weddingSubTab
+          : 'dashboard';
+      if (keepOverviewTab !== weddingSubTab) {
+        setWeddingSubTab(keepOverviewTab);
+      }
+      syncUrlAndStorage(
+        'wedding_os',
+        activeTab === 'chats' || activeTab === 'connectors' ? activeTab : 'wedding_os',
+        keepOverviewTab,
+        null
+      );
+    } else {
+      syncUrlAndStorage('wedding_os', activeTab, weddingSubTab, normalized);
     }
   };
 
@@ -529,6 +585,27 @@ function HomeContent() {
         const urlVertical = params.get('vertical') as IndustryVerticalId | null;
         const urlTab = params.get('tab') as TabType | null;
         const urlSubTab = params.get('subtab');
+        const urlWeddingSlugParam = params.get('wedding');
+
+        const isWedSubdomain = isWeddingSubdomainHost(window.location.host);
+        const pathnamePlannerMatch = window.location.pathname.match(
+          /^\/(?:weds\/)?([^/]+)\/planner(?:-live)?$/i
+        );
+        const isWedPlannerEntry =
+          isWedSubdomain ||
+          window.location.pathname === '/weds/planner' ||
+          Boolean(pathnamePlannerMatch);
+        const resolvedUrlWeddingSlug = (
+          urlWeddingSlugParam ||
+          pathnamePlannerMatch?.[1] ||
+          ''
+        )
+          .trim()
+          .toLowerCase() || null;
+
+        if (isWedSubdomain) {
+          setIsWeddingHostLocked(true);
+        }
 
         const storedVertical = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
         const storedTab = localStorage.getItem('tharo_active_tab') as TabType | null;
@@ -539,9 +616,11 @@ function HomeContent() {
         const storedRealEstateSubTab = localStorage.getItem('tharo_real_estate_subtab');
         const storedWeddingSubTab = localStorage.getItem('tharo_wedding_os_subtab');
 
-        // Determine effective vertical: URL param > localStorage > default ('developer_os' or 'dental')
+        // Determine effective vertical: Subdomain lock / URL param > localStorage > default
         let effectiveVertical: IndustryVerticalId = 'dental';
-        if (urlVertical === 'developer_os' || (!urlVertical && storedVertical === 'developer_os') || (!urlVertical && !storedVertical && storedTab === 'developer_os')) {
+        if (isWedPlannerEntry) {
+          effectiveVertical = 'wedding_os';
+        } else if (urlVertical === 'developer_os' || (!urlVertical && storedVertical === 'developer_os') || (!urlVertical && !storedVertical && storedTab === 'developer_os')) {
           effectiveVertical = 'developer_os';
         } else if (urlVertical === 'broker_os' || (!urlVertical && storedVertical === 'broker_os') || (!urlVertical && !storedVertical && storedTab === 'broker_os')) {
           effectiveVertical = 'broker_os';
@@ -553,6 +632,16 @@ function HomeContent() {
           effectiveVertical = 'real_estate';
         } else if (urlVertical === 'dental' || (!urlVertical && storedVertical === 'dental')) {
           effectiveVertical = 'dental';
+        }
+
+        if (effectiveVertical === 'wedding_os') {
+          setActiveWeddingSlug(resolvedUrlWeddingSlug);
+          activeWeddingSlugRef.current = resolvedUrlWeddingSlug;
+          if (!resolvedUrlWeddingSlug) {
+            try {
+              localStorage.removeItem('tharo_wedding_active_id');
+            } catch {}
+          }
         }
 
         setActiveVertical(effectiveVertical);
@@ -570,6 +659,8 @@ function HomeContent() {
         let effectiveTab: TabType = 'chats';
         if (resolvedUrlTab) {
           effectiveTab = resolvedUrlTab;
+        } else if (isWedPlannerEntry) {
+          effectiveTab = 'wedding_os';
         } else if (resolvedStoredTab) {
           if (resolvedStoredTab === 'salon' || resolvedStoredTab === 'dental' || resolvedStoredTab === 'developer_os' || resolvedStoredTab === 'broker_os' || resolvedStoredTab === 'real_estate' || resolvedStoredTab === 'wedding_os') {
             effectiveTab = effectiveVertical;
@@ -584,6 +675,17 @@ function HomeContent() {
                   : (urlVertical === 'dental' ? 'dental' : 'real_estate'))));
         } else {
           effectiveTab = 'chats';
+        }
+
+        if (
+          effectiveVertical === 'wedding_os' &&
+          !resolvedUrlWeddingSlug &&
+          effectiveTab !== 'wedding_os' &&
+          effectiveTab !== 'chats' &&
+          effectiveTab !== 'connectors' &&
+          effectiveTab !== 'suggestions'
+        ) {
+          effectiveTab = 'wedding_os';
         }
 
         setActiveTab(effectiveTab);
@@ -621,11 +723,17 @@ function HomeContent() {
           effectiveSubTab = 'dashboard';
           if (urlSubTab) {
             effectiveSubTab = urlSubTab;
-            setWeddingSubTab(urlSubTab);
           } else if (storedWeddingSubTab) {
             effectiveSubTab = storedWeddingSubTab;
-            setWeddingSubTab(storedWeddingSubTab);
           }
+          if (
+            !resolvedUrlWeddingSlug &&
+            effectiveSubTab !== 'dashboard' &&
+            effectiveSubTab !== 'weddings'
+          ) {
+            effectiveSubTab = 'dashboard';
+          }
+          setWeddingSubTab(effectiveSubTab);
         } else if (effectiveVertical === 'real_estate' || effectiveTab === 'real_estate') {
           if (urlSubTab) {
             effectiveSubTab = urlSubTab;
@@ -648,7 +756,7 @@ function HomeContent() {
         }
 
         // Keep URL and localStorage in sync
-        syncUrlAndStorage(effectiveVertical, effectiveTab, effectiveSubTab);
+        syncUrlAndStorage(effectiveVertical, effectiveTab, effectiveSubTab, resolvedUrlWeddingSlug);
       }
     } catch {
       // Safe fallback
@@ -867,6 +975,9 @@ function HomeContent() {
   }, [activeVertical]);
 
   const handleSelectVertical = (vert: IndustryVerticalId) => {
+    if (isWeddingHostLocked && vert !== 'wedding_os') {
+      return;
+    }
     const targetTab: TabType =
       vert === 'salon'
         ? 'salon'
@@ -952,6 +1063,8 @@ function HomeContent() {
         onRealEstateSubTabChange={handleNavigateRealEstateSubTab}
         weddingSubTab={weddingSubTab}
         onWeddingSubTabChange={handleNavigateWeddingSubTab}
+        weddingHasActiveSlug={Boolean(activeWeddingSlug)}
+        isWeddingHostLocked={isWeddingHostLocked}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
         isMobileOpen={isWorkspaceOpen}
@@ -985,6 +1098,7 @@ function HomeContent() {
           onOpenNotifications={() => setIsNotificationOpen((prev) => !prev)}
           isNotificationOpen={isNotificationOpen}
           unreadNotificationCount={notificationManager.unreadCount}
+          weddingHasActiveSlug={Boolean(activeWeddingSlug)}
           onOpenProfile={() => setIsProfileOpen(true)}
           onOpenSettings={(section, opts) => {
             setSettingsInitialSection(section || null);
@@ -1178,6 +1292,8 @@ function HomeContent() {
                 )}
                 <WeddingWhatsAppChatsView
                   isDarkMode={isDarkMode}
+                  controlledWeddingSlug={activeWeddingSlug}
+                  onWeddingSlugChange={handleSelectWeddingSlug}
                   onNavigateWeddingSubTab={handleNavigateWeddingSubTab}
                   onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
                   onMobileThreadOpenChange={setWeddingMobileChatOpen}
@@ -1202,6 +1318,8 @@ function HomeContent() {
                 tenant={tenant}
                 isDarkMode={isDarkMode}
                 controlledSubTab="households"
+                controlledWeddingSlug={activeWeddingSlug}
+                onWeddingSlugChange={handleSelectWeddingSlug}
                 onSubTabChange={handleNavigateWeddingSubTab}
                 onNavigateToChats={() => handleNavigateTab('chats')}
               />
@@ -1416,6 +1534,8 @@ function HomeContent() {
               tenant={tenant}
               isDarkMode={isDarkMode}
               controlledSubTab={weddingSubTab}
+              controlledWeddingSlug={activeWeddingSlug}
+              onWeddingSlugChange={handleSelectWeddingSlug}
               onSubTabChange={handleNavigateWeddingSubTab}
               onNavigateToChats={() => handleNavigateTab('chats')}
             />
@@ -1792,6 +1912,8 @@ function HomeContent() {
         onSelectVertical={handleSelectVertical}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
+        isWeddingHostLocked={isWeddingHostLocked}
+        weddingHasActiveSlug={Boolean(activeWeddingSlug)}
       />
 
       <GlobalUpgradePlanModal />

@@ -190,6 +190,17 @@ export interface IWedding extends Document {
   themeConfirmedAt?: Date | null;
   officialAlbumUrl?: string;
   officialAlbumLabel?: string;
+  wabaOverride?: {
+    useAgencyDefault: boolean;
+    wabaEntryId?: string;
+    label?: string;
+    brandName?: string;
+    wabaId?: string;
+    phoneNumberId?: string;
+    displayPhoneNumber?: string;
+    accessToken?: string;
+    coExEnabled?: boolean;
+  };
   isDemo: boolean;
   isPublished: boolean;
   status: WeddingStatus;
@@ -324,7 +335,7 @@ const WeddingSchema = new Schema<IWedding>(
       groomParents: { type: String, trim: true },
     },
     subdomainSlug: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    customDomain: { type: String, default: null, lowercase: true, trim: true },
+    customDomain: { type: String, default: undefined, lowercase: true, trim: true },
     startDate: { type: Date, required: true },
     endDate: { type: Date, required: true },
     weddingMode: { type: String, enum: ['destination', 'local'], default: 'destination' },
@@ -396,6 +407,17 @@ const WeddingSchema = new Schema<IWedding>(
     themeConfirmedAt: { type: Date, default: null },
     officialAlbumUrl: { type: String, trim: true },
     officialAlbumLabel: { type: String, trim: true },
+    wabaOverride: {
+      useAgencyDefault: { type: Boolean, default: true },
+      wabaEntryId: { type: String, trim: true },
+      label: { type: String, trim: true },
+      brandName: { type: String, trim: true },
+      wabaId: { type: String, trim: true },
+      phoneNumberId: { type: String, trim: true },
+      displayPhoneNumber: { type: String, trim: true },
+      accessToken: { type: String },
+      coExEnabled: { type: Boolean, default: true },
+    },
     isDemo: { type: Boolean, default: false, index: true },
     isPublished: { type: Boolean, default: false },
     status: {
@@ -490,8 +512,15 @@ const WeddingSchema = new Schema<IWedding>(
   { timestamps: true }
 );
 
-WeddingSchema.index({ customDomain: 1 }, { unique: true, sparse: true });
+WeddingSchema.index(
+  { customDomain: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { customDomain: { $type: 'string' } },
+  }
+);
 WeddingSchema.index({ agencyId: 1, status: 1, isDemo: 1 });
+WeddingSchema.index({ 'wabaOverride.phoneNumberId': 1 }, { sparse: true });
 
 export default function getWeddingModelDef() {
   return getWeddingModel<IWedding>('Wedding', WeddingSchema, 'weddings');

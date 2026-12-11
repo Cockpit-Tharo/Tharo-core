@@ -23,7 +23,80 @@ export function buildGuestPortalUrl(wedding: Pick<IWedding, 'subdomainSlug' | 'c
   if (wedding.customDomain) {
     return `https://${wedding.customDomain}/g/${accessToken}`;
   }
-  return `https://${wedding.subdomainSlug}.${APP_BASE_DOMAIN}/g/${accessToken}`;
+  return `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/g/${accessToken}`;
+}
+
+export function resolveEffectiveWabaForWedding(agency: any, wedding?: any): {
+  mode: 'platform_shared' | 'agency_waba' | 'wedding_override';
+  label: string;
+  phoneNumberId: string;
+  displayPhoneNumber: string;
+  accessToken: string;
+  coExEnabled: boolean;
+} {
+  const override = wedding?.wabaOverride;
+  if (override && override.useAgencyDefault === false) {
+    if (override.wabaEntryId && Array.isArray(agency?.wabaPool)) {
+      const poolMatch = agency.wabaPool.find((p: any) => p.entryId === override.wabaEntryId);
+      if (poolMatch?.phoneNumberId) {
+        return {
+          mode: 'wedding_override',
+          label: poolMatch.label || poolMatch.brandName || wedding?.title || 'Wedding Number',
+          phoneNumberId: poolMatch.phoneNumberId,
+          displayPhoneNumber: poolMatch.displayPhoneNumber || '',
+          accessToken: decryptSecret(poolMatch.accessToken) || '',
+          coExEnabled: poolMatch.coExEnabled !== false,
+        };
+      }
+    }
+    if (override.phoneNumberId) {
+      return {
+        mode: 'wedding_override',
+        label: override.label || override.brandName || wedding?.title || 'Wedding Number',
+        phoneNumberId: override.phoneNumberId,
+        displayPhoneNumber: override.displayPhoneNumber || '',
+        accessToken: decryptSecret(override.accessToken) || '',
+        coExEnabled: override.coExEnabled !== false,
+      };
+    }
+  }
+
+  if (agency?.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.phoneNumberId) {
+    return {
+      mode: 'agency_waba',
+      label: agency.wabaConfig.brandName || agency.name || 'Agency WABA',
+      phoneNumberId: agency.wabaConfig.phoneNumberId,
+      displayPhoneNumber: agency.wabaConfig.displayPhoneNumber || '',
+      accessToken: decryptSecret(agency.wabaConfig.accessToken) || '',
+      coExEnabled: agency.wabaConfig.coExEnabled !== false,
+    };
+  }
+
+  if (Array.isArray(agency?.wabaPool) && agency.wabaPool.length > 0) {
+    const defPool = agency.wabaPool.find((p: any) => p.isDefault) || agency.wabaPool[0];
+    if (defPool?.phoneNumberId) {
+      return {
+        mode: 'agency_waba',
+        label: defPool.label || defPool.brandName || agency.name || 'Agency WABA',
+        phoneNumberId: defPool.phoneNumberId,
+        displayPhoneNumber: defPool.displayPhoneNumber || '',
+        accessToken: decryptSecret(defPool.accessToken) || '',
+        coExEnabled: defPool.coExEnabled !== false,
+      };
+    }
+  }
+
+  return {
+    mode: 'platform_shared',
+    label: 'Wedding Invite (Shared)',
+    phoneNumberId: process.env.WEDDING_SHARED_PHONE_NUMBER_ID || 'wedding_shared_channel',
+    displayPhoneNumber: process.env.WEDDING_SHARED_DISPLAY_PHONE || '',
+    accessToken:
+      process.env.WEDDING_SHARED_WABA_TOKEN ||
+      process.env.META_TEST_ACCESS_TOKEN ||
+      '',
+    coExEnabled: true,
+  };
 }
 
 /**
@@ -631,17 +704,11 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
       }
 
       // Pacing check via shared Redis leaky bucket (fails open if Redis offline)
-      const phoneNumberId =
-        (agency.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.phoneNumberId) ||
-        process.env.WEDDING_SHARED_PHONE_NUMBER_ID ||
-        'wedding_shared_channel';
+      const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
+      const phoneNumberId = effectiveWaba.phoneNumberId;
       await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
 
-      const accessToken =
-        (agency.wabaConfig?.mode === 'agency_waba' && decryptSecret(agency.wabaConfig.accessToken)) ||
-        process.env.WEDDING_SHARED_WABA_TOKEN ||
-        process.env.META_TEST_ACCESS_TOKEN ||
-        '';
+      const accessToken = effectiveWaba.accessToken;
       const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
 
       const sendResult =
@@ -1122,6 +1189,151 @@ export async function getWeddingChatTimeline(input: {
 }
 
 /**
+ * Multi-Wedding Unified & Segmented WhatsApp Inbox for Agency Overview & Wedding Scoped views.
+ */
+export async function getMultiWeddingChatsOverview(input: {
+  agencyId: string;
+  accessibleWeddings: Array<any>;
+  weddingId?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const agency = await getWeddingAgencyModel().findById(input.agencyId).lean();
+  const MessageJob = getMessageJobModel();
+  const InboundReply = getInboundReplyModel();
+  const Household = getHouseholdModel();
+
+  const targetWeddings = input.weddingId
+    ? input.accessibleWeddings.filter((w) => String(w._id) === String(input.weddingId))
+    : input.accessibleWeddings;
+  const weddingIds = targetWeddings.map((w) => w._id);
+  const weddingMap = new Map<string, any>(
+    input.accessibleWeddings.map((w) => [String(w._id), w])
+  );
+
+  const weddingSegments = input.accessibleWeddings.map((w) => {
+    const waba = resolveEffectiveWabaForWedding(agency, w);
+    return {
+      weddingId: String(w._id),
+      title: w.title,
+      subdomainSlug: w.subdomainSlug,
+      isDemo: Boolean(w.isDemo),
+      wabaLabel: waba.label,
+      wabaPhone: waba.displayPhoneNumber || (waba.mode === 'platform_shared' ? 'Shared Channel' : waba.phoneNumberId),
+      wabaMode: waba.mode,
+    };
+  });
+
+  if (weddingIds.length === 0) {
+    return {
+      weddings: weddingSegments,
+      threads: [],
+      pagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+    };
+  }
+
+  const [households, recentJobs, recentReplies] = await Promise.all([
+    Household.find({ agencyId: input.agencyId, weddingId: { $in: weddingIds } })
+      .select(
+        '_id weddingId householdName salutation primaryPhoneE164 rsvpStatus side hasUnreviewedReply lastInboundAt chatResolved chatDeskTag internalNotes'
+      )
+      .lean(),
+    MessageJob.find({ agencyId: input.agencyId, weddingId: { $in: weddingIds } })
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .select('_id weddingId householdId recipientPhoneE164 recipientName resolvedBody status sentAt createdAt autoStage')
+      .lean(),
+    InboundReply.find({ agencyId: input.agencyId, weddingId: { $in: weddingIds } })
+      .sort({ receivedAt: -1 })
+      .limit(400)
+      .select('_id weddingId householdId fromPhoneE164 senderProfileName textBody replyType reviewStatus receivedAt channelPhoneNumberId')
+      .lean(),
+  ]);
+
+  const latestByHousehold = new Map<
+    string,
+    { lastText: string; lastAt: string; direction: 'inbound' | 'outbound'; unread: boolean; channelPhoneNumberId?: string }
+  >();
+
+  for (const r of recentReplies) {
+    if (!r.householdId) continue;
+    const key = String(r.householdId);
+    if (latestByHousehold.has(key)) continue;
+    latestByHousehold.set(key, {
+      lastText: r.textBody || (r.replyType === 'audio' ? '[Voice note]' : `[${r.replyType}]`),
+      lastAt: r.receivedAt ? new Date(r.receivedAt).toISOString() : new Date().toISOString(),
+      direction: 'inbound',
+      unread: r.reviewStatus === 'unreviewed',
+      channelPhoneNumberId: r.channelPhoneNumberId,
+    });
+  }
+
+  for (const j of recentJobs) {
+    if (!j.householdId) continue;
+    const key = String(j.householdId);
+    const existing = latestByHousehold.get(key);
+    const jobAt = j.sentAt || j.createdAt;
+    if (!existing || (jobAt && new Date(jobAt).getTime() > new Date(existing.lastAt).getTime())) {
+      latestByHousehold.set(key, {
+        lastText: j.resolvedBody || '',
+        lastAt: jobAt ? new Date(jobAt).toISOString() : new Date().toISOString(),
+        direction: 'outbound',
+        unread: Boolean(existing?.unread),
+        channelPhoneNumberId: existing?.channelPhoneNumberId,
+      });
+    }
+  }
+
+  const allThreads = households
+    .map((h: any) => {
+      const wed = weddingMap.get(String(h.weddingId));
+      const waba = resolveEffectiveWabaForWedding(agency, wed);
+      const latest = latestByHousehold.get(String(h._id));
+      const lastAt =
+        latest?.lastAt ||
+        (h.lastInboundAt ? new Date(h.lastInboundAt).toISOString() : undefined);
+      return {
+        threadId: `${String(h.weddingId)}:${String(h._id)}`,
+        weddingId: String(h.weddingId),
+        weddingTitle: wed?.title || 'Wedding',
+        weddingSlug: wed?.subdomainSlug || '',
+        wabaLabel: waba.label,
+        wabaPhone: waba.displayPhoneNumber || (waba.mode === 'platform_shared' ? 'Shared Channel' : waba.phoneNumberId),
+        householdId: String(h._id),
+        householdName: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`.trim(),
+        phoneE164: h.primaryPhoneE164 || '',
+        side: h.side || 'common',
+        rsvpStatus: h.rsvpStatus || 'pending',
+        unread: Boolean(h.hasUnreviewedReply || latest?.unread),
+        resolved: Boolean(h.chatResolved),
+        deskTag: h.chatDeskTag || null,
+        lastMessageText: latest?.lastText || 'No WhatsApp messages dispatched yet',
+        lastDirection: latest?.direction || 'outbound',
+        lastMessageAt: lastAt || null,
+      };
+    })
+    .filter((t) => t.lastMessageAt !== null || t.unread || Boolean(input.weddingId))
+    .sort((a, b) => {
+      if (a.unread !== b.unread) return a.unread ? -1 : 1;
+      const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+      const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+      return tb - ta;
+    });
+
+  const limit = Math.min(50, Math.max(5, Number(input.limit || 20)));
+  const total = allThreads.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(totalPages, Math.max(1, Number(input.page || 1)));
+  const start = (page - 1) * limit;
+
+  return {
+    weddings: weddingSegments,
+    threads: allThreads.slice(start, start + limit),
+    pagination: { page, limit, total, totalPages },
+  };
+}
+
+/**
  * Sends a 1-to-1 WhatsApp message (or stores an internal planner note) from built-in WhatsApp Chats
  * directly to MongoDB + WhatsApp Cloud Adapter so EVERY connected device sees the synced thread live.
  */
@@ -1195,15 +1407,9 @@ export async function sendWeddingDirectChatMessage(input: {
   const is24h = Boolean(household?.lastInboundAt && new Date(household.lastInboundAt).getTime() >= cutoff24h);
 
   const agency = await getWeddingAgencyModel().findById(input.agencyId).lean();
-  const phoneNumberId =
-    (agency?.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.phoneNumberId) ||
-    process.env.WEDDING_SHARED_PHONE_NUMBER_ID ||
-    'wedding_shared_channel';
-  const accessToken =
-    (agency?.wabaConfig?.mode === 'agency_waba' && decryptSecret(agency.wabaConfig.accessToken)) ||
-    process.env.WEDDING_SHARED_WABA_TOKEN ||
-    process.env.META_TEST_ACCESS_TOKEN ||
-    '';
+  const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
+  const phoneNumberId = effectiveWaba.phoneNumberId;
+  const accessToken = effectiveWaba.accessToken;
 
   const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
   await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);

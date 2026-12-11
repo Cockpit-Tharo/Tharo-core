@@ -56,6 +56,8 @@ import {
 
 interface WeddingWhatsAppChatsViewProps {
   isDarkMode: boolean;
+  controlledWeddingSlug?: string | null;
+  onWeddingSlugChange?: (slug: string | null) => void;
   onNavigateWeddingSubTab: (subTab: string) => void;
   onNavigateTab: (tab: string) => void;
   onMobileThreadOpenChange?: (isOpen: boolean) => void;
@@ -134,6 +136,8 @@ const QUICK_WEDDING_FLOWS = [
 
 export function WeddingWhatsAppChatsView({
   isDarkMode,
+  controlledWeddingSlug,
+  onWeddingSlugChange,
   onNavigateWeddingSubTab,
   onNavigateTab,
   onMobileThreadOpenChange,
@@ -151,6 +155,68 @@ export function WeddingWhatsAppChatsView({
     reload,
     silentReload,
   } = useActiveWeddingBundle();
+  const [multiMode, setMultiMode] = useState<'all' | string>(() =>
+    controlledWeddingSlug ? String(controlledWeddingSlug) : 'all'
+  );
+  const [overviewData, setOverviewData] = useState<{
+    weddings: Array<{
+      weddingId: string;
+      title: string;
+      subdomainSlug: string;
+      wabaLabel: string;
+      wabaPhone: string;
+    }>;
+    threads: Array<{
+      threadId: string;
+      weddingId: string;
+      weddingTitle: string;
+      weddingSlug: string;
+      wabaLabel: string;
+      wabaPhone: string;
+      householdId: string;
+      householdName: string;
+      phoneE164: string;
+      side: string;
+      rsvpStatus: string;
+      unread: boolean;
+      resolved: boolean;
+      deskTag: string | null;
+      lastMessageText: string;
+      lastMessageAt: string | null;
+    }>;
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  } | null>(null);
+  const [overviewPage, setOverviewPage] = useState(1);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+
+  const loadMultiOverview = async (pageNum = overviewPage, filterWedId?: string) => {
+    setOverviewLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        page: String(pageNum),
+        limit: '20',
+      });
+      if (filterWedId) qs.set('weddingId', filterWedId);
+      const res = await weddingApiFetch(`/planner/chats/overview?${qs.toString()}`);
+      setOverviewData(res || null);
+    } catch {
+      // Safe fallback
+    } finally {
+      setOverviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (controlledWeddingSlug === null) {
+      setMultiMode('all');
+    } else if (wedding?._id) {
+      setMultiMode(String(wedding._id));
+    }
+  }, [controlledWeddingSlug, wedding?._id]);
+
+  useEffect(() => {
+    void loadMultiOverview(overviewPage);
+  }, [wedding?._id, multiMode, overviewPage]);
   const [search, setSearch] = useState('');
   const [sideFilter, setSideFilter] = useState<'all' | 'bride' | 'groom' | 'both' | 'unlinked'>('all');
   const [queueFilter, setQueueFilter] = useState<'all' | 'replies' | 'pending' | 'unlinked'>('all');
@@ -1199,6 +1265,54 @@ export function WeddingWhatsAppChatsView({
         } ${mobileOpenKey !== null ? 'hidden md:flex' : 'flex'}`}
       >
         <div className="p-3 border-b border-slate-200/60 dark:border-white/10 space-y-2.5 shrink-0">
+          {/* Multi-Wedding Segmented Inbox Strip */}
+          {overviewData?.weddings && overviewData.weddings.length > 0 && (
+            <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMultiMode('all');
+                  setOverviewPage(1);
+                  onWeddingSlugChange?.(null);
+                }}
+                className={`h-6.5 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  !wedding || multiMode === 'all'
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                    : 'bg-white/75 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.12]'
+                }`}
+              >
+                All Weddings
+              </button>
+              {overviewData.weddings.map((seg) => {
+                const isCur = multiMode === seg.weddingId && Boolean(wedding);
+                return (
+                  <button
+                    key={seg.weddingId}
+                    type="button"
+                    onClick={() => {
+                      setMultiMode(seg.weddingId);
+                      try {
+                        window.localStorage.setItem('tharo_wedding_active_id', seg.weddingId);
+                        window.dispatchEvent(new Event('tharo:wedding-active-changed'));
+                      } catch {}
+                      onWeddingSlugChange?.(seg.subdomainSlug);
+                    }}
+                    className={`h-6.5 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition cursor-pointer shrink-0 inline-flex items-center gap-1 ${
+                      isCur
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-white/75 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <span>{seg.title}</span>
+                    {seg.wabaPhone && (
+                      <span className="opacity-75 text-[10px] tabular-nums">({seg.wabaPhone})</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 min-w-0">
             <div className="group/search relative flex-1 min-w-0 h-8 rounded-xl salon-tahoe-search-well flex items-center transition-all">
               <Search className="w-3.5 h-3.5 text-slate-400 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-focus-within/search:text-zinc-200 absolute left-2.5 pointer-events-none transition-colors" />
@@ -1305,7 +1419,86 @@ export function WeddingWhatsAppChatsView({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-2 pb-24 lg:pb-2 space-y-1">
-          {pagedThreads.map((t) => {
+          {(!wedding || multiMode === 'all') && overviewData ? (
+            <>
+              {(overviewData.threads || [])
+                .filter((mt) => {
+                  const q = search.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    mt.householdName.toLowerCase().includes(q) ||
+                    mt.weddingTitle.toLowerCase().includes(q) ||
+                    mt.phoneE164.toLowerCase().includes(q) ||
+                    mt.lastMessageText.toLowerCase().includes(q)
+                  );
+                })
+                .map((mt) => (
+                  <button
+                    key={mt.threadId}
+                    type="button"
+                    onClick={() => {
+                      setMultiMode(mt.weddingId);
+                      setSelectedKey(mt.householdId);
+                      setMobileOpenKey(mt.householdId);
+                      try {
+                        window.localStorage.setItem('tharo_wedding_active_id', mt.weddingId);
+                        window.dispatchEvent(new Event('tharo:wedding-active-changed'));
+                      } catch {}
+                      onWeddingSlugChange?.(mt.weddingSlug);
+                    }}
+                    className={`w-full rounded-[14px] p-2.5 text-left flex items-start gap-2.5 cursor-pointer ${
+                      isDarkMode ? styles.rowCardDark : styles.rowCardLight
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-full bg-teal-700/12 dark:bg-teal-400/15 text-teal-800 dark:text-teal-200 flex items-center justify-center text-xs font-bold shrink-0">
+                      {mt.householdName.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                          {mt.householdName}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-teal-600/10 text-teal-800 dark:text-teal-300 text-[10px] font-semibold shrink-0">
+                          {mt.weddingTitle}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                        {mt.phoneE164} · via {mt.wabaLabel}
+                        {mt.wabaPhone ? ` (${mt.wabaPhone})` : ''}
+                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 line-clamp-1">
+                          {mt.lastMessageText}
+                        </p>
+                        {mt.unread && (
+                          <span className="w-4 h-4 rounded-full bg-[#25D366] text-white text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                            1
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              {overviewData.pagination && overviewData.pagination.totalPages > 1 && (
+                <div className="pt-2 flex justify-center">
+                  <SalonListPagination
+                    totalItems={overviewData.pagination.total}
+                    currentPage={overviewPage}
+                    pageSize={overviewData.pagination.limit}
+                    onPageChange={setOverviewPage}
+                    compact
+                  />
+                </div>
+              )}
+              {!overviewLoading && overviewData.threads.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No WhatsApp conversations across accessible weddings yet.
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {pagedThreads.map((t) => {
             const isSelected = activeThread?.key === t.key;
             const meta = {
               ...(threadMetaByKey[t.key] || {}),
@@ -1375,6 +1568,8 @@ export function WeddingWhatsAppChatsView({
             <div className="py-12 px-4 text-center text-xs text-slate-500 dark:text-zinc-400">
               No wedding families match this queue filter
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

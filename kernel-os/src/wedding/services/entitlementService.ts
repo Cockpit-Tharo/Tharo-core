@@ -9,8 +9,31 @@ export interface ApplyEntitlementUpdateInput {
   setEventCredits?: number;
   maxActiveWeddings?: number;
   maxGuestsPerWedding?: number;
+  maxAdminSeats?: number;
   enabledModules?: WeddingModuleKey[];
   addWhatsappCredits?: number;
+}
+
+export function getAgencyMaxAdminSeats(entitlements?: {
+  planType?: WeddingPlanType;
+  maxAdminSeats?: number;
+} | null): number {
+  if (typeof entitlements?.maxAdminSeats === 'number' && entitlements.maxAdminSeats > 0) {
+    return entitlements.maxAdminSeats;
+  }
+  switch (entitlements?.planType) {
+    case 'pro_agency':
+      return 10;
+    case 'season_pack':
+      return 3;
+    case 'custom_plan':
+      return 5;
+    case 'single_event':
+      return 1;
+    case 'free_sandbox':
+    default:
+      return 2;
+  }
 }
 
 /**
@@ -109,6 +132,7 @@ export async function upgradeAgencyPlanOrCustomCredits(
       (agency.entitlements.eventCreditsRemaining || 0) + 10
     );
     agency.entitlements.maxActiveWeddings = 100;
+    agency.entitlements.maxAdminSeats = Math.max(10, agency.entitlements.maxAdminSeats || 10);
     agency.entitlements.maxGuestsPerWedding = Math.max(
       2500,
       agency.entitlements.maxGuestsPerWedding || 2500
@@ -234,6 +258,9 @@ export async function applyInternalEntitlementUpdate(input: ApplyEntitlementUpda
   }
   if (typeof input.maxGuestsPerWedding === 'number') {
     agency.entitlements.maxGuestsPerWedding = Math.max(1, input.maxGuestsPerWedding);
+  }
+  if (typeof input.maxAdminSeats === 'number') {
+    agency.entitlements.maxAdminSeats = Math.max(1, input.maxAdminSeats);
   }
   if (Array.isArray(input.enabledModules)) {
     agency.entitlements.enabledModules = input.enabledModules;

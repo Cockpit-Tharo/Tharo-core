@@ -490,19 +490,25 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
   const Wedding = getWeddingModelDef();
   const existing = await Wedding.findOne({ agencyId, isDemo: true });
   if (existing) {
-    const [groupCount, firstCeremony, departureCount, badRoom200, genericRajeshExists, gameCount] = await Promise.all([
+    const [groupCount, firstCeremony, departureCount, badRoom200, genericRajeshExists, gameCount, legacyDemoMedia] = await Promise.all([
       getGuestGroupModel().countDocuments({ weddingId: existing._id }),
       getCeremonyModel().findOne({ weddingId: existing._id }).sort({ sortOrder: 1 }).select('startTime').lean(),
       getTravelBatchModel().countDocuments({ weddingId: existing._id, direction: 'departure' }),
       getRoomModel().exists({ weddingId: existing._id, roomNumber: '200' }),
       getHouseholdModel().exists({ weddingId: existing._id, 'members.0.fullName': /^Rajesh / }),
       getWeddingGameModel().countDocuments({ weddingId: existing._id }),
+      getMediaPostModel().exists({ weddingId: existing._id, storageKey: /^demo\// }),
     ]);
 
     const firstStartIstMins = firstCeremony?.startTime
       ? new Date(new Date(firstCeremony.startTime).getTime() + IST_OFFSET_MS).getUTCMinutes()
       : 1;
+    const hasInvalidSlug = !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(
+      String(existing.subdomainSlug || '')
+    );
     const isStaleDemo =
+      hasInvalidSlug ||
+      Boolean(legacyDemoMedia) ||
       groupCount === 0 ||
       departureCount === 0 ||
       Boolean(badRoom200) ||
@@ -514,7 +520,10 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
     if (isStaleDemo) {
       const vis = await getAgencyDemoVisibility(agencyId);
       if (vis.demoVisible) {
-        return resetDemoWeddingForAgency(agencyId, existing.subdomainSlug);
+        return resetDemoWeddingForAgency(
+          agencyId,
+          hasInvalidSlug ? undefined : existing.subdomainSlug
+        );
       }
     }
     return existing;
@@ -590,6 +599,17 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   const idRetentionDays = 10;
   const galleryRetentionDays = 45;
 
+  const safePreserveSlug =
+    preserveSlug && /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(preserveSlug)
+      ? preserveSlug
+      : undefined;
+  const safeAgencyTag = agencyId.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, '') || 'demo';
+  const safeRandomSuffix =
+    generateUrlToken(4)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 4) || 'live';
+
   const wedding = await Wedding.create({
     agencyId,
     title: 'Ananya & Kabir — Demo Royal Udaipur Wedding',
@@ -602,7 +622,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     community: 'hindu',
     venueName: 'Heritage Lake Resort Udaipur',
     venueMapUrl: 'https://maps.google.com/?q=Heritage+Lake+Resort+Udaipur',
-    subdomainSlug: preserveSlug || `demo-${agencyId.slice(-6)}-${generateUrlToken(2).toLowerCase()}`,
+    subdomainSlug: safePreserveSlug || `demo-${safeAgencyTag}-${safeRandomSuffix}`,
     startDate,
     endDate,
     venueCity: 'Udaipur',
@@ -1330,7 +1350,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       authorName: 'Studio Udaipur BTS',
       mediaType: 'story_video',
       storyTitle: 'Mandap Floral Setup',
-      storageKey: `demo/${String(wedding._id)}/bts-mandap-setup.mp4`,
+      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/bts_media/bts-mandap-setup.mp4`,
       mimeType: 'video/mp4',
       caption: 'Sunset mandap floral reveal preview from Lakeview courtyard!',
       moderationStatus: 'published',
@@ -1345,7 +1365,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       authorName: 'DJ & Sangeet Crew',
       mediaType: 'story_video',
       storyTitle: 'Sangeet Soundcheck',
-      storageKey: `demo/${String(wedding._id)}/sangeet-rehearsal.mp4`,
+      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/bts_media/sangeet-rehearsal.mp4`,
       mimeType: 'video/mp4',
       caption: 'Family choreo rehearsal lighting check in Darbar Ballroom!',
       moderationStatus: 'published',
@@ -1360,7 +1380,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       authorName: 'Ananya & Kabir Feed',
       mediaType: 'photo',
       isOfficialHighlight: true,
-      storageKey: `demo/${String(wedding._id)}/mehendi-courtyard.jpg`,
+      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/bts_media/mehendi-courtyard.jpg`,
       mimeType: 'image/jpeg',
       caption: 'Fresh marigold garlands & lake breeze ahead of Sunset Mehendi.',
       moderationStatus: 'published',
@@ -1374,7 +1394,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
       authorHouseholdId: households[0]._id,
       authorName: `${households[0].householdName}`,
       mediaType: 'photo',
-      storageKey: `demo/${String(wedding._id)}/guest-welcome-hamper.jpg`,
+      storageKey: `wedding/${String(agencyId)}/${String(wedding._id)}/guest_uploads/guest-welcome-hamper.jpg`,
       mimeType: 'image/jpeg',
       caption: 'Touchdown in Udaipur! Thank you Singhania & Malhotra families for the sweetest room hamper.',
       moderationStatus: 'published',

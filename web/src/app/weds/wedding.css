@@ -7,9 +7,12 @@
   --wed-bg: #fffdf7;
   --wed-surface: #f9f1e4;
   --wed-primary: #8b1e2b;
+  --wed-primary-ink: #fffdf9;
   --wed-accent: #c68b2c;
   --wed-ink: #2b1115;
   --wed-muted-ink: #6b4e4f;
+  --wed-border-subtle: rgba(24, 24, 27, 0.1);
+  --wed-glass-bg: rgba(255, 253, 247, 0.88);
   --wed-font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, Cambria, serif;
   --wed-font-sans-latin: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
   --wed-font-active: var(--wed-font-sans-latin);
