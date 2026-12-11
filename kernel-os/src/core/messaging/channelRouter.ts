@@ -278,10 +278,12 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     const existingCh = tenant.channels[existingChannelIdx];
     if (
       enforceOneChannelForMemberId &&
-      existingCh.assignedAgentId &&
-      String(existingCh.assignedAgentId) !== enforceOneChannelForMemberId
+      String(existingCh.assignedAgentId || '') !== enforceOneChannelForMemberId
     ) {
-      throw Object.assign(new Error('This WhatsApp number is already assigned to another team member.'), { status: 403 });
+      throw Object.assign(
+        new Error('This WhatsApp number is managed by the workspace admin or another team member.'),
+        { status: 403, code: 'CHANNEL_REAUTH_FORBIDDEN' }
+      );
     }
     existingCh.wabaId = targetWabaId;
     existingCh.accessToken = encryptSecret(accessToken);

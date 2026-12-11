@@ -102,6 +102,12 @@ async function run() {
       displayPhone: '+91 98200 10001',
       isCoex: true,
     },
+    code_takeover_company_default: {
+      wabaId: 'waba_broker_main',
+      phoneNumberId: 'pid_broker_main',
+      displayPhone: '+91 98200 00001',
+      isCoex: false,
+    },
     code_rep_1_second_line: {
       wabaId: 'waba_rep_1_extra',
       phoneNumberId: 'pid_rep_1_extra',
@@ -369,6 +375,17 @@ async function run() {
       { code: 'code_rep_1_reauth', label: 'Rohan Personal CoEx' }
     );
     assert.equal(repReauth.status, 200);
+
+    // Rep CANNOT re-auth/take over the unbound/company default channel (pid_broker_main)
+    const repTakeoverDefault = await httpReq(
+      baseUrl,
+      'POST',
+      '/api/channels/embedded-signup',
+      { Authorization: `Bearer ${repToken}`, 'x-tenant-id': brokerTenant._id.toString() },
+      { code: 'code_takeover_company_default', label: 'Hijacked Desk' }
+    );
+    assert.equal(repTakeoverDefault.status, 403);
+    assert.equal(repTakeoverDefault.data.code, 'CHANNEL_REAUTH_FORBIDDEN');
 
     // Rep can retry history sync for their own channel, but NOT manual add / delete
     const repRetrySync = await httpReq(
@@ -674,6 +691,26 @@ async function run() {
       (updatedAgency?.wabaPool || []).some((e) => e.phoneNumberId === 'pid_wed_host'),
       'Host Meta v5 channel must be synced into Agency.wabaPool'
     );
+
+    // Planner authenticated ONLY via wed_planner_sid cookie can invite wedding host
+    const plannerHostInviteRes = await httpReq(
+      baseUrl,
+      'POST',
+      '/api/wedding/planner/host-invites',
+      { Cookie: `${PLANNER_COOKIE_NAME}=${plannerJwt}` },
+      {
+        name: 'Ananya Host',
+        email: 'ananya@family.in',
+        weddingId: weddingDoc._id.toString(),
+      }
+    );
+    assert.equal(
+      plannerHostInviteRes.status,
+      201,
+      `Planner host invite failed: ${JSON.stringify(plannerHostInviteRes.data)}`
+    );
+    assert.equal(plannerHostInviteRes.data.invite.role, 'event_host');
+    assert.ok(plannerHostInviteRes.data.inviteUrl);
 
     const resolvedWaba = resolveEffectiveWabaForWedding(updatedAgency, updatedWeddingAfterHost);
     assert.equal(resolvedWaba.mode, 'wedding_override');

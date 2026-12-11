@@ -20,6 +20,8 @@ interface MetaFbSdk {
   ) => void;
 }
 
+let initializedMetaAppId: string | null = null;
+
 /**
  * Shared Meta Embedded Signup v5 (`extras: { version: 'v5' }`) SDK launcher &
  * `WA_EMBEDDED_SIGNUP` session event collector used across Core Settings and Wedding OS portals.
@@ -109,7 +111,10 @@ export async function launchMetaEmbeddedSignupV5(params: {
     }
     const FB = winWithFb.FB;
     if (!FB) throw new Error('Facebook SDK unavailable');
-    FB.init({ appId: metaAppId, autoLogAppEvents: true, xfbml: true, version: 'v22.0' });
+    if (initializedMetaAppId !== metaAppId) {
+      FB.init({ appId: metaAppId, autoLogAppEvents: true, xfbml: true, version: 'v22.0' });
+      initializedMetaAppId = metaAppId;
+    }
 
     const code = await new Promise<string>((resolve, reject) => {
       FB.login(

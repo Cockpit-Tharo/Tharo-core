@@ -44,7 +44,6 @@ import {
   Zap,
 } from 'lucide-react';
 import type { Tenant } from '@/types';
-import { apiClient } from '@/lib/api';
 import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
@@ -1814,13 +1813,12 @@ export function WeddingConnectorsView({
     setInvitingHost(true);
     setHostInviteUrl(null);
     try {
-      const res = await apiClient<{ inviteUrl?: string }>('/api/team/invites', {
+      const res = await weddingApiFetch('/planner/host-invites', {
         method: 'POST',
         body: JSON.stringify({
           name: hostInviteName.trim() || undefined,
           email: cleanEmail,
-          role: 'event_host',
-          subEntityId: String(wedding._id),
+          weddingId: String(wedding._id),
         }),
       });
       setHostInviteName('');
